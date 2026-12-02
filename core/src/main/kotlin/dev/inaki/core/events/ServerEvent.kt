@@ -1,0 +1,40 @@
+package dev.inaki.core.events
+
+import dev.inaki.core.api.Message
+import dev.inaki.core.api.Session
+
+/**
+ * One event of a server's `/v1/events` stream (diseño §9). Durable events carry the [seq]
+ * that becomes the next `Last-Event-ID`; transient ones have no seq and are never replayed.
+ */
+sealed interface ServerEvent {
+    val seq: Long?
+
+    data class MessageCreated(val sessionId: String, val message: Message, override val seq: Long?) : ServerEvent
+    data class SessionCreated(val session: Session, override val seq: Long?) : ServerEvent
+    data class SessionUpdated(val session: Session, override val seq: Long?) : ServerEvent
+    data class SessionDeleted(val sessionId: String, override val seq: Long?) : ServerEvent
+    data class TurnFinished(val sessionId: String, override val seq: Long?) : ServerEvent
+    data class TurnFailed(val sessionId: String, val errorClass: String?, override val seq: Long?) : ServerEvent
+    data class UnreadChanged(val sessionId: String, val unread: Int, override val seq: Long?) : ServerEvent
+
+    data class TurnStarted(val sessionId: String) : Transient
+    data class TurnThinking(val sessionId: String) : Transient
+    data class TurnIntermediate(val sessionId: String, val text: String) : Transient
+    data class ToolStarted(val sessionId: String, val name: String) : Transient
+    data class ToolFinished(val sessionId: String, val name: String, val ok: Boolean?) : Transient
+    data class InflightAck(val sessionId: String) : Transient
+
+    /** The `Last-Event-ID` predates retention: reload the sessions. */
+    data object Resync : Transient
+
+    /** The server is stopping; the stream closes right after. */
+    data object ServerRestarting : Transient
+
+    /** A type this app does not know, or a payload it could not read. */
+    data class Unknown(val type: String, val data: String, override val seq: Long?) : ServerEvent
+
+    sealed interface Transient : ServerEvent {
+        override val seq: Long? get() = null
+    }
+}

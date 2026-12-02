@@ -5,11 +5,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.serializer
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -134,9 +129,9 @@ class InakiApi(
      * rejected before a request carrying the device bearer is built.
      */
     private inline fun <T> withIds(vararg ids: String, block: () -> ApiResult<T>): ApiResult<T> =
-        if (ids.all { ID.matches(it) }) block() else invalid("Invalid identifier.")
+        if (ids.all(HttpErrors::isValidId)) block() else invalid("Invalid identifier.")
 
-    private fun invalid(detail: String) = ApiResult.HttpError(422, ApiResult.INVALID_REQUEST, detail)
+    private fun invalid(detail: String) = HttpErrors.invalid(detail)
 
     private fun request(url: HttpUrl) = Request.Builder().url(url)
 
@@ -159,50 +154,24 @@ class InakiApi(
         read: (Response) -> T,
     ): ApiResult<T> {
         if (authenticated) {
-            val bearer = token()
-                ?: return ApiResult.HttpError(401, ApiResult.NOT_AUTHENTICATED, "No device token stored.")
+            val bearer = token() ?: return HttpErrors.noToken()
             builder.header("Authorization", "Bearer $bearer")
         }
         return try {
             client.newCall(builder.build()).executeAsync().use { response ->
-                if (!response.isSuccessful) return errorOf(response)
+                if (!response.isSuccessful) return HttpErrors.from(response)
                 try {
                     ApiResult.Ok(read(response))
                 } catch (_: SerializationException) {
-                    unparseable(response.code)
+                    HttpErrors.unparseable(response.code)
                 } catch (_: IllegalArgumentException) {
-                    unparseable(response.code)
+                    HttpErrors.unparseable(response.code)
                 }
             }
         } catch (e: IOException) {
             ApiResult.NetworkError(e)
         }
     }
-
-    private fun errorOf(response: Response): ApiResult.HttpError {
-        val retryAfter = response.header("Retry-After")?.trim()?.toLongOrNull()
-        val envelope = try {
-            JSON.parseToJsonElement(response.body.string()).jsonObject
-        } catch (_: SerializationException) {
-            null
-        } catch (_: IllegalArgumentException) {
-            null
-        }
-        val error = envelope?.string("error")
-            ?: return unparseable(response.code).copy(retryAfterSeconds = retryAfter)
-        return ApiResult.HttpError(
-            status = response.code,
-            error = error,
-            detail = envelope.string("detalle").orEmpty(),
-            pending = (envelope["pendientes"] as? JsonPrimitive)?.intOrNull,
-            retryAfterSeconds = retryAfter,
-        )
-    }
-
-    private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
-
-    private fun unparseable(status: Int) =
-        ApiResult.HttpError(status, ApiResult.UNPARSEABLE_RESPONSE, "Unexpected response body.")
 
     private inline fun <T, R> ApiResult<T>.map(transform: (T) -> R): ApiResult<R> = when (this) {
         is ApiResult.Ok -> ApiResult.Ok(transform(value))
@@ -266,6 +235,5 @@ class InakiApi(
         }
         private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
         private val EMPTY_JSON = "{}".toRequestBody(JSON_TYPE)
-        private val ID = Regex("^[A-Za-z0-9_-]{1,128}$")
     }
 }
