@@ -24,7 +24,7 @@ import java.io.IOException
 class InakiApi(
     private val baseUrl: HttpUrl,
     private val client: OkHttpClient,
-    private val token: () -> String?,
+    private val token: suspend () -> String?,
 ) {
     suspend fun pair(registrationToken: String, deviceName: String): ApiResult<Pairing> =
         call(post(url("v1", "pair"), PairBody(registrationToken, deviceName)), authenticated = false)

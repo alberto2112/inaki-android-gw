@@ -86,7 +86,7 @@ object EphemeralIds {
 class EphemeralTurns(
     private val baseUrl: HttpUrl,
     private val client: OkHttpClient,
-    private val token: () -> String?,
+    private val token: suspend () -> String?,
 ) {
     fun send(turn: EphemeralTurn, files: List<Upload> = emptyList(), voice: Upload? = null): Flow<EphemeralEvent> {
         val text = turn.text?.takeIf { it.isNotBlank() }
@@ -98,16 +98,20 @@ class EphemeralTurns(
             else -> null
         }
         if (refusal != null) return flowOf(EphemeralEvent.Rejected(refusal))
-        val bearer = token() ?: return flowOf(EphemeralEvent.Rejected(HttpErrors.noToken()))
-
-        val request = Request.Builder()
-            .url(baseUrl.newBuilder().addPathSegment("v1").addPathSegment("ephemeral").addPathSegment("turn").build())
-            .header("Authorization", "Bearer $bearer")
-            .header("Accept", "text/event-stream")
-            .post(body(datos(turn, text), files, voice))
-            .build()
+        val datos = datos(turn, text)
 
         return flow {
+            val bearer = token()
+            if (bearer == null) {
+                emit(EphemeralEvent.Rejected(HttpErrors.noToken()))
+                return@flow
+            }
+            val request = Request.Builder()
+                .url(baseUrl.newBuilder().addPathSegment("v1").addPathSegment("ephemeral").addPathSegment("turn").build())
+                .header("Authorization", "Bearer $bearer")
+                .header("Accept", "text/event-stream")
+                .post(body(datos, files, voice))
+                .build()
             var terminal = false
             openSse(client, request).collect { signal ->
                 if (terminal) return@collect

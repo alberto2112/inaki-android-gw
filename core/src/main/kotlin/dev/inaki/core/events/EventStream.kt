@@ -29,7 +29,7 @@ sealed interface StreamUpdate {
 class EventStream(
     private val baseUrl: HttpUrl,
     private val client: OkHttpClient,
-    private val token: () -> String?,
+    private val token: suspend () -> String?,
     private val backoff: Backoff = Backoff(),
     private val sleep: suspend (Long) -> Unit = { delay(it) },
 ) {
