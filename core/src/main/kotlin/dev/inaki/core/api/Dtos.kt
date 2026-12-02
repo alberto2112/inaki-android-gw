@@ -106,3 +106,10 @@ data class DownloadedFile(
     val fileName: String?,
     val bytes: ByteArray,
 )
+
+/** Sticky state an ephemeral turn returns and the next one sends back (`estado`). */
+@Serializable
+data class TurnState(
+    @SerialName("sticky_skills") val stickySkills: Map<String, Int> = emptyMap(),
+    @SerialName("sticky_tools") val stickyTools: Map<String, Int> = emptyMap(),
+)
