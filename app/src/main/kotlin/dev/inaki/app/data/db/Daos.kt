@@ -1,0 +1,78 @@
+package dev.inaki.app.data.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ServerDao {
+    @Query("SELECT * FROM servers ORDER BY alias COLLATE NOCASE, id")
+    fun observeAll(): Flow<List<ServerEntity>>
+
+    @Query("SELECT * FROM servers ORDER BY alias COLLATE NOCASE, id")
+    suspend fun all(): List<ServerEntity>
+
+    @Query("SELECT * FROM servers WHERE id = :id")
+    suspend fun get(id: String): ServerEntity?
+
+    @Insert
+    suspend fun insert(server: ServerEntity)
+
+    /** Everything but the event cursor, which only the event stream moves. */
+    @Query(
+        """UPDATE servers SET alias = :alias, url = :url, port = :port, deviceId = :deviceId,
+           userId = :userId, userName = :userName, userRole = :userRole WHERE id = :id""",
+    )
+    suspend fun update(
+        id: String,
+        alias: String,
+        url: String,
+        port: Int?,
+        deviceId: String?,
+        userId: String?,
+        userName: String?,
+        userRole: String?,
+    )
+
+    @Query("DELETE FROM servers WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("SELECT lastEventId FROM servers WHERE id = :id")
+    suspend fun lastEventId(id: String): Long?
+
+    @Query("UPDATE servers SET lastEventId = :seq WHERE id = :id")
+    suspend fun setLastEventId(id: String, seq: Long?)
+}
+
+@Dao
+interface AgentDao {
+    @Query("SELECT * FROM agents WHERE serverId = :serverId ORDER BY position")
+    suspend fun forServer(serverId: String): List<AgentEntity>
+
+    @Query("DELETE FROM agents WHERE serverId = :serverId")
+    suspend fun deleteForServer(serverId: String)
+
+    @Insert
+    suspend fun insertAll(agents: List<AgentEntity>)
+
+    @Transaction
+    suspend fun replace(serverId: String, agents: List<AgentEntity>) {
+        deleteForServer(serverId)
+        insertAll(agents)
+    }
+}
+
+@Dao
+interface SessionDao {
+    @Query("SELECT * FROM sessions WHERE serverId = :serverId ORDER BY updatedAt DESC")
+    suspend fun forServer(serverId: String): List<SessionEntity>
+
+    @Upsert
+    suspend fun upsert(sessions: List<SessionEntity>)
+
+    @Query("DELETE FROM sessions WHERE serverId = :serverId")
+    suspend fun deleteForServer(serverId: String)
+}
