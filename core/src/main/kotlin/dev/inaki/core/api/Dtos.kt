@@ -1,0 +1,103 @@
+package dev.inaki.core.api
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+
+// Wire shapes of the server's /v1 API. JSON keys stay exactly as the server sends them
+// (inaki/channels/android/app.py, servicio.py, mensajes.py); Kotlin names are English.
+
+@Serializable
+data class User(
+    val id: String,
+    @SerialName("nombre") val name: String,
+    @SerialName("rol") val role: String,
+)
+
+@Serializable
+data class Agent(
+    val id: String,
+    @SerialName("nombre") val name: String,
+    @SerialName("descripcion") val description: String? = null,
+)
+
+@Serializable
+data class Pairing(
+    @SerialName("token_dispositivo") val deviceToken: String,
+    @SerialName("device_id") val deviceId: String,
+    @SerialName("usuario") val user: User,
+    @SerialName("agentes") val agents: List<Agent>,
+)
+
+@Serializable
+data class Me(
+    @SerialName("usuario") val user: User,
+    @SerialName("agentes") val agents: List<Agent>,
+)
+
+@Serializable
+data class Session(
+    @SerialName("session_id") val id: String,
+    @SerialName("agent_id") val agentId: String,
+    @SerialName("tipo") val kind: String,
+    @SerialName("titulo") val title: String? = null,
+    @SerialName("creada") val createdAt: String,
+    @SerialName("actualizada") val updatedAt: String,
+    @SerialName("no_leidos") val unread: Int = 0,
+    /** Only `GET /v1/sessions` sends it; elsewhere it is unknown and defaults to false. */
+    @SerialName("trabajando") val working: Boolean = false,
+) {
+    val isInbox: Boolean get() = kind == KIND_INBOX
+
+    companion object {
+        const val KIND_PERSISTENT = "persistente"
+        const val KIND_INBOX = "bandeja"
+    }
+}
+
+@Serializable
+data class Attachment(
+    @SerialName("file_id") val fileId: String,
+    @SerialName("nombre") val name: String,
+    val mime: String,
+    @SerialName("tamano") val size: Long,
+)
+
+/** Same shape in `GET .../messages`, `message.created` and the ephemeral `final`. */
+@Serializable
+data class Message(
+    /** history.db rowid; null when the server does not know it yet (and in ephemerals). */
+    val id: Long? = null,
+    val role: String,
+    val content: String,
+    val timestamp: String? = null,
+    @SerialName("adjuntos") val attachments: List<Attachment> = emptyList(),
+    @SerialName("tool_calls") val toolCalls: List<JsonObject>? = null,
+    @SerialName("tool_call_id") val toolCallId: String? = null,
+)
+
+data class MessagePage(
+    val messages: List<Message>,
+    /** Cursor for the next (older) page; null when there are no more. */
+    val next: Long?,
+)
+
+enum class SendState(val wire: String) {
+    STARTED("iniciado"),
+    QUEUED("encolado"),
+    DEPOSITED("depositado"),
+    UNKNOWN("");
+
+    companion object {
+        fun fromWire(value: String): SendState = entries.firstOrNull { it.wire == value } ?: UNKNOWN
+    }
+}
+
+data class SendResult(
+    val state: SendState,
+    val attachments: List<Attachment> = emptyList(),
+    /** Stable warning class when a voice note was stored without a turn. */
+    val warning: String? = null,
+)
+
+data class DownloadedFile(val mimeType: String?, val bytes: ByteArray)

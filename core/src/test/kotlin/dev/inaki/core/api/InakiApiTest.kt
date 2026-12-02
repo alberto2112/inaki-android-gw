@@ -1,0 +1,400 @@
+package dev.inaki.core.api
+
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class InakiApiTest {
+    private val server = MockWebServer()
+    private lateinit var api: InakiApi
+    private var token: String? = "device-token"
+
+    @Before
+    fun setUp() {
+        server.start()
+        api = InakiApi(server.url("/"), OkHttpClient()) { token }
+    }
+
+    @After
+    fun tearDown() {
+        server.close()
+    }
+
+    private fun respond(code: Int, body: String, vararg headers: Pair<String, String>) {
+        val builder = MockResponse.Builder().code(code).body(body)
+            .addHeader("Content-Type", "application/json")
+        headers.forEach { (k, v) -> builder.setHeader(k, v) }
+        server.enqueue(builder.build())
+    }
+
+    private fun RecordedRequest.json(): JsonObject =
+        Json.parseToJsonElement(body!!.utf8()).jsonObject
+
+    private fun <T> ApiResult<T>.ok(): T {
+        assertIs<ApiResult.Ok<T>>(this, "expected Ok, got $this")
+        return value
+    }
+
+    // --- pairing and identity ---------------------------------------------------------
+
+    @Test
+    fun `pair posts the registration token without authorization and parses the device token`() = runTest {
+        respond(
+            200,
+            """{"token_dispositivo":"tok","device_id":"abcd1234abcd1234",
+               "usuario":{"id":"marta","nombre":"Marta","rol":"usuario"},
+               "agentes":[{"id":"inaki","nombre":"Iñaki","descripcion":"General"}]}""",
+        )
+
+        val paired = api.pair(registrationToken = "reg-123", deviceName = "Pixel 8").ok()
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/v1/pair", request.url.encodedPath)
+        assertNull(request.headers["Authorization"])
+        assertEquals("reg-123", request.json()["token_registro"]!!.jsonPrimitive.content)
+        assertEquals("Pixel 8", request.json()["nombre_dispositivo"]!!.jsonPrimitive.content)
+        assertEquals("tok", paired.deviceToken)
+        assertEquals("abcd1234abcd1234", paired.deviceId)
+        assertEquals(User(id = "marta", name = "Marta", role = "usuario"), paired.user)
+        assertEquals(listOf(Agent(id = "inaki", name = "Iñaki", description = "General")), paired.agents)
+    }
+
+    @Test
+    fun `pair with a used token surfaces token_invalido`() = runTest {
+        respond(401, """{"error":"token_invalido","detalle":"El token de registro no existe, venció o ya se usó."}""")
+
+        val result = api.pair("used", "Pixel")
+
+        val error = assertIs<ApiResult.HttpError>(result)
+        assertEquals(401, error.status)
+        assertEquals("token_invalido", error.error)
+        assertEquals("El token de registro no existe, venció o ya se usó.", error.detail)
+    }
+
+    @Test
+    fun `me sends the device bearer and parses user and agents`() = runTest {
+        respond(
+            200,
+            """{"usuario":{"id":"op","nombre":"Operador","rol":"operador"},
+               "agentes":[{"id":"a","nombre":"A","descripcion":""},{"id":"b","nombre":"B","descripcion":"bee"}]}""",
+        )
+
+        val me = api.me().ok()
+
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/v1/me", request.url.encodedPath)
+        assertEquals("Bearer device-token", request.headers["Authorization"])
+        assertEquals("operador", me.user.role)
+        assertEquals(listOf("a", "b"), me.agents.map { it.id })
+    }
+
+    @Test
+    fun `a call without a stored token reports no_autenticado without touching the network`() = runTest {
+        token = null
+
+        val error = assertIs<ApiResult.HttpError>(api.me())
+
+        assertEquals(401, error.status)
+        assertEquals(ApiResult.NOT_AUTHENTICATED, error.error)
+        assertEquals(0, server.requestCount)
+    }
+
+    // --- sessions -----------------------------------------------------------------------
+
+    @Test
+    fun `listSessions parses persistent and inbox sessions`() = runTest {
+        respond(
+            200,
+            """{"sesiones":[
+                {"session_id":"01J1","agent_id":"inaki","tipo":"bandeja","titulo":"Bandeja",
+                 "creada":"2026-12-01T10:00:00+00:00","actualizada":"2026-12-01T11:00:00+00:00",
+                 "no_leidos":2,"trabajando":false},
+                {"session_id":"01J2","agent_id":"inaki","tipo":"persistente","titulo":null,
+                 "creada":"2026-12-01T10:00:00+00:00","actualizada":"2026-12-01T10:00:00+00:00",
+                 "no_leidos":0,"trabajando":true,"campo_nuevo":1}]}""",
+        )
+
+        val sessions = api.listSessions().ok()
+
+        assertEquals("/v1/sessions", server.takeRequest().url.encodedPath)
+        assertEquals(2, sessions.size)
+        assertTrue(sessions[0].isInbox)
+        assertEquals(2, sessions[0].unread)
+        assertNull(sessions[1].title)
+        assertTrue(sessions[1].working)
+        assertEquals("2026-12-01T10:00:00+00:00", sessions[1].createdAt)
+    }
+
+    @Test
+    fun `createSession posts the agent and returns the new session`() = runTest {
+        respond(
+            201,
+            """{"sesion":{"session_id":"01J3","agent_id":"inaki","tipo":"persistente","titulo":null,
+               "creada":"2026-12-01T10:00:00+00:00","actualizada":"2026-12-01T10:00:00+00:00","no_leidos":0}}""",
+        )
+
+        val session = api.createSession("inaki").ok()
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/v1/sessions", request.url.encodedPath)
+        assertEquals("inaki", request.json()["agent_id"]!!.jsonPrimitive.content)
+        assertEquals("01J3", session.id)
+        assertEquals(false, session.working)
+    }
+
+    @Test
+    fun `renameSession patches the title and maps the inbox conflict`() = runTest {
+        respond(
+            200,
+            """{"sesion":{"session_id":"01J3","agent_id":"inaki","tipo":"persistente","titulo":"Viaje",
+               "creada":"2026-12-01T10:00:00+00:00","actualizada":"2026-12-01T10:05:00+00:00","no_leidos":0}}""",
+        )
+        respond(409, """{"error":"bandeja_no_renombrable","detalle":"La Bandeja tiene un título fijo."}""")
+
+        assertEquals("Viaje", api.renameSession("01J3", "Viaje").ok().title)
+        val conflict = assertIs<ApiResult.HttpError>(api.renameSession("01J1", "X"))
+
+        val request = server.takeRequest()
+        assertEquals("PATCH", request.method)
+        assertEquals("/v1/sessions/01J3", request.url.encodedPath)
+        assertEquals("Viaje", request.json()["titulo"]!!.jsonPrimitive.content)
+        assertEquals("bandeja_no_renombrable", conflict.error)
+    }
+
+    @Test
+    fun `messages pages with before and limit and parses attachments and tool calls`() = runTest {
+        respond(
+            200,
+            """{"mensajes":[
+                {"id":42,"role":"user","content":"hola","timestamp":"2026-12-01T10:00:00+00:00",
+                 "adjuntos":[{"file_id":"f1","nombre":"foto.jpg","mime":"image/jpeg","tamano":1234}]},
+                {"id":41,"role":"assistant","content":"","timestamp":null,
+                 "tool_calls":[{"id":"c1","function":{"name":"memory"}}]},
+                {"id":40,"role":"tool_result","content":"ok","timestamp":null,"tool_call_id":"c1"}],
+               "siguiente":null}""",
+        )
+
+        val page = api.messages("01J2", before = 43, limit = 3).ok()
+
+        val url = server.takeRequest().url
+        assertEquals("/v1/sessions/01J2/messages", url.encodedPath)
+        assertEquals("43", url.queryParameter("before"))
+        assertEquals("3", url.queryParameter("limit"))
+        assertNull(page.next)
+        assertEquals(listOf(42L, 41L, 40L), page.messages.map { it.id })
+        assertEquals(Attachment("f1", "foto.jpg", "image/jpeg", 1234), page.messages[0].attachments.single())
+        assertEquals("c1", page.messages[1].toolCalls!!.single()["id"]!!.jsonPrimitive.content)
+        assertEquals("c1", page.messages[2].toolCallId)
+    }
+
+    @Test
+    fun `messages without a cursor omits before`() = runTest {
+        respond(200, """{"mensajes":[],"siguiente":null}""")
+
+        api.messages("01J2").ok()
+
+        val url = server.takeRequest().url
+        assertNull(url.queryParameter("before"))
+        assertNull(url.queryParameter("limit"))
+    }
+
+    @Test
+    fun `sendText posts json texto and returns the accepted state`() = runTest {
+        respond(202, """{"estado":"encolado"}""")
+
+        val sent = api.sendText("01J2", "¿qué tal?").ok()
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/v1/sessions/01J2/messages", request.url.encodedPath)
+        assertTrue(request.headers["Content-Type"]!!.startsWith("application/json"))
+        assertEquals("¿qué tal?", request.json()["texto"]!!.jsonPrimitive.content)
+        assertEquals(SendState.QUEUED, sent.state)
+    }
+
+    @Test
+    fun `sendMultipart uploads texto files and returns stored attachments`() = runTest {
+        respond(
+            202,
+            """{"estado":"iniciado","adjuntos":[{"file_id":"f9","nombre":"a.pdf","mime":"application/pdf","tamano":3}]}""",
+        )
+        val pdf = Upload("a.pdf", "application/pdf", "pdf".toByteArray().toRequestBody("application/pdf".toMediaType()))
+
+        val sent = api.sendMultipart("01J2", text = "mirá esto", files = listOf(pdf)).ok()
+
+        val request = server.takeRequest()
+        assertTrue(request.headers["Content-Type"]!!.startsWith("multipart/form-data"))
+        val body = request.body!!.utf8()
+        assertTrue(body.contains("name=\"texto\""), body)
+        assertTrue(body.contains("mirá esto"), body)
+        assertTrue(body.contains("name=\"files[]\"; filename=\"a.pdf\""), body)
+        assertEquals(SendState.STARTED, sent.state)
+        assertEquals("f9", sent.attachments.single().fileId)
+    }
+
+    @Test
+    fun `sendMultipart with a voice note uses the voz part and keeps the warning`() = runTest {
+        respond(202, """{"estado":"depositado","aviso":"transcripcion_fallida"}""")
+        val voice = Upload("nota.m4a", "audio/mp4", "aac".toByteArray().toRequestBody("audio/mp4".toMediaType()))
+
+        val sent = api.sendMultipart("01J2", voice = voice).ok()
+
+        val body = server.takeRequest().body!!.utf8()
+        assertTrue(body.contains("name=\"voz\"; filename=\"nota.m4a\""), body)
+        assertTrue(!body.contains("name=\"texto\""), body)
+        assertEquals(SendState.DEPOSITED, sent.state)
+        assertEquals("transcripcion_fallida", sent.warning)
+    }
+
+    @Test
+    fun `an unknown send state is kept as unknown instead of failing`() = runTest {
+        respond(202, """{"estado":"algo_nuevo"}""")
+
+        assertEquals(SendState.UNKNOWN, api.sendText("01J2", "hola").ok().state)
+    }
+
+    @Test
+    fun `cancel and markRead hit their routes`() = runTest {
+        respond(200, """{"cancelado":true}""")
+        respond(200, """{"session_id":"01J2","no_leidos":0}""")
+
+        assertEquals(true, api.cancel("01J2").ok())
+        assertEquals(0, api.markRead("01J2", seq = 77).ok())
+
+        assertEquals("/v1/sessions/01J2/cancel", server.takeRequest().url.encodedPath)
+        val read = server.takeRequest()
+        assertEquals("/v1/sessions/01J2/read", read.url.encodedPath)
+        assertEquals("77", read.json()["seq"]!!.jsonPrimitive.content)
+    }
+
+    // --- delete (diseño §8) ---------------------------------------------------------------
+
+    @Test
+    fun `deleteSession without a choice surfaces sin_consolidar with the pending count`() = runTest {
+        respond(
+            409,
+            """{"error":"sin_consolidar","detalle":"La sesión tiene mensajes sin consolidar en la memoria.","pendientes":3}""",
+        )
+
+        val error = assertIs<ApiResult.HttpError>(api.deleteSession("01J2", consolidate = null))
+
+        assertNull(server.takeRequest().url.queryParameter("consolidar"))
+        assertEquals(409, error.status)
+        assertEquals("sin_consolidar", error.error)
+        assertEquals(3, error.pending)
+    }
+
+    @Test
+    fun `deleteSession maps the user's choice to consolidar si or no`() = runTest {
+        respond(200, """{"session_id":"01J2","consolidado":true}""")
+        respond(200, """{"session_id":"01J2","consolidado":false}""")
+
+        assertEquals(true, api.deleteSession("01J2", consolidate = true).ok())
+        assertEquals(false, api.deleteSession("01J2", consolidate = false).ok())
+
+        val learn = server.takeRequest()
+        assertEquals("DELETE", learn.method)
+        assertEquals("si", learn.url.queryParameter("consolidar"))
+        assertEquals("no", server.takeRequest().url.queryParameter("consolidar"))
+    }
+
+    @Test
+    fun `deleteEphemeral accepts 204 and maps 404`() = runTest {
+        server.enqueue(MockResponse.Builder().code(204).build())
+        respond(404, """{"error":"efimera_no_encontrada","detalle":"La conversación efímera no existe."}""")
+
+        api.deleteEphemeral("eph_12345678").ok()
+        val missing = assertIs<ApiResult.HttpError>(api.deleteEphemeral("eph_87654321"))
+
+        val request = server.takeRequest()
+        assertEquals("DELETE", request.method)
+        assertEquals("/v1/ephemeral/eph_12345678", request.url.encodedPath)
+        assertEquals("efimera_no_encontrada", missing.error)
+    }
+
+    // --- files --------------------------------------------------------------------------
+
+    @Test
+    fun `downloadFile returns bytes, mime and the server file name`() = runTest {
+        server.enqueue(
+            MockResponse.Builder().code(200).body("JPEGDATA")
+                .addHeader("Content-Type", "image/jpeg")
+                .addHeader("Content-Disposition", "inline; filename=\"foto.jpg\"")
+                .build(),
+        )
+
+        val file = api.downloadFile("f1").ok()
+
+        val request = server.takeRequest()
+        assertEquals("/v1/files/f1", request.url.encodedPath)
+        assertEquals("Bearer device-token", request.headers["Authorization"])
+        assertEquals("image/jpeg", file.mimeType)
+        assertEquals("JPEGDATA", file.bytes.decodeToString())
+    }
+
+    // --- error envelope (S3) ----------------------------------------------------------
+
+    @Test
+    fun `rate limit keeps Retry-After seconds`() = runTest {
+        respond(
+            429,
+            """{"error":"limite_excedido","detalle":"Demasiadas peticiones: reintentá en unos segundos."}""",
+            "Retry-After" to "12",
+        )
+
+        val error = assertIs<ApiResult.HttpError>(api.listSessions())
+
+        assertEquals("limite_excedido", error.error)
+        assertEquals(12L, error.retryAfterSeconds)
+    }
+
+    @Test
+    fun `a non-json error body is reported with a stable client class`() = runTest {
+        server.enqueue(
+            MockResponse.Builder().code(502).body("<html>Bad gateway</html>")
+                .addHeader("Content-Type", "text/html").build(),
+        )
+
+        val error = assertIs<ApiResult.HttpError>(api.me())
+
+        assertEquals(502, error.status)
+        assertEquals(ApiResult.UNPARSEABLE_RESPONSE, error.error)
+    }
+
+    @Test
+    fun `a malformed success body is reported as unparseable`() = runTest {
+        respond(200, """{"usuario":"not an object"}""")
+
+        val error = assertIs<ApiResult.HttpError>(api.me())
+
+        assertEquals(200, error.status)
+        assertEquals(ApiResult.UNPARSEABLE_RESPONSE, error.error)
+    }
+
+    @Test
+    fun `an unreachable server is a network error`() = runTest {
+        val url = server.url("/")
+        server.close()
+        val offline = InakiApi(url, OkHttpClient()) { "t" }
+
+        assertIs<ApiResult.NetworkError>(offline.me())
+    }
+}
