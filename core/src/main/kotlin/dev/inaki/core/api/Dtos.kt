@@ -100,4 +100,9 @@ data class SendResult(
     val warning: String? = null,
 )
 
-data class DownloadedFile(val mimeType: String?, val bytes: ByteArray)
+data class DownloadedFile(
+    val mimeType: String?,
+    /** From `Content-Disposition` (`filename` or RFC 5987 `filename*`); null if absent. */
+    val fileName: String?,
+    val bytes: ByteArray,
+)

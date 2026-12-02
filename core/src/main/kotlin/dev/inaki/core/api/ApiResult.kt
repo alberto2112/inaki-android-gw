@@ -23,6 +23,13 @@ sealed interface ApiResult<out T> {
         /** Server class for a device token that no longer authenticates. */
         const val NOT_AUTHENTICATED = "no_autenticado"
 
+        /**
+         * Same class the server uses for a malformed request. The client returns it, without
+         * sending anything, for input the server would reject anyway (empty message, an id
+         * that is not a single path segment).
+         */
+        const val INVALID_REQUEST = "solicitud_invalida"
+
         /** Client-side class: the body was not the expected JSON (proxy page, broken payload). */
         const val UNPARSEABLE_RESPONSE = "unparseable_response"
     }

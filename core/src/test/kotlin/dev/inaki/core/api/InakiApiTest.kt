@@ -206,6 +206,13 @@ class InakiApiTest {
     }
 
     @Test
+    fun `messages exposes the next page cursor`() = runTest {
+        respond(200, """{"mensajes":[{"id":40,"role":"user","content":"x"}],"siguiente":40}""")
+
+        assertEquals(40L, api.messages("01J2", limit = 1).ok().next)
+    }
+
+    @Test
     fun `messages without a cursor omits before`() = runTest {
         respond(200, """{"mensajes":[],"siguiente":null}""")
 
@@ -262,6 +269,25 @@ class InakiApiTest {
         assertTrue(!body.contains("name=\"texto\""), body)
         assertEquals(SendState.DEPOSITED, sent.state)
         assertEquals("transcripcion_fallida", sent.warning)
+    }
+
+    @Test
+    fun `sendMultipart without text files or voice is rejected without a request`() = runTest {
+        val error = assertIs<ApiResult.HttpError>(api.sendMultipart("01J2"))
+
+        assertEquals(422, error.status)
+        assertEquals(ApiResult.INVALID_REQUEST, error.error)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `sendMultipart rejects a voice note combined with files like the server does`() = runTest {
+        val part = Upload("a", "audio/mp4", "a".toByteArray().toRequestBody("audio/mp4".toMediaType()))
+
+        val error = assertIs<ApiResult.HttpError>(api.sendMultipart("01J2", files = listOf(part), voice = part))
+
+        assertEquals(ApiResult.INVALID_REQUEST, error.error)
+        assertEquals(0, server.requestCount)
     }
 
     @Test
@@ -347,7 +373,27 @@ class InakiApiTest {
         assertEquals("/v1/files/f1", request.url.encodedPath)
         assertEquals("Bearer device-token", request.headers["Authorization"])
         assertEquals("image/jpeg", file.mimeType)
+        assertEquals("foto.jpg", file.fileName)
         assertEquals("JPEGDATA", file.bytes.decodeToString())
+    }
+
+    @Test
+    fun `downloadFile decodes an RFC 5987 non-ascii file name`() = runTest {
+        server.enqueue(
+            MockResponse.Builder().code(200).body("x")
+                .addHeader("Content-Type", "image/png")
+                .addHeader("Content-Disposition", "inline; filename*=utf-8''%C3%B1and%C3%BA.png")
+                .build(),
+        )
+
+        assertEquals("ñandú.png", api.downloadFile("f2").ok().fileName)
+    }
+
+    @Test
+    fun `downloadFile without content disposition has no file name`() = runTest {
+        server.enqueue(MockResponse.Builder().code(200).body("x").build())
+
+        assertNull(api.downloadFile("f3").ok().fileName)
     }
 
     // --- error envelope (S3) ----------------------------------------------------------
@@ -387,6 +433,38 @@ class InakiApiTest {
 
         assertEquals(200, error.status)
         assertEquals(ApiResult.UNPARSEABLE_RESPONSE, error.error)
+    }
+
+    @Test
+    fun `a non-numeric pendientes does not break the error envelope`() = runTest {
+        respond(409, """{"error":"sin_consolidar","detalle":"x","pendientes":{"n":3}}""")
+
+        val error = assertIs<ApiResult.HttpError>(api.deleteSession("01J2", consolidate = null))
+
+        assertEquals("sin_consolidar", error.error)
+        assertNull(error.pending)
+    }
+
+    // --- identifiers (review R1-001 / R3-003) ---------------------------------------------
+
+    @Test
+    fun `identifiers that could escape their path segment are rejected without a request`() = runTest {
+        for (bad in listOf("a/b", "..", ".", "", "x?y", "a%2Fb")) {
+            assertEquals(ApiResult.INVALID_REQUEST, assertIs<ApiResult.HttpError>(api.messages(bad)).error, bad)
+            assertEquals(ApiResult.INVALID_REQUEST, assertIs<ApiResult.HttpError>(api.downloadFile(bad)).error, bad)
+            assertEquals(ApiResult.INVALID_REQUEST, assertIs<ApiResult.HttpError>(api.deleteEphemeral(bad)).error, bad)
+        }
+
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `server-shaped identifiers go through as a single segment`() = runTest {
+        respond(200, """{"mensajes":[],"siguiente":null}""")
+
+        api.messages("0193a5b2c4d1e2f3a4b5c6d7").ok()
+
+        assertEquals("/v1/sessions/0193a5b2c4d1e2f3a4b5c6d7/messages", server.takeRequest().url.encodedPath)
     }
 
     @Test
