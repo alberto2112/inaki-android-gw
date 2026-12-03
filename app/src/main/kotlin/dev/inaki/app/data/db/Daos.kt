@@ -77,4 +77,14 @@ interface SessionDao {
 
     @Query("DELETE FROM sessions WHERE serverId = :serverId")
     suspend fun deleteForServer(serverId: String)
+
+    @Query("SELECT * FROM sessions ORDER BY updatedAt DESC, serverId, sessionId")
+    fun observeAll(): Flow<List<SessionEntity>>
+
+    /** Makes the server's cached sessions exactly [sessions], in one transaction. */
+    @Transaction
+    suspend fun replace(serverId: String, sessions: List<SessionEntity>) {
+        deleteForServer(serverId)
+        upsert(sessions)
+    }
 }

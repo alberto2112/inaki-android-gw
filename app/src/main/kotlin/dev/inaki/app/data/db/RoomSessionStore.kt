@@ -1,0 +1,27 @@
+package dev.inaki.app.data.db
+
+import dev.inaki.core.api.Session
+import dev.inaki.core.servers.CachedSession
+import dev.inaki.core.servers.SessionStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+/** [SessionStore] on the encrypted Room database. */
+class RoomSessionStore(db: InakiDatabase) : SessionStore {
+    private val dao = db.sessionDao()
+
+    override fun observe(): Flow<List<CachedSession>> =
+        dao.observeAll().map { rows -> rows.map { CachedSession(it.serverId, it.toSession()) } }
+
+    override suspend fun replace(serverId: String, sessions: List<Session>) =
+        dao.replace(serverId, sessions.map { it.toEntity(serverId) })
+
+    override suspend fun upsert(serverId: String, session: Session) =
+        dao.upsert(listOf(session.toEntity(serverId)))
+}
+
+private fun SessionEntity.toSession() =
+    Session(sessionId, agentId, kind, title, createdAt, updatedAt, unread, working)
+
+private fun Session.toEntity(serverId: String) =
+    SessionEntity(serverId, id, agentId, kind, title, createdAt, updatedAt, unread, working)
