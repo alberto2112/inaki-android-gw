@@ -39,5 +39,6 @@ class PairingCodeTest {
     @Test
     fun `a scanner that upper-cases the scheme still works`() {
         assertEquals("ABCD-EFGH", PairingCode.parse("INAKI://pair?token=ABCD-EFGH")?.token)
+        assertNull(PairingCode.parse("inaki://pair?token=ABCD-EFGH&pin=$pin".uppercase()))
     }
 }

@@ -82,3 +82,18 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
   - Added tests: a corrupt stored pin trusts nothing; editing keeps the pin. RED 4 failed (plus one test-data bug fixed), GREEN core 105/105, app JVM 18/18, `assembleDebug` OK.
   - Carried to T4b: `EventStream` and `EphemeralTurns` must be built with `ServerManager.httpClient(server)`, with a wiring test (W2).
   - Not done: a CA-valid server ignores a QR pin without saying so (S8, by design for the tunnel).
+- **L19 (2026-12-03).** User: "Sí, commitealos". T4a committed as `6d6aa32` (core) and `f9693b4` (app).
+  - Native assess `b15a97d..f9693b4`, committed-only, escalated item 2: high, `review_due: true`. User granted the review; lenses risk, resilience and reliability.
+  - Result: approved, acknowledged, authority burned (lineage `review-8745a65a1bcb9f78`). Reviewed boundary is now `f9693b4`.
+  - Advisory, non-blocking findings:
+    - R4-001/R3-003: any `SSLException` (e.g. a reset mid-handshake) sends the probe down the self-signed path, so a CA server such as the tunnel could get pinned to a rotating leaf key. Only certificate and host-name failures should.
+    - R4-002: a pin mismatch after a key change looks like "unreachable"; it needs its own error so the UI can offer to pair again.
+    - R3-001/R4-003: v1 schema edited in place breaks existing dev installs (clear data); needs a version bump or a release gate before any release.
+    - R1-001: a CA-valid server silently ignores a QR pin (tunnel design).
+    - R3-002: stored `http` rows have no migration path (none exist: unreleased).
+    - R3-004: the upper-case comment overstates what is accepted.
+- **L20 (2026-12-03) — T4a review follow-ups.** User: "Sí, corregilos".
+  - R4-001/R3-003: `Tls.probe` takes the self-signed path only when the certificate or the host name was rejected (`CertificateException` / `SSLPeerUnverifiedException` anywhere in the cause or suppressed chain). A reset mid-handshake is `Unreachable`, so a CA server is never pinned by accident.
+  - R4-002: the pinned trust manager throws a dedicated `KeyMismatchException`, and `Tls.isKeyMismatch(error)` tells "the server's key changed, pair again" apart from "unreachable". A corrupt stored pin reports it too. T4b uses it for the UI.
+  - R3-004: comment narrowed, and a test pins down that a wholly upper-cased QR is refused.
+  - RED 2 failed (the reset case reproduced the pinning of a CA key). GREEN core 107/107, app JVM 18/18, `assembleDebug` OK.

@@ -10,7 +10,7 @@ import java.security.SecureRandom
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLException
+import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.X509TrustManager
 
 /** Outcome of looking at a server's TLS before trusting it with anything. */
@@ -36,8 +36,12 @@ object Tls {
             client.newCall(Request.Builder().url(url).head().build()).executeAsync().close()
             return Probe.CaTrusted
         } catch (e: IOException) {
-            // OkHttp races several routes; a TLS refusal may sit behind a connect error.
-            if (!e.isTlsFailure()) return Probe.Unreachable(ApiResult.NetworkError(e))
+            // Only a rejected certificate or host name means "look at the key". A reset or a
+            // timeout mid-handshake is a network failure: probing again could pin a CA
+            // server's rotating key. OkHttp races routes, so the cause may be suppressed.
+            if (!e.hasCause { it is CertificateException || it is SSLPeerUnverifiedException }) {
+                return Probe.Unreachable(ApiResult.NetworkError(e))
+            }
             e
         }
         val recorder = RecordingTrustManager()
@@ -77,11 +81,23 @@ object Tls {
     fun noRedirects(client: OkHttpClient): OkHttpClient =
         client.newBuilder().followRedirects(false).followSslRedirects(false).build()
 
-    private fun Throwable.isTlsFailure(seen: MutableSet<Throwable> = mutableSetOf()): Boolean {
+    /**
+     * True when [error] comes from a pinned server presenting a key other than its pin: the
+     * server's key changed (or the stored pin is unusable), so the device has to pair again.
+     * Any other failure is a plain network error.
+     */
+    fun isKeyMismatch(error: Throwable): Boolean = error.hasCause { it is KeyMismatchException }
+
+    private fun Throwable.hasCause(
+        seen: MutableSet<Throwable> = mutableSetOf(),
+        match: (Throwable) -> Boolean,
+    ): Boolean {
         if (!seen.add(this)) return false
-        if (this is SSLException) return true
-        return cause?.isTlsFailure(seen) == true || suppressed.any { it.isTlsFailure(seen) }
+        if (match(this)) return true
+        return cause?.hasCause(seen, match) == true || suppressed.any { it.hasCause(seen, match) }
     }
+
+    private class KeyMismatchException : CertificateException("Server key does not match the pairing pin")
 
     private fun sslContext(trust: X509TrustManager): SSLContext =
         SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), SecureRandom()) }
@@ -89,7 +105,7 @@ object Tls {
     private class PinnedTrustManager(private val pin: Fingerprint) : X509TrustManager {
         override fun checkServerTrusted(chain: Array<out X509Certificate>, authType: String) {
             val leaf = chain.firstOrNull() ?: throw CertificateException("No server certificate")
-            if (Fingerprint.of(leaf) != pin) throw CertificateException("Server key does not match the pairing pin")
+            if (Fingerprint.of(leaf) != pin) throw KeyMismatchException()
         }
 
         override fun checkClientTrusted(chain: Array<out X509Certificate>, authType: String) =

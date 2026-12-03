@@ -358,8 +358,9 @@ class ServerManagerTest {
         repo.update(corrupt)
         vault.put(added.id, "device-tok")
 
-        assertIs<ApiResult.NetworkError>(manager.api(corrupt)!!.me())
+        val failed = assertIs<ApiResult.NetworkError>(manager.api(corrupt)!!.me())
         assertEquals(0, web.requestCount)
+        assertTrue(dev.inaki.core.tls.Tls.isKeyMismatch(failed.cause))
     }
 
     @Test

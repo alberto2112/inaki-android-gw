@@ -15,7 +15,8 @@ data class PairingCode(val token: String, val pin: Fingerprint?) {
             val trimmed = text.trim()
             if (trimmed.isEmpty()) return null
             if (!trimmed.contains("://")) return PairingCode(trimmed, null)
-            // Some scanners upper-case the whole payload; the scheme and host are not case-sensitive.
+            // Some scanners upper-case the scheme; it is matched without case. Parameter names and
+            // the base64url pin are case-sensitive, so a wholly upper-cased QR is refused.
             if (!trimmed.startsWith(PREFIX, ignoreCase = true)) return null
             val query = trimmed.substring(PREFIX.length)
             if (query.isNotEmpty() && !query.startsWith("?")) return null
