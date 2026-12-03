@@ -1,0 +1,107 @@
+package dev.inaki.app.ui.servers
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import dev.inaki.app.data.db.InakiDatabase
+import dev.inaki.app.data.db.RoomServerRepository
+import dev.inaki.core.api.Agent
+import dev.inaki.core.api.User
+import dev.inaki.core.servers.Server
+import dev.inaki.core.servers.ServerPairing
+import dev.inaki.core.servers.ServerStatus
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class ServerHubTest {
+    private lateinit var db: InakiDatabase
+    private lateinit var repo: RoomServerRepository
+    private val pairing = ServerPairing("d", User("marta", "Marta", "usuario"))
+
+    @Before
+    fun setUp() {
+        db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), InakiDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        repo = RoomServerRepository(db)
+    }
+
+    @After
+    fun tearDown() = db.close()
+
+    @Test
+    fun `servers show their agents, unpaired ones as such and paired ones unknown until asked`() = runTest {
+        repo.insert(Server("srv-1", "Casa", "https://a", null, pairing))
+        repo.insert(Server("srv-2", "Nuevo", "https://b", null, null))
+        repo.replaceAgents("srv-1", listOf(Agent("inaki", "Iñaki", null)))
+        val hub = ServerHub(repo, refreshServer = { ServerStatus.ONLINE }, backgroundScope)
+
+        val views = hub.servers.filterNotNull().first { it.size == 2 }
+
+        assertEquals(listOf("Casa", "Nuevo"), views.map { it.server.alias })
+        assertEquals(listOf("inaki"), views[0].agents.map { it.id })
+        assertNull(views[0].status)
+        assertEquals(ServerStatus.UNPAIRED, views[1].status)
+    }
+
+    @Test
+    fun `refreshing records each server's answer and picks up the agents it reloaded`() = runTest {
+        repo.insert(Server("srv-1", "Casa", "https://a", null, pairing))
+        repo.insert(Server("srv-2", "Pi", "https://b", null, pairing))
+        val hub = ServerHub(
+            repo,
+            refreshServer = { id ->
+                if (id == "srv-1") {
+                    repo.replaceAgents(id, listOf(Agent("nuevo", "Nuevo", null)))
+                    ServerStatus.ONLINE
+                } else {
+                    ServerStatus.KEY_CHANGED
+                }
+            },
+            backgroundScope,
+        )
+
+        hub.refreshAll()
+
+        val views = hub.servers.filterNotNull().first { list -> list.all { it.status != null } }
+        assertEquals(listOf(ServerStatus.ONLINE, ServerStatus.KEY_CHANGED), views.map { it.status })
+        assertEquals(listOf("nuevo"), views[0].agents.map { it.id })
+    }
+
+    @Test
+    fun `a server just paired again shows as being checked, not as its old answer`() = runTest {
+        repo.insert(Server("srv-1", "Casa", "https://a", null, pairing))
+        val answer = CompletableDeferred<ServerStatus>()
+        var asks = 0
+        val hub = ServerHub(repo, refreshServer = { if (asks++ == 0) ServerStatus.KEY_CHANGED else answer.await() }, backgroundScope)
+        hub.refresh("srv-1")
+        hub.servers.filterNotNull().first { it.singleOrNull()?.status == ServerStatus.KEY_CHANGED }
+
+        val repaired = async { hub.paired("srv-1") }
+
+        hub.servers.filterNotNull().first { it.single().status == null }
+        answer.complete(ServerStatus.ONLINE)
+        assertEquals(ServerStatus.ONLINE, repaired.await())
+        hub.servers.filterNotNull().first { it.single().status == ServerStatus.ONLINE }
+    }
+
+    @Test
+    fun `before the database answers the list is unknown, not empty`() = runTest {
+        val hub = ServerHub(repo, refreshServer = { ServerStatus.ONLINE }, backgroundScope)
+
+        assertNull(hub.servers.value)
+        assertEquals(emptyList(), hub.servers.filterNotNull().first())
+    }
+}
