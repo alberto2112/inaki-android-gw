@@ -1,0 +1,75 @@
+package dev.inaki.app.ui.sessions
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.inaki.app.ui.servers.ServerView
+import dev.inaki.core.servers.CachedSession
+import dev.inaki.core.servers.ServerResult
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class SessionsUiState(
+    val sections: SessionSections = SessionSections(emptyList(), emptyList()),
+    val filter: SessionFilter = SessionFilter.ALL,
+    val query: String = "",
+    val overall: OverallStatus = OverallStatus.CHECKING,
+    /** Paired servers with at least one agent: where a new session can start. */
+    val targets: List<ServerView> = emptyList(),
+    val refreshing: Boolean = false,
+    /** A session just created, for the screen to open once. */
+    val opened: CachedSession? = null,
+    val createFailed: Boolean = false,
+)
+
+/** The sessions screen: every server's cached sessions, filtered and searched. */
+class SessionsViewModel(
+    servers: Flow<List<ServerView>?>,
+    sessions: Flow<List<CachedSession>>,
+    private val refreshAll: suspend () -> Unit,
+    private val createSession: suspend (serverId: String, agentId: String) -> ServerResult<CachedSession>,
+) : ViewModel() {
+    private val controls = MutableStateFlow(SessionsUiState())
+
+    val state: StateFlow<SessionsUiState> = combine(servers, sessions, controls) { servers, sessions, controls ->
+        val loaded = servers.orEmpty()
+        controls.copy(
+            sections = sessionSections(sessions, loaded, controls.filter, controls.query),
+            overall = if (servers == null) OverallStatus.CHECKING else overallStatus(loaded),
+            targets = loaded.filter { it.server.pairing != null && it.agents.isNotEmpty() },
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, SessionsUiState())
+
+    fun setFilter(filter: SessionFilter) = controls.update { it.copy(filter = filter) }
+
+    fun setQuery(query: String) = controls.update { it.copy(query = query) }
+
+    fun refresh() {
+        if (controls.value.refreshing) return
+        controls.update { it.copy(refreshing = true) }
+        viewModelScope.launch {
+            try {
+                refreshAll()
+            } finally {
+                controls.update { it.copy(refreshing = false) }
+            }
+        }
+    }
+
+    fun create(serverId: String, agentId: String) {
+        controls.update { it.copy(createFailed = false) }
+        viewModelScope.launch {
+            when (val result = createSession(serverId, agentId)) {
+                is ServerResult.Ok -> controls.update { it.copy(opened = result.value) }
+                is ServerResult.Err -> controls.update { it.copy(createFailed = true) }
+            }
+        }
+    }
+
+    fun openedHandled() = controls.update { it.copy(opened = null) }
+}
