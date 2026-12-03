@@ -2,11 +2,19 @@ package dev.inaki.core.servers
 
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.User
+import dev.inaki.core.ephemeral.EphemeralEvent
+import dev.inaki.core.ephemeral.EphemeralIds
+import dev.inaki.core.ephemeral.EphemeralTurn
+import dev.inaki.core.events.ServerEvent
+import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.tls.Fingerprint
 import dev.inaki.core.tls.TlsFixtures
 import dev.inaki.core.tls.TlsFixtures.serve
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -390,6 +398,61 @@ class ServerManagerTest {
         manager.refreshAgents(added.id).ok()
 
         assertEquals(listOf("a", "b"), repo.agents(added.id).map { it.id })
+    }
+
+    // --- every connection goes through the server's own client (W2) --------------------
+
+    private fun MockWebServer.streamHere() = enqueue(
+        MockResponse.Builder().code(200).addHeader("Content-Type", "text/event-stream")
+            .body("event: turn.started\ndata: {\"session_id\":\"s1\"}\n\n").build(),
+    )
+
+    @Test
+    fun `the event stream of a pinned server reaches it with the device token`() = runTest {
+        selfSignedServer().use { self ->
+            val added = manager.add("Pi", self.url("/").toString(), null).ok()
+            self.pairOkHere()
+            val paired = manager.pair(added.id, "inaki://pair?token=ABCD-EFGH&pin=${selfPin.pin}", "Pixel").ok()
+            self.takeApiRequest()
+            self.streamHere()
+
+            val updates = manager.events(paired)!!.updates(null).take(2).toList()
+
+            assertEquals(StreamUpdate.Connected, updates[0])
+            assertEquals(ServerEvent.TurnStarted("s1"), assertIs<StreamUpdate.Event>(updates[1]).event)
+            val request = self.takeApiRequest()
+            assertEquals("/v1/events", request.url.encodedPath)
+            assertEquals("Bearer device-tok", request.headers["Authorization"])
+        }
+    }
+
+    @Test
+    fun `the event stream and ephemeral turns of a server with a corrupt pin reach nothing`() = runTest {
+        val added = manager.add("Casa", webUrl(), null).ok()
+        val corrupt = added.copy(pairing = ServerPairing("dev1", User("marta", "Marta", "usuario"), "not-a-pin!!"))
+        repo.update(corrupt)
+        vault.put(added.id, "device-tok")
+
+        val dropped = assertIs<StreamUpdate.Disconnected>(manager.events(corrupt)!!.updates(null).first())
+        val failed = assertIs<ApiResult.NetworkError>(dropped.reason)
+        assertTrue(dev.inaki.core.tls.Tls.isKeyMismatch(failed.cause))
+        val turn = EphemeralTurn("inaki", EphemeralIds.newId(), emptyList(), null, "hola")
+        val outcome = manager.ephemeral(corrupt)!!.send(turn).toList().last()
+        val error = when (outcome) {
+            is EphemeralEvent.Rejected -> outcome.error
+            is EphemeralEvent.Interrupted -> outcome.error
+            else -> null
+        }
+        assertTrue(dev.inaki.core.tls.Tls.isKeyMismatch(assertIs<ApiResult.NetworkError>(error).cause))
+        assertEquals(0, web.requestCount)
+    }
+
+    @Test
+    fun `an unpaired server has no event stream and no ephemeral turns`() = runTest {
+        val added = manager.add("Casa", webUrl(), null).ok()
+
+        assertNull(manager.events(added))
+        assertNull(manager.ephemeral(added))
     }
 
     @Test

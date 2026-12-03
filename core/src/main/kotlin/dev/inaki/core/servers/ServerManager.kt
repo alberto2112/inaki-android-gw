@@ -4,6 +4,8 @@ import dev.inaki.core.api.Agent
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.InakiApi
 import dev.inaki.core.api.ServerAddress
+import dev.inaki.core.ephemeral.EphemeralTurns
+import dev.inaki.core.events.EventStream
 import dev.inaki.core.tls.Fingerprint
 import dev.inaki.core.tls.PairingCode
 import dev.inaki.core.tls.Probe
@@ -11,6 +13,7 @@ import dev.inaki.core.tls.Tls
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
+import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 
 /** Use cases for the servers the user loads by hand (D-24, diseño §13.1). */
@@ -89,10 +92,11 @@ class ServerManager(
                 val previousUser = current.pairing?.user?.id
                 if (previousUser != null && previousUser != pairing.user.id) repository.clearAccountData(id)
                 val paired = current.copy(pairing = pairing)
+                // A new device starts its event stream from scratch: cleared before the new
+                // pairing is visible, so a stream restarted by it never sees the old seq.
+                repository.setLastEventId(id, null)
                 repository.update(paired)
                 repository.replaceAgents(id, result.value.agents)
-                // A new device starts its event stream from scratch.
-                repository.setLastEventId(id, null)
                 ServerResult.Ok(paired)
             }
             is ApiResult.HttpError -> ServerResult.Err(ServerError.Api(result))
@@ -128,6 +132,28 @@ class ServerManager(
     }
 
     /**
+     * The server's event stream (`GET /v1/events`), on its own client. Its read timeout is
+     * raised above the server's 20 s heartbeat, so a quiet stream is not taken for a dead one.
+     */
+    fun events(server: Server): EventStream? {
+        server.pairing ?: return null
+        val baseUrl = ServerAddress.baseUrl(server.url, server.port) ?: return null
+        val client = httpClient(server).newBuilder().readTimeout(STREAM_READ_TIMEOUT).build()
+        return EventStream(baseUrl, client, token = { vault.get(server.id) })
+    }
+
+    /**
+     * Ephemeral turns against the server, on its own client. The turn's stream has no
+     * heartbeat and a model can think for a while, so it waits longer between events.
+     */
+    fun ephemeral(server: Server): EphemeralTurns? {
+        server.pairing ?: return null
+        val baseUrl = ServerAddress.baseUrl(server.url, server.port) ?: return null
+        val client = httpClient(server).newBuilder().readTimeout(TURN_READ_TIMEOUT).build()
+        return EphemeralTurns(baseUrl, client) { vault.get(server.id) }
+    }
+
+    /**
      * The HTTP client every connection to [server] must use (API, event stream, ephemeral
      * turns): pinned to its key when it was paired with one. A stored pin that no longer
      * parses trusts nothing, rather than falling back to plain CA trust.
@@ -153,5 +179,8 @@ class ServerManager(
     private companion object {
         /** All zeros: no real key hashes to it, so a corrupt stored pin connects to nothing. */
         val UNUSABLE_PIN: Fingerprint = Fingerprint.fromPin("A".repeat(43))!!
+
+        val STREAM_READ_TIMEOUT: Duration = Duration.ofSeconds(60)
+        val TURN_READ_TIMEOUT: Duration = Duration.ofMinutes(10)
     }
 }
