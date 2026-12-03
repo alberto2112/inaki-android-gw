@@ -17,7 +17,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import dev.inaki.app.AppGraph
 import dev.inaki.app.R
-import dev.inaki.app.ui.chat.ChatPlaceholderScreen
+import dev.inaki.app.ui.chat.ChatScreen
+import dev.inaki.app.ui.chat.ChatViewModel
+import dev.inaki.app.ui.chat.LiveChatSource
 import dev.inaki.app.ui.servers.ServerFormScreen
 import dev.inaki.app.ui.servers.ServerFormViewModel
 import dev.inaki.app.ui.servers.ServersScreen
@@ -89,9 +91,29 @@ fun InakiApp(graph: AppGraph) {
         }
         composable<ChatRoute> { entry ->
             val route = entry.toRoute<ChatRoute>()
-            ChatPlaceholderScreen(
-                title = route.title ?: stringResource(R.string.session_untitled),
+            val viewModel = viewModel {
+                val source = LiveChatSource(
+                    serverId = route.serverId,
+                    sessionId = route.sessionId,
+                    servers = graph.servers,
+                    manager = graph.manager,
+                    cached = graph.sessions.observe(),
+                    updates = graph.live.updates,
+                )
+                ChatViewModel(route.title, source)
+            }
+            val cached by graph.sessions.observe().collectAsStateWithLifecycle(emptyList())
+            val session = cached.firstOrNull { it.serverId == route.serverId && it.session.id == route.sessionId }?.session
+            val view = servers.orEmpty().firstOrNull { it.server.id == route.serverId }
+            val agentId = session?.agentId
+            val agentName = view?.agents?.firstOrNull { it.id == agentId }?.name ?: agentId ?: stringResource(R.string.app_name)
+            ChatScreen(
+                viewModel = viewModel,
+                agentName = agentName,
+                kindLabel = stringResource(if (session?.isInbox == true) R.string.chat_kind_inbox else R.string.chat_kind_persistent),
+                untitled = stringResource(if (session?.isInbox == true) R.string.inbox_title else R.string.session_untitled),
                 onBack = { nav.popBackStack() },
+                onDeleted = { nav.popBackStack(SessionsRoute, inclusive = false) },
             )
         }
     }

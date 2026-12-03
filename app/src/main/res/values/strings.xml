@@ -34,7 +34,6 @@
     <string name="new_session_no_targets">Pair a server with at least one agent first.</string>
     <string name="new_session_failed">The session could not be created. Check the connection and try again.</string>
     <string name="open_servers">Servers</string>
-    <string name="chat_coming">The chat for this session arrives in the next build.</string>
 
     <!-- Status -->
     <string name="status_connected">Connected</string>
@@ -94,4 +93,44 @@
     <string name="problem_unreachable">The server could not be reached.</string>
     <string name="problem_server_error">The server could not complete the request.</string>
     <string name="problem_not_found">This server is no longer on the device.</string>
+
+    <!-- Chat -->
+    <string name="chat_subtitle">%1$s · %2$s</string>
+    <string name="chat_kind_persistent">persistent</string>
+    <string name="chat_kind_inbox">inbox</string>
+    <string name="chat_more">More options</string>
+    <string name="chat_delete">Delete session</string>
+    <string name="chat_message_hint">Message</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_stop">Stop</string>
+    <string name="chat_sending">Sending…</string>
+    <string name="chat_taken_in">%1$s: “I’ll fold it into what I’m doing”</string>
+    <string name="chat_working">Working · %1$s</string>
+    <string name="chat_thinking">Thinking · %1$s</string>
+    <string name="chat_tool_running">running</string>
+    <string name="chat_tool_done">done</string>
+    <string name="chat_tool_failed">failed</string>
+    <string name="chat_empty">Write to start the conversation.</string>
+    <string name="chat_load_failed">The conversation could not be loaded.</string>
+    <string name="chat_retry">Retry</string>
+    <string name="chat_load_older">Show earlier messages</string>
+    <string name="chat_send_failed">The message was not sent. It is back in the box.</string>
+    <string name="chat_turn_failed">%1$s could not answer (%2$s).</string>
+    <string name="chat_turn_failed_unknown">%1$s could not answer.</string>
+    <string name="chat_delete_failed">The session could not be deleted.</string>
+    <string name="chat_delete_busy">A turn is still finishing. Try again in a moment.</string>
+    <string name="chat_delete_learning_failed">Learning failed, so nothing was deleted. Try again, or delete without learning.</string>
+    <string name="chat_delete_in_progress">The session is already being deleted.</string>
+
+    <!-- Delete session (S4) -->
+    <string name="delete_title">Delete the session?</string>
+    <string name="delete_body">“%1$s” is deleted with all its history and attachments, on your other devices too. This cannot be undone.</string>
+    <plurals name="delete_unlearned">
+        <item quantity="one">There is %1$d message %2$s has not learned yet. It can learn it before deleting: you keep it in Telegram and in the app.</item>
+        <item quantity="other">There are %1$d messages %2$s has not learned yet. It can learn them before deleting: you keep them in Telegram and in the app.</item>
+    </plurals>
+    <string name="delete_working">%1$s is working in this session: the current turn is cancelled before deleting.</string>
+    <string name="delete_confirm">Delete</string>
+    <string name="delete_learn">Learn and delete</string>
+    <string name="delete_no_learn">Delete without learning</string>
 </resources>

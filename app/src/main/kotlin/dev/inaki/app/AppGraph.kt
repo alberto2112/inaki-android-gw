@@ -13,6 +13,7 @@ import dev.inaki.app.data.db.RoomServerRepository
 import dev.inaki.app.data.db.RoomSessionStore
 import dev.inaki.app.ui.servers.ServerActions
 import dev.inaki.app.ui.servers.ServerHub
+import dev.inaki.core.servers.LiveEvents
 import dev.inaki.core.servers.Server
 import dev.inaki.core.servers.ServerManager
 import dev.inaki.core.servers.ServerResult
@@ -32,6 +33,8 @@ class AppGraph private constructor(
     val manager: ServerManager,
     val sessions: SessionDirectory,
     val hub: ServerHub,
+    /** The servers' live event streams; followed while the app is in the foreground. */
+    val live: LiveEvents,
     val serverActions: ServerActions,
     /** The database key could not be unwrapped: the old data was dropped (diseño §13.2). */
     val dataWasLost: Boolean,
@@ -52,10 +55,20 @@ class AppGraph private constructor(
                 .build()
             val servers = RoomServerRepository(database)
             val manager = ServerManager(servers, DataStoreTokenVault(tokens, cipher), client) { UUID.randomUUID().toString() }
-            val sessions = SessionDirectory(servers, manager, RoomSessionStore(database))
+            val store = RoomSessionStore(database)
+            val sessions = SessionDirectory(servers, manager, store)
             val hub = ServerHub(servers, sessions::refresh, scope)
+            val live = LiveEvents(servers, store, resync = { sessions.refresh(it) }) { server, lastEventId ->
+                manager.events(server)?.updates(lastEventId)
+            }
+            // The stream knows first when a server drops, comes back, changes key or revokes us.
+            scope.launch {
+                live.updates.collect { update ->
+                    SessionDirectory.statusOf(update.update)?.let { hub.observed(update.serverId, it) }
+                }
+            }
             val actions = ManagerActions(servers, manager, hub, scope, deviceName = Build.MODEL.orEmpty())
-            return AppGraph(servers, manager, sessions, hub, actions, (key as? DatabaseKey.Loaded.Created)?.previousLost == true)
+            return AppGraph(servers, manager, sessions, hub, live, actions, (key as? DatabaseKey.Loaded.Created)?.previousLost == true)
         }
     }
 }

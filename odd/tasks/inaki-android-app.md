@@ -42,7 +42,7 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T3 | S7, S8 (servers store, Keystore-wrapped secrets, Room+SQLCipher) | inline; independent verifier (risk item 2) | done | `e6f6d8a` (core), `b15a97d` (app) |
 | T4a | S7, S15 (pairing code, TLS probe, SPKI pinning, pin stored per server) | inline; independent verifier (risk item 2) | done | `6d6aa32` (core) + the app pin storage commit |
 | T4b | S1, S7, S14 (pairing + servers + sessions list UI, app wiring) | inline | done | `8084659` (core API thread), `9e3393a` (core sessions), `99f28ff`, `307a78a`, `84467da`, `4bbf58b`, `82a098d` (app) |
-| T5 | S2, S4, S5 (persistent chat UI, delete dialog) | inline | pending | — |
+| T5 | S2, S4, S5 (persistent chat UI, delete dialog, W2 wiring, live events) | inline; independent verifier (risk item 4) | done, commits pending approval | — |
 | T6 | S6, S9 (ephemeral chat) | inline | pending | — |
 | T7 | S10, S11, S12, S13 (offline, voice, share, biometric) | inline | pending | — |
 
@@ -156,3 +156,66 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
   - Decision: ATTENTION (key changed or revoked) now outranks CONNECTED.
   - RED: expected ATTENTION, got CONNECTED. GREEN: app JVM suite passes.
   - Risk: none.
+- **L25 (2026-12-03) — T5: persistent chat, live events and delete.** User: "cierra lo del chip y luego continua T5".
+  - Core:
+    - W2 is done: `ServerManager.events` and `ServerManager.ephemeral` build their clients from the server's own (pinned) client and send the device token. The event stream gets a 60 s read timeout, above the server's 20 s heartbeat. Ephemeral turns get 10 min, since their stream has no heartbeat.
+    - `LiveEvents` follows one stream per paired server, resuming from the stored `Last-Event-ID`.
+      - It applies session events to the cache: created, updated, deleted, unread, and working from `turn.started` / `turn.finished` / `turn.failed`.
+      - A `resync` reloads that server's sessions.
+      - It stores each durable seq after applying the event.
+      - It restarts a server's stream when the address or the pairing changes, but not on a rename, and stops following a removed server.
+      - It passes every update on.
+    - `SessionDirectory.statusOf(StreamUpdate)` maps the stream to the server status, which `ServerHub.observed` records as newer than any refresh in flight.
+  - App:
+    - `ChatViewModel` behind a `ChatSource` seam (`LiveChatSource` over the API and `LiveEvents`).
+      - History is oldest first, without `tool` / `tool_result` / `system` rows or empty assistant tool-call rows. Older pages load on demand.
+      - A sent message shows at once and is matched to the server's echo, so it is not duplicated. When sending fails, the text goes back to the draft.
+      - `encolado` or `inflight.ack` shows "Lo incorporo a lo que estoy haciendo".
+      - The live turn card shows the clock, thinking, the latest intermediate and the tools.
+      - `turn.failed` is shown with its error class. "Stop" calls cancel.
+      - Reads are marked with the durable seq.
+      - Delete follows S4: confirm, then on `409 sin_consolidar` "Aprender y borrar · Borrar sin aprender · Cancelar". `turno_en_curso`, `consolidacion_fallida` and `sesion_borrandose` each have their own message. A session deleted on another device closes the chat.
+    - A small Markdown renderer for answers: bold, italic, code, bullets, headings.
+    - Strings are in English and Spanish, with the Spanish delete copy taken from the mockup.
+    - The streams run only while the app is in the foreground (`repeatOnLifecycle(STARTED)`).
+  - Emulator, against the scratchpad stand-in, extended with SSE, messages, turns, read, cancel and delete:
+    - The stream opened over the pinned TLS. The list shows "Connected".
+    - The history hid the tool trail and rendered the Markdown.
+    - Sending "yerba" showed the bubble, then a live "Thinking · 0:04" card with the intermediate and `shopping_list · running`, then the answer, with no duplicated user message.
+    - A second message during the turn showed the taken-in note.
+    - Delete got `409` (14 pending), then "Learn and delete" sent `consolidar=si`. The app went back to the list and the session disappeared via `session.deleted`.
+    - Going to the background and back resumed with `Last-Event-ID 113`.
+    - Opening the inbox marked it read, and the badge went to 0.
+    - Spanish renders.
+  - Bugs found on the emulator and fixed:
+    - Messages stuck to the top: `spacedBy` needs `Alignment.Bottom` in a reversed list.
+    - The untitled inbox read "New session": it now falls back to "Inbox".
+  - Not verified:
+    - The real harness (still no TLS).
+    - Stop/cancel on a real turn: the stand-in only drops the turn.
+    - The "Inbox" fallback title on screen: the stand-in auto-titles the inbox, so this is build-only evidence.
+  - Advisories:
+    - A session opened with unread messages before this install has seen any durable event cannot be marked read: there is no seq yet.
+    - `session.updated` carries no `trabajando`, so an upsert resets `working` to false. This only matters if a rename happens mid-turn.
+  - Tests:
+    - RED, then GREEN: W2 wiring (3), `LiveEvents` (8), stream status (1), Room store (1), `ServerHub.observed` (1, written together with the code), `ChatViewModel` (25), `LiveChatSource` (3), Markdown (3).
+    - Suites: core 132/132, app JVM 82/82, `assembleDebug` OK.
+  - Risk: item 4 (one coroutine per server stream, event ordering, `Last-Event-ID` persisted after apply).
+
+- **L26 (2026-12-03) — T5 independent verifier (risk item 4).**
+  - S2, S4, S5 and S7 met.
+  - Blocker B1, fixed: one server's failing apply killed `run()`, which also stopped every other server's stream. Now only that server stops until the next `run()`, and its seq is not persisted.
+  - Advisories fixed, each with a RED test observed first:
+    - A4: a re-pair resumed from the old `Last-Event-ID`. `LiveEvents` now starts a re-paired stream from null, and `ServerManager.pair` clears the seq before updating the pairing.
+    - A1: a resync duplicated a pending message.
+    - A2: the first page dropped a live message.
+    - A3: a null-id echo after a page that already had the message was duplicated.
+    - A7: a 404 `sesion_no_encontrada` on delete now closes the chat.
+  - Advisories left open:
+    - A5: SharedFlow backpressure with a slow chat consumer. Recovery by `Last-Event-ID` covers it.
+    - A6: a successful delete leaves the cache entry until `session.deleted` arrives.
+    - A8: `session.updated` resets `working`.
+    - Known heuristic: text matching can merge two identical user texts until the next reload.
+  - Tests: `LiveEventsRecoveryTest` (4) and `ChatViewModelMergeTest` (5).
+  - Suites: core 136/136, app JVM 87/87, `assembleDebug` OK.
+  - Verifier scratch removed.

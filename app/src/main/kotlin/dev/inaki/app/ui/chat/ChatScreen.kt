@@ -1,0 +1,357 @@
+package dev.inaki.app.ui.chat
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.inaki.app.R
+import dev.inaki.core.api.Attachment
+import kotlinx.coroutines.delay
+
+private val UserBubble = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
+
+/** A persistent session, as in the mockup's Chat artboard. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(
+    viewModel: ChatViewModel,
+    agentName: String,
+    kindLabel: String,
+    /** What to call the session while it has no title ("Inbox", "New session"). */
+    untitled: String,
+    onBack: () -> Unit,
+    onDeleted: () -> Unit,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    val title = state.title ?: untitled
+
+    LaunchedEffect(state.deleted) { if (state.deleted) onDeleted() }
+
+    val problem = state.problem
+    val problemText = problem?.let { problemMessage(it, agentName) }
+    val retryLabel = stringResource(R.string.chat_retry)
+    LaunchedEffect(problem) {
+        if (problem == null || problemText == null) return@LaunchedEffect
+        val action = if (problem == ChatProblem.LoadFailed) retryLabel else null
+        val result = snackbar.showSnackbar(problemText, actionLabel = action)
+        if (result == SnackbarResult.ActionPerformed) viewModel.retry() else viewModel.problemShown()
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                    }
+                },
+                title = {
+                    Column {
+                        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            stringResource(R.string.chat_subtitle, agentName, kindLabel),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                actions = { ChatMenu(onDelete = viewModel::askDelete) },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            Composer(
+                draft = state.draft,
+                working = state.turn != null,
+                onDraft = viewModel::setDraft,
+                onSend = viewModel::send,
+                onStop = viewModel::stop,
+            )
+        },
+    ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            when {
+                state.loading && state.messages.isEmpty() ->
+                    CircularProgressIndicator(Modifier.align(Alignment.Center))
+                state.messages.isEmpty() && state.turn == null && state.problem == null ->
+                    Text(
+                        stringResource(R.string.chat_empty),
+                        Modifier.align(Alignment.Center).padding(32.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                else -> Conversation(state, agentName, onOlder = viewModel::loadOlder)
+            }
+        }
+    }
+
+    state.delete?.let { dialog ->
+        DeleteSessionDialog(
+            title = title,
+            agentName = agentName,
+            dialog = dialog,
+            working = state.turn != null,
+            onConfirm = viewModel::confirmDelete,
+            onDismiss = viewModel::dismissDelete,
+        )
+    }
+}
+
+@Composable
+private fun ChatMenu(onDelete: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.chat_more))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.chat_delete)) },
+                onClick = {
+                    open = false
+                    onDelete()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun Conversation(state: ChatState, agentName: String, onOlder: () -> Unit) {
+    val list = rememberLazyListState()
+    // Newest at the bottom: the list is reversed, so item 0 is the last thing said.
+    val newestFirst = state.messages.asReversed()
+    LaunchedEffect(state.messages.size, state.turn != null) { list.animateScrollToItem(0) }
+
+    LazyColumn(
+        state = list,
+        reverseLayout = true,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom),
+    ) {
+        state.turn?.let { turn -> item(key = "turn") { TurnCard(turn) } }
+        items(newestFirst, key = { it.key }) { bubble ->
+            when (bubble.role) {
+                ChatRole.USER -> UserMessage(bubble, agentName)
+                ChatRole.AGENT -> AgentMessage(bubble)
+            }
+        }
+        if (state.olderCursor != null) {
+            item(key = "older") {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    if (state.loadingOlder) {
+                        CircularProgressIndicator(Modifier.size(24.dp))
+                    } else {
+                        TextButton(onClick = onOlder) { Text(stringResource(R.string.chat_load_older)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UserMessage(bubble: ChatBubble, agentName: String) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Surface(
+            shape = UserBubble,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.widthIn(max = 300.dp),
+        ) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                bubble.attachments.forEach { AttachmentChip(it) }
+                if (bubble.text.isNotBlank()) Text(bubble.text, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+        when {
+            bubble.acknowledged -> Note(stringResource(R.string.chat_taken_in, agentName))
+            bubble.pending -> Note(stringResource(R.string.chat_sending))
+        }
+    }
+}
+
+@Composable
+private fun AgentMessage(bubble: ChatBubble) {
+    Column(Modifier.widthIn(max = 330.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        bubble.attachments.forEach { AttachmentChip(it) }
+        if (bubble.text.isNotBlank()) Text(markdown(bubble.text), style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+private fun AttachmentChip(attachment: Attachment) {
+    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+        Text(
+            attachment.name,
+            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun Note(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** "Inaki is working": the clock since the turn began, its latest intermediate and its tools. */
+@Composable
+private fun TurnCard(turn: TurnActivity) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(turn.startedAt) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
+    val seconds = ((now - turn.startedAt) / 1_000).coerceAtLeast(0)
+    val elapsed = "%d:%02d".format(seconds / 60, seconds % 60)
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.widthIn(max = 330.dp),
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                Text(
+                    stringResource(if (turn.thinking) R.string.chat_thinking else R.string.chat_working, elapsed),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            turn.intermediate?.let {
+                Text(markdown(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            turn.tools.forEach { tool -> ToolLine(tool) }
+        }
+    }
+}
+
+@Composable
+private fun ToolLine(tool: ToolRun) {
+    val state = when (tool.ok) {
+        null -> stringResource(R.string.chat_tool_running)
+        true -> stringResource(R.string.chat_tool_done)
+        false -> stringResource(R.string.chat_tool_failed)
+    }
+    val dot = when (tool.ok) {
+        false -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.primary
+    }
+    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surface) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(Modifier.size(8.dp).background(dot, CircleShape))
+            Text(
+                "${tool.name} · $state",
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Composer(draft: String, working: Boolean, onDraft: (String) -> Unit, onSend: () -> Unit, onStop: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().imePadding().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TextField(
+            value = draft,
+            onValueChange = onDraft,
+            placeholder = { Text(stringResource(R.string.chat_message_hint)) },
+            shape = RoundedCornerShape(24.dp),
+            maxLines = 5,
+            colors = TextFieldDefaults.colors(
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+            ),
+            modifier = Modifier.weight(1f),
+        )
+        if (working && draft.isBlank()) {
+            FilledIconButton(onClick = onStop, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.chat_stop))
+            }
+        } else {
+            FilledIconButton(onClick = onSend, enabled = draft.isNotBlank(), modifier = Modifier.size(48.dp)) {
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.chat_send))
+            }
+        }
+    }
+}
+
+@Composable
+private fun problemMessage(problem: ChatProblem, agentName: String): String = when (problem) {
+    ChatProblem.LoadFailed -> stringResource(R.string.chat_load_failed)
+    is ChatProblem.SendFailed -> stringResource(R.string.chat_send_failed)
+    is ChatProblem.TurnFailed -> problem.errorClass
+        ?.let { stringResource(R.string.chat_turn_failed, agentName, it) }
+        ?: stringResource(R.string.chat_turn_failed_unknown, agentName)
+    is ChatProblem.DeleteFailed -> when (problem.errorClass) {
+        "turno_en_curso" -> stringResource(R.string.chat_delete_busy)
+        "consolidacion_fallida" -> stringResource(R.string.chat_delete_learning_failed)
+        "sesion_borrandose" -> stringResource(R.string.chat_delete_in_progress)
+        else -> stringResource(R.string.chat_delete_failed)
+    }
+}

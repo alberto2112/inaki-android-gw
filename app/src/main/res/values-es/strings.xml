@@ -29,7 +29,6 @@
     <string name="new_session_no_targets">Primero emparejá un servidor con al menos un agente.</string>
     <string name="new_session_failed">No se pudo crear la sesión. Revisá la conexión y probá de nuevo.</string>
     <string name="open_servers">Servidores</string>
-    <string name="chat_coming">El chat de esta sesión llega en la próxima versión.</string>
 
     <string name="status_connected">Conectado</string>
     <string name="status_checking">Comprobando…</string>
@@ -86,4 +85,44 @@
     <string name="problem_unreachable">No se pudo conectar con el servidor.</string>
     <string name="problem_server_error">El servidor no pudo completar el pedido.</string>
     <string name="problem_not_found">Este servidor ya no está en el dispositivo.</string>
+
+    <!-- Chat -->
+    <string name="chat_subtitle">%1$s · %2$s</string>
+    <string name="chat_kind_persistent">persistente</string>
+    <string name="chat_kind_inbox">bandeja</string>
+    <string name="chat_more">Más opciones</string>
+    <string name="chat_delete">Eliminar sesión</string>
+    <string name="chat_message_hint">Mensaje</string>
+    <string name="chat_send">Enviar</string>
+    <string name="chat_stop">Detener</string>
+    <string name="chat_sending">Enviando…</string>
+    <string name="chat_taken_in">%1$s: «Lo incorporo a lo que estoy haciendo»</string>
+    <string name="chat_working">Trabajando · %1$s</string>
+    <string name="chat_thinking">Pensando · %1$s</string>
+    <string name="chat_tool_running">en curso</string>
+    <string name="chat_tool_done">hecho</string>
+    <string name="chat_tool_failed">falló</string>
+    <string name="chat_empty">Escribí para empezar la conversación.</string>
+    <string name="chat_load_failed">No se pudo cargar la conversación.</string>
+    <string name="chat_retry">Reintentar</string>
+    <string name="chat_load_older">Ver mensajes anteriores</string>
+    <string name="chat_send_failed">El mensaje no se envió. Quedó de nuevo en la caja.</string>
+    <string name="chat_turn_failed">%1$s no pudo responder (%2$s).</string>
+    <string name="chat_turn_failed_unknown">%1$s no pudo responder.</string>
+    <string name="chat_delete_failed">No se pudo eliminar la sesión.</string>
+    <string name="chat_delete_busy">Todavía está terminando un turno. Probá de nuevo en un momento.</string>
+    <string name="chat_delete_learning_failed">No se pudo aprender, así que no se borró nada. Probá de nuevo o borrá sin aprender.</string>
+    <string name="chat_delete_in_progress">La sesión ya se está borrando.</string>
+
+    <!-- Eliminar sesión (S4) -->
+    <string name="delete_title">¿Eliminar la sesión?</string>
+    <string name="delete_body">Se borra «%1$s» con todo su historial y sus adjuntos, también en los demás dispositivos. No se puede deshacer.</string>
+    <plurals name="delete_unlearned">
+        <item quantity="one">Hay %1$d mensaje que %2$s todavía no aprendió. Puede aprenderlo antes de borrar: te seguirá en Telegram y en la app.</item>
+        <item quantity="other">Hay %1$d mensajes que %2$s todavía no aprendió. Puede aprenderlos antes de borrar: te seguirán en Telegram y en la app.</item>
+    </plurals>
+    <string name="delete_working">%1$s está trabajando en esta sesión: el turno en curso se cancela antes de borrar.</string>
+    <string name="delete_confirm">Eliminar</string>
+    <string name="delete_learn">Aprender y borrar</string>
+    <string name="delete_no_learn">Borrar sin aprender</string>
 </resources>
