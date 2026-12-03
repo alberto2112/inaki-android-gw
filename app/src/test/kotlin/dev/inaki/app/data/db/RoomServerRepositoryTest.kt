@@ -107,6 +107,16 @@ class RoomServerRepositoryTest {
         assertEquals(pairing, repo.get("srv-1")!!.pairing)
     }
 
+    @Test
+    fun `a pinned pairing keeps its certificate pin across updates`() = runTest {
+        val pinned = pairing.copy(certPin = "pin-of-the-harness-key")
+        repo.insert(casa.copy(pairing = pinned))
+
+        assertEquals(pinned, repo.get("srv-1")!!.pairing)
+        repo.update(casa.copy(alias = "Pi", url = "https://10.0.0.7", pairing = pinned))
+        assertEquals("pin-of-the-harness-key", repo.get("srv-1")!!.pairing!!.certPin)
+    }
+
     private fun session(serverId: String, sessionId: String) = SessionEntity(
         serverId = serverId,
         sessionId = sessionId,

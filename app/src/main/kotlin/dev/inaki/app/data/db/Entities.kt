@@ -15,6 +15,8 @@ data class ServerEntity(
     val userId: String?,
     val userName: String?,
     val userRole: String?,
+    /** Key pin of a self-signed server (S15); null for a CA-valid one or when unpaired. */
+    val certPin: String?,
     /** `Last-Event-ID` of this server's `/v1/events` stream. */
     val lastEventId: Long?,
 )

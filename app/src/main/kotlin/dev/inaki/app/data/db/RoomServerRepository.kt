@@ -31,6 +31,7 @@ class RoomServerRepository(private val db: InakiDatabase) : ServerRepository {
                 userId = server.pairing?.user?.id,
                 userName = server.pairing?.user?.name,
                 userRole = server.pairing?.user?.role,
+                certPin = server.pairing?.certPin,
                 lastEventId = null,
             ),
         )
@@ -46,6 +47,7 @@ class RoomServerRepository(private val db: InakiDatabase) : ServerRepository {
             userId = server.pairing?.user?.id,
             userName = server.pairing?.user?.name,
             userRole = server.pairing?.user?.role,
+            certPin = server.pairing?.certPin,
         )
     }
 
@@ -69,7 +71,7 @@ class RoomServerRepository(private val db: InakiDatabase) : ServerRepository {
 
     private fun ServerEntity.toDomain(): Server {
         val pairing = if (deviceId != null && userId != null) {
-            ServerPairing(deviceId, User(userId, userName.orEmpty(), userRole.orEmpty()))
+            ServerPairing(deviceId, User(userId, userName.orEmpty(), userRole.orEmpty()), certPin)
         } else {
             null
         }

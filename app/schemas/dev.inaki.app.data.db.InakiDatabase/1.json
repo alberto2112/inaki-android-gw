@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "5070d18bcea563617e4383e6d5e48f0d",
+    "identityHash": "b5951717a72d9beb2e18e207ee3ecd76",
     "entities": [
       {
         "tableName": "servers",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `alias` TEXT NOT NULL, `url` TEXT NOT NULL, `port` INTEGER, `deviceId` TEXT, `userId` TEXT, `userName` TEXT, `userRole` TEXT, `lastEventId` INTEGER, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `alias` TEXT NOT NULL, `url` TEXT NOT NULL, `port` INTEGER, `deviceId` TEXT, `userId` TEXT, `userName` TEXT, `userRole` TEXT, `certPin` TEXT, `lastEventId` INTEGER, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -49,6 +49,11 @@
           {
             "fieldPath": "userRole",
             "columnName": "userRole",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "certPin",
+            "columnName": "certPin",
             "affinity": "TEXT"
           },
           {
@@ -223,7 +228,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5070d18bcea563617e4383e6d5e48f0d')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'b5951717a72d9beb2e18e207ee3ecd76')"
     ]
   }
 }

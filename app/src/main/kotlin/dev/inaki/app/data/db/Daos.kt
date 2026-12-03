@@ -24,7 +24,8 @@ interface ServerDao {
     /** Everything but the event cursor, which only the event stream moves. */
     @Query(
         """UPDATE servers SET alias = :alias, url = :url, port = :port, deviceId = :deviceId,
-           userId = :userId, userName = :userName, userRole = :userRole WHERE id = :id""",
+           userId = :userId, userName = :userName, userRole = :userRole, certPin = :certPin
+           WHERE id = :id""",
     )
     suspend fun update(
         id: String,
@@ -35,6 +36,7 @@ interface ServerDao {
         userId: String?,
         userName: String?,
         userRole: String?,
+        certPin: String?,
     )
 
     @Query("DELETE FROM servers WHERE id = :id")
