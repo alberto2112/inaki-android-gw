@@ -47,6 +47,11 @@ class ServerHub(
     /** [id] was just paired (again): its last answer says nothing any more, so ask it afresh. */
     suspend fun paired(id: String): ServerStatus = refresh(id, forget = true)
 
+    /** A status learnt without asking, e.g. from the live event stream: newer than any refresh out. */
+    fun observed(id: String, status: ServerStatus) = answers.update { all ->
+        all + (id to Answer((all[id]?.round ?: 0) + 1, status))
+    }
+
     private suspend fun refresh(id: String, forget: Boolean): ServerStatus {
         val round = answers.updateAndGet { all ->
             val last = all[id]

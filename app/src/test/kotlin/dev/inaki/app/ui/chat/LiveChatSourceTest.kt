@@ -1,0 +1,100 @@
+package dev.inaki.app.ui.chat
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import dev.inaki.app.data.db.InakiDatabase
+import dev.inaki.app.data.db.RoomServerRepository
+import dev.inaki.app.data.db.RoomSessionStore
+import dev.inaki.core.api.ApiResult
+import dev.inaki.core.api.Session
+import dev.inaki.core.events.ServerEvent
+import dev.inaki.core.events.StreamUpdate
+import dev.inaki.core.servers.LiveUpdate
+import dev.inaki.core.servers.Server
+import dev.inaki.core.servers.ServerManager
+import dev.inaki.core.servers.TokenVault
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class LiveChatSourceTest {
+    private lateinit var db: InakiDatabase
+    private lateinit var repo: RoomServerRepository
+    private lateinit var store: RoomSessionStore
+    private val updates = MutableSharedFlow<LiveUpdate>(extraBufferCapacity = 16)
+
+    private object NoTokens : TokenVault {
+        override suspend fun get(serverId: String): String? = null
+        override suspend fun put(serverId: String, token: String) = Unit
+        override suspend fun remove(serverId: String) = Unit
+    }
+
+    @Before
+    fun setUp() {
+        db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), InakiDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        repo = RoomServerRepository(db)
+        store = RoomSessionStore(db)
+    }
+
+    @After
+    fun tearDown() = db.close()
+
+    private fun source() = LiveChatSource(
+        serverId = "srv-1",
+        sessionId = "s1",
+        servers = repo,
+        manager = ServerManager(repo, NoTokens, OkHttpClient()) { "x" },
+        cached = store.observe(),
+        updates = updates,
+    )
+
+    @Test
+    fun `only the events of its own server reach the chat`() = runTest {
+        val seen = mutableListOf<ServerEvent>()
+        backgroundScope.launch { source().events.toList(seen) }
+        runCurrent()
+
+        updates.emit(LiveUpdate("srv-2", StreamUpdate.Event(ServerEvent.TurnStarted("s1"))))
+        updates.emit(LiveUpdate("srv-1", StreamUpdate.Connected))
+        updates.emit(LiveUpdate("srv-1", StreamUpdate.Event(ServerEvent.TurnStarted("s1"))))
+        runCurrent()
+
+        assertEquals(listOf<ServerEvent>(ServerEvent.TurnStarted("s1")), seen)
+    }
+
+    @Test
+    fun `it reads the cached session and the server's last event`() = runTest {
+        repo.insert(Server("srv-1", "Casa", "https://a", null, null))
+        repo.setLastEventId("srv-1", 42)
+        val session = Session("s1", "inaki", Session.KIND_PERSISTENT, "T", "a", "a", unread = 2)
+        store.upsert("srv-1", session)
+
+        assertEquals(session, source().session())
+        assertEquals(42L, source().lastSeq())
+    }
+
+    @Test
+    fun `an unpaired or removed server answers that there is no device token, sending nothing`() = runTest {
+        repo.insert(Server("srv-1", "Casa", "https://a", null, null))
+
+        val error = assertIs<ApiResult.HttpError>(source().send("hola"))
+        assertEquals(ApiResult.NOT_AUTHENTICATED, error.error)
+        repo.delete("srv-1")
+        assertIs<ApiResult.HttpError>(source().page(null))
+    }
+}

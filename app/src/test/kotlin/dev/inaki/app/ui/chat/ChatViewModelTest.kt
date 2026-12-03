@@ -1,0 +1,404 @@
+package dev.inaki.app.ui.chat
+
+import dev.inaki.app.ui.MainDispatcherRule
+import dev.inaki.core.api.ApiResult
+import dev.inaki.core.api.Attachment
+import dev.inaki.core.api.Message
+import dev.inaki.core.api.MessagePage
+import dev.inaki.core.api.SendResult
+import dev.inaki.core.api.SendState
+import dev.inaki.core.api.Session
+import dev.inaki.core.events.ServerEvent
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
+import org.junit.Rule
+import java.io.IOException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ChatViewModelTest {
+    @get:Rule
+    val main = MainDispatcherRule()
+
+    private class FakeSource : ChatSource {
+        override val sessionId = "s1"
+        val pages = ArrayDeque<ApiResult<MessagePage>>()
+        val pageCursors = mutableListOf<Long?>()
+        var sendAnswer: CompletableDeferred<ApiResult<SendResult>>? = null
+        val sent = mutableListOf<String>()
+        val reads = mutableListOf<Long>()
+        val cancels = mutableListOf<Unit>()
+        val deletes = mutableListOf<Boolean?>()
+        val deleteAnswers = ArrayDeque<ApiResult<Boolean>>()
+        var session: Session? = null
+        var lastSeq: Long? = null
+        override val events = MutableSharedFlow<ServerEvent>(extraBufferCapacity = 16)
+
+        override suspend fun session() = session
+        override suspend fun lastSeq() = lastSeq
+        override suspend fun page(before: Long?): ApiResult<MessagePage> {
+            pageCursors += before
+            return pages.removeFirst()
+        }
+        override suspend fun send(text: String): ApiResult<SendResult> {
+            sent += text
+            return sendAnswer?.await() ?: ApiResult.Ok(SendResult(SendState.STARTED))
+        }
+        override suspend fun markRead(seq: Long): ApiResult<Int> {
+            reads += seq
+            return ApiResult.Ok(0)
+        }
+        override suspend fun cancel(): ApiResult<Boolean> {
+            cancels += Unit
+            return ApiResult.Ok(true)
+        }
+        override suspend fun delete(consolidate: Boolean?): ApiResult<Boolean> {
+            deletes += consolidate
+            return deleteAnswers.removeFirst()
+        }
+    }
+
+    private val source = FakeSource()
+    private var now = 1_000L
+
+    private fun message(id: Long?, role: String, content: String, attachments: List<Attachment> = emptyList()) =
+        Message(id, role, content, "2026-12-03T10:00:00+00:00", attachments)
+
+    private fun session(unread: Int = 0, working: Boolean = false) =
+        Session("s1", "inaki", Session.KIND_PERSISTENT, "Asturias", "a", "a", unread, working)
+
+    private fun vm(title: String? = "Asturias") = ChatViewModel(title, source, clock = { now })
+
+    private fun ChatViewModel.texts() = state.value.messages.map { it.text }
+
+    private fun emit(event: ServerEvent) = check(source.events.tryEmit(event))
+
+    private fun page(vararg newestFirst: Message, next: Long? = null) =
+        ApiResult.Ok(MessagePage(newestFirst.toList(), next))
+
+    // --- opening -----------------------------------------------------------------------
+
+    @Test
+    fun `opening shows the conversation oldest first, without the tool trail`() {
+        source.pages += page(
+            message(4, "assistant", "Encontré tres casas"),
+            message(3, "tool_result", "{...}"),
+            message(2, "assistant", ""),
+            message(1, "user", "Busca casas rurales"),
+        )
+
+        val vm = vm()
+
+        assertEquals(listOf("Busca casas rurales", "Encontré tres casas"), vm.texts())
+        assertEquals(listOf(ChatRole.USER, ChatRole.AGENT), vm.state.value.messages.map { it.role })
+        assertFalse(vm.state.value.loading)
+        assertEquals(listOf<Long?>(null), source.pageCursors)
+    }
+
+    @Test
+    fun `a message with only attachments is still shown`() {
+        val photo = Attachment("f1", "casa.jpg", "image/jpeg", 10)
+        source.pages += page(message(1, "user", "", listOf(photo)))
+
+        assertEquals(listOf(photo), vm().state.value.messages.single().attachments)
+    }
+
+    @Test
+    fun `older pages are prepended until there are no more`() {
+        source.pages += page(message(3, "user", "c"), next = 3)
+        source.pages += page(message(2, "assistant", "b"), message(1, "user", "a"))
+        val vm = vm()
+
+        vm.loadOlder()
+        vm.loadOlder()
+
+        assertEquals(listOf("a", "b", "c"), vm.texts())
+        assertEquals(listOf<Long?>(null, 3), source.pageCursors)
+    }
+
+    @Test
+    fun `a page that fails to load says so and can be retried`() {
+        source.pages += ApiResult.NetworkError(IOException("x"))
+        source.pages += page(message(1, "user", "a"))
+        val vm = vm()
+        assertEquals(ChatProblem.LoadFailed, vm.state.value.problem)
+
+        vm.retry()
+
+        assertEquals(listOf("a"), vm.texts())
+        assertNull(vm.state.value.problem)
+    }
+
+    @Test
+    fun `opening a session with unread messages marks them read up to the last event seen`() {
+        source.session = session(unread = 3)
+        source.lastSeq = 42
+        source.pages += page()
+
+        vm()
+
+        assertEquals(listOf(42L), source.reads)
+    }
+
+    @Test
+    fun `opening a session already read sends nothing`() {
+        source.session = session(unread = 0)
+        source.lastSeq = 42
+        source.pages += page()
+
+        vm()
+
+        assertEquals(emptyList(), source.reads)
+    }
+
+    @Test
+    fun `opening a session the agent is working on shows it working`() {
+        source.session = session(working = true)
+        source.pages += page()
+
+        assertEquals(now, vm().state.value.turn!!.startedAt)
+    }
+
+    // --- sending -----------------------------------------------------------------------
+
+    @Test
+    fun `a sent message shows at once and is not duplicated when the server echoes it`() {
+        source.pages += page()
+        val vm = vm()
+
+        vm.setDraft("  Y que admita perros ")
+        vm.send()
+
+        assertEquals("", vm.state.value.draft)
+        assertEquals(listOf("Y que admita perros"), source.sent)
+        assertTrue(vm.state.value.messages.single().pending)
+
+        emit(ServerEvent.MessageCreated("s1", message(null, "user", "Y que admita perros"), 10))
+
+        assertEquals(listOf("Y que admita perros"), vm.texts())
+        assertFalse(vm.state.value.messages.single().pending)
+    }
+
+    @Test
+    fun `a blank draft is not sent`() {
+        source.pages += page()
+        val vm = vm()
+
+        vm.setDraft("   ")
+        vm.send()
+
+        assertEquals(emptyList(), source.sent)
+    }
+
+    @Test
+    fun `a message that could not be sent goes back to the draft`() {
+        source.pages += page()
+        source.sendAnswer = CompletableDeferred(ApiResult.NetworkError(IOException("x")))
+        val vm = vm()
+
+        vm.setDraft("hola")
+        vm.send()
+
+        assertEquals(emptyList(), vm.texts())
+        assertEquals("hola", vm.state.value.draft)
+        assertIs<ChatProblem.SendFailed>(vm.state.value.problem)
+    }
+
+    @Test
+    fun `a message that joined a running turn reads as taken in`() {
+        source.pages += page()
+        source.sendAnswer = CompletableDeferred(ApiResult.Ok(SendResult(SendState.QUEUED)))
+        val vm = vm()
+
+        vm.setDraft("Y que admita perros")
+        vm.send()
+
+        assertTrue(vm.state.value.messages.single().acknowledged)
+    }
+
+    @Test
+    fun `an inflight ack marks the last message taken in`() {
+        source.pages += page(message(1, "user", "a"))
+        val vm = vm()
+
+        emit(ServerEvent.InflightAck("s1"))
+
+        assertTrue(vm.state.value.messages.single().acknowledged)
+    }
+
+    // --- the live turn -----------------------------------------------------------------
+
+    @Test
+    fun `a turn shows its thinking, its latest intermediate and its tools, then the answer`() {
+        source.pages += page(message(1, "user", "¿Queda cerca?"))
+        val vm = vm()
+
+        emit(ServerEvent.TurnStarted("s1"))
+        emit(ServerEvent.TurnThinking("s1"))
+        emit(ServerEvent.TurnIntermediate("s1", "Miro dónde está la casa"))
+        emit(ServerEvent.ToolStarted("s1", "process_photo"))
+        emit(ServerEvent.ToolStarted("s1", "maps"))
+        emit(ServerEvent.ToolFinished("s1", "process_photo", true))
+
+        val turn = vm.state.value.turn!!
+        assertTrue(turn.thinking)
+        assertEquals("Miro dónde está la casa", turn.intermediate)
+        assertEquals(listOf(ToolRun("process_photo", true), ToolRun("maps", null)), turn.tools)
+
+        emit(ServerEvent.MessageCreated("s1", message(2, "assistant", "A 20 minutos"), 11))
+        emit(ServerEvent.TurnFinished("s1", 12))
+
+        assertNull(vm.state.value.turn)
+        assertEquals(listOf("¿Queda cerca?", "A 20 minutos"), vm.texts())
+    }
+
+    @Test
+    fun `a failed turn ends the activity and says why`() {
+        source.pages += page()
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+
+        emit(ServerEvent.TurnFailed("s1", "proveedor_no_disponible", 5))
+
+        assertNull(vm.state.value.turn)
+        assertEquals(ChatProblem.TurnFailed("proveedor_no_disponible"), vm.state.value.problem)
+    }
+
+    @Test
+    fun `an answer already shown is not added twice`() {
+        source.pages += page(message(2, "assistant", "hola"))
+        val vm = vm()
+
+        emit(ServerEvent.MessageCreated("s1", message(2, "assistant", "hola"), 9))
+
+        assertEquals(listOf("hola"), vm.texts())
+    }
+
+    @Test
+    fun `new messages while the chat is open are marked read`() {
+        source.pages += page()
+        vm()
+
+        emit(ServerEvent.MessageCreated("s1", message(2, "assistant", "hola"), 9))
+
+        assertEquals(listOf(9L), source.reads)
+    }
+
+    @Test
+    fun `events of other sessions are ignored`() {
+        source.pages += page()
+        val vm = vm()
+
+        emit(ServerEvent.TurnStarted("other"))
+        emit(ServerEvent.MessageCreated("other", message(5, "assistant", "x"), 3))
+
+        assertNull(vm.state.value.turn)
+        assertEquals(emptyList(), vm.texts())
+        assertEquals(emptyList(), source.reads)
+    }
+
+    @Test
+    fun `a resync reloads the conversation`() {
+        source.pages += page(message(1, "user", "a"))
+        source.pages += page(message(2, "assistant", "b"), message(1, "user", "a"))
+        val vm = vm()
+
+        emit(ServerEvent.Resync)
+
+        assertEquals(listOf("a", "b"), vm.texts())
+    }
+
+    @Test
+    fun `stopping a turn asks the server to cancel it`() {
+        source.pages += page()
+        val vm = vm()
+
+        vm.stop()
+
+        assertEquals(1, source.cancels.size)
+    }
+
+    @Test
+    fun `a new title from the server replaces the one shown`() {
+        source.pages += page()
+        val vm = vm(title = null)
+
+        emit(ServerEvent.SessionUpdated(session().copy(title = "Viaje a Asturias"), 4))
+
+        assertEquals("Viaje a Asturias", vm.state.value.title)
+    }
+
+    // --- deleting (S4) -------------------------------------------------------------------
+
+    @Test
+    fun `deleting asks first, and a session with nothing to learn is deleted straight away`() {
+        source.pages += page()
+        source.deleteAnswers += ApiResult.Ok(false)
+        val vm = vm()
+
+        vm.askDelete()
+        assertEquals(DeleteDialog(pending = null, busy = false), vm.state.value.delete)
+
+        vm.confirmDelete(consolidate = null)
+
+        assertEquals(listOf<Boolean?>(null), source.deletes)
+        assertTrue(vm.state.value.deleted)
+    }
+
+    @Test
+    fun `unlearned messages offer learn and delete, or delete without learning`() {
+        source.pages += page()
+        source.deleteAnswers += ApiResult.HttpError(409, "sin_consolidar", "x", pending = 14)
+        source.deleteAnswers += ApiResult.Ok(true)
+        val vm = vm()
+        vm.askDelete()
+
+        vm.confirmDelete(consolidate = null)
+        assertEquals(DeleteDialog(pending = 14, busy = false), vm.state.value.delete)
+        assertFalse(vm.state.value.deleted)
+
+        vm.confirmDelete(consolidate = true)
+        assertEquals(listOf(null, true), source.deletes)
+        assertTrue(vm.state.value.deleted)
+    }
+
+    @Test
+    fun `a delete the server refuses keeps the session and says why`() {
+        source.pages += page()
+        source.deleteAnswers += ApiResult.HttpError(502, "consolidacion_fallida", "x")
+        val vm = vm()
+        vm.askDelete()
+
+        vm.confirmDelete(consolidate = true)
+
+        assertNull(vm.state.value.delete)
+        assertFalse(vm.state.value.deleted)
+        assertEquals(ChatProblem.DeleteFailed("consolidacion_fallida"), vm.state.value.problem)
+    }
+
+    @Test
+    fun `cancelling the dialog deletes nothing`() {
+        source.pages += page()
+        val vm = vm()
+        vm.askDelete()
+
+        vm.dismissDelete()
+
+        assertNull(vm.state.value.delete)
+        assertEquals(emptyList(), source.deletes)
+    }
+
+    @Test
+    fun `a session deleted on another device closes the chat`() {
+        source.pages += page()
+        val vm = vm()
+
+        emit(ServerEvent.SessionDeleted("s1", 8))
+
+        assertTrue(vm.state.value.deleted)
+    }
+}

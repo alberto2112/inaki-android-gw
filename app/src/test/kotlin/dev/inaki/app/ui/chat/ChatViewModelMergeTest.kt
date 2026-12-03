@@ -1,0 +1,96 @@
+package dev.inaki.app.ui.chat
+
+import dev.inaki.app.ui.MainDispatcherRule
+import dev.inaki.core.api.ApiResult
+import dev.inaki.core.api.Message
+import dev.inaki.core.api.MessagePage
+import dev.inaki.core.api.SendResult
+import dev.inaki.core.api.SendState
+import dev.inaki.core.api.Session
+import dev.inaki.core.events.ServerEvent
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
+import org.junit.Rule
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class ChatViewModelMergeTest {
+    @get:Rule
+    val main = MainDispatcherRule()
+
+    private class Src : ChatSource {
+        override val sessionId = "s1"
+        val pages = ArrayDeque<CompletableDeferred<ApiResult<MessagePage>>>()
+        val reads = mutableListOf<Long>()
+        override val events = MutableSharedFlow<ServerEvent>(extraBufferCapacity = 16)
+        override suspend fun session(): Session? = null
+        override suspend fun lastSeq(): Long? = null
+        override suspend fun page(before: Long?) = pages.removeFirst().await()
+        override suspend fun send(text: String): ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
+        override suspend fun markRead(seq: Long): ApiResult<Int> { reads += seq; return ApiResult.Ok(0) }
+        override suspend fun cancel(): ApiResult<Boolean> = ApiResult.Ok(true)
+        var deleteResult: ApiResult<Boolean> = ApiResult.Ok(true)
+        override suspend fun delete(consolidate: Boolean?): ApiResult<Boolean> = deleteResult
+    }
+
+    private val src = Src()
+    private fun msg(id: Long?, role: String, text: String) = Message(id, role, text, "2026-12-03T10:00:00+00:00", emptyList())
+    private fun page(vararg newestFirst: Message) = CompletableDeferred<ApiResult<MessagePage>>(ApiResult.Ok(MessagePage(newestFirst.toList(), null)))
+
+    /** S5: resync reloads; a message sent from here whose echo was missed must not appear twice. */
+    @Test
+    fun `a resync does not duplicate a sent message that the reloaded page already holds`() {
+        src.pages += page()
+        val vm = ChatViewModel("T", src)
+        vm.setDraft("hola"); vm.send()
+        src.pages += page(msg(5, "user", "hola"))
+
+        check(src.events.tryEmit(ServerEvent.Resync))
+
+        assertEquals(listOf("hola"), vm.state.value.messages.map { it.text })
+    }
+
+    /** S5: an event applied while the first page is in flight must survive the page landing. */
+    @Test
+    fun `a message created while the first page loads is not dropped by the page`() {
+        val first = CompletableDeferred<ApiResult<MessagePage>>()
+        src.pages += first
+        val vm = ChatViewModel("T", src)
+        check(src.events.tryEmit(ServerEvent.MessageCreated("s1", msg(9, "assistant", "nuevo"), 3)))
+        first.complete(ApiResult.Ok(MessagePage(listOf(msg(1, "user", "viejo")), null)))
+
+        assertEquals(listOf("viejo", "nuevo"), vm.state.value.messages.map { it.text })
+    }
+
+    /** S5: the page already holds the user message (real id) and its echo (null id) arrives after: one bubble. */
+    @Test
+    fun `an echo with a null id after a page that has the message is not duplicated`() {
+        src.pages += page(msg(5, "user", "hola"))
+        val vm = ChatViewModel("T", src)
+
+        check(src.events.tryEmit(ServerEvent.MessageCreated("s1", msg(null, "user", "hola"), 10)))
+
+        assertEquals(listOf("hola"), vm.state.value.messages.map { it.text })
+    }
+
+    /** S5: read is marked with the event's seq, also for events of other sessions it must not read. */
+    @Test
+    fun `an event of another session never marks this session read`() {
+        src.pages += page()
+        ChatViewModel("T", src)
+        check(src.events.tryEmit(ServerEvent.MessageCreated("other", msg(5, "assistant", "x"), 3)))
+        assertEquals(emptyList(), src.reads)
+    }
+
+    /** S4: deleting a session another device already deleted closes the chat instead of failing. */
+    @Test
+    fun `deleting a session that is already gone closes the chat`() {
+        src.pages += page()
+        src.deleteResult = ApiResult.HttpError(404, "sesion_no_encontrada", "x")
+        val vm = ChatViewModel("T", src)
+        vm.askDelete()
+        vm.confirmDelete(null)
+        assertEquals(true, vm.state.value.deleted)
+        assertEquals(null, vm.state.value.problem)
+    }
+}

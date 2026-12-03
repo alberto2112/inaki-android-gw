@@ -1,0 +1,305 @@
+package dev.inaki.app.ui.chat
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.inaki.core.api.ApiResult
+import dev.inaki.core.api.Attachment
+import dev.inaki.core.api.Message
+import dev.inaki.core.api.MessagePage
+import dev.inaki.core.api.SendResult
+import dev.inaki.core.api.SendState
+import dev.inaki.core.api.Session
+import dev.inaki.core.events.ServerEvent
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** What one open persistent session needs from its server; [events] are that server's live events. */
+interface ChatSource {
+    val sessionId: String
+    val events: Flow<ServerEvent>
+
+    /** The session as cached on this device, if it is. */
+    suspend fun session(): Session?
+
+    /** The last durable event seen from this server: what "read up to here" means. */
+    suspend fun lastSeq(): Long?
+
+    suspend fun page(before: Long?): ApiResult<MessagePage>
+    suspend fun send(text: String): ApiResult<SendResult>
+    suspend fun markRead(seq: Long): ApiResult<Int>
+    suspend fun cancel(): ApiResult<Boolean>
+    suspend fun delete(consolidate: Boolean?): ApiResult<Boolean>
+}
+
+enum class ChatRole { USER, AGENT }
+
+data class ChatBubble(
+    val key: String,
+    val role: ChatRole,
+    val text: String,
+    val attachments: List<Attachment> = emptyList(),
+    /** Sent from here and not yet confirmed by the server. */
+    val pending: Boolean = false,
+    /** Joined a turn already running: the agent takes it into account. */
+    val acknowledged: Boolean = false,
+    val id: Long? = null,
+)
+
+data class ToolRun(val name: String, val ok: Boolean?)
+
+/** The agent answering right now: what the screen shows live while the turn runs. */
+data class TurnActivity(
+    val startedAt: Long,
+    val thinking: Boolean = false,
+    val intermediate: String? = null,
+    val tools: List<ToolRun> = emptyList(),
+)
+
+sealed interface ChatProblem {
+    data object LoadFailed : ChatProblem
+    data class SendFailed(val error: ApiResult<Nothing>) : ChatProblem
+    data class TurnFailed(val errorClass: String?) : ChatProblem
+    data class DeleteFailed(val errorClass: String?) : ChatProblem
+}
+
+/** The delete confirmation (S4). [pending] is set once the server said how much is unlearned. */
+data class DeleteDialog(val pending: Int?, val busy: Boolean)
+
+data class ChatState(
+    val title: String?,
+    val messages: List<ChatBubble> = emptyList(),
+    val loading: Boolean = true,
+    val olderCursor: Long? = null,
+    val loadingOlder: Boolean = false,
+    val draft: String = "",
+    val turn: TurnActivity? = null,
+    val problem: ChatProblem? = null,
+    val delete: DeleteDialog? = null,
+    /** The session is gone (here or on another device): close the chat. */
+    val deleted: Boolean = false,
+)
+
+/** One persistent session (S2, S4, S5): its history, sending, the live turn and deleting it. */
+class ChatViewModel(
+    title: String?,
+    private val source: ChatSource,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : ViewModel() {
+    private val mutable = MutableStateFlow(ChatState(title))
+    val state: StateFlow<ChatState> = mutable.asStateFlow()
+
+    private var localKeys = 0
+
+    init {
+        viewModelScope.launch { source.events.collect(::onEvent) }
+        viewModelScope.launch {
+            val session = source.session()
+            if (session?.working == true) mutable.update { it.copy(turn = TurnActivity(clock())) }
+            load()
+            if ((session?.unread ?: 0) > 0) source.lastSeq()?.let { source.markRead(it) }
+        }
+    }
+
+    fun retry() {
+        viewModelScope.launch { load() }
+    }
+
+    fun loadOlder() {
+        val cursor = mutable.value.olderCursor ?: return
+        if (mutable.value.loadingOlder) return
+        mutable.update { it.copy(loadingOlder = true) }
+        viewModelScope.launch {
+            when (val result = source.page(cursor)) {
+                is ApiResult.Ok -> mutable.update { state ->
+                    val known = state.messages.mapNotNull { it.id }.toSet()
+                    val older = result.value.bubbles().filter { it.id == null || it.id !in known }
+                    state.copy(messages = older + state.messages, olderCursor = result.value.next, loadingOlder = false)
+                }
+                else -> mutable.update { it.copy(loadingOlder = false, problem = ChatProblem.LoadFailed) }
+            }
+        }
+    }
+
+    fun setDraft(text: String) = mutable.update { it.copy(draft = text) }
+
+    fun send() {
+        val text = mutable.value.draft.trim()
+        if (text.isEmpty()) return
+        val key = "local-${localKeys++}"
+        mutable.update {
+            it.copy(draft = "", problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, text, pending = true))
+        }
+        viewModelScope.launch {
+            when (val result = source.send(text)) {
+                is ApiResult.Ok -> if (result.value.state == SendState.QUEUED) {
+                    mutable.update { state -> state.copy(messages = state.messages.map { if (it.key == key) it.copy(acknowledged = true) else it }) }
+                }
+                is ApiResult.HttpError -> unsent(key, text, result)
+                is ApiResult.NetworkError -> unsent(key, text, result)
+            }
+        }
+    }
+
+    /** Takes back a message the server did not accept and returns its text to the draft. */
+    private fun unsent(key: String, text: String, error: ApiResult<Nothing>) = mutable.update { state ->
+        state.copy(
+            messages = state.messages.filterNot { it.key == key },
+            draft = state.draft.ifEmpty { text },
+            problem = ChatProblem.SendFailed(error),
+        )
+    }
+
+    fun stop() {
+        viewModelScope.launch { source.cancel() }
+    }
+
+    fun problemShown() = mutable.update { it.copy(problem = null) }
+
+    fun askDelete() = mutable.update { it.copy(delete = DeleteDialog(pending = null, busy = false)) }
+
+    fun dismissDelete() = mutable.update { it.copy(delete = null) }
+
+    /** null asks the server; true learns the unlearned messages first; false does not (S4). */
+    fun confirmDelete(consolidate: Boolean?) {
+        val dialog = mutable.value.delete ?: return
+        if (dialog.busy) return
+        mutable.update { it.copy(delete = dialog.copy(busy = true)) }
+        viewModelScope.launch {
+            when (val result = source.delete(consolidate)) {
+                is ApiResult.Ok -> mutable.update { it.copy(delete = null, deleted = true) }
+                is ApiResult.HttpError ->
+                    if (result.error == GONE) {
+                        // Deleted elsewhere meanwhile: what was asked is already true.
+                        mutable.update { it.copy(delete = null, deleted = true) }
+                    } else if (result.error == UNLEARNED && consolidate == null) {
+                        mutable.update { it.copy(delete = DeleteDialog(pending = result.pending, busy = false)) }
+                    } else {
+                        mutable.update { it.copy(delete = null, problem = ChatProblem.DeleteFailed(result.error)) }
+                    }
+                is ApiResult.NetworkError -> mutable.update { it.copy(delete = null, problem = ChatProblem.DeleteFailed(null)) }
+            }
+        }
+    }
+
+    private suspend fun load() {
+        mutable.update { it.copy(loading = true, problem = null) }
+        when (val result = source.page(null)) {
+            is ApiResult.Ok -> mutable.update { state ->
+                val page = result.value.bubbles()
+                state.copy(messages = page + state.messages.notIn(page), olderCursor = result.value.next, loading = false)
+            }
+            else -> mutable.update { it.copy(loading = false, problem = ChatProblem.LoadFailed) }
+        }
+    }
+
+    private suspend fun onEvent(event: ServerEvent) {
+        when (event) {
+            ServerEvent.Resync -> return load()
+            is ServerEvent.SessionUpdated -> if (event.session.id == source.sessionId) {
+                mutable.update { it.copy(title = event.session.title ?: it.title) }
+            }
+            is ServerEvent.SessionDeleted -> if (event.sessionId == source.sessionId) {
+                mutable.update { it.copy(deleted = true) }
+            }
+            else -> if (event.sessionIdOrNull() == source.sessionId) onSessionEvent(event)
+        }
+    }
+
+    private suspend fun onSessionEvent(event: ServerEvent) {
+        when (event) {
+            is ServerEvent.MessageCreated -> {
+                mutable.update { it.copy(messages = it.messages.withServerMessage(event.message)) }
+                event.seq?.let { source.markRead(it) }
+            }
+            is ServerEvent.TurnStarted -> mutable.update { it.copy(turn = it.turn ?: TurnActivity(clock())) }
+            is ServerEvent.TurnThinking -> updateTurn { it.copy(thinking = true) }
+            is ServerEvent.TurnIntermediate -> updateTurn { it.copy(intermediate = event.text) }
+            is ServerEvent.ToolStarted -> updateTurn { it.copy(tools = it.tools + ToolRun(event.name, null)) }
+            is ServerEvent.ToolFinished -> updateTurn { turn ->
+                val index = turn.tools.indexOfFirst { it.name == event.name && it.ok == null }
+                if (index < 0) turn else turn.copy(tools = turn.tools.toMutableList().also { it[index] = ToolRun(event.name, event.ok) })
+            }
+            is ServerEvent.TurnFinished -> mutable.update { it.copy(turn = null) }
+            is ServerEvent.TurnFailed -> mutable.update { it.copy(turn = null, problem = ChatProblem.TurnFailed(event.errorClass)) }
+            is ServerEvent.InflightAck -> mutable.update { state ->
+                val last = state.messages.indexOfLast { it.role == ChatRole.USER }
+                if (last < 0) state else state.copy(messages = state.messages.toMutableList().also { it[last] = it[last].copy(acknowledged = true) })
+            }
+            else -> Unit
+        }
+    }
+
+    private fun updateTurn(change: (TurnActivity) -> TurnActivity) =
+        mutable.update { it.copy(turn = change(it.turn ?: TurnActivity(clock()))) }
+
+    /** Adds a message from the server: it confirms one sent from here, or is new. */
+    private fun List<ChatBubble>.withServerMessage(message: Message): List<ChatBubble> {
+        val bubble = message.toBubble() ?: return this
+        if (bubble.id != null && any { it.id == bubble.id }) return this
+        if (bubble.role == ChatRole.USER) {
+            val mine = indexOfFirst { it.pending && it.text == bubble.text }
+            if (mine >= 0) return toMutableList().also { it[mine] = bubble.copy(key = it[mine].key, acknowledged = it[mine].acknowledged) }
+            // An echo without id of the user message a page already brought with its id.
+            if (bubble.id == null && lastOrNull { it.role == ChatRole.USER }?.let { it.id != null && it.text == bubble.text } == true) return this
+        }
+        return this + bubble
+    }
+
+    /**
+     * What a freshly loaded [page] does not hold yet: messages sent from here still unconfirmed
+     * (one per page user message with the same text is taken as confirmed) and messages that
+     * arrived live, newer than the page's newest.
+     */
+    private fun List<ChatBubble>.notIn(page: List<ChatBubble>): List<ChatBubble> {
+        val newest = page.mapNotNull { it.id }.maxOrNull() ?: Long.MIN_VALUE
+        val confirmed = page.filter { it.role == ChatRole.USER }.groupingBy { it.text }.eachCount().toMutableMap()
+        return filter { bubble ->
+            when {
+                bubble.pending -> {
+                    val left = confirmed[bubble.text] ?: 0
+                    if (left > 0) confirmed[bubble.text] = left - 1
+                    left == 0
+                }
+                else -> bubble.id != null && bubble.id > newest
+            }
+        }
+    }
+
+    private companion object {
+        const val UNLEARNED = "sin_consolidar"
+        const val GONE = "sesion_no_encontrada"
+    }
+}
+
+/** Oldest first, only what a person reads: their messages and the agent's answers. */
+private fun MessagePage.bubbles(): List<ChatBubble> = messages.asReversed().mapNotNull { it.toBubble() }
+
+private fun Message.toBubble(): ChatBubble? {
+    val role = when (role) {
+        "user" -> ChatRole.USER
+        "assistant" -> ChatRole.AGENT
+        else -> return null
+    }
+    if (content.isBlank() && attachments.isEmpty()) return null
+    // The user message of a text turn arrives without an id (`turnos.py`): key it by its content.
+    val key = id?.let { "m$it" } ?: "t$timestamp-${content.hashCode()}"
+    return ChatBubble(key, role, content, attachments, id = id)
+}
+
+private fun ServerEvent.sessionIdOrNull(): String? = when (this) {
+    is ServerEvent.MessageCreated -> sessionId
+    is ServerEvent.TurnStarted -> sessionId
+    is ServerEvent.TurnThinking -> sessionId
+    is ServerEvent.TurnIntermediate -> sessionId
+    is ServerEvent.ToolStarted -> sessionId
+    is ServerEvent.ToolFinished -> sessionId
+    is ServerEvent.TurnFinished -> sessionId
+    is ServerEvent.TurnFailed -> sessionId
+    is ServerEvent.InflightAck -> sessionId
+    is ServerEvent.UnreadChanged -> sessionId
+    else -> null
+}

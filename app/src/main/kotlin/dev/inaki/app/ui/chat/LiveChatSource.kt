@@ -1,0 +1,56 @@
+package dev.inaki.app.ui.chat
+
+import dev.inaki.core.api.ApiResult
+import dev.inaki.core.api.HttpErrors
+import dev.inaki.core.api.InakiApi
+import dev.inaki.core.api.MessagePage
+import dev.inaki.core.api.SendResult
+import dev.inaki.core.api.Session
+import dev.inaki.core.events.ServerEvent
+import dev.inaki.core.events.StreamUpdate
+import dev.inaki.core.servers.CachedSession
+import dev.inaki.core.servers.LiveUpdate
+import dev.inaki.core.servers.ServerManager
+import dev.inaki.core.servers.ServerRepository
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
+
+/**
+ * [ChatSource] over the server's API and its live event stream. The server row is read on
+ * every call, so an address edited while the chat is open is used at once.
+ */
+class LiveChatSource(
+    private val serverId: String,
+    override val sessionId: String,
+    private val servers: ServerRepository,
+    private val manager: ServerManager,
+    private val cached: Flow<List<CachedSession>>,
+    updates: Flow<LiveUpdate>,
+) : ChatSource {
+    override val events: Flow<ServerEvent> = updates
+        .filter { it.serverId == serverId }
+        .mapNotNull { (it.update as? StreamUpdate.Event)?.event }
+
+    override suspend fun session(): Session? =
+        cached.first().firstOrNull { it.serverId == serverId && it.session.id == sessionId }?.session
+
+    override suspend fun lastSeq(): Long? = servers.lastEventId(serverId)
+
+    override suspend fun page(before: Long?): ApiResult<MessagePage> = call { it.messages(sessionId, before) }
+
+    override suspend fun send(text: String): ApiResult<SendResult> = call { it.sendText(sessionId, text) }
+
+    override suspend fun markRead(seq: Long): ApiResult<Int> = call { it.markRead(sessionId, seq) }
+
+    override suspend fun cancel(): ApiResult<Boolean> = call { it.cancel(sessionId) }
+
+    override suspend fun delete(consolidate: Boolean?): ApiResult<Boolean> = call { it.deleteSession(sessionId, consolidate) }
+
+    /** A server no longer paired (or removed) has no device token to call with. */
+    private suspend fun <T> call(block: suspend (InakiApi) -> ApiResult<T>): ApiResult<T> {
+        val api = servers.get(serverId)?.let(manager::api) ?: return HttpErrors.noToken()
+        return block(api)
+    }
+}

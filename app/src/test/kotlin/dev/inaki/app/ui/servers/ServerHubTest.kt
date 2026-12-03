@@ -121,4 +121,19 @@ class ServerHubTest {
 
         assertEquals(ServerStatus.ONLINE, hub.servers.filterNotNull().first { it.isNotEmpty() }.single().status)
     }
+
+    @Test
+    fun `what the live stream says replaces the last answer, and an older refresh cannot undo it`() = runTest {
+        repo.insert(Server("srv-1", "Casa", "https://a", null, pairing))
+        val slow = CompletableDeferred<ServerStatus>()
+        val hub = ServerHub(repo, refreshServer = { slow.await() }, backgroundScope)
+        val old = async { hub.refresh("srv-1") }
+        kotlinx.coroutines.yield()
+
+        hub.observed("srv-1", ServerStatus.ONLINE)
+        slow.complete(ServerStatus.OFFLINE)
+        old.await()
+
+        assertEquals(ServerStatus.ONLINE, hub.servers.filterNotNull().first { it.isNotEmpty() }.single().status)
+    }
 }
