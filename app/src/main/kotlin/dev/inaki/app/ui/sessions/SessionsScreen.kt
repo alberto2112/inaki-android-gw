@@ -1,0 +1,232 @@
+package dev.inaki.app.ui.sessions
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Badge
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.inaki.app.R
+import dev.inaki.app.ui.common.StatusChip
+import dev.inaki.app.ui.common.label
+import dev.inaki.app.ui.common.tone
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+/** Mockup "Main (Sesiones)": every server's sessions in one list. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SessionsScreen(
+    viewModel: SessionsViewModel,
+    onOpen: (serverId: String, sessionId: String, title: String?) -> Unit,
+    onServers: () -> Unit,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    var sheetOpen by rememberSaveable { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val failed = stringResource(R.string.new_session_failed)
+
+    LaunchedEffect(state.opened) {
+        state.opened?.let {
+            sheetOpen = false
+            viewModel.openedHandled()
+            onOpen(it.serverId, it.session.id, it.session.title)
+        }
+    }
+    LaunchedEffect(state.createFailed) {
+        if (state.createFailed) snackbar.showSnackbar(failed)
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.app_name)) },
+                actions = {
+                    StatusChip(state.overall.label(), state.overall.tone())
+                    IconButton(onClick = onServers) {
+                        Icon(Icons.Default.AccountCircle, contentDescription = stringResource(R.string.open_servers))
+                    }
+                },
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { sheetOpen = true },
+                icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                text = { Text(stringResource(R.string.new_session)) },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = viewModel::setQuery,
+                placeholder = { Text(stringResource(R.string.sessions_search)) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            )
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SessionFilter.entries.forEach { filter ->
+                    FilterChip(
+                        selected = state.filter == filter,
+                        onClick = { viewModel.setFilter(filter) },
+                        label = { Text(stringResource(filter.label())) },
+                    )
+                }
+            }
+            PullToRefreshBox(
+                isRefreshing = state.refreshing,
+                onRefresh = viewModel::refresh,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                SessionList(state) { row -> onOpen(row.serverId, row.sessionId, row.title) }
+            }
+        }
+    }
+
+    if (sheetOpen) {
+        NewSessionSheet(
+            targets = state.targets,
+            onCreate = viewModel::create,
+            onDismiss = { sheetOpen = false },
+        )
+    }
+}
+
+@Composable
+private fun SessionList(state: SessionsUiState, onOpen: (SessionRow) -> Unit) {
+    val sections = state.sections
+    LazyColumn(Modifier.fillMaxSize()) {
+        if (sections.inbox.isEmpty() && sections.persistent.isEmpty()) {
+            item {
+                val empty = when {
+                    state.filter == SessionFilter.EPHEMERAL -> R.string.ephemeral_empty
+                    state.query.isNotBlank() -> R.string.sessions_empty_search
+                    state.overall == OverallStatus.UNPAIRED -> R.string.sessions_unpaired
+                    else -> R.string.sessions_empty
+                }
+                Text(
+                    stringResource(empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(24.dp),
+                )
+            }
+        }
+        if (sections.inbox.isNotEmpty()) {
+            item { SectionHeader(R.string.section_inbox) }
+            items(sections.inbox, key = { "inbox/${it.serverId}/${it.sessionId}" }) { row ->
+                SessionRowItem(row, title = row.title ?: stringResource(R.string.inbox_title), onClick = { onOpen(row) })
+            }
+        }
+        if (sections.persistent.isNotEmpty()) {
+            item { SectionHeader(R.string.section_persistent) }
+            items(sections.persistent, key = { "${it.serverId}/${it.sessionId}" }) { row ->
+                SessionRowItem(row, title = row.title ?: stringResource(R.string.session_untitled), onClick = { onOpen(row) })
+            }
+        }
+        item { Box(Modifier.size(88.dp)) } // room for the FAB
+    }
+}
+
+@Composable
+private fun SectionHeader(text: Int) {
+    Text(
+        stringResource(text),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun SessionRowItem(row: SessionRow, title: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.size(40.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(row.agentInitial.toString(), color = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val detail = buildList {
+                add(row.agentName)
+                row.serverAlias?.let(::add)
+                if (row.working) add(stringResource(R.string.session_working))
+            }.joinToString(" · ")
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (row.working) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(shortTime(row.updatedAt), style = MaterialTheme.typography.labelSmall)
+            if (row.unread > 0) Badge { Text(row.unread.toString()) }
+        }
+    }
+}
+
+private fun SessionFilter.label(): Int = when (this) {
+    SessionFilter.ALL -> R.string.filter_all
+    SessionFilter.PERSISTENT -> R.string.filter_persistent
+    SessionFilter.EPHEMERAL -> R.string.filter_ephemeral
+}
+
+/** Time today, date otherwise; the raw text when the server sent something unexpected. */
+private fun shortTime(iso: String): String = runCatching {
+    val local = OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault())
+    val formatter = if (local.toLocalDate() == LocalDate.now()) DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+    else DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+    local.format(formatter)
+}.getOrDefault(iso)

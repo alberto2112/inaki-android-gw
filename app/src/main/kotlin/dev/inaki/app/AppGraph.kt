@@ -1,0 +1,85 @@
+package dev.inaki.app
+
+import android.content.Context
+import android.os.Build
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.preferencesDataStoreFile
+import dev.inaki.app.data.crypto.AesGcmCipher
+import dev.inaki.app.data.crypto.DataStoreTokenVault
+import dev.inaki.app.data.crypto.KeystoreKey
+import dev.inaki.app.data.db.DatabaseKey
+import dev.inaki.app.data.db.InakiDatabase
+import dev.inaki.app.data.db.RoomServerRepository
+import dev.inaki.app.data.db.RoomSessionStore
+import dev.inaki.app.ui.servers.ServerActions
+import dev.inaki.app.ui.servers.ServerHub
+import dev.inaki.core.servers.Server
+import dev.inaki.core.servers.ServerManager
+import dev.inaki.core.servers.ServerResult
+import dev.inaki.core.servers.ServerStatus
+import dev.inaki.core.servers.SessionDirectory
+import dev.inaki.core.tls.Fingerprint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+/** Everything the screens use, built once per process off the main thread. */
+class AppGraph private constructor(
+    val servers: RoomServerRepository,
+    val manager: ServerManager,
+    val sessions: SessionDirectory,
+    val hub: ServerHub,
+    val serverActions: ServerActions,
+    /** The database key could not be unwrapped: the old data was dropped (diseño §13.2). */
+    val dataWasLost: Boolean,
+) {
+    companion object {
+        fun create(context: Context, scope: CoroutineScope): AppGraph {
+            val cipher = AesGcmCipher { KeystoreKey.getOrCreate() }
+            // Not backed up: the key it wraps lives in this device's Keystore only.
+            val keyFile = context.noBackupFilesDir.resolve("inaki-db.key")
+            val key = InakiDatabase.key(context, keyFile, cipher).load()
+            val database = InakiDatabase.open(context, key)
+            val tokens = PreferenceDataStoreFactory.create(scope = CoroutineScope(scope.coroutineContext + Dispatchers.IO)) {
+                context.preferencesDataStoreFile("device-tokens")
+            }
+            val client = OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .build()
+            val servers = RoomServerRepository(database)
+            val manager = ServerManager(servers, DataStoreTokenVault(tokens, cipher), client) { UUID.randomUUID().toString() }
+            val sessions = SessionDirectory(servers, manager, RoomSessionStore(database))
+            val hub = ServerHub(servers, sessions::refresh, scope)
+            val actions = ManagerActions(servers, manager, hub, scope, deviceName = Build.MODEL.orEmpty())
+            return AppGraph(servers, manager, sessions, hub, actions, (key as? DatabaseKey.Loaded.Created)?.previousLost == true)
+        }
+    }
+}
+
+private class ManagerActions(
+    private val servers: RoomServerRepository,
+    private val manager: ServerManager,
+    private val hub: ServerHub,
+    private val scope: CoroutineScope,
+    private val deviceName: String,
+) : ServerActions {
+    override suspend fun get(id: String): Server? = servers.get(id)
+
+    override suspend fun add(alias: String, url: String, port: Int?) = manager.add(alias, url, port)
+
+    override suspend fun edit(id: String, alias: String, url: String, port: Int?) = manager.edit(id, alias, url, port)
+
+    override suspend fun pair(id: String, code: String, confirmed: Fingerprint?): ServerResult<Server> =
+        manager.pair(id, code, deviceName, confirmed).also { result ->
+            // Load its sessions in the background: the form is done once the pairing is.
+            if (result is ServerResult.Ok) scope.launch { hub.paired(id) }
+        }
+
+    override suspend fun remove(id: String) = manager.remove(id)
+
+    override suspend fun check(id: String): ServerStatus = hub.refresh(id)
+}

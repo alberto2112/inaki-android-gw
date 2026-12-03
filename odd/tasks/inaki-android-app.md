@@ -41,7 +41,7 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T2 | S2 (`/v1/events`, `/v1/ephemeral/turn`), S5, S6 (SSE parser + reconnecting client) | inline | done | `ab33064` (events), `52168ad` (ephemeral) |
 | T3 | S7, S8 (servers store, Keystore-wrapped secrets, Room+SQLCipher) | inline; independent verifier (risk item 2) | done | `e6f6d8a` (core), `b15a97d` (app) |
 | T4a | S7, S15 (pairing code, TLS probe, SPKI pinning, pin stored per server) | inline; independent verifier (risk item 2) | done | `6d6aa32` (core) + the app pin storage commit |
-| T4b | S1, S7, S14 (pairing + servers + sessions list UI, app wiring) | inline | pending | — |
+| T4b | S1, S7, S14 (pairing + servers + sessions list UI, app wiring) | inline | done, commits pending approval | — |
 | T5 | S2, S4, S5 (persistent chat UI, delete dialog) | inline | pending | — |
 | T6 | S6, S9 (ephemeral chat) | inline | pending | — |
 | T7 | S10, S11, S12, S13 (offline, voice, share, biometric) | inline | pending | — |
@@ -97,3 +97,34 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
   - R4-002: the pinned trust manager throws a dedicated `KeyMismatchException`, and `Tls.isKeyMismatch(error)` tells "the server's key changed, pair again" apart from "unreachable". A corrupt stored pin reports it too. T4b uses it for the UI.
   - R3-004: comment narrowed, and a test pins down that a wholly upper-cased QR is refused.
   - RED 2 failed (the reset case reproduced the pinning of a CA key). GREEN core 107/107, app JVM 18/18, `assembleDebug` OK.
+- **L21 (2026-12-03) — T4b: pairing, servers and sessions UI.** User: "sí" (start T4b).
+  - Core: `SessionDirectory` refreshes agents and sessions per server and maps failures to `ServerStatus` (`KEY_CHANGED` from `Tls.isKeyMismatch`, `REVOKED` from `401 no_autenticado`).
+  - App: `RoomSessionStore`, a `ServerHub` shared by the screens, plus `ServerFormViewModel` (add, edit, pair, fingerprint confirmation, check, remove) and `SessionsViewModel`.
+  - Screens from the mockup: Welcome, Sessions with Inbox, filters, search and the new-session sheet, Servers, and Edit server. `AppGraph` opens the database off the main thread, with the key file in `noBackupFilesDir`.
+  - QR scanning uses Google's code scanner (`play-services-code-scanner`), so the app needs no camera permission. Strings are English in `values/` and Spanish in `values-es/`.
+  - Emulator bug: `InakiApi` read response bodies on the caller's thread, and Android killed the app with `NetworkOnMainThreadException` after a `401` on pair. The fix is an injectable IO dispatcher. My first guess that the SSE streams had the same bug was wrong: okhttp-sse reads on OkHttp's threads. Their guard tests stay as regression tests.
+  - Emulator fixes:
+    - After pairing, the status resets to "checking" instead of keeping the old "key changed".
+    - The token field has no autocorrect.
+    - "Pair again" opens the token field.
+    - The chat placeholder shows a title fallback.
+    - The empty state asks to pair when nothing is paired.
+  - Checked on the emulator against a local self-signed stand-in of `/v1` (scratchpad, not the real harness):
+    - Welcome, then pasting a lower-case token: the dialog showed `KWE3-KBQA-5NVZ-C7OZ`, the same value openssl computes for the certificate.
+    - After confirming: pair `200`, then `/v1/me` and `/v1/sessions` over the pinned connection. The list matched the mockup and a new session was created.
+    - After regenerating the server key: "Key changed", and no request reached the server.
+    - "It doesn't match": nothing was sent.
+    - Pairing again with the new key: connected.
+    - The scanner opens and can be cancelled.
+    - The Spanish locale renders.
+  - Not verified:
+    - Pairing with a real harness: the server does not serve TLS yet (`tls-pin-contract.md`).
+    - Decoding a real QR.
+    - The CA-trusted path on a device.
+  - Tests:
+    - RED: 3 store tests, 17 list and form tests, 7 hub and sessions tests, 1 re-pair test, and 1 caller-thread test (4 written).
+    - GREEN: core 118/118, app JVM 46/46, instrumented 5/5, `assembleDebug` OK.
+  - Follow-ups:
+    - W2 (the `EventStream` and `EphemeralTurns` wiring through `ServerManager.httpClient`) moves to T5.
+    - SQLCipher derives the key with PBKDF2: a warm start shows the screen at about 1.5 s on the emulator. Passing a raw key would skip the derivation.
+  - Risk: item 4 (`InakiApi` now reads bodies on an IO dispatcher) and item 5 (new dependencies: navigation-compose, the code scanner, lifecycle-compose, material-icons-core).
