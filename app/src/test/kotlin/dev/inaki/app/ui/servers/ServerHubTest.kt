@@ -104,4 +104,21 @@ class ServerHubTest {
         assertNull(hub.servers.value)
         assertEquals(emptyList(), hub.servers.filterNotNull().first())
     }
+
+
+    @Test
+    fun `a slow refresh that started before pairing again does not overwrite the fresh status`() = runTest {
+        repo.insert(Server("srv-1", "Casa", "https://a", null, pairing))
+        val stale = CompletableDeferred<ServerStatus>()
+        var calls = 0
+        val hub = ServerHub(repo, refreshServer = { if (calls++ == 0) stale.await() else ServerStatus.ONLINE }, backgroundScope)
+        val old = async { hub.refresh("srv-1") }
+        kotlinx.coroutines.yield()
+
+        hub.paired("srv-1")
+        stale.complete(ServerStatus.KEY_CHANGED)
+        old.await()
+
+        assertEquals(ServerStatus.ONLINE, hub.servers.filterNotNull().first { it.isNotEmpty() }.single().status)
+    }
 }

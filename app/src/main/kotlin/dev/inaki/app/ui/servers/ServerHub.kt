@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 
 /**
@@ -22,28 +23,38 @@ class ServerHub(
     private val refreshServer: suspend (String) -> ServerStatus,
     scope: CoroutineScope,
 ) {
-    private val statuses = MutableStateFlow<Map<String, ServerStatus>>(emptyMap())
+    /** Each server's last answer, tagged with the refresh that produced it. */
+    private data class Answer(val round: Long, val status: ServerStatus?)
+
+    private val answers = MutableStateFlow<Map<String, Answer>>(emptyMap())
 
     /** Null until the database first answers, so "no servers yet" is not mistaken for "none". */
-    val servers: StateFlow<List<ServerView>?> = combine(repository.observe(), statuses, ::Pair)
-        .map { (servers, statuses) ->
+    val servers: StateFlow<List<ServerView>?> = combine(repository.observe(), answers, ::Pair)
+        .map { (servers, answers) ->
             servers.map { server ->
-                val status = if (server.pairing == null) ServerStatus.UNPAIRED else statuses[server.id]
+                val status = if (server.pairing == null) ServerStatus.UNPAIRED else answers[server.id]?.status
                 ServerView(server, repository.agents(server.id), status)
             }
         }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
-    suspend fun refresh(id: String): ServerStatus {
-        val status = refreshServer(id)
-        statuses.update { it + (id to status) }
-        return status
-    }
+    /**
+     * Asks [id] and records its answer, unless a later refresh of the same server started
+     * meanwhile: that one asked more recently, so a slow older answer must not overwrite it.
+     */
+    suspend fun refresh(id: String): ServerStatus = refresh(id, forget = false)
 
     /** [id] was just paired (again): its last answer says nothing any more, so ask it afresh. */
-    suspend fun paired(id: String): ServerStatus {
-        statuses.update { it - id }
-        return refresh(id)
+    suspend fun paired(id: String): ServerStatus = refresh(id, forget = true)
+
+    private suspend fun refresh(id: String, forget: Boolean): ServerStatus {
+        val round = answers.updateAndGet { all ->
+            val last = all[id]
+            all + (id to Answer((last?.round ?: 0) + 1, if (forget) null else last?.status))
+        }.getValue(id).round
+        val status = refreshServer(id)
+        answers.update { all -> if (all[id]?.round == round) all + (id to Answer(round, status)) else all }
+        return status
     }
 
     /** Asks every server at once; returns when all have answered. */

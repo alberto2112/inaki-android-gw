@@ -41,7 +41,7 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T2 | S2 (`/v1/events`, `/v1/ephemeral/turn`), S5, S6 (SSE parser + reconnecting client) | inline | done | `ab33064` (events), `52168ad` (ephemeral) |
 | T3 | S7, S8 (servers store, Keystore-wrapped secrets, Room+SQLCipher) | inline; independent verifier (risk item 2) | done | `e6f6d8a` (core), `b15a97d` (app) |
 | T4a | S7, S15 (pairing code, TLS probe, SPKI pinning, pin stored per server) | inline; independent verifier (risk item 2) | done | `6d6aa32` (core) + the app pin storage commit |
-| T4b | S1, S7, S14 (pairing + servers + sessions list UI, app wiring) | inline | done, commits pending approval | — |
+| T4b | S1, S7, S14 (pairing + servers + sessions list UI, app wiring) | inline | done | `8084659` (core API thread), `9e3393a` (core sessions), `99f28ff`, `307a78a`, `84467da`, `4bbf58b`, `82a098d` (app) |
 | T5 | S2, S4, S5 (persistent chat UI, delete dialog) | inline | pending | — |
 | T6 | S6, S9 (ephemeral chat) | inline | pending | — |
 | T7 | S10, S11, S12, S13 (offline, voice, share, biometric) | inline | pending | — |
@@ -128,3 +128,26 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
     - W2 (the `EventStream` and `EphemeralTurns` wiring through `ServerManager.httpClient`) moves to T5.
     - SQLCipher derives the key with PBKDF2: a warm start shows the screen at about 1.5 s on the emulator. Passing a raw key would skip the derivation.
   - Risk: item 4 (`InakiApi` now reads bodies on an IO dispatcher) and item 5 (new dependencies: navigation-compose, the code scanner, lifecycle-compose, material-icons-core).
+- **L22 (2026-12-03) — T4b committed and verified.** User: "commitea así".
+  - Commits: `8084659`, `9e3393a`, `99f28ff`, `307a78a`, `84467da`, `4bbf58b`, `82a098d`. Each intermediate commit compiles (`:core:compileTestKotlin :app:compileDebugUnitTestKotlin`, offline).
+  - RDD: assess on `f9693b4..82a098d` (excluding the untracked `.atl/`) returned medium / `under_budget`, so no review was due. The reviewed boundary stays at `f9693b4`.
+  - Independent verifier (risk items 4 and 5): no blockers.
+    - S1: met.
+    - S7 and S15: met for the T4b scope.
+    - S14: partly in range.
+    - Threading and new dependencies: ok.
+    - Unverified, as before: the real harness, a real QR, and the CA path.
+  - Advisories:
+    1. A refresh started before `ServerHub.paired(id)` that finishes after it writes its stale status back. There is no per-id generation check. The verifier's probe reproduces it (expected ONLINE, got KEY_CHANGED).
+    2. `overallStatus` returns CONNECTED when any server is ONLINE, so the chip hides a second server that is KEY_CHANGED or REVOKED. To be checked against the mockup.
+  - The verifier's probes (`VerifyStatusProbeTest`, `VerifyFlowProbeTest`) are kept in the scratchpad and not added yet.
+- **L23 (2026-12-03) — Fix advisory 1: overlapping refreshes.** User: "sí, dale, arregla la carrera del refresh".
+  - `ServerHub` tags each refresh with a per-server round. A result is recorded only while its round is still the latest, and `paired` starts a new round with the status cleared.
+  - The verifier's probes were added to the existing tests:
+    - `ServerHubTest`: the race. RED: expected ONLINE, got KEY_CHANGED.
+    - `ServerFormViewModelTest`: after a rejected fingerprint, confirming does nothing and saving asks again.
+    - `SessionDirectoryTest`: a 401 on sessions after a good `me` reads as revoked; other 401, 403 and 5xx errors read as offline. These two already passed and now pin the behaviour.
+  - GREEN: core 120/120, app JVM 48/48, `assembleDebug` OK.
+  - Recheck: the verifier's own probe, now passing in the suite.
+  - Advisory 2 (the overall chip) is still open, to be checked against the mockup.
+  - Risk: item 4 (async ordering of refresh results).

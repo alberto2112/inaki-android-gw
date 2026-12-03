@@ -127,6 +127,27 @@ class SessionDirectoryTest {
         val error = assertIs<ServerError.Api>(assertIs<ServerResult.Err>(directory.create("srv-1", "inaki")).error)
         assertEquals(ApiResult.NOT_AUTHENTICATED, assertIs<ApiResult.HttpError>(error.cause).error)
     }
+
+    @Test
+    fun `a 401 on the sessions call after a good me reads as revoked and keeps the cache`() = runTest {
+        paired()
+        store.replace("srv-1", listOf(Session("s1", "inaki", "persistente", null, "a", "a")))
+        json(200, me)
+        json(401, """{"error":"no_autenticado","detalle":"x"}""")
+
+        assertEquals(ServerStatus.REVOKED, directory.refresh("srv-1"))
+        assertEquals(listOf("s1"), directory.observe().first().map { it.session.id })
+    }
+
+    @Test
+    fun `other 401 or 403 errors and 5xx read as offline, never revoked`() {
+        fun http(status: Int, error: String) = ApiResult.HttpError(status, error, "d", null, null)
+
+        assertEquals(ServerStatus.OFFLINE, SessionDirectory.statusOf(http(401, "otra")))
+        assertEquals(ServerStatus.OFFLINE, SessionDirectory.statusOf(http(403, "prohibido")))
+        assertEquals(ServerStatus.OFFLINE, SessionDirectory.statusOf(http(502, "x")))
+        assertEquals(ServerStatus.OFFLINE, SessionDirectory.statusOf(ApiResult.NetworkError(java.io.IOException("x"))))
+    }
 }
 
 class FakeSessionStore : SessionStore {

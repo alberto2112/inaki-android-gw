@@ -195,4 +195,23 @@ class ServerFormViewModelTest {
         assertEquals(listOf("srv-1"), actions.removed)
         assertTrue(vm.state.value.done)
     }
+
+
+    @Test
+    fun `after a rejected fingerprint, confirming does nothing and saving again asks again`() {
+        actions.pairAnswers += ServerResult.Err(ServerError.ConfirmFingerprint(key))
+        actions.pairAnswers += ServerResult.Err(ServerError.ConfirmFingerprint(key))
+        val vm = ServerFormViewModel(null, actions)
+        vm.update { it.copy(alias = "Casa", url = "https://casa", code = "ABCD-EFGH") }
+        vm.save()
+        vm.rejectFingerprint()
+
+        vm.confirmFingerprint()
+        assertEquals(listOf<Fingerprint?>(null), actions.pairCalls.map { it.third })
+
+        vm.save()
+        assertEquals(listOf<Fingerprint?>(null, null), actions.pairCalls.map { it.third })
+        assertEquals(key.display, vm.state.value.confirmFingerprint)
+        assertNull(vm.state.value.problem)
+    }
 }
