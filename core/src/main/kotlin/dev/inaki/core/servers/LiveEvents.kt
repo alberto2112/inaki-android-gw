@@ -1,0 +1,93 @@
+package dev.inaki.core.servers
+
+import dev.inaki.core.events.ServerEvent
+import dev.inaki.core.events.StreamUpdate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+
+/** One update of one server's event stream. */
+data class LiveUpdate(val serverId: String, val update: StreamUpdate)
+
+/**
+ * Follows the event stream of every paired server (S5, S7: one connection and one
+ * `Last-Event-ID` per server). Session events keep the cached list current, a `resync`
+ * reloads that server's sessions, and every update is passed on in [updates] for the
+ * screens that show it live, such as an open chat.
+ *
+ * [open] starts a server's stream from the given `Last-Event-ID`; the stream itself
+ * reconnects. A server that is removed, paired again or moved to another address gets its
+ * stream restarted; a rename does not touch it. A new pairing is a new device, so its stream
+ * starts from scratch whatever `Last-Event-ID` is still stored.
+ *
+ * A server whose event cannot be applied stops being followed until the next [run], without
+ * persisting that event's seq; the other servers carry on.
+ */
+class LiveEvents(
+    private val servers: ServerRepository,
+    private val store: SessionStore,
+    private val resync: suspend (serverId: String) -> Unit,
+    private val open: (Server, lastEventId: Long?) -> Flow<StreamUpdate>?,
+) {
+    private val updatesFlow = MutableSharedFlow<LiveUpdate>(extraBufferCapacity = 64)
+
+    val updates: SharedFlow<LiveUpdate> = updatesFlow.asSharedFlow()
+
+    /** Follows the servers until cancelled, typically while the app is in the foreground. */
+    suspend fun run() = coroutineScope {
+        val following = mutableMapOf<String, Pair<Server, Job>>()
+        servers.observe().collect { all ->
+            val wanted = all.filter { it.pairing != null }.associateBy { it.id }
+            val repaired = mutableSetOf<String>()
+            following.entries.removeAll { (id, entry) ->
+                val now = wanted[id]
+                val stale = now?.let { sameConnection(it, entry.first) } != true
+                if (stale) entry.second.cancel()
+                if (now != null && now.pairing != entry.first.pairing) repaired += id
+                stale
+            }
+            wanted.values.filter { it.id !in following }.forEach { server ->
+                following[server.id] = server to launch { follow(server, fromStart = server.id in repaired) }
+            }
+        }
+    }
+
+    private suspend fun follow(server: Server, fromStart: Boolean) {
+        try {
+            val stream = open(server, if (fromStart) null else servers.lastEventId(server.id)) ?: return
+            stream.collect { update ->
+                if (update is StreamUpdate.Event) apply(server.id, update.event)
+                updatesFlow.emit(LiveUpdate(server.id, update))
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Only this server stops; its unapplied event is replayed by the next run().
+        }
+    }
+
+    private suspend fun apply(serverId: String, event: ServerEvent) {
+        when (event) {
+            is ServerEvent.SessionCreated -> store.upsert(serverId, event.session)
+            is ServerEvent.SessionUpdated -> store.upsert(serverId, event.session)
+            is ServerEvent.SessionDeleted -> store.remove(serverId, event.sessionId)
+            is ServerEvent.UnreadChanged -> store.setUnread(serverId, event.sessionId, event.unread)
+            is ServerEvent.TurnStarted -> store.setWorking(serverId, event.sessionId, true)
+            is ServerEvent.TurnFinished -> store.setWorking(serverId, event.sessionId, false)
+            is ServerEvent.TurnFailed -> store.setWorking(serverId, event.sessionId, false)
+            ServerEvent.Resync -> resync(serverId)
+            else -> Unit
+        }
+        // Only once applied, so a crash in between replays the event instead of losing it.
+        event.seq?.let { servers.setLastEventId(serverId, it) }
+    }
+
+    /** Same address and same pairing: the open stream still points at the right place. */
+    private fun sameConnection(a: Server, b: Server) =
+        a.url == b.url && a.port == b.port && a.pairing == b.pairing
+}

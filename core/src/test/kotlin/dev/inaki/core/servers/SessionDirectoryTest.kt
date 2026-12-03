@@ -3,6 +3,8 @@ package dev.inaki.core.servers
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Session
 import dev.inaki.core.api.User
+import dev.inaki.core.events.ServerEvent
+import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.tls.Fingerprint
 import dev.inaki.core.tls.TlsFixtures
 import dev.inaki.core.tls.TlsFixtures.serve
@@ -140,6 +142,18 @@ class SessionDirectoryTest {
     }
 
     @Test
+    fun `the live stream says how the server is too`() {
+        val revoked = ApiResult.HttpError(401, ApiResult.NOT_AUTHENTICATED, "x")
+        val unreachable = ApiResult.NetworkError(java.io.IOException("x"))
+
+        assertEquals(ServerStatus.ONLINE, SessionDirectory.statusOf(StreamUpdate.Connected))
+        assertEquals(ServerStatus.OFFLINE, SessionDirectory.statusOf(StreamUpdate.Disconnected(1000, null)))
+        assertEquals(ServerStatus.OFFLINE, SessionDirectory.statusOf(StreamUpdate.Disconnected(1000, unreachable)))
+        assertEquals(ServerStatus.REVOKED, SessionDirectory.statusOf(StreamUpdate.Unauthorized(revoked)))
+        assertEquals(null, SessionDirectory.statusOf(StreamUpdate.Event(ServerEvent.Resync)))
+    }
+
+    @Test
     fun `other 401 or 403 errors and 5xx read as offline, never revoked`() {
         fun http(status: Int, error: String) = ApiResult.HttpError(status, error, "d", null, null)
 
@@ -162,5 +176,23 @@ class FakeSessionStore : SessionStore {
     override suspend fun upsert(serverId: String, session: Session) {
         all.value = all.value.filterNot { it.serverId == serverId && it.session.id == session.id } +
             CachedSession(serverId, session)
+    }
+
+    override suspend fun remove(serverId: String, sessionId: String) {
+        all.value = all.value.filterNot { it.serverId == serverId && it.session.id == sessionId }
+    }
+
+    override suspend fun setUnread(serverId: String, sessionId: String, unread: Int) = edit(serverId, sessionId) {
+        it.copy(unread = unread)
+    }
+
+    override suspend fun setWorking(serverId: String, sessionId: String, working: Boolean) = edit(serverId, sessionId) {
+        it.copy(working = working)
+    }
+
+    private fun edit(serverId: String, sessionId: String, change: (Session) -> Session) {
+        all.value = all.value.map {
+            if (it.serverId == serverId && it.session.id == sessionId) it.copy(session = change(it.session)) else it
+        }
     }
 }

@@ -18,6 +18,14 @@ class RoomSessionStore(db: InakiDatabase) : SessionStore {
 
     override suspend fun upsert(serverId: String, session: Session) =
         dao.upsert(listOf(session.toEntity(serverId)))
+
+    override suspend fun remove(serverId: String, sessionId: String) = dao.delete(serverId, sessionId)
+
+    override suspend fun setUnread(serverId: String, sessionId: String, unread: Int) =
+        dao.setUnread(serverId, sessionId, unread)
+
+    override suspend fun setWorking(serverId: String, sessionId: String, working: Boolean) =
+        dao.setWorking(serverId, sessionId, working)
 }
 
 private fun SessionEntity.toSession() =

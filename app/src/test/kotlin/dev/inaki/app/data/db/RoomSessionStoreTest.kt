@@ -71,4 +71,19 @@ class RoomSessionStoreTest {
 
         assertEquals(2, store.observe().first().single().session.unread)
     }
+
+    @Test
+    fun `one session can be removed, marked unread or working, on its own server only`() = runTest {
+        store.replace("srv-1", listOf(session("a"), session("b")))
+        store.replace("srv-2", listOf(session("a")))
+
+        store.remove("srv-1", "b")
+        store.setUnread("srv-1", "a", 5)
+        store.setWorking("srv-1", "a", true)
+
+        val listed = store.observe().first().associate { (it.serverId to it.session.id) to it.session }
+        assertEquals(setOf("srv-1" to "a", "srv-2" to "a"), listed.keys)
+        assertEquals(5 to true, listed.getValue("srv-1" to "a").let { it.unread to it.working })
+        assertEquals(0 to false, listed.getValue("srv-2" to "a").let { it.unread to it.working })
+    }
 }

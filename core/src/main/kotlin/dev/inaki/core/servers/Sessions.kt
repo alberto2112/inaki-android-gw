@@ -2,6 +2,7 @@ package dev.inaki.core.servers
 
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Session
+import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.tls.Tls
 import kotlinx.coroutines.flow.Flow
 
@@ -16,6 +17,13 @@ interface SessionStore {
     suspend fun replace(serverId: String, sessions: List<Session>)
 
     suspend fun upsert(serverId: String, session: Session)
+
+    suspend fun remove(serverId: String, sessionId: String)
+
+    suspend fun setUnread(serverId: String, sessionId: String, unread: Int)
+
+    /** Whether the agent is answering in that session right now (`trabajando`). */
+    suspend fun setWorking(serverId: String, sessionId: String, working: Boolean)
 }
 
 /** How a server answered the last time the app asked it. */
@@ -89,6 +97,14 @@ class SessionDirectory(
             is ApiResult.HttpError ->
                 if (error.error == ApiResult.NOT_AUTHENTICATED) ServerStatus.REVOKED else ServerStatus.OFFLINE
             is ApiResult.Ok -> ServerStatus.ONLINE
+        }
+
+        /** What the live event stream says about the server; null for an ordinary event. */
+        fun statusOf(update: StreamUpdate): ServerStatus? = when (update) {
+            StreamUpdate.Connected -> ServerStatus.ONLINE
+            is StreamUpdate.Disconnected -> update.reason?.let(::statusOf) ?: ServerStatus.OFFLINE
+            is StreamUpdate.Unauthorized -> ServerStatus.REVOKED
+            is StreamUpdate.Event -> null
         }
     }
 }

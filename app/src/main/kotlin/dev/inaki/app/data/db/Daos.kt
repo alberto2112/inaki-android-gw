@@ -78,6 +78,15 @@ interface SessionDao {
     @Query("DELETE FROM sessions WHERE serverId = :serverId")
     suspend fun deleteForServer(serverId: String)
 
+    @Query("DELETE FROM sessions WHERE serverId = :serverId AND sessionId = :sessionId")
+    suspend fun delete(serverId: String, sessionId: String)
+
+    @Query("UPDATE sessions SET unread = :unread WHERE serverId = :serverId AND sessionId = :sessionId")
+    suspend fun setUnread(serverId: String, sessionId: String, unread: Int)
+
+    @Query("UPDATE sessions SET working = :working WHERE serverId = :serverId AND sessionId = :sessionId")
+    suspend fun setWorking(serverId: String, sessionId: String, working: Boolean)
+
     @Query("SELECT * FROM sessions ORDER BY updatedAt DESC, serverId, sessionId")
     fun observeAll(): Flow<List<SessionEntity>>
 

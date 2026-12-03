@@ -1,0 +1,171 @@
+package dev.inaki.core.servers
+
+import dev.inaki.core.api.Message
+import dev.inaki.core.api.Session
+import dev.inaki.core.api.User
+import dev.inaki.core.events.ServerEvent
+import dev.inaki.core.events.StreamUpdate
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class LiveEventsTest {
+    private val repo = FakeServerRepository()
+    private val store = FakeSessionStore()
+    private val resynced = mutableListOf<String>()
+    private val marta = ServerPairing("dev1", User("marta", "Marta", "usuario"))
+
+    /** One open stream per server, fed by the test; `opened` records each (server, Last-Event-ID). */
+    private val streams = mutableMapOf<String, Channel<StreamUpdate>>()
+    private val opened = mutableListOf<Pair<String, Long?>>()
+
+    private val live = LiveEvents(repo, store, resync = { resynced += it }) { server, lastEventId ->
+        opened += server.id to lastEventId
+        Channel<StreamUpdate>(Channel.UNLIMITED).also { streams[server.id] = it }.receiveAsFlow()
+    }
+
+    private fun session(id: String, unread: Int = 0, working: Boolean = false) =
+        Session(id, "inaki", "persistente", "T $id", "2026-12-03T10:00:00+00:00", "2026-12-03T10:00:00+00:00", unread, working)
+
+    private suspend fun paired(id: String = "srv-1") =
+        Server(id, "Casa", "https://$id", null, marta).also { repo.insert(it) }
+
+    private fun TestScope.running() = backgroundScope.launch { live.run() }.also { runCurrent() }
+
+    private fun TestScope.send(serverId: String, vararg events: ServerEvent) {
+        events.forEach { streams.getValue(serverId).trySend(StreamUpdate.Event(it)) }
+        runCurrent()
+    }
+
+    private suspend fun cached(serverId: String, sessionId: String) =
+        store.observe().first().firstOrNull { it.serverId == serverId && it.session.id == sessionId }?.session
+
+    @Test
+    fun `each paired server gets one stream, resumed from its stored Last-Event-ID`() = runTest {
+        paired("srv-1")
+        paired("srv-2")
+        repo.insert(Server("srv-3", "Nuevo", "https://c", null, null))
+        repo.setLastEventId("srv-1", 41)
+
+        running()
+
+        assertEquals(listOf("srv-1" to 41L, "srv-2" to null), opened)
+    }
+
+    @Test
+    fun `durable events advance the Last-Event-ID, transient ones do not`() = runTest {
+        paired()
+        running()
+
+        send("srv-1", ServerEvent.TurnFinished("s1", 7), ServerEvent.TurnStarted("s1"), ServerEvent.UnreadChanged("s1", 2, 9))
+
+        assertEquals(9L, repo.lastEventId("srv-1"))
+    }
+
+    @Test
+    fun `session events keep the cached list current`() = runTest {
+        paired()
+        store.replace("srv-1", listOf(session("s1"), session("gone")))
+        running()
+
+        send(
+            "srv-1",
+            ServerEvent.SessionCreated(session("s2"), 1),
+            ServerEvent.SessionUpdated(session("s1").copy(title = "Asturias"), 2),
+            ServerEvent.SessionDeleted("gone", 3),
+            ServerEvent.UnreadChanged("s2", 4, 4),
+        )
+
+        assertEquals("Asturias", cached("srv-1", "s1")!!.title)
+        assertNull(cached("srv-1", "gone"))
+        assertEquals(4, cached("srv-1", "s2")!!.unread)
+    }
+
+    @Test
+    fun `a turn marks its session working until it finishes or fails`() = runTest {
+        paired()
+        store.replace("srv-1", listOf(session("s1"), session("s2")))
+        running()
+
+        send("srv-1", ServerEvent.TurnStarted("s1"), ServerEvent.TurnStarted("s2"))
+        assertTrue(cached("srv-1", "s1")!!.working)
+
+        send("srv-1", ServerEvent.TurnFinished("s1", 5), ServerEvent.TurnFailed("s2", "x", 6))
+        assertFalse(cached("srv-1", "s1")!!.working)
+        assertFalse(cached("srv-1", "s2")!!.working)
+    }
+
+    @Test
+    fun `a resync reloads that server's sessions`() = runTest {
+        paired("srv-1")
+        paired("srv-2")
+        running()
+
+        send("srv-2", ServerEvent.Resync)
+
+        assertEquals(listOf("srv-2"), resynced)
+    }
+
+    @Test
+    fun `every update is passed on with its server`() = runTest {
+        paired()
+        running()
+        val seen = mutableListOf<LiveUpdate>()
+        backgroundScope.launch { live.updates.collect { seen += it } }
+        runCurrent()
+        val message = Message(12, "assistant", "hola", null)
+
+        streams.getValue("srv-1").trySend(StreamUpdate.Connected)
+        send("srv-1", ServerEvent.MessageCreated("s1", message, 10))
+
+        assertEquals(
+            listOf(
+                LiveUpdate("srv-1", StreamUpdate.Connected),
+                LiveUpdate("srv-1", StreamUpdate.Event(ServerEvent.MessageCreated("s1", message, 10))),
+            ),
+            seen,
+        )
+    }
+
+    @Test
+    fun `pairing again or moving a server restarts its stream, renaming it does not`() = runTest {
+        val server = paired()
+        running()
+
+        repo.update(server.copy(alias = "Casa (túnel)"))
+        runCurrent()
+        assertEquals(1, opened.size)
+
+        repo.update(server.copy(url = "https://10.0.0.7"))
+        runCurrent()
+        repo.update(server.copy(url = "https://10.0.0.7", pairing = marta.copy(deviceId = "dev2")))
+        runCurrent()
+
+        assertEquals(3, opened.size)
+    }
+
+    @Test
+    fun `a removed server stops being followed`() = runTest {
+        paired()
+        running()
+        val first = streams.getValue("srv-1")
+
+        repo.delete("srv-1")
+        runCurrent()
+        first.trySend(StreamUpdate.Event(ServerEvent.UnreadChanged("s1", 1, 99)))
+        runCurrent()
+
+        assertNull(repo.lastEventId("srv-1"))
+    }
+}
