@@ -4,21 +4,52 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.inaki.app.data.crypto.AesGcmCipher
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 @Database(
-    entities = [ServerEntity::class, AgentEntity::class, SessionEntity::class],
-    version = 1,
+    entities = [
+        ServerEntity::class,
+        AgentEntity::class,
+        SessionEntity::class,
+        EphemeralEntity::class,
+        EphemeralMessageEntity::class,
+    ],
+    version = 2,
     exportSchema = true,
 )
 abstract class InakiDatabase : RoomDatabase() {
     abstract fun serverDao(): ServerDao
     abstract fun agentDao(): AgentDao
     abstract fun sessionDao(): SessionDao
+    abstract fun ephemeralDao(): EphemeralDao
 
     companion object {
         const val FILE_NAME = "inaki.db"
+
+        /** 1 → 2: ephemeral sessions and their history (T6). Only adds tables. */
+        private val ADD_EPHEMERALS = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `ephemerals` (`serverId` TEXT NOT NULL, `ephId` TEXT NOT NULL, " +
+                        "`agentId` TEXT NOT NULL, `title` TEXT, `state` TEXT, `createdAt` INTEGER NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL, PRIMARY KEY(`serverId`, `ephId`), FOREIGN KEY(`serverId`) " +
+                        "REFERENCES `servers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ephemerals_serverId` ON `ephemerals` (`serverId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `ephemeral_messages` (`serverId` TEXT NOT NULL, `ephId` TEXT NOT NULL, " +
+                        "`position` INTEGER NOT NULL, `message` TEXT NOT NULL, PRIMARY KEY(`serverId`, `ephId`, `position`), " +
+                        "FOREIGN KEY(`serverId`, `ephId`) REFERENCES `ephemerals`(`serverId`, `ephId`) " +
+                        "ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+            }
+        }
+
+        /** Every schema step, oldest first: an installed database is migrated, never dropped. */
+        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS)
 
         /** The [DatabaseKey] for this database: a new passphrase drops the old file first. */
         fun key(context: Context, keyFile: java.io.File, cipher: AesGcmCipher): DatabaseKey =
@@ -27,11 +58,16 @@ abstract class InakiDatabase : RoomDatabase() {
         /**
          * The encrypted database (Room + SQLCipher, diseño §13.2), keyed by [key]. SQLCipher
          * clears the passphrase array it is given, so it gets a copy.
+         *
+         * One connection, not WAL's pool: every SQLCipher connection re-derives the key, which
+         * takes seconds on a slow phone, and a cold start would pay it once per reader.
          */
         fun open(context: Context, key: DatabaseKey.Loaded): InakiDatabase {
             System.loadLibrary("sqlcipher")
             return Room.databaseBuilder(context, InakiDatabase::class.java, FILE_NAME)
                 .openHelperFactory(SupportOpenHelperFactory(key.passphrase.copyOf()))
+                .addMigrations(*MIGRATIONS)
+                .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
                 .build()
         }
     }

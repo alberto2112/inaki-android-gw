@@ -58,3 +58,43 @@ data class SessionEntity(
     val unread: Int,
     val working: Boolean,
 )
+
+/** Ephemeral sessions (S9): they live only here; the server keeps nothing of them. */
+@Entity(
+    tableName = "ephemerals",
+    primaryKeys = ["serverId", "ephId"],
+    foreignKeys = [
+        ForeignKey(ServerEntity::class, ["id"], ["serverId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("serverId")],
+)
+data class EphemeralEntity(
+    val serverId: String,
+    val ephId: String,
+    val agentId: String,
+    val title: String?,
+    /** The `estado` of the last `final`, as JSON; null before the first turn. */
+    val state: String?,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+/** One message of an ephemeral's history, as JSON in the `final` shape, at its [position]. */
+@Entity(
+    tableName = "ephemeral_messages",
+    primaryKeys = ["serverId", "ephId", "position"],
+    foreignKeys = [
+        ForeignKey(
+            EphemeralEntity::class,
+            ["serverId", "ephId"],
+            ["serverId", "ephId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+)
+data class EphemeralMessageEntity(
+    val serverId: String,
+    val ephId: String,
+    val position: Int,
+    val message: String,
+)

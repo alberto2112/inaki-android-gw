@@ -97,3 +97,41 @@ interface SessionDao {
         upsert(sessions)
     }
 }
+
+@Dao
+interface EphemeralDao {
+    @Query("SELECT * FROM ephemerals ORDER BY updatedAt DESC, serverId, ephId")
+    fun observeAll(): Flow<List<EphemeralEntity>>
+
+    @Query("SELECT * FROM ephemerals WHERE serverId = :serverId AND ephId = :ephId")
+    suspend fun get(serverId: String, ephId: String): EphemeralEntity?
+
+    @Insert
+    suspend fun insert(ephemeral: EphemeralEntity)
+
+    @Query("UPDATE ephemerals SET state = :state, title = COALESCE(:title, title), updatedAt = :now WHERE serverId = :serverId AND ephId = :ephId")
+    suspend fun updateTurn(serverId: String, ephId: String, state: String, title: String?, now: Long)
+
+    @Query("DELETE FROM ephemerals WHERE serverId = :serverId AND ephId = :ephId")
+    suspend fun delete(serverId: String, ephId: String)
+
+    @Query("DELETE FROM ephemerals WHERE serverId = :serverId")
+    suspend fun deleteForServer(serverId: String)
+
+    @Query("SELECT message FROM ephemeral_messages WHERE serverId = :serverId AND ephId = :ephId ORDER BY position")
+    suspend fun messages(serverId: String, ephId: String): List<String>
+
+    @Query("SELECT COALESCE(MAX(position) + 1, 0) FROM ephemeral_messages WHERE serverId = :serverId AND ephId = :ephId")
+    suspend fun nextPosition(serverId: String, ephId: String): Int
+
+    @Insert
+    suspend fun insertMessages(messages: List<EphemeralMessageEntity>)
+
+    /** One `final`: its messages after the history and its state, together or not at all. */
+    @Transaction
+    suspend fun appendTurn(serverId: String, ephId: String, messages: List<String>, state: String, title: String?, now: Long) {
+        val first = nextPosition(serverId, ephId)
+        insertMessages(messages.mapIndexed { i, json -> EphemeralMessageEntity(serverId, ephId, first + i, json) })
+        updateTurn(serverId, ephId, state, title, now)
+    }
+}
