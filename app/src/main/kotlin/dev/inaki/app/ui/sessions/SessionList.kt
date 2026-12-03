@@ -61,13 +61,17 @@ fun sessionSections(
     return SessionSections(inbox, rows.filterNot { it.first }.map { it.second })
 }
 
-/** One word for the header chip, over every loaded server. */
+/**
+ * One word for the header chip, over every loaded server. A server the person has to act on
+ * (key changed, revoked) outranks one that answers; an unreachable one does not, as in the
+ * mockup, where Main reads "Connected" while one of the servers is offline.
+ */
 fun overallStatus(servers: List<ServerView>): OverallStatus {
     val paired = servers.filter { it.server.pairing != null }
     return when {
         paired.isEmpty() -> OverallStatus.UNPAIRED
-        paired.any { it.status == ServerStatus.ONLINE } -> OverallStatus.CONNECTED
         paired.any { it.status == ServerStatus.KEY_CHANGED || it.status == ServerStatus.REVOKED } -> OverallStatus.ATTENTION
+        paired.any { it.status == ServerStatus.ONLINE } -> OverallStatus.CONNECTED
         paired.any { it.status == null } -> OverallStatus.CHECKING
         else -> OverallStatus.OFFLINE
     }

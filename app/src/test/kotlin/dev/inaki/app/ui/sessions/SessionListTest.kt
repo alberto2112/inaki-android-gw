@@ -86,7 +86,7 @@ class SessionListTest {
     }
 
     @Test
-    fun `the overall status is connected when any server answers`() {
+    fun `the overall status is connected when any server answers and none needs the person`() {
         val unpaired = ServerView(Server("srv-3", "Nuevo", "https://c", null, null), emptyList(), ServerStatus.UNPAIRED)
         val keyChanged = pi.copy(status = ServerStatus.KEY_CHANGED)
 
@@ -96,5 +96,15 @@ class SessionListTest {
         assertEquals(OverallStatus.UNPAIRED, overallStatus(listOf(unpaired)))
         assertEquals(OverallStatus.UNPAIRED, overallStatus(emptyList()))
         assertEquals(OverallStatus.CHECKING, overallStatus(listOf(pi.copy(status = null))))
+    }
+
+    @Test
+    fun `a server that needs the person outranks one that answers, an unreachable one does not`() {
+        val revoked = pi.copy(status = ServerStatus.REVOKED)
+        val keyChanged = pi.copy(status = ServerStatus.KEY_CHANGED)
+
+        assertEquals(OverallStatus.ATTENTION, overallStatus(listOf(casa, revoked)))
+        assertEquals(OverallStatus.ATTENTION, overallStatus(listOf(keyChanged, casa)))
+        assertEquals(OverallStatus.CONNECTED, overallStatus(listOf(casa, pi.copy(status = ServerStatus.OFFLINE))))
     }
 }

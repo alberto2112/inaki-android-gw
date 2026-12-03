@@ -151,3 +151,8 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
   - Recheck: the verifier's own probe, now passing in the suite.
   - Advisory 2 (the overall chip) is still open, to be checked against the mockup.
   - Risk: item 4 (async ordering of refresh results).
+- **L24 (2026-12-03) — Advisory 2: the overall chip.** User: "cierra lo del chip y luego continua T5".
+  - The mockup's Main header reads "Conectado" while Servidores shows Casa connected and "Pi del salón" offline. So a server being offline does not change the chip. The mockup says nothing about a server that needs the person.
+  - Decision: ATTENTION (key changed or revoked) now outranks CONNECTED.
+  - RED: expected ATTENTION, got CONNECTED. GREEN: app JVM suite passes.
+  - Risk: none.
