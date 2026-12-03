@@ -15,6 +15,9 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.coroutines.executeAsync
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.IOException
 
 /**
@@ -24,6 +27,8 @@ import java.io.IOException
 class InakiApi(
     private val baseUrl: HttpUrl,
     private val client: OkHttpClient,
+    /** Where response bodies are read; never the caller's thread, which may be Android's main one. */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
     private val token: suspend () -> String?,
 ) {
     suspend fun pair(registrationToken: String, deviceName: String): ApiResult<Pairing> =
@@ -157,19 +162,22 @@ class InakiApi(
             val bearer = token() ?: return HttpErrors.noToken()
             builder.header("Authorization", "Bearer $bearer")
         }
-        return try {
-            client.newCall(builder.build()).executeAsync().use { response ->
-                if (!response.isSuccessful) return HttpErrors.from(response)
-                try {
-                    ApiResult.Ok(read(response))
-                } catch (_: SerializationException) {
-                    HttpErrors.unparseable(response.code)
-                } catch (_: IllegalArgumentException) {
-                    HttpErrors.unparseable(response.code)
+        // The body is read here, not by OkHttp: keep it off the caller's (main) thread.
+        return withContext(io) {
+            try {
+                client.newCall(builder.build()).executeAsync().use { response ->
+                    if (!response.isSuccessful) return@use HttpErrors.from(response)
+                    try {
+                        ApiResult.Ok(read(response))
+                    } catch (_: SerializationException) {
+                        HttpErrors.unparseable(response.code)
+                    } catch (_: IllegalArgumentException) {
+                        HttpErrors.unparseable(response.code)
+                    }
                 }
+            } catch (e: IOException) {
+                ApiResult.NetworkError(e)
             }
-        } catch (e: IOException) {
-            ApiResult.NetworkError(e)
         }
     }
 
