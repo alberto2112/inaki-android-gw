@@ -1,0 +1,89 @@
+<resources>
+    <string name="back">Volver</string>
+    <string name="cancel">Cancelar</string>
+    <string name="loading">Abriendo…</string>
+    <string name="data_lost">Los datos locales no se pudieron descifrar y se reiniciaron. Volvé a emparejar tus servidores.</string>
+
+    <string name="welcome_title">Bienvenido a Inaki</string>
+    <string name="welcome_body">Conectá este teléfono a tu arnés. Pedile un token de registro a quien lo administra, o crealo en el servidor con:</string>
+    <string name="welcome_command">inaki users add &lt;id&gt; --qr</string>
+    <string name="welcome_scan">Agregar servidor y escanear el token</string>
+    <string name="welcome_paste">Pegar el token a mano</string>
+
+    <string name="sessions_search">Buscar sesiones</string>
+    <string name="filter_all">Todas</string>
+    <string name="filter_persistent">Persistentes</string>
+    <string name="filter_ephemeral">Efímeras</string>
+    <string name="section_inbox">Bandeja</string>
+    <string name="section_persistent">Persistentes</string>
+    <string name="inbox_title">Bandeja</string>
+    <string name="session_untitled">Sesión nueva</string>
+    <string name="session_working">Trabajando…</string>
+    <string name="sessions_empty">Todavía no hay sesiones. Empezá una con “Nueva sesión”.</string>
+    <string name="sessions_unpaired">Emparejá un servidor para ver sus sesiones: abrí Servidores arriba a la derecha.</string>
+    <string name="sessions_empty_search">Ninguna sesión coincide con la búsqueda.</string>
+    <string name="ephemeral_empty">No hay sesiones efímeras en este dispositivo.</string>
+    <string name="new_session">Nueva sesión</string>
+    <string name="new_session_agent">Agente</string>
+    <string name="new_session_create">Crear sesión</string>
+    <string name="new_session_no_targets">Primero emparejá un servidor con al menos un agente.</string>
+    <string name="new_session_failed">No se pudo crear la sesión. Revisá la conexión y probá de nuevo.</string>
+    <string name="open_servers">Servidores</string>
+    <string name="chat_coming">El chat de esta sesión llega en la próxima versión.</string>
+
+    <string name="status_connected">Conectado</string>
+    <string name="status_checking">Comprobando…</string>
+    <string name="status_offline">Sin conexión</string>
+    <string name="status_attention">Requiere atención</string>
+    <string name="status_unpaired">Sin emparejar</string>
+    <string name="status_key_changed">Cambió la clave</string>
+    <string name="status_revoked">Dispositivo revocado</string>
+
+    <string name="servers_title">Servidores</string>
+    <string name="servers_add">Agregar servidor</string>
+    <string name="servers_empty">Todavía no hay servidores.</string>
+    <string name="server_paired_as">Emparejado como %1$s · %2$s</string>
+    <string name="server_pair">Emparejar</string>
+    <string name="server_pair_again">Volver a emparejar</string>
+    <string name="server_key_changed_help">El servidor respondió con otra clave. Si regeneraste su certificado, volvé a emparejar; si no, alguien podría estar en el medio.</string>
+    <string name="server_revoked_help">El servidor ya no acepta este dispositivo. Volvé a emparejar con un token nuevo.</string>
+
+    <string name="form_add_title">Agregar servidor</string>
+    <string name="form_edit_title">Editar servidor</string>
+    <string name="form_alias">Alias</string>
+    <string name="form_alias_hint">Casa, Oficina…</string>
+    <string name="form_url">URL</string>
+    <string name="form_url_hint">https://inaki.ejemplo.com</string>
+    <string name="form_port">Puerto (opcional)</string>
+    <string name="form_pairing">Emparejamiento</string>
+    <string name="form_code">Token de registro o texto del QR</string>
+    <string name="form_code_hint">ABCD-EFGH</string>
+    <string name="form_scan">Escanear QR</string>
+    <string name="form_scan_unavailable">El escáner no está disponible en este dispositivo. Pegá el token.</string>
+    <string name="form_pair_other">Volver a emparejar con otro token</string>
+    <string name="form_save">Guardar</string>
+    <string name="form_save_and_pair">Guardar y emparejar</string>
+    <string name="form_test">Probar conexión</string>
+    <string name="form_remove">Quitar servidor</string>
+    <string name="form_remove_title">¿Quitar %1$s?</string>
+    <string name="form_remove_body">Este dispositivo olvida el servidor: su token, sus sesiones guardadas y sus sesiones efímeras. Las sesiones siguen en el servidor.</string>
+    <string name="form_remove_confirm">Quitar</string>
+
+    <string name="fingerprint_title">Comprobá la huella del servidor</string>
+    <string name="fingerprint_body">Este servidor usa su propio certificado. Comprobá que sea la clave que el servidor muestra junto al token (o con “inaki android fingerprint”):</string>
+    <string name="fingerprint_match">Coincide</string>
+    <string name="fingerprint_no_match">No coincide</string>
+
+    <string name="problem_blank_alias">Ponele un alias al servidor.</string>
+    <string name="problem_invalid_address">Escribí una dirección https://. No se permite http sin cifrar.</string>
+    <string name="problem_invalid_port">El puerto tiene que ser un número de 1 a 65535.</string>
+    <string name="problem_blank_token">Escribí el token de registro.</string>
+    <string name="problem_invalid_code">Eso no es un token ni un QR de Inaki válido.</string>
+    <string name="problem_certificate_mismatch">La clave del servidor no es la del QR. No se envió nada.</string>
+    <string name="problem_fingerprint_rejected">Emparejamiento cancelado: la huella no coincidió. No se envió nada.</string>
+    <string name="problem_token_rejected">El servidor rechazó el token: no existe, venció o ya se usó.</string>
+    <string name="problem_too_many_attempts">Demasiados intentos fallidos. Probá más tarde.</string>
+    <string name="problem_unreachable">No se pudo conectar con el servidor.</string>
+    <string name="problem_server_error">El servidor no pudo completar el pedido.</string>
+    <string name="problem_not_found">Este servidor ya no está en el dispositivo.</string>
+</resources>

@@ -1,3 +1,97 @@
 <resources>
     <string name="app_name">Inaki</string>
+
+    <!-- Common -->
+    <string name="back">Back</string>
+    <string name="cancel">Cancel</string>
+    <string name="loading">Opening…</string>
+    <string name="data_lost">The local data could not be decrypted and was reset. Pair your servers again.</string>
+
+    <!-- Welcome -->
+    <string name="welcome_title">Welcome to Inaki</string>
+    <string name="welcome_body">Connect this phone to your harness. Ask its operator for a registration token, or create one on the server with:</string>
+    <string name="welcome_command">inaki users add &lt;id&gt; --qr</string>
+    <string name="welcome_scan">Add a server and scan the token</string>
+    <string name="welcome_paste">Paste the token by hand</string>
+
+    <!-- Sessions -->
+    <string name="sessions_search">Search sessions</string>
+    <string name="filter_all">All</string>
+    <string name="filter_persistent">Persistent</string>
+    <string name="filter_ephemeral">Ephemeral</string>
+    <string name="section_inbox">Inbox</string>
+    <string name="section_persistent">Persistent</string>
+    <string name="inbox_title">Inbox</string>
+    <string name="session_untitled">New session</string>
+    <string name="session_working">Working…</string>
+    <string name="sessions_empty">No sessions yet. Start one with “New session”.</string>
+    <string name="sessions_unpaired">Pair a server to see its sessions: open Servers at the top right.</string>
+    <string name="sessions_empty_search">No session matches the search.</string>
+    <string name="ephemeral_empty">No ephemeral sessions on this device.</string>
+    <string name="new_session">New session</string>
+    <string name="new_session_agent">Agent</string>
+    <string name="new_session_create">Create session</string>
+    <string name="new_session_no_targets">Pair a server with at least one agent first.</string>
+    <string name="new_session_failed">The session could not be created. Check the connection and try again.</string>
+    <string name="open_servers">Servers</string>
+    <string name="chat_coming">The chat for this session arrives in the next build.</string>
+
+    <!-- Status -->
+    <string name="status_connected">Connected</string>
+    <string name="status_checking">Checking…</string>
+    <string name="status_offline">Offline</string>
+    <string name="status_attention">Needs attention</string>
+    <string name="status_unpaired">Not paired</string>
+    <string name="status_key_changed">Key changed</string>
+    <string name="status_revoked">Device revoked</string>
+
+    <!-- Servers -->
+    <string name="servers_title">Servers</string>
+    <string name="servers_add">Add server</string>
+    <string name="servers_empty">No servers yet.</string>
+    <string name="server_paired_as">Paired as %1$s · %2$s</string>
+    <string name="server_pair">Pair</string>
+    <string name="server_pair_again">Pair again</string>
+    <string name="server_key_changed_help">The server answered with another key. If you regenerated its certificate, pair again; otherwise someone may be in the middle.</string>
+    <string name="server_revoked_help">The server no longer accepts this device. Pair again with a new token.</string>
+
+    <!-- Server form -->
+    <string name="form_add_title">Add server</string>
+    <string name="form_edit_title">Edit server</string>
+    <string name="form_alias">Alias</string>
+    <string name="form_alias_hint">Home, Office…</string>
+    <string name="form_url">URL</string>
+    <string name="form_url_hint">https://inaki.example.com</string>
+    <string name="form_port">Port (optional)</string>
+    <string name="form_pairing">Pairing</string>
+    <string name="form_code">Registration token or QR text</string>
+    <string name="form_code_hint">ABCD-EFGH</string>
+    <string name="form_scan">Scan QR</string>
+    <string name="form_scan_unavailable">The scanner is not available on this device. Paste the token instead.</string>
+    <string name="form_pair_other">Pair again with another token</string>
+    <string name="form_save">Save</string>
+    <string name="form_save_and_pair">Save and pair</string>
+    <string name="form_test">Test connection</string>
+    <string name="form_remove">Remove server</string>
+    <string name="form_remove_title">Remove %1$s?</string>
+    <string name="form_remove_body">This device forgets the server: its token, its cached sessions and its ephemeral sessions. The sessions stay on the server.</string>
+    <string name="form_remove_confirm">Remove</string>
+
+    <string name="fingerprint_title">Check the server’s fingerprint</string>
+    <string name="fingerprint_body">This server uses its own certificate. Check that it is the key the server shows next to the token (or with “inaki android fingerprint”):</string>
+    <string name="fingerprint_match">It matches</string>
+    <string name="fingerprint_no_match">It doesn’t match</string>
+
+    <string name="problem_blank_alias">Give the server an alias.</string>
+    <string name="problem_invalid_address">Enter an https:// address. Plain http is not allowed.</string>
+    <string name="problem_invalid_port">The port must be a number from 1 to 65535.</string>
+    <string name="problem_blank_token">Enter the registration token.</string>
+    <string name="problem_invalid_code">That is not a valid token or Inaki QR.</string>
+    <string name="problem_certificate_mismatch">The server’s key is not the one in the QR. Nothing was sent.</string>
+    <string name="problem_fingerprint_rejected">Pairing cancelled: the fingerprint did not match. Nothing was sent.</string>
+    <string name="problem_token_rejected">The server rejected the token: it does not exist, expired or was already used.</string>
+    <string name="problem_too_many_attempts">Too many failed attempts. Try again later.</string>
+    <string name="problem_unreachable">The server could not be reached.</string>
+    <string name="problem_server_error">The server could not complete the request.</string>
+    <string name="problem_not_found">This server is no longer on the device.</string>
 </resources>
