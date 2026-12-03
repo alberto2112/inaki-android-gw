@@ -42,7 +42,7 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T3 | S7, S8 (servers store, Keystore-wrapped secrets, Room+SQLCipher) | inline; independent verifier (risk item 2) | done | `e6f6d8a` (core), `b15a97d` (app) |
 | T4a | S7, S15 (pairing code, TLS probe, SPKI pinning, pin stored per server) | inline; independent verifier (risk item 2) | done | `6d6aa32` (core) + the app pin storage commit |
 | T4b | S1, S7, S14 (pairing + servers + sessions list UI, app wiring) | inline | done | `8084659` (core API thread), `9e3393a` (core sessions), `99f28ff`, `307a78a`, `84467da`, `4bbf58b`, `82a098d` (app) |
-| T5 | S2, S4, S5 (persistent chat UI, delete dialog, W2 wiring, live events) | inline; independent verifier (risk item 4) | done, commits pending approval | — |
+| T5 | S2, S4, S5 (persistent chat UI, delete dialog, W2 wiring, live events) | inline; independent verifier (risk item 4) | done | ce1af97, 7527dd4, 2613424, e6cdac5 |
 | T6 | S6, S9 (ephemeral chat) | inline | pending | — |
 | T7 | S10, S11, S12, S13 (offline, voice, share, biometric) | inline | pending | — |
 
@@ -219,3 +219,17 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
   - Tests: `LiveEventsRecoveryTest` (4) and `ChatViewModelMergeTest` (5).
   - Suites: core 136/136, app JVM 87/87, `assembleDebug` OK.
   - Verifier scratch removed.
+- **L27 (2026-12-03) — RDD review of 7527dd4 (live events), lenses resilience + reliability.**
+  - Approved and acknowledged (lineage `review-ac5fa3977705205b`). The range from f9693b4 exceeded the lens budget, so only the high-risk commit was reviewed. The other T4b/T5 commits stay medium/under_budget.
+  - Non-blocking findings:
+    - R4: a server whose apply failed stops silently. Its entry stays in `following`, it is not retried until the next `run()`, and no Disconnected is emitted, so the chip keeps ONLINE.
+    - R4/R3: SharedFlow backpressure (= A5).
+    - R3: a re-pair through an unpaired state reads the stored seq; `pair` now clears it before the update.
+  - Candidate follow-up: drop the failed entry so it is retried, and emit Disconnected.
+- **L28 (2026-12-03) — Fix for R4 silent stream death.** User: "Sí, arreglalo".
+  - A server whose event cannot be applied now emits `Disconnected(30 s, null)`. The chip shows it OFFLINE through `statusOf`.
+  - It is followed again after `LiveEvents.RETRY_AFTER_FAILURE_MILLIS` from the last applied seq, so the failed event is replayed. Reading the stored seq is inside the guarded block.
+  - RED observed first: the test did not compile, missing the constant.
+  - Test: `a server whose apply failed reports it and is followed again from the applied seq`.
+  - Suites: core 137/137, app 87/87, `assembleDebug` OK.
+  - Risk: item 4 (async retry loop per server). Covered by the deterministic virtual-time test; no separate verifier, since the change is narrow and already inside the reviewed unit's scope.

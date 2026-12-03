@@ -9,6 +9,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -100,5 +101,39 @@ class LiveEventsRecoveryTest {
         repo.setLastEventId("srv-1", null)
 
         assertEquals(null, opened.last().second)
+    }
+
+    /** S7: a server whose event could not be applied says so and is followed again from what was applied. */
+    @Test
+    fun `a server whose apply failed reports it and is followed again from the applied seq`() = runTest {
+        paired("srv-1")
+        var failures = 1
+        val live = LiveEvents(
+            repo,
+            object : SessionStore by store {
+                override suspend fun setUnread(serverId: String, sessionId: String, unread: Int) {
+                    if (failures-- > 0) error("disk busy")
+                    store.setUnread(serverId, sessionId, unread)
+                }
+            },
+            resync = {},
+        ) { server, last ->
+            opened += server.id to last
+            Channel<StreamUpdate>(Channel.UNLIMITED).also { streams[server.id] = it }.receiveAsFlow()
+        }
+        val seen = mutableListOf<StreamUpdate>()
+        backgroundScope.launch { live.updates.collect { seen += it.update } }
+        backgroundScope.launch { live.run() }
+        runCurrent()
+        repo.setLastEventId("srv-1", 6)
+
+        send("srv-1", ServerEvent.UnreadChanged("s1", 1, 7))
+        assertTrue(seen.any { it is StreamUpdate.Disconnected }, "no Disconnected for the failed server: $seen")
+        assertEquals(listOf<Pair<String, Long?>>("srv-1" to null), opened)
+
+        advanceTimeBy(LiveEvents.RETRY_AFTER_FAILURE_MILLIS + 1)
+        assertEquals(listOf<Pair<String, Long?>>("srv-1" to null, "srv-1" to 6L), opened)
+        send("srv-1", ServerEvent.UnreadChanged("s1", 1, 7))
+        assertEquals(7L, repo.lastEventId("srv-1"))
     }
 }

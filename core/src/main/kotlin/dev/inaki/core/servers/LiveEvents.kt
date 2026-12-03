@@ -5,6 +5,7 @@ import dev.inaki.core.events.StreamUpdate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -25,8 +26,9 @@ data class LiveUpdate(val serverId: String, val update: StreamUpdate)
  * stream restarted; a rename does not touch it. A new pairing is a new device, so its stream
  * starts from scratch whatever `Last-Event-ID` is still stored.
  *
- * A server whose event cannot be applied stops being followed until the next [run], without
- * persisting that event's seq; the other servers carry on.
+ * A server whose event cannot be applied is reported as disconnected and followed again after
+ * [RETRY_AFTER_FAILURE_MILLIS] from the last applied seq, so that event is replayed; the other
+ * servers carry on.
  */
 class LiveEvents(
     private val servers: ServerRepository,
@@ -58,16 +60,23 @@ class LiveEvents(
     }
 
     private suspend fun follow(server: Server, fromStart: Boolean) {
-        try {
-            val stream = open(server, if (fromStart) null else servers.lastEventId(server.id)) ?: return
-            stream.collect { update ->
-                if (update is StreamUpdate.Event) apply(server.id, update.event)
-                updatesFlow.emit(LiveUpdate(server.id, update))
+        var fresh = fromStart
+        while (true) {
+            try {
+                val lastEventId = if (fresh) null else servers.lastEventId(server.id)
+                fresh = false
+                val stream = open(server, lastEventId) ?: return
+                stream.collect { update ->
+                    if (update is StreamUpdate.Event) apply(server.id, update.event)
+                    updatesFlow.emit(LiveUpdate(server.id, update))
+                }
+                return
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                updatesFlow.emit(LiveUpdate(server.id, StreamUpdate.Disconnected(RETRY_AFTER_FAILURE_MILLIS, null)))
+                delay(RETRY_AFTER_FAILURE_MILLIS)
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // Only this server stops; its unapplied event is replayed by the next run().
         }
     }
 
@@ -90,4 +99,9 @@ class LiveEvents(
     /** Same address and same pairing: the open stream still points at the right place. */
     private fun sameConnection(a: Server, b: Server) =
         a.url == b.url && a.port == b.port && a.pairing == b.pairing
+
+    companion object {
+        /** How long a server whose event could not be applied waits before it is followed again. */
+        const val RETRY_AFTER_FAILURE_MILLIS = 30_000L
+    }
 }
