@@ -9,10 +9,13 @@ import dev.inaki.app.data.crypto.DataStoreTokenVault
 import dev.inaki.app.data.crypto.KeystoreKey
 import dev.inaki.app.data.db.DatabaseKey
 import dev.inaki.app.data.db.InakiDatabase
+import dev.inaki.app.data.db.RoomEphemeralStore
 import dev.inaki.app.data.db.RoomServerRepository
 import dev.inaki.app.data.db.RoomSessionStore
 import dev.inaki.app.ui.servers.ServerActions
 import dev.inaki.app.ui.servers.ServerHub
+import dev.inaki.core.ephemeral.Ephemeral
+import dev.inaki.core.ephemeral.EphemeralIds
 import dev.inaki.core.servers.LiveEvents
 import dev.inaki.core.servers.Server
 import dev.inaki.core.servers.ServerManager
@@ -36,9 +39,17 @@ class AppGraph private constructor(
     /** The servers' live event streams; followed while the app is in the foreground. */
     val live: LiveEvents,
     val serverActions: ServerActions,
+    /** Ephemeral sessions: only on this device (S9). */
+    val ephemerals: RoomEphemeralStore,
     /** The database key could not be unwrapped: the old data was dropped (diseño §13.2). */
     val dataWasLost: Boolean,
 ) {
+    /** A new ephemeral with [agentId] of [serverId], kept here until it is closed (S9). */
+    suspend fun newEphemeral(serverId: String, agentId: String): Ephemeral {
+        val now = System.currentTimeMillis()
+        return Ephemeral(serverId, EphemeralIds.newId(), agentId, null, null, now, now).also { ephemerals.create(it) }
+    }
+
     companion object {
         fun create(context: Context, scope: CoroutineScope): AppGraph {
             val cipher = AesGcmCipher { KeystoreKey.getOrCreate() }
@@ -68,7 +79,7 @@ class AppGraph private constructor(
                 }
             }
             val actions = ManagerActions(servers, manager, hub, scope, deviceName = Build.MODEL.orEmpty())
-            return AppGraph(servers, manager, sessions, hub, live, actions, (key as? DatabaseKey.Loaded.Created)?.previousLost == true)
+            return AppGraph(servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database), (key as? DatabaseKey.Loaded.Created)?.previousLost == true)
         }
     }
 }

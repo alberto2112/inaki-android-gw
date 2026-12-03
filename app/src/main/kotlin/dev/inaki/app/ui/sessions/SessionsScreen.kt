@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,6 +62,7 @@ import java.time.format.FormatStyle
 fun SessionsScreen(
     viewModel: SessionsViewModel,
     onOpen: (serverId: String, sessionId: String, title: String?) -> Unit,
+    onOpenEphemeral: (serverId: String, ephId: String) -> Unit,
     onServers: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -72,6 +75,13 @@ fun SessionsScreen(
             sheetOpen = false
             viewModel.openedHandled()
             onOpen(it.serverId, it.session.id, it.session.title)
+        }
+    }
+    LaunchedEffect(state.openedEphemeral) {
+        state.openedEphemeral?.let {
+            sheetOpen = false
+            viewModel.openedHandled()
+            onOpenEphemeral(it.serverId, it.ephId)
         }
     }
     LaunchedEffect(state.createFailed) {
@@ -122,7 +132,11 @@ fun SessionsScreen(
                 onRefresh = viewModel::refresh,
                 modifier = Modifier.fillMaxSize(),
             ) {
-                SessionList(state) { row -> onOpen(row.serverId, row.sessionId, row.title) }
+                SessionList(
+                    state,
+                    onOpen = { row -> onOpen(row.serverId, row.sessionId, row.title) },
+                    onOpenEphemeral = { row -> onOpenEphemeral(row.serverId, row.ephId) },
+                )
             }
         }
     }
@@ -130,17 +144,19 @@ fun SessionsScreen(
     if (sheetOpen) {
         NewSessionSheet(
             targets = state.targets,
-            onCreate = viewModel::create,
+            onCreate = { serverId, agentId, ephemeral ->
+                if (ephemeral) viewModel.createEphemeral(serverId, agentId) else viewModel.create(serverId, agentId)
+            },
             onDismiss = { sheetOpen = false },
         )
     }
 }
 
 @Composable
-private fun SessionList(state: SessionsUiState, onOpen: (SessionRow) -> Unit) {
+private fun SessionList(state: SessionsUiState, onOpen: (SessionRow) -> Unit, onOpenEphemeral: (EphemeralRow) -> Unit) {
     val sections = state.sections
     LazyColumn(Modifier.fillMaxSize()) {
-        if (sections.inbox.isEmpty() && sections.persistent.isEmpty()) {
+        if (sections.inbox.isEmpty() && sections.persistent.isEmpty() && sections.ephemeral.isEmpty()) {
             item {
                 val empty = when {
                     state.filter == SessionFilter.EPHEMERAL -> R.string.ephemeral_empty
@@ -166,6 +182,12 @@ private fun SessionList(state: SessionsUiState, onOpen: (SessionRow) -> Unit) {
             item { SectionHeader(R.string.section_persistent) }
             items(sections.persistent, key = { "${it.serverId}/${it.sessionId}" }) { row ->
                 SessionRowItem(row, title = row.title ?: stringResource(R.string.session_untitled), onClick = { onOpen(row) })
+            }
+        }
+        if (sections.ephemeral.isNotEmpty()) {
+            item { SectionHeader(R.string.section_ephemeral) }
+            items(sections.ephemeral, key = { "eph/${it.serverId}/${it.ephId}" }) { row ->
+                EphemeralRowItem(row, onClick = { onOpenEphemeral(row) })
             }
         }
         item { Box(Modifier.size(88.dp)) } // room for the FAB
@@ -217,6 +239,40 @@ private fun SessionRowItem(row: SessionRow, title: String, onClick: () -> Unit) 
     }
 }
 
+/** Mockup Main: amber lock avatar, "agent · not kept on the server". */
+@Composable
+private fun EphemeralRowItem(row: EphemeralRow, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(40.dp).background(EphemeralAvatar, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Lock, contentDescription = null, tint = EphemeralAvatarContent, modifier = Modifier.size(20.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                row.title ?: stringResource(R.string.ephemeral_untitled),
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val agent = listOfNotNull(row.agentName, row.serverAlias).joinToString(" · ")
+            Text(
+                stringResource(R.string.ephemeral_row_detail, agent),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(shortTime(row.updatedAt), style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+private val EphemeralAvatar = Color(0xFFFFE0A8)
+private val EphemeralAvatarContent = Color(0xFF5A3F00)
+
 private fun SessionFilter.label(): Int = when (this) {
     SessionFilter.ALL -> R.string.filter_all
     SessionFilter.PERSISTENT -> R.string.filter_persistent
@@ -230,3 +286,11 @@ private fun shortTime(iso: String): String = runCatching {
     else DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
     local.format(formatter)
 }.getOrDefault(iso)
+
+/** Time today, date otherwise, for a moment kept on this device. */
+private fun shortTime(millis: Long): String {
+    val local = java.time.Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
+    val formatter = if (local.toLocalDate() == LocalDate.now()) DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+    else DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+    return local.format(formatter)
+}

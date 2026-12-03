@@ -109,6 +109,7 @@
     <string name="chat_send_failed">El mensaje no se envió. Quedó de nuevo en la caja.</string>
     <string name="chat_turn_failed">%1$s no pudo responder (%2$s).</string>
     <string name="chat_turn_failed_unknown">%1$s no pudo responder.</string>
+    <string name="chat_turn_interrupted">Se cortó la conexión antes de que %1$s respondiera. Tu mensaje volvió a la caja.</string>
     <string name="chat_delete_failed">No se pudo eliminar la sesión.</string>
     <string name="chat_delete_busy">Todavía está terminando un turno. Probá de nuevo en un momento.</string>
     <string name="chat_delete_learning_failed">No se pudo aprender, así que no se borró nada. Probá de nuevo o borrá sin aprender.</string>
@@ -125,4 +126,21 @@
     <string name="delete_confirm">Eliminar</string>
     <string name="delete_learn">Aprender y borrar</string>
     <string name="delete_no_learn">Borrar sin aprender</string>
+    <!-- Sesiones efímeras (S6, S9) -->
+    <string name="new_session_kind">Tipo</string>
+    <string name="new_session_persistent">Persistente</string>
+    <string name="new_session_persistent_body">Se guarda en el servidor, se ve desde todos los dispositivos y alimenta la memoria de Inaki.</string>
+    <string name="new_session_ephemeral">Efímera</string>
+    <string name="new_session_ephemeral_body">Vive solo en este móvil. Inaki consulta su memoria, pero no guarda nada de lo que se dice. Desaparece al cerrarla.</string>
+    <string name="section_ephemeral">Efímeras · solo en este dispositivo</string>
+    <string name="ephemeral_row_detail">%1$s · no se guarda en el servidor</string>
+    <string name="ephemeral_untitled">Sesión efímera</string>
+    <string name="ephemeral_kind">Efímera · solo en este dispositivo</string>
+    <string name="ephemeral_close">Cerrar</string>
+    <string name="ephemeral_notice">%1$s puede consultar lo que ya sabe, pero esta conversación no se guarda en el servidor ni en su memoria. Al cerrarla se borra de este móvil.</string>
+    <string name="ephemeral_footer">En las efímeras no hay tareas en segundo plano ni recordatorios: no hay dónde entregar el resultado.</string>
+    <string name="ephemeral_message_hint">Mensaje efímero</string>
+    <string name="ephemeral_close_title">¿Cerrar la sesión efímera?</string>
+    <string name="ephemeral_close_body">La conversación se borra de este móvil y no se puede recuperar.</string>
+    <string name="ephemeral_close_running">%1$s todavía está respondiendo: cerrarla lo detiene.</string>
 </resources>

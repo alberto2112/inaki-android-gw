@@ -1,6 +1,7 @@
 package dev.inaki.app.ui.sessions
 
 import dev.inaki.app.ui.servers.ServerView
+import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.servers.CachedSession
 import dev.inaki.core.servers.ServerStatus
 import java.util.Locale
@@ -21,30 +22,54 @@ data class SessionRow(
     val working: Boolean,
 )
 
-data class SessionSections(val inbox: List<SessionRow>, val persistent: List<SessionRow>)
+/** An ephemeral of this device (S9). */
+data class EphemeralRow(
+    val serverId: String,
+    val ephId: String,
+    val title: String?,
+    val agentName: String,
+    val serverAlias: String?,
+    val updatedAt: Long,
+)
+
+data class SessionSections(
+    val inbox: List<SessionRow>,
+    val persistent: List<SessionRow>,
+    val ephemeral: List<EphemeralRow> = emptyList(),
+)
 
 /**
- * The rows of the sessions screen, in the store's order (newest first). Sessions of a server
- * that is no longer loaded are dropped; ephemerals are not here (they live on the device).
+ * The rows of the sessions screen, in the stores' order (newest first). Sessions and
+ * ephemerals of a server that is no longer loaded are dropped.
  */
 fun sessionSections(
     sessions: List<CachedSession>,
     servers: List<ServerView>,
     filter: SessionFilter,
     query: String,
+    ephemerals: List<Ephemeral> = emptyList(),
 ): SessionSections {
-    if (filter == SessionFilter.EPHEMERAL) return SessionSections(emptyList(), emptyList())
     val byId = servers.associateBy { it.server.id }
     val showAlias = servers.size > 1
     val needle = query.trim().lowercase(Locale.ROOT)
+    fun agentName(view: ServerView, agentId: String) = view.agents.firstOrNull { it.id == agentId }?.name ?: agentId
+    fun matches(title: String?, agentName: String) = needle.isEmpty() ||
+        title.orEmpty().lowercase(Locale.ROOT).contains(needle) ||
+        agentName.lowercase(Locale.ROOT).contains(needle)
+
+    val ephemeralRows = if (filter == SessionFilter.PERSISTENT) emptyList() else ephemerals.mapNotNull { eph ->
+        val view = byId[eph.serverId] ?: return@mapNotNull null
+        val agentName = agentName(view, eph.agentId)
+        if (!matches(eph.title, agentName)) return@mapNotNull null
+        EphemeralRow(eph.serverId, eph.ephId, eph.title, agentName, if (showAlias) view.server.alias else null, eph.updatedAt)
+    }
+    if (filter == SessionFilter.EPHEMERAL) return SessionSections(emptyList(), emptyList(), ephemeralRows)
+
     val rows = sessions.mapNotNull { cached ->
         val view = byId[cached.serverId] ?: return@mapNotNull null
         val session = cached.session
-        val agentName = view.agents.firstOrNull { it.id == session.agentId }?.name ?: session.agentId
-        val matches = needle.isEmpty() ||
-            session.title.orEmpty().lowercase(Locale.ROOT).contains(needle) ||
-            agentName.lowercase(Locale.ROOT).contains(needle)
-        if (!matches) return@mapNotNull null
+        val agentName = agentName(view, session.agentId)
+        if (!matches(session.title, agentName)) return@mapNotNull null
         session.isInbox to SessionRow(
             serverId = cached.serverId,
             sessionId = session.id,
@@ -58,7 +83,7 @@ fun sessionSections(
         )
     }
     val inbox = if (filter == SessionFilter.ALL) rows.filter { it.first }.map { it.second } else emptyList()
-    return SessionSections(inbox, rows.filterNot { it.first }.map { it.second })
+    return SessionSections(inbox, rows.filterNot { it.first }.map { it.second }, ephemeralRows)
 }
 
 /**

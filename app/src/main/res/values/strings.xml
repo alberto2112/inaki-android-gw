@@ -117,6 +117,7 @@
     <string name="chat_send_failed">The message was not sent. It is back in the box.</string>
     <string name="chat_turn_failed">%1$s could not answer (%2$s).</string>
     <string name="chat_turn_failed_unknown">%1$s could not answer.</string>
+    <string name="chat_turn_interrupted">The connection dropped before %1$s answered. Your message is back in the box.</string>
     <string name="chat_delete_failed">The session could not be deleted.</string>
     <string name="chat_delete_busy">A turn is still finishing. Try again in a moment.</string>
     <string name="chat_delete_learning_failed">Learning failed, so nothing was deleted. Try again, or delete without learning.</string>
@@ -133,4 +134,21 @@
     <string name="delete_confirm">Delete</string>
     <string name="delete_learn">Learn and delete</string>
     <string name="delete_no_learn">Delete without learning</string>
+    <!-- Ephemeral sessions (S6, S9) -->
+    <string name="new_session_kind">Type</string>
+    <string name="new_session_persistent">Persistent</string>
+    <string name="new_session_persistent_body">Kept on the server, seen from every device, and feeds Inaki\'s memory.</string>
+    <string name="new_session_ephemeral">Ephemeral</string>
+    <string name="new_session_ephemeral_body">Lives only on this phone. Inaki looks things up in its memory but keeps nothing said here. Gone once closed.</string>
+    <string name="section_ephemeral">Ephemeral · this device only</string>
+    <string name="ephemeral_row_detail">%1$s · not kept on the server</string>
+    <string name="ephemeral_untitled">Ephemeral session</string>
+    <string name="ephemeral_kind">Ephemeral · this device only</string>
+    <string name="ephemeral_close">Close</string>
+    <string name="ephemeral_notice">%1$s can look up what it already knows, but this conversation is not kept on the server or in its memory. Closing it deletes it from this phone.</string>
+    <string name="ephemeral_footer">Ephemeral sessions have no background tasks or reminders: there is nowhere to deliver the result.</string>
+    <string name="ephemeral_message_hint">Ephemeral message</string>
+    <string name="ephemeral_close_title">Close this ephemeral session?</string>
+    <string name="ephemeral_close_body">The conversation is deleted from this phone and cannot be recovered.</string>
+    <string name="ephemeral_close_running">%1$s is still answering: closing stops it.</string>
 </resources>

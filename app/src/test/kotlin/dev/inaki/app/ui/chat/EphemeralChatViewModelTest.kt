@@ -1,0 +1,249 @@
+package dev.inaki.app.ui.chat
+
+import dev.inaki.app.ui.MainDispatcherRule
+import dev.inaki.core.api.ApiResult
+import dev.inaki.core.api.HttpErrors
+import dev.inaki.core.api.Message
+import dev.inaki.core.api.TurnState
+import dev.inaki.core.ephemeral.Ephemeral
+import dev.inaki.core.ephemeral.EphemeralEvent
+import dev.inaki.core.ephemeral.EphemeralTurn
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
+import org.junit.Rule
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class EphemeralChatViewModelTest {
+    @get:Rule
+    val main = MainDispatcherRule()
+
+    private class Src : EphemeralChatSource {
+        var stored = Ephemeral("srv-1", "aaaaaaaa", "inaki", null, null, 1, 1)
+        val history = mutableListOf<Message>()
+        val turns = mutableListOf<EphemeralTurn>()
+        val streams = mutableListOf<Channel<EphemeralEvent>>()
+        var closed = false
+        var closeResult: ApiResult<Unit> = ApiResult.Ok(Unit)
+
+        override suspend fun ephemeral() = stored
+        override suspend fun history() = history.toList()
+        override fun send(turn: EphemeralTurn): Flow<EphemeralEvent> {
+            turns += turn
+            return Channel<EphemeralEvent>(Channel.UNLIMITED).also { streams += it }.receiveAsFlow()
+        }
+
+        override suspend fun appendTurn(messages: List<Message>, state: TurnState, title: String?) {
+            history += messages
+            stored = stored.copy(state = state, title = title ?: stored.title)
+        }
+
+        override suspend fun close(): ApiResult<Unit> {
+            closed = true
+            return closeResult
+        }
+    }
+
+    private val src = Src()
+    private fun msg(role: String, text: String) = Message(role = role, content = text, timestamp = "2026-12-03T10:00:00+00:00")
+    private fun final(vararg messages: Message, title: String? = null, late: String? = null) =
+        EphemeralEvent.Final(messages.last().content, messages.toList(), TurnState(mapOf("x" to 1)), late, title)
+
+    private fun EphemeralChatState.texts() = messages.map { it.text }
+
+    /** S9: an ephemeral reopens with the history kept on this device: what a person reads of it. */
+    @Test
+    fun `opens with the stored history and title`() {
+        src.stored = src.stored.copy(title = "Analítica")
+        src.history += listOf(msg("user", "hola"), msg("tool_result", "{}"), msg("assistant", "buenas"))
+
+        val vm = EphemeralChatViewModel(src)
+
+        assertEquals("Analítica", vm.state.value.title)
+        assertEquals(listOf("hola", "buenas"), vm.state.value.texts())
+        assertFalse(vm.state.value.loading)
+    }
+
+    /** S6: a turn carries the whole history and the last state; it is shown live and kept when final. */
+    @Test
+    fun `a turn sends the history, shows its progress and keeps its final`() {
+        src.history += listOf(msg("user", "antes"), msg("assistant", "vale"))
+        src.stored = src.stored.copy(state = TurnState(mapOf("cocina" to 2)))
+        val vm = EphemeralChatViewModel(src)
+
+        vm.setDraft("¿es baja?")
+        vm.send()
+
+        val turn = src.turns.single()
+        assertEquals(listOf("antes", "vale"), turn.history.map { it.content })
+        assertEquals(TurnState(mapOf("cocina" to 2)), turn.state)
+        assertEquals("¿es baja?", turn.text)
+        assertEquals("aaaaaaaa", turn.ephId)
+        assertTrue(vm.state.value.messages.last().pending)
+
+        src.streams[0].trySend(EphemeralEvent.Started)
+        src.streams[0].trySend(EphemeralEvent.Intermediate("Miro el rango."))
+        src.streams[0].trySend(EphemeralEvent.ToolStarted("buscar"))
+        assertEquals("Miro el rango.", vm.state.value.turn?.intermediate)
+        assertEquals(listOf(ToolRun("buscar", null)), vm.state.value.turn?.tools)
+
+        src.streams[0].trySend(final(msg("user", "¿es baja?"), msg("assistant", "Depende."), title = "Ferritina"))
+
+        assertNull(vm.state.value.turn)
+        assertEquals(listOf("antes", "vale", "¿es baja?", "Depende."), vm.state.value.texts())
+        assertTrue(vm.state.value.messages.none { it.pending })
+        assertEquals("Ferritina", vm.state.value.title)
+        assertEquals(listOf("antes", "vale", "¿es baja?", "Depende."), src.history.map { it.content })
+        assertEquals(TurnState(mapOf("x" to 1)), src.stored.state)
+    }
+
+    /** S6: a message sent while the turn runs gets `inflight.ack` and is answered in that turn's final. */
+    @Test
+    fun `a message sent during a turn joins it`() {
+        val vm = EphemeralChatViewModel(src)
+        vm.setDraft("uno"); vm.send()
+        src.streams[0].trySend(EphemeralEvent.Started)
+        vm.setDraft("dos"); vm.send()
+        src.streams[1].trySend(EphemeralEvent.Queued)
+
+        assertTrue(vm.state.value.messages.last().acknowledged)
+        assertNotNull(vm.state.value.turn)
+
+        src.streams[0].trySend(final(msg("user", "uno"), msg("user", "dos"), msg("assistant", "ambas")))
+
+        assertEquals(listOf("uno", "dos", "ambas"), vm.state.value.texts())
+        assertTrue(vm.state.value.messages.none { it.pending })
+    }
+
+    /** S6: text that came too late for the turn is offered back in the composer. */
+    @Test
+    fun `text that was not incorporated goes back to the draft`() {
+        val vm = EphemeralChatViewModel(src)
+        vm.setDraft("uno"); vm.send()
+        vm.setDraft("tarde"); vm.send()
+        src.streams[1].trySend(EphemeralEvent.Queued)
+
+        src.streams[0].trySend(final(msg("user", "uno"), msg("assistant", "ok"), late = "tarde"))
+
+        assertEquals(listOf("uno", "ok"), vm.state.value.texts())
+        assertEquals("tarde", vm.state.value.draft)
+    }
+
+    /** S6: a failed turn keeps nothing; its message and what queued behind it return to the draft. */
+    @Test
+    fun `a failed turn returns its text to the draft`() {
+        val vm = EphemeralChatViewModel(src)
+        vm.setDraft("uno"); vm.send()
+        vm.setDraft("dos"); vm.send()
+        src.streams[1].trySend(EphemeralEvent.Queued)
+
+        src.streams[0].trySend(EphemeralEvent.Failed("ErrorProveedor", notIncorporated = "dos"))
+
+        assertEquals(emptyList(), vm.state.value.texts())
+        assertEquals("uno\ndos", vm.state.value.draft)
+        assertEquals(ChatProblem.TurnFailed("ErrorProveedor"), vm.state.value.problem)
+        assertNull(vm.state.value.turn)
+        assertEquals(emptyList(), src.history)
+    }
+
+    /** S6: a joined message the agent already took is not handed back by the server, but is not lost. */
+    @Test
+    fun `a failed turn returns every joined message, not only the first`() {
+        val vm = EphemeralChatViewModel(src)
+        vm.setDraft("uno"); vm.send()
+        src.streams[0].trySend(EphemeralEvent.Started)
+        vm.setDraft("dos"); vm.send()
+        src.streams[1].trySend(EphemeralEvent.Queued)
+
+        src.streams[0].trySend(EphemeralEvent.Failed("ErrorProveedor", notIncorporated = null))
+
+        assertEquals("uno\ndos", vm.state.value.draft)
+    }
+
+    /** S3/S6: a refused turn ran nothing: the message comes back with the reason. */
+    @Test
+    fun `a refused turn returns its text with the error`() {
+        val vm = EphemeralChatViewModel(src)
+        vm.setDraft("uno"); vm.send()
+        val refusal = HttpErrors.invalid("x")
+
+        src.streams[0].trySend(EphemeralEvent.Rejected(refusal))
+
+        assertEquals(emptyList(), vm.state.value.texts())
+        assertEquals("uno", vm.state.value.draft)
+        assertEquals(ChatProblem.SendFailed(refusal), vm.state.value.problem)
+    }
+
+    /** S6: a stream cut without an outcome loses the turn; the text is not lost. */
+    @Test
+    fun `an interrupted turn returns its text`() {
+        val vm = EphemeralChatViewModel(src)
+        vm.setDraft("uno"); vm.send()
+
+        src.streams[0].trySend(EphemeralEvent.Interrupted(null))
+
+        assertEquals("uno", vm.state.value.draft)
+        assertEquals(ChatProblem.TurnInterrupted, vm.state.value.problem)
+    }
+
+    /** S6: stop cuts the request, which cancels the turn on the server; the text comes back. */
+    @Test
+    fun `stop cancels the running turn`() {
+        val vm = EphemeralChatViewModel(src)
+        vm.setDraft("uno"); vm.send()
+        src.streams[0].trySend(EphemeralEvent.Started)
+
+        vm.stop()
+
+        assertNull(vm.state.value.turn)
+        assertEquals(emptyList(), vm.state.value.texts())
+        assertEquals("uno", vm.state.value.draft)
+        assertNull(vm.state.value.problem)
+    }
+
+    /** S6: the server takes at most 500 history messages: the oldest are left out. */
+    @Test
+    fun `a turn sends at most the newest 500 history messages`() {
+        repeat(510) { src.history += msg(if (it % 2 == 0) "user" else "assistant", "m$it") }
+        val vm = EphemeralChatViewModel(src)
+
+        vm.setDraft("x"); vm.send()
+
+        assertEquals(500, src.turns.single().history.size)
+        assertEquals("m10", src.turns.single().history.first().content)
+    }
+
+    /** S9: closing forgets the ephemeral here and on the server, after confirming. */
+    @Test
+    fun `closing asks first and then forgets the ephemeral`() {
+        val vm = EphemeralChatViewModel(src)
+
+        vm.askClose()
+        assertTrue(vm.state.value.confirmClose)
+        vm.dismissClose()
+        assertFalse(vm.state.value.confirmClose)
+
+        vm.askClose()
+        vm.confirmClose()
+
+        assertTrue(src.closed)
+        assertTrue(vm.state.value.closed)
+    }
+
+    /** S9: a server that cannot be reached does not keep the ephemeral on this device. */
+    @Test
+    fun `closing works even when the server cannot be reached`() {
+        src.closeResult = ApiResult.NetworkError(java.io.IOException("offline"))
+        val vm = EphemeralChatViewModel(src)
+
+        vm.askClose()
+        vm.confirmClose()
+
+        assertTrue(vm.state.value.closed)
+    }
+}

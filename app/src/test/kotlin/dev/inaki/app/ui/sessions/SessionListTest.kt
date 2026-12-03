@@ -4,6 +4,7 @@ import dev.inaki.app.ui.servers.ServerView
 import dev.inaki.core.api.Agent
 import dev.inaki.core.api.Session
 import dev.inaki.core.api.User
+import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.servers.CachedSession
 import dev.inaki.core.servers.Server
 import dev.inaki.core.servers.ServerPairing
@@ -83,6 +84,29 @@ class SessionListTest {
         assertEquals(emptyList(), ephemeral.inbox + ephemeral.persistent)
         assertEquals(emptyList(), persistent.inbox)
         assertEquals(listOf("a"), persistent.persistent.map { it.sessionId })
+    }
+
+    private fun eph(server: String, id: String, agent: String = "inaki", title: String? = "E $id") =
+        Ephemeral(server, id, agent, title, null, createdAt = 1, updatedAt = 2)
+
+    /** S9: ephemerals are listed apart, after the persistent sessions; they follow the filter and the search. */
+    @Test
+    fun `ephemerals have their own section and follow the filter and the search`() {
+        val sessions = listOf(cached("srv-1", "a"))
+        val ephemerals = listOf(eph("srv-1", "e1", title = "Dudas sobre la analítica"), eph("srv-1", "e2", agent = "cocina", title = null), eph("srv-9", "gone"))
+
+        val all = sessionSections(sessions, listOf(casa), SessionFilter.ALL, "", ephemerals)
+        assertEquals(listOf("e1", "e2"), all.ephemeral.map { it.ephId })
+        assertEquals("Cocina", all.ephemeral[1].agentName)
+        assertEquals(listOf("a"), all.persistent.map { it.sessionId })
+
+        val only = sessionSections(sessions, listOf(casa), SessionFilter.EPHEMERAL, "", ephemerals)
+        assertEquals(emptyList(), only.persistent)
+        assertEquals(listOf("e1", "e2"), only.ephemeral.map { it.ephId })
+
+        assertEquals(emptyList(), sessionSections(sessions, listOf(casa), SessionFilter.PERSISTENT, "", ephemerals).ephemeral)
+        assertEquals(listOf("e1"), sessionSections(sessions, listOf(casa), SessionFilter.ALL, "analít", ephemerals).ephemeral.map { it.ephId })
+        assertEquals(listOf("e2"), sessionSections(sessions, listOf(casa), SessionFilter.ALL, "cocina", ephemerals).ephemeral.map { it.ephId })
     }
 
     @Test

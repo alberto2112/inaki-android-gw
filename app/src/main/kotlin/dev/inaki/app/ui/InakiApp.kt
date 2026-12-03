@@ -19,6 +19,9 @@ import dev.inaki.app.AppGraph
 import dev.inaki.app.R
 import dev.inaki.app.ui.chat.ChatScreen
 import dev.inaki.app.ui.chat.ChatViewModel
+import dev.inaki.app.ui.chat.EphemeralChatScreen
+import dev.inaki.app.ui.chat.EphemeralChatViewModel
+import dev.inaki.app.ui.chat.LiveEphemeralSource
 import dev.inaki.app.ui.chat.LiveChatSource
 import dev.inaki.app.ui.servers.ServerFormScreen
 import dev.inaki.app.ui.servers.ServerFormViewModel
@@ -40,6 +43,9 @@ private data class ServerFormRoute(val serverId: String? = null, val scan: Boole
 @Serializable
 private data class ChatRoute(val serverId: String, val sessionId: String, val title: String? = null)
 
+@Serializable
+private data class EphemeralRoute(val serverId: String, val ephId: String)
+
 @Composable
 fun InakiApp(graph: AppGraph) {
     val nav = rememberNavController()
@@ -59,11 +65,19 @@ fun InakiApp(graph: AppGraph) {
                 )
                 else -> {
                     val viewModel = viewModel {
-                        SessionsViewModel(graph.hub.servers, graph.sessions.observe(), graph.hub::refreshAll, graph.sessions::create)
+                        SessionsViewModel(
+                            graph.hub.servers,
+                            graph.sessions.observe(),
+                            graph.hub::refreshAll,
+                            graph.sessions::create,
+                            graph.ephemerals.observe(),
+                            graph::newEphemeral,
+                        )
                     }
                     SessionsScreen(
                         viewModel = viewModel,
                         onOpen = { serverId, sessionId, title -> nav.navigate(ChatRoute(serverId, sessionId, title)) },
+                        onOpenEphemeral = { serverId, ephId -> nav.navigate(EphemeralRoute(serverId, ephId)) },
                         onServers = { nav.navigate(ServersRoute) },
                     )
                 }
@@ -114,6 +128,24 @@ fun InakiApp(graph: AppGraph) {
                 untitled = stringResource(if (session?.isInbox == true) R.string.inbox_title else R.string.session_untitled),
                 onBack = { nav.popBackStack() },
                 onDeleted = { nav.popBackStack(SessionsRoute, inclusive = false) },
+            )
+        }
+        composable<EphemeralRoute> { entry ->
+            val route = entry.toRoute<EphemeralRoute>()
+            val viewModel = viewModel {
+                EphemeralChatViewModel(
+                    LiveEphemeralSource(route.serverId, route.ephId, graph.servers, graph.manager, graph.ephemerals),
+                )
+            }
+            val ephemerals by graph.ephemerals.observe().collectAsStateWithLifecycle(emptyList())
+            val agentId = ephemerals.firstOrNull { it.serverId == route.serverId && it.ephId == route.ephId }?.agentId
+            val view = servers.orEmpty().firstOrNull { it.server.id == route.serverId }
+            val agentName = view?.agents?.firstOrNull { it.id == agentId }?.name ?: agentId ?: stringResource(R.string.app_name)
+            EphemeralChatScreen(
+                viewModel = viewModel,
+                agentName = agentName,
+                onBack = { nav.popBackStack() },
+                onClosed = { nav.popBackStack(SessionsRoute, inclusive = false) },
             )
         }
     }

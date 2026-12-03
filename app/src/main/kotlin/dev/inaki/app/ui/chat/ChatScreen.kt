@@ -202,7 +202,7 @@ private fun Conversation(state: ChatState, agentName: String, onOlder: () -> Uni
 }
 
 @Composable
-private fun UserMessage(bubble: ChatBubble, agentName: String) {
+internal fun UserMessage(bubble: ChatBubble, agentName: String) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Surface(
             shape = UserBubble,
@@ -223,7 +223,7 @@ private fun UserMessage(bubble: ChatBubble, agentName: String) {
 }
 
 @Composable
-private fun AgentMessage(bubble: ChatBubble) {
+internal fun AgentMessage(bubble: ChatBubble) {
     Column(Modifier.widthIn(max = 330.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         bubble.attachments.forEach { AttachmentChip(it) }
         if (bubble.text.isNotBlank()) Text(markdown(bubble.text), style = MaterialTheme.typography.bodyLarge)
@@ -250,7 +250,7 @@ private fun Note(text: String) {
 
 /** "Inaki is working": the clock since the turn began, its latest intermediate and its tools. */
 @Composable
-private fun TurnCard(turn: TurnActivity) {
+internal fun TurnCard(turn: TurnActivity) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(turn.startedAt) {
         while (true) {
@@ -311,7 +311,14 @@ private fun ToolLine(tool: ToolRun) {
 }
 
 @Composable
-private fun Composer(draft: String, working: Boolean, onDraft: (String) -> Unit, onSend: () -> Unit, onStop: () -> Unit) {
+internal fun Composer(
+    draft: String,
+    working: Boolean,
+    onDraft: (String) -> Unit,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+    hint: String = stringResource(R.string.chat_message_hint),
+) {
     Row(
         Modifier.fillMaxWidth().imePadding().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -320,7 +327,7 @@ private fun Composer(draft: String, working: Boolean, onDraft: (String) -> Unit,
         TextField(
             value = draft,
             onValueChange = onDraft,
-            placeholder = { Text(stringResource(R.string.chat_message_hint)) },
+            placeholder = { Text(hint) },
             shape = RoundedCornerShape(24.dp),
             maxLines = 5,
             colors = TextFieldDefaults.colors(
@@ -342,12 +349,13 @@ private fun Composer(draft: String, working: Boolean, onDraft: (String) -> Unit,
 }
 
 @Composable
-private fun problemMessage(problem: ChatProblem, agentName: String): String = when (problem) {
+internal fun problemMessage(problem: ChatProblem, agentName: String): String = when (problem) {
     ChatProblem.LoadFailed -> stringResource(R.string.chat_load_failed)
     is ChatProblem.SendFailed -> stringResource(R.string.chat_send_failed)
     is ChatProblem.TurnFailed -> problem.errorClass
         ?.let { stringResource(R.string.chat_turn_failed, agentName, it) }
         ?: stringResource(R.string.chat_turn_failed_unknown, agentName)
+    ChatProblem.TurnInterrupted -> stringResource(R.string.chat_turn_interrupted, agentName)
     is ChatProblem.DeleteFailed -> when (problem.errorClass) {
         "turno_en_curso" -> stringResource(R.string.chat_delete_busy)
         "consolidacion_fallida" -> stringResource(R.string.chat_delete_learning_failed)

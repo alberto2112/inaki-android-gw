@@ -19,9 +19,20 @@ private val InakiLight = lightColorScheme(
 /** Ephemeral sessions use a dark scheme with an amber accent. */
 private val InakiEphemeral = darkColorScheme(
     primary = Color(0xFFF2BF48),
-    onPrimary = Color(0xFF17171C),
+    onPrimary = Color(0xFF2A1E00),
+    // Mockup "Efimera": the person's bubbles, the notice and the composer field.
+    primaryContainer = Color(0xFF3A3A44),
+    onPrimaryContainer = Color(0xFFE6E4EC),
+    tertiaryContainer = Color(0xFF2A2418),
+    onTertiaryContainer = Color(0xFFE6E4EC),
     background = Color(0xFF17171C),
+    onBackground = Color(0xFFE6E4EC),
     surface = Color(0xFF17171C),
+    onSurface = Color(0xFFE6E4EC),
+    surfaceVariant = Color(0xFF26262D),
+    onSurfaceVariant = Color(0xFFB9B8C4),
+    errorContainer = Color(0xFF3A2020),
+    onErrorContainer = Color(0xFFFFDAD6),
 )
 
 @Composable

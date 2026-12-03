@@ -1,0 +1,194 @@
+package dev.inaki.app.ui.chat
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.inaki.app.R
+import dev.inaki.app.ui.theme.InakiTheme
+
+/** An ephemeral session, as in the mockup's Efimera artboard: dark, amber, kept on this phone only. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EphemeralChatScreen(
+    viewModel: EphemeralChatViewModel,
+    agentName: String,
+    onBack: () -> Unit,
+    onClosed: () -> Unit,
+) = InakiTheme(ephemeral = true) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.closed) { if (state.closed) onClosed() }
+
+    val problem = state.problem
+    val problemText = problem?.let { problemMessage(it, agentName) }
+    LaunchedEffect(problem) {
+        if (problem == null || problemText == null) return@LaunchedEffect
+        snackbar.showSnackbar(problemText)
+        viewModel.problemShown()
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+                    }
+                },
+                title = {
+                    Column {
+                        Text(
+                            state.title ?: stringResource(R.string.ephemeral_untitled),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                            Text(
+                                stringResource(R.string.ephemeral_kind),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    OutlinedButton(onClick = viewModel::askClose, modifier = Modifier.padding(end = 8.dp)) {
+                        Text(stringResource(R.string.ephemeral_close), color = MaterialTheme.colorScheme.primary)
+                    }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            Column {
+                Text(
+                    stringResource(R.string.ephemeral_footer),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                )
+                Composer(
+                    draft = state.draft,
+                    working = state.turn != null,
+                    onDraft = viewModel::setDraft,
+                    onSend = viewModel::send,
+                    onStop = viewModel::stop,
+                    hint = stringResource(R.string.ephemeral_message_hint),
+                )
+            }
+        },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            Notice(agentName)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (state.loading) {
+                    CircularProgressIndicator(Modifier.align(Alignment.Center))
+                } else {
+                    EphemeralConversation(state, agentName)
+                }
+            }
+        }
+    }
+
+    if (state.confirmClose) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissClose,
+            title = { Text(stringResource(R.string.ephemeral_close_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.ephemeral_close_body))
+                    if (state.turn != null) Text(stringResource(R.string.ephemeral_close_running, agentName))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::confirmClose) { Text(stringResource(R.string.ephemeral_close)) }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissClose) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+}
+
+/** "Not kept on the server or in its memory": always in view, as in the mockup. */
+@Composable
+private fun Notice(agentName: String) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Filled.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            Text(stringResource(R.string.ephemeral_notice, agentName), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun EphemeralConversation(state: EphemeralChatState, agentName: String) {
+    val list = rememberLazyListState()
+    // Newest at the bottom: the list is reversed, so item 0 is the last thing said.
+    val newestFirst = state.messages.asReversed()
+    LaunchedEffect(state.messages.size, state.turn != null) { list.animateScrollToItem(0) }
+
+    LazyColumn(
+        state = list,
+        reverseLayout = true,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom),
+    ) {
+        state.turn?.let { turn -> item(key = "turn") { TurnCard(turn) } }
+        items(newestFirst, key = { it.key }) { bubble ->
+            when (bubble.role) {
+                ChatRole.USER -> UserMessage(bubble, agentName)
+                ChatRole.AGENT -> AgentMessage(bubble)
+            }
+        }
+    }
+}

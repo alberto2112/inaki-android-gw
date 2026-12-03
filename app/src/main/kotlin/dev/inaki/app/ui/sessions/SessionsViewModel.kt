@@ -3,6 +3,7 @@ package dev.inaki.app.ui.sessions
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.inaki.app.ui.servers.ServerView
+import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.servers.CachedSession
 import dev.inaki.core.servers.ServerResult
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +25,8 @@ data class SessionsUiState(
     val refreshing: Boolean = false,
     /** A session just created, for the screen to open once. */
     val opened: CachedSession? = null,
+    /** An ephemeral just created, for the screen to open once. */
+    val openedEphemeral: Ephemeral? = null,
     val createFailed: Boolean = false,
 )
 
@@ -33,13 +36,15 @@ class SessionsViewModel(
     sessions: Flow<List<CachedSession>>,
     private val refreshAll: suspend () -> Unit,
     private val createSession: suspend (serverId: String, agentId: String) -> ServerResult<CachedSession>,
+    ephemerals: Flow<List<Ephemeral>>,
+    private val newEphemeral: suspend (serverId: String, agentId: String) -> Ephemeral,
 ) : ViewModel() {
     private val controls = MutableStateFlow(SessionsUiState())
 
-    val state: StateFlow<SessionsUiState> = combine(servers, sessions, controls) { servers, sessions, controls ->
+    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, controls) { servers, sessions, ephemerals, controls ->
         val loaded = servers.orEmpty()
         controls.copy(
-            sections = sessionSections(sessions, loaded, controls.filter, controls.query),
+            sections = sessionSections(sessions, loaded, controls.filter, controls.query, ephemerals),
             overall = if (servers == null) OverallStatus.CHECKING else overallStatus(loaded),
             targets = loaded.filter { it.server.pairing != null && it.agents.isNotEmpty() },
         )
@@ -71,5 +76,13 @@ class SessionsViewModel(
         }
     }
 
-    fun openedHandled() = controls.update { it.copy(opened = null) }
+    /** S9: an ephemeral starts on this device; the server hears of it with its first turn. */
+    fun createEphemeral(serverId: String, agentId: String) {
+        viewModelScope.launch {
+            val created = newEphemeral(serverId, agentId)
+            controls.update { it.copy(openedEphemeral = created) }
+        }
+    }
+
+    fun openedHandled() = controls.update { it.copy(opened = null, openedEphemeral = null) }
 }

@@ -25,10 +25,15 @@ import androidx.compose.ui.unit.dp
 import dev.inaki.app.R
 import dev.inaki.app.ui.servers.ServerView
 
-/** Mockup "NuevaSesion": pick a server's agent and create a persistent session. */
+/** Mockup "NuevaSesion": pick a server's agent and whether the session is persistent or ephemeral. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewSessionSheet(targets: List<ServerView>, onCreate: (serverId: String, agentId: String) -> Unit, onDismiss: () -> Unit) {
+fun NewSessionSheet(
+    targets: List<ServerView>,
+    onCreate: (serverId: String, agentId: String, ephemeral: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var ephemeral by rememberSaveable { mutableStateOf(false) }
     // "serverId/agentId" of the chosen agent; the first one by default.
     var chosen by rememberSaveable(targets) {
         mutableStateOf(targets.firstOrNull()?.let { "${it.server.id}/${it.agents.first().id}" })
@@ -70,16 +75,37 @@ fun NewSessionSheet(targets: List<ServerView>, onCreate: (serverId: String, agen
                     }
                 }
             }
+            Text(
+                stringResource(R.string.new_session_kind),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 16.dp),
+            )
+            KindOption(R.string.new_session_persistent, R.string.new_session_persistent_body, selected = !ephemeral) { ephemeral = false }
+            KindOption(R.string.new_session_ephemeral, R.string.new_session_ephemeral_body, selected = ephemeral) { ephemeral = true }
             Button(
                 onClick = {
                     val (serverId, agentId) = chosen!!.split("/", limit = 2)
-                    onCreate(serverId, agentId)
+                    onCreate(serverId, agentId, ephemeral)
                 },
                 enabled = chosen != null,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
             ) {
                 Text(stringResource(R.string.new_session_create))
             }
+        }
+    }
+}
+
+@Composable
+private fun KindOption(title: Int, body: Int, selected: Boolean, onSelect: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onSelect).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        RadioButton(selected = selected, onClick = onSelect)
+        Column(Modifier.padding(top = 12.dp)) {
+            Text(stringResource(title))
+            Text(stringResource(body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

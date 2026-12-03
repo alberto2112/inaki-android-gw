@@ -43,7 +43,7 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T4a | S7, S15 (pairing code, TLS probe, SPKI pinning, pin stored per server) | inline; independent verifier (risk item 2) | done | `6d6aa32` (core) + the app pin storage commit |
 | T4b | S1, S7, S14 (pairing + servers + sessions list UI, app wiring) | inline | done | `8084659` (core API thread), `9e3393a` (core sessions), `99f28ff`, `307a78a`, `84467da`, `4bbf58b`, `82a098d` (app) |
 | T5 | S2, S4, S5 (persistent chat UI, delete dialog, W2 wiring, live events) | inline; independent verifier (risk item 4) | done | ce1af97, 7527dd4, 2613424, e6cdac5 |
-| T6 | S6, S9 (ephemeral chat) | inline | pending | — |
+| T6 | S6, S9 (ephemeral chat) | inline | done (verifier pending) | uncommitted |
 | T7 | S10, S11, S12, S13 (offline, voice, share, biometric) | inline | pending | — |
 
 ## Log
@@ -233,3 +233,41 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
   - Test: `a server whose apply failed reports it and is followed again from the applied seq`.
   - Suites: core 137/137, app 87/87, `assembleDebug` OK.
   - Risk: item 4 (async retry loop per server). Covered by the deterministic virtual-time test; no separate verifier, since the change is narrow and already inside the reviewed unit's scope.
+- **L29 (2026-12-03) — T6 ephemeral chat.** User: "ok, dale al t6".
+  - **Store:** `EphemeralStore` in core and `RoomEphemeralStore` in app.
+    - Room v1→v2 adds the `ephemerals` and `ephemeral_messages` tables (additive migration `ADD_EPHEMERALS`, schema `2.json`), with FK cascade from servers.
+    - `clearAccountData` also drops the ephemerals.
+  - **Chat:** `EphemeralChatViewModel` sends the last 500 history messages with `estado`.
+    - Only a `final` is persisted.
+    - Failed, rejected, interrupted or stopped turns put the text and `no_incorporados` back into the composer.
+    - `inflight.ack` marks joined messages.
+    - Close forgets the ephemeral locally first, then calls DELETE; a 404 is ignored.
+  - **Screen:** `EphemeralChatScreen` follows the mockup's Efimera artboard (dark amber theme).
+  - **Sessions list and new-session sheet:** an "Efímeras · solo en este dispositivo" section, and a Tipo radio in the new-session sheet.
+  - **Cold-start fix:** `InakiDatabase.open` now uses `JournalMode.TRUNCATE`.
+    - Every SQLCipher connection re-derives the key, about 30 s on the memory-starved emulator, and WAL opened up to 3 reader connections, so the list took more than 90 s.
+    - It is now one keying (logcat) and the list in 28 s.
+    - Pre-existing since T1, but more visible with the extra `observe` query.
+  - **Tests** (suites: core 137/137, app 109/109, `assembleDebug` OK):
+    - `RoomEphemeralStoreTest` (4), `InakiDatabaseMigrationTest` (1), `EphemeralChatViewModelTest` (11), `LiveEphemeralSourceTest` (3), plus additions in `SessionListTest` and `SessionsViewModelTest`.
+    - RED was NOT observed for `EphemeralChatViewModelTest` before implementing: the tests were written first, but not run red.
+    - The journal-mode change has no unit test, because Robolectric cannot load sqlcipher; the emulator logcat is the evidence.
+  - **Emulator** (fake harness):
+    - The migration preserved the pairing and sessions.
+    - Turn with live intermediate/tool output, a joined second message, the final title, the second turn carrying history 3 and `estado`.
+    - After force-stop, the ephemeral and its history are still there.
+    - Stop restores "corto" to the composer and keeps nothing.
+    - Cerrar removes the row and sends DELETE (404 ignored).
+  - Risk: item 1 (Room migration v1→v2 on the encrypted DB; journal-mode change on existing files). This needs an independent verifier.
+- **L30 (2026-12-03) — T6 independent verifier.** Verdicts: S9 pass, migration schema pass (DDL identical to `2.json`), S6 partial.
+  - **B1 fixed:** on `turn.failed`, a joined message the agent had already taken is in neither the screen nor `no_incorporados`. Every resolved text now goes back to the composer, deduplicated against `no_incorporados`.
+    - RED observed first, then GREEN.
+    - Test: `a failed turn returns every joined message, not only the first`.
+    - App suite 110/110.
+  - **WAL→TRUNCATE checked on a real file:** the emulator is not low-RAM (`ro.config.low_ram` unset), so v1 ran in WAL (jdb showed non-primary connections).
+    - After the switch, `databases/` holds only `inaki.db`, with no `-wal`/`-shm` left.
+    - Pairing, sessions and ephemeral history survived.
+  - **Non-blocking, left as follow-ups:**
+    - N1: `takeLast(500)` can start on an orphan tool result.
+    - N2: there is no client hint at the 2 MB / 422 `historial_demasiado_grande` limit.
+    - N3: `appendTurn` is unguarded inside the collector.

@@ -6,6 +6,7 @@ import dev.inaki.core.api.Agent
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Session
 import dev.inaki.core.api.User
+import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.servers.CachedSession
 import dev.inaki.core.servers.Server
 import dev.inaki.core.servers.ServerError
@@ -40,7 +41,30 @@ class SessionsViewModelTest {
     private fun vm(
         refreshAll: suspend () -> Unit = {},
         create: suspend (String, String) -> ServerResult<CachedSession> = { s, _ -> ServerResult.Ok(CachedSession(s, session)) },
-    ) = SessionsViewModel(servers, sessions, refreshAll, create)
+        createEphemeral: suspend (String, String) -> Ephemeral = { s, a -> Ephemeral(s, "aaaaaaaa", a, null, null, 1, 1) },
+    ) = SessionsViewModel(servers, sessions, refreshAll, create, ephemerals, createEphemeral)
+
+    private val ephemerals = MutableStateFlow(listOf(Ephemeral("srv-1", "bbbbbbbb", "inaki", "Analítica", null, 1, 1)))
+
+    /** S9: an ephemeral is created on this device only and opened at once. */
+    @Test
+    fun `creating an ephemeral opens it`() {
+        val made = mutableListOf<Pair<String, String>>()
+        val vm = vm(createEphemeral = { s, a -> made += s to a; Ephemeral(s, "aaaaaaaa", a, null, null, 1, 1) })
+
+        vm.createEphemeral("srv-1", "inaki")
+
+        assertEquals(listOf("srv-1" to "inaki"), made)
+        assertEquals("aaaaaaaa", vm.state.value.openedEphemeral?.ephId)
+        vm.openedHandled()
+        assertNull(vm.state.value.openedEphemeral)
+    }
+
+    /** S9: the screen lists this device's ephemerals. */
+    @Test
+    fun `the ephemerals of this device are listed`() {
+        assertEquals(listOf("bbbbbbbb"), vm().state.value.sections.ephemeral.map { it.ephId })
+    }
 
     @Test
     fun `the state follows the cache, the filter and the query`() {

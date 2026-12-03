@@ -63,6 +63,9 @@ sealed interface ChatProblem {
     data object LoadFailed : ChatProblem
     data class SendFailed(val error: ApiResult<Nothing>) : ChatProblem
     data class TurnFailed(val errorClass: String?) : ChatProblem
+
+    /** The answer's stream ended without an outcome (ephemeral turns). */
+    data object TurnInterrupted : ChatProblem
     data class DeleteFailed(val errorClass: String?) : ChatProblem
 }
 
