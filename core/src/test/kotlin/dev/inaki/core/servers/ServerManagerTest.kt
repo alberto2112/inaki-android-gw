@@ -2,6 +2,9 @@ package dev.inaki.core.servers
 
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.User
+import dev.inaki.core.tls.Fingerprint
+import dev.inaki.core.tls.TlsFixtures
+import dev.inaki.core.tls.TlsFixtures.serve
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -10,7 +13,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
-import okhttp3.OkHttpClient
+import mockwebserver3.QueueDispatcher
+import mockwebserver3.RecordedRequest
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -26,10 +30,14 @@ class ServerManagerTest {
     private var nextId = 0
     private lateinit var manager: ServerManager
 
+    private val client = TlsFixtures.baseClient()
+
     @Before
     fun setUp() {
+        web.serve(TlsFixtures.caSigned)
+        web.dispatcher = ProbeAnswering()
         web.start()
-        manager = ServerManager(repo, vault, OkHttpClient()) { "srv-${++nextId}" }
+        manager = ServerManager(repo, vault, client) { "srv-${++nextId}" }
     }
 
     @After
@@ -38,6 +46,25 @@ class ServerManagerTest {
     }
 
     private fun webUrl() = web.url("/").toString().removeSuffix("/")
+
+    /** The TLS probe's `HEAD` is answered apart, so the queue only holds API answers. */
+    private class ProbeAnswering : QueueDispatcher() {
+        override fun dispatch(request: RecordedRequest): MockResponse =
+            if (request.method == "HEAD") MockResponse.Builder().code(401).build() else super.dispatch(request)
+    }
+
+    private fun MockWebServer.takeApiRequest(): RecordedRequest {
+        while (true) {
+            val request = takeRequest()
+            if (request.method != "HEAD") return request
+        }
+    }
+
+    private fun selfSignedServer(): MockWebServer = MockWebServer().apply {
+        serve(TlsFixtures.selfSigned)
+        dispatcher = ProbeAnswering()
+        start()
+    }
 
     private fun <T> ServerResult<T>.ok(): T {
         assertIs<ServerResult.Ok<T>>(this, "expected Ok, got $this")
@@ -71,6 +98,14 @@ class ServerManagerTest {
     }
 
     @Test
+    fun `plain http is refused, so a token never travels in clear`() = runTest {
+        assertEquals(
+            ServerError.InvalidAddress,
+            assertIs<ServerResult.Err>(manager.add("Pi", "http://192.168.x.x", 6498)).error,
+        )
+    }
+
+    @Test
     fun `editing the address keeps the pairing and the token (D-24)`() = runTest {
         val added = manager.add("Casa", webUrl(), null).ok()
         pairOk()
@@ -99,12 +134,12 @@ class ServerManagerTest {
 
         val paired = manager.pair(added.id, "  reg-123\n", "Pixel 8").ok()
 
-        val request = web.takeRequest()
+        val request = web.takeApiRequest()
         assertEquals("/v1/pair", request.url.encodedPath)
         val body = Json.parseToJsonElement(request.body!!.utf8()).jsonObject
         assertEquals("reg-123", body["token_registro"]!!.jsonPrimitive.content)
         assertEquals("Pixel 8", body["nombre_dispositivo"]!!.jsonPrimitive.content)
-        assertEquals(ServerPairing("dev1", User("marta", "Marta", "usuario")), paired.pairing)
+        assertEquals(ServerPairing("dev1", User("marta", "Marta", "usuario"), certPin = null), paired.pairing)
         assertEquals(paired, repo.get(added.id))
         assertEquals("device-tok", vault.get(added.id))
         assertEquals(listOf("inaki"), repo.agents(added.id).map { it.id })
@@ -149,7 +184,7 @@ class ServerManagerTest {
         val added = manager.add("Casa", webUrl(), null).ok()
         pairOk()
         manager.pair(added.id, "reg-1", "Pixel").ok()
-        web.takeRequest()
+        web.takeApiRequest()
         web.enqueue(
             MockResponse.Builder().code(200).addHeader("Content-Type", "application/json")
                 .body("""{"usuario":{"id":"marta","nombre":"Marta","rol":"usuario"},"agentes":[]}""").build(),
@@ -157,7 +192,7 @@ class ServerManagerTest {
 
         manager.api(repo.get(added.id)!!)!!.me()
 
-        assertEquals("Bearer device-tok", web.takeRequest().headers["Authorization"])
+        assertEquals("Bearer device-tok", web.takeApiRequest().headers["Authorization"])
     }
 
     @Test
@@ -179,7 +214,7 @@ class ServerManagerTest {
     fun `pairing a server removed during the call stores nothing`() = runTest {
         val added = manager.add("Casa", webUrl(), null).ok()
         pairOk()
-        val racing = ServerManager(RaceOnSecondGet(repo) { repo.delete(added.id) }, vault, OkHttpClient()) { "x" }
+        val racing = ServerManager(RaceOnSecondGet(repo) { repo.delete(added.id) }, vault, client) { "x" }
 
         assertEquals(ServerError.NotFound, assertIs<ServerResult.Err>(racing.pair(added.id, "reg-1", "Pixel")).error)
 
@@ -194,13 +229,147 @@ class ServerManagerTest {
         val racing = ServerManager(
             RaceOnSecondGet(repo) { repo.update(repo.get(added.id)!!.copy(alias = "Casa (túnel)")) },
             vault,
-            OkHttpClient(),
+            client,
         ) { "x" }
 
         racing.pair(added.id, "reg-1", "Pixel").ok()
 
         assertEquals("Casa (túnel)", repo.get(added.id)!!.alias)
         assertEquals("dev1", repo.get(added.id)!!.pairing!!.deviceId)
+    }
+
+    // --- self-signed servers (S15) -------------------------------------------------------
+
+    private val selfPin = Fingerprint.of(TlsFixtures.selfSigned.certificate)
+
+    private fun MockWebServer.pairOkHere() = enqueue(
+        MockResponse.Builder().code(200).addHeader("Content-Type", "application/json").body(
+            """{"token_dispositivo":"device-tok","device_id":"dev1",
+               "usuario":{"id":"marta","nombre":"Marta","rol":"usuario"},"agentes":[]}""",
+        ).build(),
+    )
+
+    @Test
+    fun `a self-signed server pairs with the pin from the QR and its api stays pinned`() = runTest {
+        selfSignedServer().use { self ->
+            val added = manager.add("Pi", self.url("/").toString(), null).ok()
+            self.pairOkHere()
+
+            val paired = manager.pair(added.id, "inaki://pair?token=ABCD-EFGH&pin=${selfPin.pin}", "Pixel").ok()
+
+            assertEquals(selfPin.pin, paired.pairing!!.certPin)
+            val body = Json.parseToJsonElement(self.takeApiRequest().body!!.utf8()).jsonObject
+            assertEquals("ABCD-EFGH", body["token_registro"]!!.jsonPrimitive.content)
+            self.enqueue(
+                MockResponse.Builder().code(200).addHeader("Content-Type", "application/json")
+                    .body("""{"usuario":{"id":"marta","nombre":"Marta","rol":"usuario"},"agentes":[]}""").build(),
+            )
+            assertIs<ApiResult.Ok<*>>(manager.api(repo.get(added.id)!!)!!.me())
+        }
+    }
+
+    @Test
+    fun `a QR pin that does not match the server key refuses pairing before sending anything`() = runTest {
+        selfSignedServer().use { self ->
+            val added = manager.add("Pi", self.url("/").toString(), null).ok()
+            val otherPin = Fingerprint.of(TlsFixtures.caSigned.certificate).pin
+
+            val error = assertIs<ServerResult.Err>(manager.pair(added.id, "inaki://pair?token=ABCD-EFGH&pin=$otherPin", "Pixel")).error
+
+            assertEquals(ServerError.CertificateMismatch, error)
+            assertEquals(0, self.requestCount)
+            assertNull(vault.get(added.id))
+        }
+    }
+
+    @Test
+    fun `a pasted token for a self-signed server waits for the fingerprint to be confirmed`() = runTest {
+        selfSignedServer().use { self ->
+            val added = manager.add("Pi", self.url("/").toString(), null).ok()
+
+            val asked = assertIs<ServerError.ConfirmFingerprint>(
+                assertIs<ServerResult.Err>(manager.pair(added.id, "ABCD-EFGH", "Pixel")).error,
+            )
+            assertEquals(selfPin, asked.fingerprint)
+            assertEquals(0, self.requestCount)
+
+            self.pairOkHere()
+            val paired = manager.pair(added.id, "ABCD-EFGH", "Pixel", confirmed = asked.fingerprint).ok()
+            assertEquals(selfPin.pin, paired.pairing!!.certPin)
+        }
+    }
+
+    @Test
+    fun `a confirmed fingerprint that is not the server's is refused`() = runTest {
+        selfSignedServer().use { self ->
+            val added = manager.add("Pi", self.url("/").toString(), null).ok()
+            val other = Fingerprint.of(TlsFixtures.caSigned.certificate)
+
+            val error = assertIs<ServerResult.Err>(manager.pair(added.id, "ABCD-EFGH", "Pixel", confirmed = other)).error
+
+            assertEquals(ServerError.CertificateMismatch, error)
+            assertEquals(0, self.requestCount)
+        }
+    }
+
+    @Test
+    fun `a CA-valid server ignores a QR pin, as behind a tunnel`() = runTest {
+        val added = manager.add("Casa", webUrl(), null).ok()
+        pairOk()
+
+        val paired = manager.pair(added.id, "inaki://pair?token=ABCD-EFGH&pin=${selfPin.pin}", "Pixel").ok()
+
+        assertNull(paired.pairing!!.certPin)
+        val body = Json.parseToJsonElement(web.takeApiRequest().body!!.utf8()).jsonObject
+        assertEquals("ABCD-EFGH", body["token_registro"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `the registration token is never replayed to plain http by a redirect`() = runTest {
+        MockWebServer().use { plain ->
+            plain.start()
+            val added = manager.add("Casa", webUrl(), null).ok()
+            web.enqueue(MockResponse.Builder().code(308).addHeader("Location", plain.url("/v1/pair")).build())
+
+            assertIs<ServerResult.Err>(manager.pair(added.id, "ABCD-EFGH", "Pixel"))
+
+            assertEquals(0, plain.requestCount)
+            assertNull(vault.get(added.id))
+        }
+    }
+
+    @Test
+    fun `editing a pinned server keeps its pin`() = runTest {
+        selfSignedServer().use { self ->
+            val added = manager.add("Pi", self.url("/").toString(), null).ok()
+            self.pairOkHere()
+            manager.pair(added.id, "inaki://pair?token=ABCD-EFGH&pin=${selfPin.pin}", "Pixel").ok()
+
+            manager.edit(added.id, "Pi (nueva IP)", "https://10.0.0.7", 6498).ok()
+
+            assertEquals(selfPin.pin, repo.get(added.id)!!.pairing!!.certPin)
+        }
+    }
+
+    @Test
+    fun `a corrupt stored pin trusts nothing, not even a CA-valid server`() = runTest {
+        val added = manager.add("Casa", webUrl(), null).ok()
+        val corrupt = added.copy(pairing = ServerPairing("dev1", User("marta", "Marta", "usuario"), "not-a-pin!!"))
+        repo.update(corrupt)
+        vault.put(added.id, "device-tok")
+
+        assertIs<ApiResult.NetworkError>(manager.api(corrupt)!!.me())
+        assertEquals(0, web.requestCount)
+    }
+
+    @Test
+    fun `a broken QR is refused without a request`() = runTest {
+        val added = manager.add("Casa", webUrl(), null).ok()
+
+        val error = assertIs<ServerResult.Err>(manager.pair(added.id, "inaki://pair?token=ABCD-EFGH&pin=short", "Pixel")).error
+
+        assertEquals(ServerError.InvalidCode, error)
+        assertEquals(0, web.requestCount)
     }
 
     // --- agents and removal -----------------------------------------------------------------

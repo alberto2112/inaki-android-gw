@@ -12,12 +12,13 @@ class ServerAddressTest {
 
     @Test
     fun `a lan address takes the explicit port`() {
-        assertEquals("http://192.168.x.x:6498/", ServerAddress.baseUrl("http://192.168.x.x", 6498).toString())
+        assertEquals("https://192.168.x.x:6498/", ServerAddress.baseUrl("https://192.168.x.x", 6498).toString())
+        assertEquals("https://192.168.x.x:6498/", ServerAddress.baseUrl("192.168.x.x", 6498).toString())
     }
 
     @Test
     fun `the explicit port wins over one written in the url`() {
-        assertEquals("http://pi.local:7000/", ServerAddress.baseUrl("http://pi.local:6498/", 7000).toString())
+        assertEquals("https://pi.local:7000/", ServerAddress.baseUrl("https://pi.local:6498/", 7000).toString())
     }
 
     @Test
@@ -28,6 +29,12 @@ class ServerAddressTest {
     @Test
     fun `a bare host defaults to https and surrounding blanks are ignored`() {
         assertEquals("https://inaki.example.com/", ServerAddress.baseUrl("  inaki.example.com ", null).toString())
+    }
+
+    @Test
+    fun `plain http is refused, so nothing travels in clear (S15)`() {
+        assertNull(ServerAddress.baseUrl("http://192.168.x.x", 6498))
+        assertNull(ServerAddress.baseUrl("HTTP://pi.local", null))
     }
 
     @Test

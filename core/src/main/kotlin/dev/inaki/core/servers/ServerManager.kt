@@ -4,6 +4,10 @@ import dev.inaki.core.api.Agent
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.InakiApi
 import dev.inaki.core.api.ServerAddress
+import dev.inaki.core.tls.Fingerprint
+import dev.inaki.core.tls.PairingCode
+import dev.inaki.core.tls.Probe
+import dev.inaki.core.tls.Tls
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
@@ -13,9 +17,15 @@ import java.util.concurrent.ConcurrentHashMap
 class ServerManager(
     private val repository: ServerRepository,
     private val vault: TokenVault,
-    private val client: OkHttpClient,
+    client: OkHttpClient,
     private val newId: () -> String,
 ) {
+    /** Every connection this manager makes refuses redirects (see [Tls.noRedirects]). */
+    private val client: OkHttpClient = Tls.noRedirects(client)
+
+    /** One pinned client per key, so its connections are pooled and reused. */
+    private val pinnedClients = ConcurrentHashMap<Fingerprint, OkHttpClient>()
+
     /** Serialises the writes on one server, so edit, pair and remove never interleave. */
     private val locks = ConcurrentHashMap<String, Mutex>()
 
@@ -37,21 +47,44 @@ class ServerManager(
     }
 
     /**
-     * Redeems a registration token (pasted or read from the QR, which carries only the token)
-     * and keeps the device token in the [vault], apart from the server row. Nothing is
-     * stored when the server refuses it, or when the server was removed during the call.
+     * Redeems a registration token, pasted or scanned (the QR may carry the server's key pin,
+     * S15), and keeps the device token in the [vault], apart from the server row.
+     *
+     * The server's TLS is looked at first, sending nothing. A CA-valid server pairs over plain
+     * TLS. Any other server needs its key confirmed: by the QR's pin, or by [confirmed] after
+     * [ServerError.ConfirmFingerprint] showed it to the person. The token is then sent only
+     * over a connection pinned to that key, and the pin is kept for every later connection.
+     *
+     * Nothing is stored when the server refuses, or when it was removed during the call.
      * Pairing as a different user drops what the previous user had cached here.
      */
-    suspend fun pair(id: String, registrationToken: String, deviceName: String): ServerResult<Server> {
+    suspend fun pair(
+        id: String,
+        registrationToken: String,
+        deviceName: String,
+        confirmed: Fingerprint? = null,
+    ): ServerResult<Server> {
         val server = repository.get(id) ?: return ServerResult.Err(ServerError.NotFound)
-        val token = registrationToken.trim()
-        if (token.isEmpty()) return ServerResult.Err(ServerError.BlankToken)
-        val api = apiFor(server) { null } ?: return ServerResult.Err(ServerError.InvalidAddress)
-        return when (val result = api.pair(token, deviceName.trim().ifEmpty { "Android" })) {
+        if (registrationToken.isBlank()) return ServerResult.Err(ServerError.BlankToken)
+        val code = PairingCode.parse(registrationToken) ?: return ServerResult.Err(ServerError.InvalidCode)
+        val baseUrl = ServerAddress.baseUrl(server.url, server.port)
+            ?: return ServerResult.Err(ServerError.InvalidAddress)
+        val pin = when (val probe = Tls.probe(client, baseUrl)) {
+            Probe.CaTrusted -> null
+            is Probe.SelfSigned -> {
+                val expected = code.pin ?: confirmed
+                    ?: return ServerResult.Err(ServerError.ConfirmFingerprint(probe.fingerprint))
+                if (expected != probe.fingerprint) return ServerResult.Err(ServerError.CertificateMismatch)
+                expected
+            }
+            is Probe.Unreachable -> return ServerResult.Err(ServerError.Api(probe.error))
+        }
+        val api = InakiApi(baseUrl, clientFor(pin), token = { null })
+        return when (val result = api.pair(code.token, deviceName.trim().ifEmpty { "Android" })) {
             is ApiResult.Ok -> locked(id) {
                 // Re-read: the row may have been edited or removed while the call was out.
                 val current = repository.get(id) ?: return@locked ServerResult.Err(ServerError.NotFound)
-                val pairing = ServerPairing(result.value.deviceId, result.value.user)
+                val pairing = ServerPairing(result.value.deviceId, result.value.user, pin?.pin)
                 vault.put(id, result.value.deviceToken)
                 val previousUser = current.pairing?.user?.id
                 if (previousUser != null && previousUser != pairing.user.id) repository.clearAccountData(id)
@@ -88,11 +121,24 @@ class ServerManager(
     }
 
     /** Client for a paired server, authenticated with its own device token. */
-    fun api(server: Server): InakiApi? =
-        if (server.pairing == null) null else apiFor(server) { vault.get(server.id) }
+    fun api(server: Server): InakiApi? {
+        val pairing = server.pairing ?: return null
+        val baseUrl = ServerAddress.baseUrl(server.url, server.port) ?: return null
+        return InakiApi(baseUrl, httpClient(server)) { vault.get(server.id) }
+    }
 
-    private fun apiFor(server: Server, token: suspend () -> String?): InakiApi? =
-        ServerAddress.baseUrl(server.url, server.port)?.let { InakiApi(it, client, token) }
+    /**
+     * The HTTP client every connection to [server] must use (API, event stream, ephemeral
+     * turns): pinned to its key when it was paired with one. A stored pin that no longer
+     * parses trusts nothing, rather than falling back to plain CA trust.
+     */
+    fun httpClient(server: Server): OkHttpClient {
+        val stored = server.pairing?.certPin ?: return client
+        return clientFor(Fingerprint.fromPin(stored) ?: UNUSABLE_PIN)
+    }
+
+    private fun clientFor(pin: Fingerprint?): OkHttpClient =
+        if (pin == null) client else pinnedClients.getOrPut(pin) { Tls.pinned(client, pin) }
 
     private fun validated(id: String, alias: String, url: String, port: Int?, pairing: ServerPairing?): Server? {
         val cleanAlias = alias.trim()
@@ -103,4 +149,9 @@ class ServerManager(
 
     private fun invalid(alias: String): ServerResult.Err =
         ServerResult.Err(if (alias.isBlank()) ServerError.BlankAlias else ServerError.InvalidAddress)
+
+    private companion object {
+        /** All zeros: no real key hashes to it, so a corrupt stored pin connects to nothing. */
+        val UNUSABLE_PIN: Fingerprint = Fingerprint.fromPin("A".repeat(43))!!
+    }
 }

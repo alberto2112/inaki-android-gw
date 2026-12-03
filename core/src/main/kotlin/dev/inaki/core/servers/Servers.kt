@@ -3,6 +3,7 @@ package dev.inaki.core.servers
 import dev.inaki.core.api.Agent
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.User
+import dev.inaki.core.tls.Fingerprint
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -18,8 +19,11 @@ data class Server(
     val pairing: ServerPairing?,
 )
 
-/** Who this device is on that server. The device token itself lives in a [TokenVault]. */
-data class ServerPairing(val deviceId: String, val user: User)
+/**
+ * Who this device is on that server. The device token itself lives in a [TokenVault].
+ * [certPin] is the server key this device is pinned to (S15), null for a CA-valid server.
+ */
+data class ServerPairing(val deviceId: String, val user: User, val certPin: String? = null)
 
 /** Local persistence of servers and their per-server cache. */
 interface ServerRepository {
@@ -57,6 +61,15 @@ sealed interface ServerError {
     data object BlankAlias : ServerError
     data object InvalidAddress : ServerError
     data object BlankToken : ServerError
+
+    /** A scanned or pasted code that looks like a QR but is not a valid one. */
+    data object InvalidCode : ServerError
+
+    /** The server's key is not the one the QR or the person confirmed: nothing was sent. */
+    data object CertificateMismatch : ServerError
+
+    /** The server has its own certificate and the code had no pin: show it, then pair again with it. */
+    data class ConfirmFingerprint(val fingerprint: Fingerprint) : ServerError
     data object NotFound : ServerError
     data object NotPaired : ServerError
     data class Api(val cause: ApiResult<Nothing>) : ServerError
