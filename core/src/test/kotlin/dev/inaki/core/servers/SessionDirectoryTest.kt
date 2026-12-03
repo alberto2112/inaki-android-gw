@@ -1,0 +1,145 @@
+package dev.inaki.core.servers
+
+import dev.inaki.core.api.ApiResult
+import dev.inaki.core.api.Session
+import dev.inaki.core.api.User
+import dev.inaki.core.tls.Fingerprint
+import dev.inaki.core.tls.TlsFixtures
+import dev.inaki.core.tls.TlsFixtures.serve
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+
+class SessionDirectoryTest {
+    private val web = MockWebServer()
+    private val repo = FakeServerRepository()
+    private val vault = FakeTokenVault()
+    private val store = FakeSessionStore()
+    private lateinit var directory: SessionDirectory
+    private val marta = ServerPairing("dev1", User("marta", "Marta", "usuario"))
+
+    @Before
+    fun setUp() {
+        web.serve(TlsFixtures.caSigned)
+        web.start()
+        val manager = ServerManager(repo, vault, TlsFixtures.baseClient()) { "x" }
+        directory = SessionDirectory(repo, manager, store)
+    }
+
+    @After
+    fun tearDown() {
+        web.close()
+    }
+
+    private suspend fun paired(id: String = "srv-1", pairing: ServerPairing = marta): Server {
+        val server = Server(id, "Casa", web.url("/").toString(), null, pairing)
+        repo.insert(server)
+        vault.put(id, "device-tok")
+        return server
+    }
+
+    private fun json(code: Int, body: String) = web.enqueue(
+        MockResponse.Builder().code(code).addHeader("Content-Type", "application/json").body(body).build(),
+    )
+
+    private fun session(id: String, kind: String = "persistente") =
+        """{"session_id":"$id","agent_id":"inaki","tipo":"$kind","titulo":"T $id",
+           "creada":"2026-12-02T10:00:00+00:00","actualizada":"2026-12-02T10:00:00+00:00","no_leidos":1,"trabajando":false}"""
+
+    private val me = """{"usuario":{"id":"marta","nombre":"Marta","rol":"usuario"},"agentes":[{"id":"inaki","nombre":"Iñaki"}]}"""
+
+    @Test
+    fun `refreshing a server reloads its agents and replaces its cached sessions`() = runTest {
+        paired()
+        store.replace("srv-1", listOf(Session("gone", "inaki", "persistente", null, "a", "a")))
+        json(200, me)
+        json(200, """{"sesiones":[${session("b", "bandeja")},${session("s1")}]}""")
+
+        assertEquals(ServerStatus.ONLINE, directory.refresh("srv-1"))
+
+        assertEquals(listOf("b", "s1"), directory.observe().first().map { it.session.id })
+        assertEquals(listOf("inaki"), repo.agents("srv-1").map { it.id })
+        assertEquals("Bearer device-tok", web.takeRequest().headers["Authorization"])
+    }
+
+    @Test
+    fun `an unreachable server keeps its cached list and reads as offline`() = runTest {
+        paired()
+        store.replace("srv-1", listOf(Session("s1", "inaki", "persistente", null, "a", "a")))
+        web.close()
+
+        assertEquals(ServerStatus.OFFLINE, directory.refresh("srv-1"))
+        assertEquals(listOf("s1"), directory.observe().first().map { it.session.id })
+    }
+
+    @Test
+    fun `a revoked device reads as revoked`() = runTest {
+        paired()
+        json(401, """{"error":"no_autenticado","detalle":"x"}""")
+
+        assertEquals(ServerStatus.REVOKED, directory.refresh("srv-1"))
+    }
+
+    @Test
+    fun `a pinned server presenting another key reads as key changed`() = runTest {
+        paired(pairing = marta.copy(certPin = Fingerprint.of(TlsFixtures.selfSigned.certificate).pin))
+
+        assertEquals(ServerStatus.KEY_CHANGED, directory.refresh("srv-1"))
+        assertEquals(0, web.requestCount)
+    }
+
+    @Test
+    fun `an unpaired server is not asked`() = runTest {
+        repo.insert(Server("srv-2", "Oficina", web.url("/").toString(), null, null))
+
+        assertEquals(mapOf("srv-2" to ServerStatus.UNPAIRED), directory.refreshAll())
+        assertEquals(0, web.requestCount)
+    }
+
+    @Test
+    fun `creating a session posts the agent and caches the result`() = runTest {
+        paired()
+        json(201, """{"sesion":${session("new")}}""")
+
+        val created = assertIs<ServerResult.Ok<CachedSession>>(directory.create("srv-1", "inaki")).value
+
+        assertEquals(CachedSession("srv-1", created.session), directory.observe().first().single())
+        val body = Json.parseToJsonElement(web.takeRequest().body!!.utf8()).jsonObject
+        assertEquals("inaki", body["agent_id"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `creating on a revoked device reports the api error`() = runTest {
+        paired()
+        json(401, """{"error":"no_autenticado","detalle":"x"}""")
+
+        val error = assertIs<ServerError.Api>(assertIs<ServerResult.Err>(directory.create("srv-1", "inaki")).error)
+        assertEquals(ApiResult.NOT_AUTHENTICATED, assertIs<ApiResult.HttpError>(error.cause).error)
+    }
+}
+
+class FakeSessionStore : SessionStore {
+    private val all = MutableStateFlow<List<CachedSession>>(emptyList())
+
+    override fun observe(): Flow<List<CachedSession>> = all
+
+    override suspend fun replace(serverId: String, sessions: List<Session>) {
+        all.value = all.value.filterNot { it.serverId == serverId } + sessions.map { CachedSession(serverId, it) }
+    }
+
+    override suspend fun upsert(serverId: String, session: Session) {
+        all.value = all.value.filterNot { it.serverId == serverId && it.session.id == session.id } +
+            CachedSession(serverId, session)
+    }
+}

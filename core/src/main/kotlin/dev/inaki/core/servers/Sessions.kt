@@ -1,0 +1,94 @@
+package dev.inaki.core.servers
+
+import dev.inaki.core.api.ApiResult
+import dev.inaki.core.api.Session
+import dev.inaki.core.tls.Tls
+import kotlinx.coroutines.flow.Flow
+
+/** A session as cached on this device; `(serverId, session.id)` identifies it (diseño §13.1). */
+data class CachedSession(val serverId: String, val session: Session)
+
+/** Local cache of each server's session list. */
+interface SessionStore {
+    fun observe(): Flow<List<CachedSession>>
+
+    /** Makes [sessions] the whole cached list of [serverId]. */
+    suspend fun replace(serverId: String, sessions: List<Session>)
+
+    suspend fun upsert(serverId: String, session: Session)
+}
+
+/** How a server answered the last time the app asked it. */
+enum class ServerStatus {
+    /** Answered with the device token. */
+    ONLINE,
+
+    /** Did not answer: network, DNS, TLS reset, 5xx. */
+    OFFLINE,
+
+    /** Answered with another key than the pinned one: pair again (S15). */
+    KEY_CHANGED,
+
+    /** Answered `401 no_autenticado`: the operator revoked this device. Pair again. */
+    REVOKED,
+
+    /** Not paired yet. */
+    UNPAIRED,
+}
+
+/** Lists, refreshes and creates sessions across the paired servers. */
+class SessionDirectory(
+    private val servers: ServerRepository,
+    private val manager: ServerManager,
+    private val store: SessionStore,
+) {
+    fun observe(): Flow<List<CachedSession>> = store.observe()
+
+    /** Reloads the agents and the sessions of one server; the cache keeps its last list on failure. */
+    suspend fun refresh(serverId: String): ServerStatus {
+        val server = servers.get(serverId) ?: return ServerStatus.UNPAIRED
+        val api = manager.api(server) ?: return ServerStatus.UNPAIRED
+        when (val me = api.me()) {
+            is ApiResult.Ok -> servers.replaceAgents(serverId, me.value.agents)
+            is ApiResult.HttpError -> return statusOf(me)
+            is ApiResult.NetworkError -> return statusOf(me)
+        }
+        return when (val sessions = api.listSessions()) {
+            is ApiResult.Ok -> {
+                store.replace(serverId, sessions.value)
+                ServerStatus.ONLINE
+            }
+            is ApiResult.HttpError -> statusOf(sessions)
+            is ApiResult.NetworkError -> statusOf(sessions)
+        }
+    }
+
+    /** [refresh] for every server, keyed by server id. */
+    suspend fun refreshAll(): Map<String, ServerStatus> =
+        servers.all().associate { it.id to refresh(it.id) }
+
+    /** `POST /v1/sessions` on [serverId], cached at once. */
+    suspend fun create(serverId: String, agentId: String): ServerResult<CachedSession> {
+        val server = servers.get(serverId) ?: return ServerResult.Err(ServerError.NotFound)
+        val api = manager.api(server) ?: return ServerResult.Err(ServerError.NotPaired)
+        return when (val result = api.createSession(agentId)) {
+            is ApiResult.Ok -> {
+                store.upsert(serverId, result.value)
+                ServerResult.Ok(CachedSession(serverId, result.value))
+            }
+            is ApiResult.HttpError -> ServerResult.Err(ServerError.Api(result))
+            is ApiResult.NetworkError -> ServerResult.Err(ServerError.Api(result))
+        }
+    }
+
+    companion object {
+        /** What a failed call says about the server, for the status shown next to it. */
+        fun statusOf(error: ApiResult<Nothing>): ServerStatus = when (error) {
+            is ApiResult.NetworkError ->
+                if (Tls.isKeyMismatch(error.cause)) ServerStatus.KEY_CHANGED else ServerStatus.OFFLINE
+            is ApiResult.HttpError ->
+                if (error.error == ApiResult.NOT_AUTHENTICATED) ServerStatus.REVOKED else ServerStatus.OFFLINE
+            is ApiResult.Ok -> ServerStatus.ONLINE
+        }
+    }
+}
