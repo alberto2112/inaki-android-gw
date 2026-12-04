@@ -78,6 +78,11 @@ class AppLock(private val clock: () -> Long) {
     private val state = MutableStateFlow(true)
     val locked: StateFlow<Boolean> = state.asStateFlow()
 
+    private val settingsKnown = MutableStateFlow(false)
+
+    /** The settings are known: before that the app is covered, but there is nothing to ask. */
+    val known: StateFlow<Boolean> = settingsKnown.asStateFlow()
+
     private var settings: LockSettings? = null
     private var shown = 0
     private var backgroundSince: Long? = null
@@ -91,6 +96,8 @@ class AppLock(private val clock: () -> Long) {
             // Turning it on while in the app does not lock it: only opening the app does.
             first -> state.value = true
         }
+        // Last: whoever sees the settings known also sees whether the app is locked.
+        settingsKnown.value = true
     }
 
     /** A screen of the app is shown. */

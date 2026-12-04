@@ -1,5 +1,8 @@
 package dev.inaki.app.ui.lock
 
+import android.app.Activity
+import android.os.Build
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -31,7 +34,16 @@ import dev.inaki.app.R
  * The app under its lock (S13). The app stays composed, so where the person was survives a lock.
  */
 @Composable
-fun LockGate(locked: Boolean, onUnlock: () -> Unit, onLeave: () -> Unit, content: @Composable () -> Unit) {
+fun LockGate(
+    locked: Boolean,
+    onUnlock: () -> Unit,
+    onLeave: () -> Unit,
+    /** The lock screen is shown: it may ask by itself (see [AutoPrompt]). */
+    onShown: () -> Unit = onUnlock,
+    /** Whether there is anything to ask yet: until the settings are known the app is only covered. */
+    askable: Boolean = true,
+    content: @Composable () -> Unit,
+) {
     val focus = LocalFocusManager.current
     // A field focused when it locked would still take a hardware keyboard's keys.
     LaunchedEffect(locked) { if (locked) focus.clearFocus(force = true) }
@@ -51,15 +63,15 @@ fun LockGate(locked: Boolean, onUnlock: () -> Unit, onLeave: () -> Unit, content
                     },
                 ),
         ) { content() }
-        if (locked) LockScreen(onUnlock = onUnlock, onLeave = onLeave)
+        if (locked) LockScreen(askable = askable, onUnlock = onUnlock, onShown = onShown, onLeave = onLeave)
     }
 }
 
 /** Covers the app until the person unlocks it (S13). BACK leaves the app instead. */
 @Composable
-private fun LockScreen(onUnlock: () -> Unit, onLeave: () -> Unit) {
+private fun LockScreen(askable: Boolean, onUnlock: () -> Unit, onShown: () -> Unit, onLeave: () -> Unit) {
     // Asked as soon as it locks: the button is for a prompt the person dismissed.
-    LaunchedEffect(Unit) { onUnlock() }
+    LaunchedEffect(askable) { if (askable) onShown() }
     BackHandler(onBack = onLeave)
     Surface(
         Modifier
@@ -67,7 +79,8 @@ private fun LockScreen(onUnlock: () -> Unit, onLeave: () -> Unit) {
             // Nothing under it can be touched.
             .clickable(remember { MutableInteractionSource() }, indication = null) {},
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        // Until the settings are known it only covers: the lock may well be off.
+        if (askable) Box(contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Text(stringResource(R.string.lock_title), style = MaterialTheme.typography.titleLarge)
@@ -75,4 +88,49 @@ private fun LockScreen(onUnlock: () -> Unit, onLeave: () -> Unit) {
             }
         }
     }
+}
+
+/**
+ * Whether the lock screen asks to unlock by itself: once per lock, also across a recreation (a
+ * rotation would otherwise stack a second prompt). The Desbloquear button always asks.
+ */
+class AutoPrompt(asked: Boolean = false) {
+    var asked = asked
+        private set
+
+    fun shouldAsk(): Boolean {
+        if (asked) return false
+        asked = true
+        return true
+    }
+
+    fun unlocked() {
+        asked = false
+    }
+}
+
+/**
+ * With the lock on, the recent apps list shows no snapshot of what was on screen (S13). Android
+ * 10–12 can only do that by securing the window, which blocks screenshots too.
+ */
+fun Activity.hideFromRecents(hide: Boolean) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        setRecentsScreenshotEnabled(!hide)
+    } else if (hide) {
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    } else {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+}
+
+enum class PromptOutcome { UNLOCK, ENABLE, NONE }
+
+/**
+ * What a successful prompt does. Turning the lock on needs Ajustes to have asked for it: a prompt
+ * left over from the lock screen must never turn it on by itself.
+ */
+fun promptSucceeded(locked: Boolean, enableRequested: Boolean): PromptOutcome = when {
+    locked -> PromptOutcome.UNLOCK
+    enableRequested -> PromptOutcome.ENABLE
+    else -> PromptOutcome.NONE
 }

@@ -476,3 +476,42 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
   - Still open: R1-002 (recent apps snapshot on API 29–32) and R3-003 (a second prompt on rotation while locked).
   - Independent verifier: both fixes met, no regression against S13, L41 or L42, no blockers. Its probe was added as `where the person was survives a lock and unlock`. Not pinned: Tab or D-pad traversal while locked, and focus is not restored after unlocking.
   - Risk: item 2 (security guard). Checked by the independent verifier.
+- **L45 (2026-12-04) — Review findings fix committed and reviewed.** User: "Sí, commitealo". Commit `a148504`.
+  - RDD assess with item 2 escalated: high. User consent: "Revisar este cambio" (granted). Lenses: risk and reliability.
+  - Result: approved and acknowledged (lineage `review-b6aee3c77191f57f`, authority burned). Non-blocking findings:
+    - **R3-001 (WARNING):** "ui-test-manifest only in debugImplementation breaks the release unit-test variant". Not applicable: the project has no `testReleaseUnitTest` task (Gradle: "task 'testReleaseUnitTest' not found in project ':app'").
+    - **R3-002 (SUGGESTION):** no test covers Tab or directional focus traversal while locked. Same as the verifier's note; still open.
+  - Open follow-ups for S13: R1-002 (recent apps snapshot on API 29–32), R3-003 (a second prompt on rotation while locked), and the Tab traversal test.
+- **L46 (2026-12-04) — Open S13 lock follow-ups closed.** User: "Pendientes del bloqueo".
+  - **Tab and directional focus traversal (R3-002):** new test `a keyboard cannot move the focus under the lock` (Next, Down, Previous). It passes with the guard. With the `focusProperties` guard removed on purpose it fails, so it pins the guard.
+  - **R3-003, a second prompt on rotation:**
+    - `BiometricPrompt` is built once in `MainActivity.onCreate`, as androidx recommends, so a prompt that outlives a recreation still reaches the new screen.
+    - New `AutoPrompt`: the lock screen asks by itself once per lock, also across a recreation (saved state `lock_auto_prompted`). The Desbloquear button always asks.
+    - The success callback reads the app's state: when locked it unlocks; when unlocked it turns the lock on, since only Ajustes prompts while unlocked.
+    - `AutoPromptTest` (3): RED against a stub, then GREEN.
+    - Emulator, cold start locked, rotated to landscape (2400×1080) with the prompt open:
+      - exactly one `BiometricPrompt` window before and after the rotation (the system redraws it with a new id);
+      - the PIN entered in landscape unlocked the app.
+  - **R1-002, Recents snapshot on API 29–32:**
+    - `Activity.hideFromRecents` uses `setRecentsScreenshotEnabled` on 33+ and `FLAG_SECURE` below, while the lock is on, cleared when it is off.
+    - Trade-off: on Android 10–12, with the lock on, screenshots of the app are blocked too.
+    - `HideFromRecentsTest` (Robolectric, SDK 31 and 35). It fails with the `FLAG_SECURE` branch removed on purpose.
+    - Not run on an API 29–32 device; the emulator is API 35.
+  - The emulator was left with the lock off and no PIN. `accelerometer_rotation` was set to 0; its value before was not read.
+- **L47 (2026-12-04) — Independent verifier on L46: blocker B1 fixed.**
+  - **B1:** the success callback decided only by app state. On a cold start with the lock off, `AppLock` is locked until the settings are known, so the lock screen could prompt. If the person authenticated after the settings arrived, the callback saw "unlocked" and turned the lock on without being asked. A narrower variant: a success arriving after an unlock done another way.
+  - **Fix:**
+    - `AppLock.known` is false until the first `configure`.
+    - `LockGate(askable)`: until the settings are known, the lock screen only covers, with no title, no button and no prompt.
+    - `promptSucceeded(locked, enableRequested)` is a pure function: locked unlocks; otherwise it turns the lock on only when Ajustes asked (`enableRequested`, saved in the instance state); otherwise nothing happens.
+  - **Tests:** all RED against stubs, then GREEN.
+    - `AutoPromptTest` +2;
+    - `AppLockTest` +1;
+    - `LockGateTest` `until the settings are known it only covers, and asks nothing`, which fails with the `askable` guard removed on purpose.
+  - **Emulator (API 35):**
+    - a cold start with the lock off showed no `BiometricPrompt`;
+    - turning it on still works;
+    - a cold start with the lock on prompted and unlocked.
+    - Left with the lock off and no PIN.
+  - Recheck limited to B1: B1 and its variant closed, no regression in the fix. Its residual note (settings marked known before the lock state was updated) was fixed by updating the lock state first.
+  - Non-blocking verifier notes: after process death with `lock_auto_prompted=true` restored, the lock screen does not ask by itself and the person taps Desbloquear (UX only, no lockout).

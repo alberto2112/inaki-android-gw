@@ -1,5 +1,8 @@
 package dev.inaki.app.ui.lock
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import dev.inaki.app.R
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -9,9 +12,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
@@ -34,8 +40,11 @@ class LockGateTest {
     private var focused = false
     private val field = FocusRequester()
 
+    private lateinit var focusManager: FocusManager
+
     private fun setContent() {
         compose.setContent {
+            focusManager = LocalFocusManager.current
             LockGate(locked = locked, onUnlock = {}, onLeave = {}) {
                 Text("Mensaje privado")
                 Box(
@@ -104,5 +113,38 @@ class LockGateTest {
         compose.waitForIdle()
 
         assertEquals(1, created)
+    }
+
+    @Test
+    fun `a keyboard cannot move the focus under the lock`() {
+        setContent()
+        locked = true
+        compose.waitForIdle()
+
+        listOf(FocusDirection.Next, FocusDirection.Next, FocusDirection.Down, FocusDirection.Previous).forEach { direction ->
+            compose.runOnIdle { focusManager.moveFocus(direction) }
+            compose.runOnIdle { assertFalse(focused, "focus moved under the lock with $direction") }
+        }
+    }
+
+    @Test
+    fun `until the settings are known it only covers, and asks nothing`() {
+        val unlockLabel = ApplicationProvider.getApplicationContext<Context>().getString(R.string.lock_unlock)
+        var askable by mutableStateOf(false)
+        var asked = 0
+        compose.setContent {
+            LockGate(locked = true, onUnlock = {}, onLeave = {}, onShown = { asked++ }, askable = askable) {
+                Text("Mensaje privado")
+            }
+        }
+
+        compose.onNodeWithText(unlockLabel).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, asked) }
+
+        askable = true
+        compose.waitForIdle()
+
+        compose.onNodeWithText(unlockLabel).assertExists()
+        compose.runOnIdle { assertEquals(1, asked) }
     }
 }

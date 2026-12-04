@@ -88,4 +88,14 @@ class AppLockTest {
 
         assertFalse(lock.locked.value)
     }
+
+    @Test
+    fun `cannot ask to unlock until the settings are known`() {
+        lock.started()
+        assertFalse(lock.known.value, "covered, but nothing to ask yet")
+
+        lock.configure(LockSettings(enabled = false))
+
+        assertTrue(lock.known.value)
+    }
 }
