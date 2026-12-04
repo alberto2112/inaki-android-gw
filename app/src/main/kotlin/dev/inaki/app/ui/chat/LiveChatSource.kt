@@ -6,6 +6,7 @@ import dev.inaki.core.api.InakiApi
 import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.Session
+import dev.inaki.core.api.Upload
 import dev.inaki.core.events.ServerEvent
 import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.outbox.Outbox
@@ -47,6 +48,8 @@ class LiveChatSource(
     override suspend fun page(before: Long?): ApiResult<MessagePage> = call { it.messages(sessionId, before) }
 
     override suspend fun send(text: String): ApiResult<SendResult> = call { it.sendText(sessionId, text) }
+
+    override suspend fun sendVoice(voice: Upload): ApiResult<SendResult> = call { it.sendMultipart(sessionId, voice = voice) }
 
     override val queued: Flow<List<QueuedMessage>> = outbox.observe(serverId, sessionId)
 

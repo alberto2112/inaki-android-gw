@@ -30,6 +30,7 @@ class ChatViewModelMergeTest {
         override suspend fun lastSeq(): Long? = null
         override suspend fun page(before: Long?) = pages.removeFirst().await()
         override suspend fun send(text: String): ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
+        override suspend fun sendVoice(voice: dev.inaki.core.api.Upload): ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
         override suspend fun markRead(seq: Long): ApiResult<Int> { reads += seq; return ApiResult.Ok(0) }
         override suspend fun cancel(): ApiResult<Boolean> = ApiResult.Ok(true)
         var deleteResult: ApiResult<Boolean> = ApiResult.Ok(true)

@@ -51,11 +51,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
 import dev.inaki.core.api.Attachment
+import dev.inaki.core.api.Upload
 import kotlinx.coroutines.delay
 
 private val UserBubble = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
@@ -117,6 +119,7 @@ fun ChatScreen(
                 onDraft = viewModel::setDraft,
                 onSend = viewModel::send,
                 onStop = viewModel::stop,
+                onVoice = viewModel::sendVoice,
             )
         },
     ) { padding ->
@@ -215,7 +218,9 @@ internal fun UserMessage(bubble: ChatBubble, agentName: String) {
             modifier = Modifier.widthIn(max = 300.dp),
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                bubble.attachments.forEach { AttachmentChip(it) }
+                if (bubble.voice) VoiceNote(bubble.transcription)
+                // The note's own audio file is the voice row above, not a chip.
+                bubble.attachments.filterNot { bubble.voice && it.mime.startsWith("audio/") }.forEach { AttachmentChip(it) }
                 if (bubble.text.isNotBlank()) Text(bubble.text, style = MaterialTheme.typography.bodyLarge)
             }
         }
@@ -256,6 +261,20 @@ internal fun AgentMessage(bubble: ChatBubble) {
     Column(Modifier.widthIn(max = 330.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         bubble.attachments.forEach { AttachmentChip(it) }
         if (bubble.text.isNotBlank()) Text(markdown(bubble.text), style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** A voice note in a bubble, with what it said under it (CA-9). */
+@Composable
+private fun VoiceNote(transcription: String?) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(MicIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(stringResource(R.string.chat_voice_note), style = MaterialTheme.typography.labelLarge)
+        }
+        if (transcription != null) {
+            Text(transcription, style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic)
+        }
     }
 }
 
@@ -346,29 +365,43 @@ internal fun Composer(
     onDraft: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
+    onVoice: (Upload) -> Unit,
     hint: String = stringResource(R.string.chat_message_hint),
 ) {
+    var recording by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().imePadding().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        TextField(
-            value = draft,
-            onValueChange = onDraft,
-            placeholder = { Text(hint) },
-            shape = RoundedCornerShape(24.dp),
-            maxLines = 5,
-            colors = TextFieldDefaults.colors(
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-            ),
-            modifier = Modifier.weight(1f),
-        )
+        if (recording) {
+            Text(
+                stringResource(R.string.chat_recording),
+                Modifier.weight(1f).padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        } else {
+            TextField(
+                value = draft,
+                onValueChange = onDraft,
+                placeholder = { Text(hint) },
+                shape = RoundedCornerShape(24.dp),
+                maxLines = 5,
+                colors = TextFieldDefaults.colors(
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+                modifier = Modifier.weight(1f),
+            )
+        }
         if (working && draft.isBlank()) {
             FilledIconButton(onClick = onStop, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.chat_stop))
             }
+        } else if (draft.isBlank()) {
+            // Nothing written: the button records a voice note instead (mockup Chat.dc.html).
+            VoiceButton(onVoice = onVoice, onRecording = { recording = it })
         } else {
             FilledIconButton(onClick = onSend, enabled = draft.isNotBlank(), modifier = Modifier.size(48.dp)) {
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.chat_send))
@@ -381,6 +414,11 @@ internal fun Composer(
 internal fun problemMessage(problem: ChatProblem, agentName: String): String = when (problem) {
     ChatProblem.LoadFailed -> stringResource(R.string.chat_load_failed)
     is ChatProblem.SendFailed -> stringResource(R.string.chat_send_failed)
+    is ChatProblem.VoiceNotTranscribed -> when (problem.warning) {
+        "voz_deshabilitada" -> stringResource(R.string.chat_voice_disabled, agentName)
+        "audio_demasiado_grande" -> stringResource(R.string.chat_voice_too_long)
+        else -> stringResource(R.string.chat_voice_not_transcribed)
+    }
     is ChatProblem.TurnFailed -> problem.errorClass
         ?.let { stringResource(R.string.chat_turn_failed, agentName, it) }
         ?: stringResource(R.string.chat_turn_failed_unknown, agentName)

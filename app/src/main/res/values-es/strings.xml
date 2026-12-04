@@ -109,6 +109,13 @@
     <string name="chat_retry">Reintentar</string>
     <string name="chat_load_older">Ver mensajes anteriores</string>
     <string name="chat_send_failed">El mensaje no se envió. Quedó de nuevo en la caja.</string>
+    <string name="chat_voice_note">Nota de voz</string>
+    <string name="chat_voice_disabled">%1$s no acepta notas de voz.</string>
+    <string name="chat_voice_too_long">La nota de voz es demasiado larga para transcribirla.</string>
+    <string name="chat_voice_not_transcribed">No se pudo transcribir la nota de voz.</string>
+    <string name="chat_record">Mantené pulsado para grabar una nota de voz</string>
+    <string name="chat_recording">Grabando… soltá para enviar</string>
+    <string name="chat_mic_needed">Para las notas de voz hace falta el micrófono.</string>
     <string name="chat_turn_failed">%1$s no pudo responder (%2$s).</string>
     <string name="chat_turn_failed_unknown">%1$s no pudo responder.</string>
     <string name="chat_turn_interrupted">Se cortó la conexión antes de que %1$s respondiera. Tu mensaje volvió a la caja.</string>

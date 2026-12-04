@@ -4,6 +4,7 @@ import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.HttpErrors
 import dev.inaki.core.api.Message
 import dev.inaki.core.api.TurnState
+import dev.inaki.core.api.Upload
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.ephemeral.EphemeralEvent
 import dev.inaki.core.ephemeral.EphemeralStore
@@ -31,9 +32,9 @@ class LiveEphemeralSource(
 
     override suspend fun history(): List<Message> = store.history(serverId, ephId)
 
-    override fun send(turn: EphemeralTurn): Flow<EphemeralEvent> = flow {
+    override fun send(turn: EphemeralTurn, voice: Upload?): Flow<EphemeralEvent> = flow {
         val turns = servers.get(serverId)?.let(manager::ephemeral)
-        if (turns == null) emit(EphemeralEvent.Rejected(HttpErrors.noToken())) else emitAll(turns.send(turn))
+        if (turns == null) emit(EphemeralEvent.Rejected(HttpErrors.noToken())) else emitAll(turns.send(turn, voice = voice))
     }
 
     override suspend fun appendTurn(messages: List<Message>, state: TurnState, title: String?) =

@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Message
+import dev.inaki.core.api.MessageBody
 import dev.inaki.core.api.TurnState
+import dev.inaki.core.api.Upload
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.ephemeral.EphemeralEvent
 import dev.inaki.core.ephemeral.EphemeralTurn
@@ -24,7 +26,8 @@ interface EphemeralChatSource {
     /** The conversation kept on this device, oldest first. */
     suspend fun history(): List<Message>
 
-    fun send(turn: EphemeralTurn): Flow<EphemeralEvent>
+    /** A turn with [turn]'s text, or with a voice note (S11). */
+    fun send(turn: EphemeralTurn, voice: Upload? = null): Flow<EphemeralEvent>
 
     /** Whether the device has a network now; pending messages go out when it comes back. */
     val online: Flow<Boolean>
@@ -76,7 +79,7 @@ class EphemeralChatViewModel(
     private var online = true
     private var retry: Job? = null
 
-    private class Sent(val text: String, var job: Job? = null, var joined: Boolean = false)
+    private class Sent(val text: String, val voice: Boolean = false, var job: Job? = null, var joined: Boolean = false)
 
     init {
         viewModelScope.launch {
@@ -101,6 +104,22 @@ class EphemeralChatViewModel(
         if (text.isEmpty() || ephemeral == null) return
         mutable.update { it.copy(draft = "") }
         sendText(text)
+    }
+
+    /**
+     * Sends a voice note as a turn of its own (S11). A recording is not kept on the device, so
+     * one that does not reach the server is reported instead of waiting for the network.
+     */
+    fun sendVoice(voice: Upload) {
+        val current = ephemeral ?: return
+        val key = "local-${localKeys++}"
+        val entry = Sent("", voice = true)
+        sent[key] = entry
+        mutable.update {
+            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, "", pending = true, voice = true))
+        }
+        val turn = EphemeralTurn(current.agentId, current.ephId, history.takeLast(HISTORY_LIMIT), current.state, null)
+        entry.job = viewModelScope.launch { source.send(turn, voice).collect { onEvent(key, it) } }
     }
 
     fun cancelQueued(key: String) = mutable.update { state -> state.copy(queued = state.queued.filterNot { it.key == key }) }
@@ -139,7 +158,7 @@ class EphemeralChatViewModel(
 
     /** Cuts the running turn: the server cancels a turn whose request is gone. */
     fun stop() {
-        val texts = sent.values.map { it.text }
+        val texts = sent.values.toList().texts()
         val keys = sent.keys.toSet()
         sent.values.forEach { it.job?.cancel() }
         sent.clear()
@@ -196,24 +215,38 @@ class EphemeralChatViewModel(
                 // Nothing of the turn is kept: every message it held comes back. The server only
                 // hands back the ones still queued, so those are not repeated.
                 val back = event.notIncorporated
-                val texts = resolve(key).filterNot { back != null && back.contains(it) }
+                val texts = resolve(key).texts().filterNot { back != null && back.contains(it) }
                 mutable.update { it.copy(turn = null, problem = ChatProblem.TurnFailed(event.errorClass)) }
                 settle(texts + listOfNotNull(back))
             }
             is EphemeralEvent.Rejected -> {
                 val own = sent.remove(key)
-                mutable.update { it.copy(problem = ChatProblem.SendFailed(event.error)) }
+                val error = event.error
+                val problem = if (own?.voice == true && error is ApiResult.HttpError && error.error in VOICE_WARNINGS) {
+                    ChatProblem.VoiceNotTranscribed(error.error)
+                } else {
+                    ChatProblem.SendFailed(error)
+                }
+                mutable.update { it.copy(problem = problem) }
                 if (own != null) dropBubbles(setOf(key))
                 settle(listOfNotNull(own?.text))
             }
             is EphemeralEvent.Interrupted -> {
-                val texts = resolve(key)
-                if (event.error is ApiResult.NetworkError) {
+                val resolved = resolve(key)
+                val texts = resolved.texts()
+                val error = event.error
+                if (error is ApiResult.NetworkError) {
                     // The server keeps nothing of an ephemeral: sending it again later is safe.
+                    // A voice note is not kept here, so it cannot wait: say it was not sent.
+                    val lostVoice = resolved.any { it.voice }
                     mutable.update { state ->
-                        state.copy(turn = null, queued = state.queued + texts.map { PendingText("queued-${localKeys++}", it) })
+                        state.copy(
+                            turn = null,
+                            queued = state.queued + texts.map { PendingText("queued-${localKeys++}", it) },
+                            problem = if (lostVoice) ChatProblem.SendFailed(error) else state.problem,
+                        )
                     }
-                    retryLater()
+                    if (texts.isNotEmpty()) retryLater()
                 } else {
                     mutable.update { it.copy(turn = null, problem = ChatProblem.TurnInterrupted) }
                     settle(texts)
@@ -222,13 +255,16 @@ class EphemeralChatViewModel(
         }
     }
 
-    /** Settles [key] and the messages that joined its turn; returns their texts, [key]'s first. */
-    private fun resolve(key: String): List<String> {
+    /** Settles [key] and the messages that joined its turn; returns them, [key]'s first. */
+    private fun resolve(key: String): List<Sent> {
         val keys = listOf(key) + sent.filter { (other, entry) -> other != key && entry.joined }.keys
-        val texts = keys.mapNotNull { sent.remove(it)?.text }
+        val settled = keys.mapNotNull { sent.remove(it) }
         dropBubbles(keys.toSet())
-        return texts
+        return settled
     }
+
+    /** What the person wrote: voice notes are not texts to give back. */
+    private fun List<Sent>.texts() = filterNot { it.voice }.map { it.text }
 
     private fun dropBubbles(keys: Set<String>) =
         mutable.update { state -> state.copy(messages = state.messages.filterNot { it.key in keys }) }
@@ -255,6 +291,9 @@ class EphemeralChatViewModel(
 
         /** How long a message that could not reach the server waits before trying again. */
         const val RETRY_MILLIS = 15_000L
+
+        /** Why the server would not take a voice note (`efimeros.py`, 422). */
+        private val VOICE_WARNINGS = setOf("voz_deshabilitada", "audio_demasiado_grande", "transcripcion_fallida")
     }
 }
 
@@ -265,5 +304,7 @@ private fun Message.toEphemeralBubble(key: String): ChatBubble? {
         else -> return null
     }
     if (content.isBlank() && attachments.isEmpty()) return null
-    return ChatBubble(key, role, content, attachments)
+    if (role == ChatRole.AGENT) return ChatBubble(key, role, content, attachments)
+    val body = MessageBody.parse(content)
+    return ChatBubble(key, role, body.text, attachments, voice = body.voice, transcription = body.transcription)
 }

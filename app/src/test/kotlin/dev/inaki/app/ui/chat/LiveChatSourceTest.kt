@@ -24,6 +24,7 @@ import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -113,6 +114,8 @@ class LiveChatSourceTest {
 
         val error = assertIs<ApiResult.HttpError>(source().send("hola"))
         assertEquals(ApiResult.NOT_AUTHENTICATED, error.error)
+        val note = dev.inaki.core.api.Upload("voz.m4a", "audio/mp4", ByteArray(1).toRequestBody())
+        assertIs<ApiResult.HttpError>(source().sendVoice(note))
         repo.delete("srv-1")
         assertIs<ApiResult.HttpError>(source().page(null))
     }

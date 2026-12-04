@@ -117,6 +117,13 @@
     <string name="chat_retry">Retry</string>
     <string name="chat_load_older">Show earlier messages</string>
     <string name="chat_send_failed">The message was not sent. It is back in the box.</string>
+    <string name="chat_voice_note">Voice note</string>
+    <string name="chat_voice_disabled">%1$s does not take voice notes.</string>
+    <string name="chat_voice_too_long">The voice note is too long to transcribe.</string>
+    <string name="chat_voice_not_transcribed">The voice note could not be transcribed.</string>
+    <string name="chat_record">Hold to record a voice note</string>
+    <string name="chat_recording">Recording… release to send</string>
+    <string name="chat_mic_needed">Voice notes need the microphone.</string>
     <string name="chat_turn_failed">%1$s could not answer (%2$s).</string>
     <string name="chat_turn_failed_unknown">%1$s could not answer.</string>
     <string name="chat_turn_interrupted">The connection dropped before %1$s answered. Your message is back in the box.</string>

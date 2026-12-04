@@ -5,6 +5,8 @@ import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.HttpErrors
 import dev.inaki.core.api.Message
 import dev.inaki.core.api.TurnState
+import dev.inaki.core.api.Upload
+import okhttp3.RequestBody.Companion.toRequestBody
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.ephemeral.EphemeralEvent
 import dev.inaki.core.ephemeral.EphemeralTurn
@@ -29,6 +31,7 @@ class EphemeralChatViewModelTest {
         var stored = Ephemeral("srv-1", "aaaaaaaa", "inaki", null, null, 1, 1)
         val history = mutableListOf<Message>()
         val turns = mutableListOf<EphemeralTurn>()
+        val voices = mutableListOf<Upload?>()
         val streams = mutableListOf<Channel<EphemeralEvent>>()
         var closed = false
         var closeResult: ApiResult<Unit> = ApiResult.Ok(Unit)
@@ -36,8 +39,9 @@ class EphemeralChatViewModelTest {
 
         override suspend fun ephemeral() = stored
         override suspend fun history() = history.toList()
-        override fun send(turn: EphemeralTurn): Flow<EphemeralEvent> {
+        override fun send(turn: EphemeralTurn, voice: Upload?): Flow<EphemeralEvent> {
             turns += turn
+            voices += voice
             return Channel<EphemeralEvent>(Channel.UNLIMITED).also { streams += it }.receiveAsFlow()
         }
 
@@ -103,6 +107,55 @@ class EphemeralChatViewModelTest {
         assertEquals("Ferritina", vm.state.value.title)
         assertEquals(listOf("antes", "vale", "¿es baja?", "Depende."), src.history.map { it.content })
         assertEquals(TurnState(mapOf("x" to 1)), src.stored.state)
+    }
+
+    private val note = Upload("voz.m4a", "audio/mp4", byteArrayOf(1, 2).toRequestBody())
+
+    /** S11, CA-9: a voice note is a turn of its own; its final brings the transcription. */
+    @Test
+    fun `a voice note is sent as a turn and its final shows the transcription`() {
+        val vm = EphemeralChatViewModel(src)
+
+        vm.sendVoice(note)
+
+        assertEquals(listOf<Upload?>(note), src.voices)
+        assertNull(src.turns.single().text)
+        assertTrue(vm.state.value.messages.single().let { it.pending && it.voice })
+
+        src.streams[0].trySend(
+            final(msg("user", "@audio voz.m4a (audio/mp4) at file:f1\n@transcription: hola"), msg("assistant", "buenas")),
+        )
+
+        val shown = vm.state.value.messages.first()
+        assertTrue(shown.voice && !shown.pending)
+        assertEquals("hola", shown.transcription)
+        assertEquals(listOf("", "buenas"), vm.state.value.texts())
+    }
+
+    /** S11: the server refuses a note it cannot transcribe (422 + class): say why, keep nothing. */
+    @Test
+    fun `a voice note the server cannot transcribe says why`() {
+        val vm = EphemeralChatViewModel(src)
+
+        vm.sendVoice(note)
+        src.streams[0].trySend(EphemeralEvent.Rejected(ApiResult.HttpError(422, "voz_deshabilitada", "")))
+
+        assertEquals(ChatProblem.VoiceNotTranscribed("voz_deshabilitada"), vm.state.value.problem)
+        assertEquals(emptyList(), vm.state.value.messages)
+        assertEquals("", vm.state.value.draft)
+    }
+
+    /** S11: a note that does not reach the server says so; it does not wait as an empty text. */
+    @Test
+    fun `a voice note that cannot reach the server is not queued`() {
+        val vm = EphemeralChatViewModel(src)
+
+        vm.sendVoice(note)
+        src.streams[0].trySend(EphemeralEvent.Interrupted(ApiResult.NetworkError(IOException("x"))))
+
+        assertEquals(emptyList(), vm.state.value.queued)
+        assertEquals(emptyList(), vm.state.value.messages)
+        assertTrue(vm.state.value.problem is ChatProblem.SendFailed)
     }
 
     /** S6: a message sent while the turn runs gets `inflight.ack` and is answered in that turn's final. */

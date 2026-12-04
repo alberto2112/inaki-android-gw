@@ -116,6 +116,7 @@ fun EphemeralChatScreen(
                     onDraft = viewModel::setDraft,
                     onSend = viewModel::send,
                     onStop = viewModel::stop,
+                    onVoice = viewModel::sendVoice,
                     hint = stringResource(R.string.ephemeral_message_hint),
                 )
             }

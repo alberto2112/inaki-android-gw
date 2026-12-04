@@ -44,8 +44,8 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T4b | S1, S7, S14 (pairing + servers + sessions list UI, app wiring) | inline | done | `8084659` (core API thread), `9e3393a` (core sessions), `99f28ff`, `307a78a`, `84467da`, `4bbf58b`, `82a098d` (app) |
 | T5 | S2, S4, S5 (persistent chat UI, delete dialog, W2 wiring, live events) | inline; independent verifier (risk item 4) | done | ce1af97, 7527dd4, 2613424, e6cdac5 |
 | T6 | S6, S9 (ephemeral chat) | inline | done | 85377e9, 6efc6ef |
-| T7a | S10 (offline queue: persistent outbox + WorkManager, ephemeral pending) | inline; independent verifier (risk item 1, migration v2→v3) | in progress | — |
-| T7b | S11 (voice notes, hold to record, `voz` part) | inline | pending | — |
+| T7a | S10 (offline queue: persistent outbox + WorkManager, ephemeral pending) | inline; independent verifier (risk item 1, migration v2→v3) | done | `0e6c449` |
+| T7b | S11 (voice notes, hold to record, `voz` part) | inline | done, awaiting commit | — |
 | T7c | S12 (share-sheet destination picker, attachments) | inline | pending | — |
 | T7d | S13 (biometric lock, Ajustes toggle) | inline | pending | — |
 
@@ -331,3 +331,47 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
     - the send is at-least-once, with no idempotency key on the server;
     - `Retry-After` is ignored;
     - a wifi→cellular handoff may emit only `onAvailable` (not checked on a device).
+- **L36 (2026-12-04) — T7a committed and reviewed.** User: "Sí, commitealo", then "granted".
+  - Commit `0e6c449`. RDD assess medium / under_budget, escalated to item 1 because of the v2→v3 migration and the async queue.
+  - Reviewed from a scratch worktree, lineage `review-8c7924b07434c608`, lenses risk, resilience and reliability: approved, acknowledged, authority burned.
+  - Ten non-blocking advisories; the output gives locations only. They are follow-ups:
+    - `ChatViewModel.kt:163-167`, flagged by R1, R3 and R4: the NetworkError→queue path. A lost response re-sends (at-least-once), and the window before `queue` is lost if the scope is cancelled.
+    - `ChatViewModel.kt:147` (R3);
+    - `EphemeralChatViewModel.kt:101-103` and `210-216` (R1, R3, R4: online collector and the retry timer);
+    - `Connectivity.kt:19-27` (R3: handoff and validation);
+    - `OutboxWorker.kt:28-31` (R3, the runCatching retry);
+    - `OutboxWorker.kt:45-50` (R4: `APPEND_OR_REPLACE` behind a long backoff).
+- **L37 (2026-12-04) — T7b implemented (S11 voice).**
+  - Server contract read from `media.py`, `efimeros.py` and `config.py`.
+    - Persistent: the `voz` part always leaves the `@audio … at file:<id>` block in the history. Without a transcription the answer is `depositado` + `aviso` (`voz_deshabilitada`, `audio_demasiado_grande`, `transcripcion_fallida`).
+    - Ephemeral: the same classes come back as 422 before the stream.
+  - **Gap in the server contract:** `config.py` says "Con ``False`` la app no debe ofrecer grabar audio", but `/v1/me` and `/v1/agents` only give the agent's id, name and description, never `voice_enabled`. So the app always offers the mic, and `voz_deshabilitada` shows as "%1$s no acepta notas de voz." Follow-up for the server: expose the flag per agent.
+  - Core: `MessageBody.parse` turns a user message's `@<type> … at file:<id>` lines into what is shown.
+    - Its `@transcription:` and `@caption:` lines count only after an attachment line, so text the person typed is left alone.
+  - App, persistent: `ChatSource.sendVoice` calls `sendMultipart(voice=…)`; `ChatViewModel.sendVoice` adds a pending voice bubble.
+    - The server's copy confirms the bubble, matched on text and voice.
+    - A warning becomes `ChatProblem.VoiceNotTranscribed`.
+    - A network or HTTP error drops the bubble with `SendFailed`.
+  - App, ephemeral: the source's `send(turn, voice)` sends the note as a turn of its own.
+    - A 422 with a voice class becomes `VoiceNotTranscribed`.
+    - A network cut reports `SendFailed` and does not queue an empty text.
+  - **Decision:** voice notes do not join the offline queue. The recording lives in the cache only while it is being made, so nothing audio stays on the device. Assumption: the user re-records.
+  - UI:
+    - `VoiceRecorder` records AAC/MPEG-4 at 44.1 kHz, 64 kbps.
+    - Presses under 600 ms are taps and show "Mantené pulsado…".
+    - `VoiceButton` replaces send when the draft is empty and no turn runs. Holding it shows "Grabando… soltá para enviar"; the first press asks for `RECORD_AUDIO`.
+    - The bubble shows "Nota de voz" with the transcription in italics, and hides the audio chip.
+    - The mic icon is drawn locally from Material's path, so the extended icons dependency is not needed.
+  - Tests:
+    - `MessageBodyTest` (4);
+    - `ChatViewModelTest` +4; `EphemeralChatViewModelTest` +3; `LiveChatSourceTest` adds a `sendVoice` assertion.
+    - Suites: core 147/147, app 131/131.
+  - Emulator, fake harness extended with multipart `voz`:
+    - persistent 29 KB note: POSTed as `voice.m4a audio/mp4`, a valid ISO MP4, and shown with its transcription;
+    - a short note: `depositado` + `transcripcion_fallida`, snackbar plus a "Nota de voz" bubble with no transcription;
+    - ephemeral: a turn with `voz` and a final showing the transcription, and a 422 showing the snackbar.
+    - Not checked: the permission dialog, because it was granted with `pm grant`.
+  - Not done, follow-ups:
+    - audio playback in the bubble (CA-9 "la burbuja muestra el audio": only the marker and transcription are shown);
+    - slide to cancel.
+  - Risk: none of items 1–6 judged; the change adds a send path and does not change shared helpers beyond the bubble matching, which is covered by the existing echo tests.

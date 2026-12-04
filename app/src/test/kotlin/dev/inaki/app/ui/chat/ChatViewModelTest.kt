@@ -8,6 +8,8 @@ import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.SendState
 import dev.inaki.core.api.Session
+import dev.inaki.core.api.Upload
+import okhttp3.RequestBody.Companion.toRequestBody
 import dev.inaki.core.events.ServerEvent
 import dev.inaki.core.outbox.QueuedMessage
 import kotlinx.coroutines.CompletableDeferred
@@ -59,6 +61,12 @@ class ChatViewModelTest {
         override suspend fun send(text: String): ApiResult<SendResult> {
             sent += text
             return sendAnswer?.await() ?: ApiResult.Ok(SendResult(SendState.STARTED))
+        }
+        val voices = mutableListOf<Upload>()
+        var voiceAnswer: ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
+        override suspend fun sendVoice(voice: Upload): ApiResult<SendResult> {
+            voices += voice
+            return voiceAnswer
         }
         override suspend fun markRead(seq: Long): ApiResult<Int> {
             reads += seq
@@ -193,6 +201,72 @@ class ChatViewModelTest {
 
         assertEquals(listOf("Y que admita perros"), vm.texts())
         assertFalse(vm.state.value.messages.single().pending)
+    }
+
+    // --- voice notes (S11) -----------------------------------------------------------------
+
+    private val note = Upload("voz.m4a", "audio/mp4", byteArrayOf(1, 2).toRequestBody())
+    private val noteContent = "@audio voz.m4a (audio/mp4) at file:f1\n@transcription: busca casas rurales"
+
+    /** S11, CA-9: the note shows at once and the server's copy brings its transcription. */
+    @Test
+    fun `a voice note shows at once and the server's copy adds its transcription`() {
+        source.pages += page()
+        val vm = vm()
+
+        vm.sendVoice(note)
+
+        assertEquals(listOf(note), source.voices)
+        val pending = vm.state.value.messages.single()
+        assertTrue(pending.pending && pending.voice)
+
+        emit(ServerEvent.MessageCreated("s1", message(7, "user", noteContent), 10))
+
+        val shown = vm.state.value.messages.single()
+        assertFalse(shown.pending)
+        assertTrue(shown.voice)
+        assertEquals("busca casas rurales", shown.transcription)
+        assertEquals("", shown.text)
+    }
+
+    /** S11: a voice note in the history shows as audio with its transcription, not as markers. */
+    @Test
+    fun `a voice note in the history shows its transcription`() {
+        source.pages += page(message(1, "user", "$noteContent\n@caption: en Asturias"))
+
+        val bubble = vm().state.value.messages.single()
+
+        assertTrue(bubble.voice)
+        assertEquals("busca casas rurales", bubble.transcription)
+        assertEquals("en Asturias", bubble.text)
+    }
+
+    /** S11: the server kept the audio without a turn (`depositado` + `aviso`): say why. */
+    @Test
+    fun `a voice note kept without a turn says why`() {
+        source.pages += page()
+        source.voiceAnswer = ApiResult.Ok(SendResult(SendState.DEPOSITED, warning = "transcripcion_fallida"))
+        val vm = vm()
+
+        vm.sendVoice(note)
+
+        assertEquals(ChatProblem.VoiceNotTranscribed("transcripcion_fallida"), vm.state.value.problem)
+        assertTrue(vm.state.value.messages.single().voice)
+    }
+
+    /** S11: a voice note that did not reach the server is not shown as sent. */
+    @Test
+    fun `a voice note that could not be sent says so`() {
+        for (answer in listOf(ApiResult.NetworkError(IOException("x")), ApiResult.HttpError(413, "fichero_demasiado_grande", ""))) {
+            source.pages += page()
+            source.voiceAnswer = answer
+            val vm = vm()
+
+            vm.sendVoice(note)
+
+            assertEquals(emptyList(), vm.state.value.messages)
+            assertIs<ChatProblem.SendFailed>(vm.state.value.problem)
+        }
     }
 
     @Test

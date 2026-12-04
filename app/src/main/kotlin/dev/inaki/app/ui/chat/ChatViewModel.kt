@@ -5,10 +5,12 @@ import androidx.lifecycle.viewModelScope
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.api.Message
+import dev.inaki.core.api.MessageBody
 import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.SendState
 import dev.inaki.core.api.Session
+import dev.inaki.core.api.Upload
 import dev.inaki.core.events.ServerEvent
 import dev.inaki.core.outbox.QueuedMessage
 import kotlinx.coroutines.flow.Flow
@@ -31,6 +33,9 @@ interface ChatSource {
 
     suspend fun page(before: Long?): ApiResult<MessagePage>
     suspend fun send(text: String): ApiResult<SendResult>
+
+    /** A voice note (S11), sent as the `voz` part. */
+    suspend fun sendVoice(voice: Upload): ApiResult<SendResult>
 
     /** This session's messages waiting on the device for the network (S10), oldest first. */
     val queued: Flow<List<QueuedMessage>>
@@ -56,6 +61,10 @@ data class ChatBubble(
     /** Joined a turn already running: the agent takes it into account. */
     val acknowledged: Boolean = false,
     val id: Long? = null,
+    /** A voice note (S11): [text] is then its caption. */
+    val voice: Boolean = false,
+    /** What the voice note said, once the server transcribed it. */
+    val transcription: String? = null,
 )
 
 data class ToolRun(val name: String, val ok: Boolean?)
@@ -71,6 +80,9 @@ data class TurnActivity(
 sealed interface ChatProblem {
     data object LoadFailed : ChatProblem
     data class SendFailed(val error: ApiResult<Nothing>) : ChatProblem
+
+    /** A voice note the server could not turn into text (`voz_deshabilitada`, ...). */
+    data class VoiceNotTranscribed(val warning: String) : ChatProblem
     data class TurnFailed(val errorClass: String?) : ChatProblem
 
     /** The answer's stream ended without an outcome (ephemeral turns). */
@@ -167,6 +179,37 @@ class ChatViewModel(
                 }
             }
         }
+    }
+
+    /**
+     * Sends a voice note (S11). Unlike text it does not wait for the network: a recording is not
+     * kept on the device, so a note that does not reach the server is reported, not queued.
+     */
+    fun sendVoice(voice: Upload) {
+        val key = "local-${localKeys++}"
+        mutable.update {
+            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, "", pending = true, voice = true))
+        }
+        viewModelScope.launch {
+            when (val result = source.sendVoice(voice)) {
+                is ApiResult.Ok -> mutable.update { state ->
+                    val warning = result.value.warning
+                    state.copy(
+                        messages = state.messages.map {
+                            if (it.key == key && result.value.state == SendState.QUEUED) it.copy(acknowledged = true) else it
+                        },
+                        // Kept without a turn: the audio stays in the conversation, unanswered.
+                        problem = warning?.let(ChatProblem::VoiceNotTranscribed) ?: state.problem,
+                    )
+                }
+                is ApiResult.HttpError -> unsentVoice(key, result)
+                is ApiResult.NetworkError -> unsentVoice(key, result)
+            }
+        }
+    }
+
+    private fun unsentVoice(key: String, error: ApiResult<Nothing>) = mutable.update { state ->
+        state.copy(messages = state.messages.filterNot { it.key == key }, problem = ChatProblem.SendFailed(error))
     }
 
     fun cancelQueued(id: Long) {
@@ -270,10 +313,10 @@ class ChatViewModel(
         val bubble = message.toBubble() ?: return this
         if (bubble.id != null && any { it.id == bubble.id }) return this
         if (bubble.role == ChatRole.USER) {
-            val mine = indexOfFirst { it.pending && it.text == bubble.text }
+            val mine = indexOfFirst { it.pending && it.sameAs(bubble) }
             if (mine >= 0) return toMutableList().also { it[mine] = bubble.copy(key = it[mine].key, acknowledged = it[mine].acknowledged) }
             // An echo without id of the user message a page already brought with its id.
-            if (bubble.id == null && lastOrNull { it.role == ChatRole.USER }?.let { it.id != null && it.text == bubble.text } == true) return this
+            if (bubble.id == null && lastOrNull { it.role == ChatRole.USER }?.let { it.id != null && it.sameAs(bubble) } == true) return this
         }
         return this + bubble
     }
@@ -285,12 +328,12 @@ class ChatViewModel(
      */
     private fun List<ChatBubble>.notIn(page: List<ChatBubble>): List<ChatBubble> {
         val newest = page.mapNotNull { it.id }.maxOrNull() ?: Long.MIN_VALUE
-        val confirmed = page.filter { it.role == ChatRole.USER }.groupingBy { it.text }.eachCount().toMutableMap()
+        val confirmed = page.filter { it.role == ChatRole.USER }.groupingBy { it.sentAs() }.eachCount().toMutableMap()
         return filter { bubble ->
             when {
                 bubble.pending -> {
-                    val left = confirmed[bubble.text] ?: 0
-                    if (left > 0) confirmed[bubble.text] = left - 1
+                    val left = confirmed[bubble.sentAs()] ?: 0
+                    if (left > 0) confirmed[bubble.sentAs()] = left - 1
                     left == 0
                 }
                 else -> bubble.id != null && bubble.id > newest
@@ -304,6 +347,11 @@ class ChatViewModel(
     }
 }
 
+/** What identifies a message sent from here in the server's copy: its text, and whether it is a voice note. */
+private fun ChatBubble.sentAs() = text to voice
+
+private fun ChatBubble.sameAs(other: ChatBubble) = sentAs() == other.sentAs()
+
 /** Oldest first, only what a person reads: their messages and the agent's answers. */
 private fun MessagePage.bubbles(): List<ChatBubble> = messages.asReversed().mapNotNull { it.toBubble() }
 
@@ -316,7 +364,9 @@ private fun Message.toBubble(): ChatBubble? {
     if (content.isBlank() && attachments.isEmpty()) return null
     // The user message of a text turn arrives without an id (`turnos.py`): key it by its content.
     val key = id?.let { "m$it" } ?: "t$timestamp-${content.hashCode()}"
-    return ChatBubble(key, role, content, attachments, id = id)
+    if (role == ChatRole.AGENT) return ChatBubble(key, role, content, attachments, id = id)
+    val body = MessageBody.parse(content)
+    return ChatBubble(key, role, body.text, attachments, id = id, voice = body.voice, transcription = body.transcription)
 }
 
 private fun ServerEvent.sessionIdOrNull(): String? = when (this) {
