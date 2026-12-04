@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -17,6 +18,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import dev.inaki.app.AppGraph
 import dev.inaki.app.R
+import dev.inaki.app.data.share.upload
 import dev.inaki.app.ui.chat.ChatScreen
 import dev.inaki.app.ui.chat.ChatViewModel
 import dev.inaki.app.ui.chat.EphemeralChatScreen
@@ -28,6 +30,10 @@ import dev.inaki.app.ui.servers.ServerFormViewModel
 import dev.inaki.app.ui.servers.ServersScreen
 import dev.inaki.app.ui.sessions.SessionsScreen
 import dev.inaki.app.ui.sessions.SessionsViewModel
+import dev.inaki.app.ui.share.ShareScreen
+import dev.inaki.app.ui.share.ShareTarget
+import dev.inaki.app.ui.share.ShareViewModel
+import dev.inaki.app.ui.share.SharedContent
 import dev.inaki.app.ui.welcome.WelcomeScreen
 import kotlinx.serialization.Serializable
 
@@ -46,13 +52,30 @@ private data class ChatRoute(val serverId: String, val sessionId: String, val ti
 @Serializable
 private data class EphemeralRoute(val serverId: String, val ephId: String)
 
+@Serializable
+private data object ShareRoute
+
+/**
+ * [share] is what another app shared with this one (S12), until it is sent or dismissed:
+ * [onShareHandled] says it was handed to a chat, [onShareClosed] that the person gave up.
+ */
 @Composable
-fun InakiApp(graph: AppGraph) {
+fun InakiApp(
+    graph: AppGraph,
+    share: SharedContent? = null,
+    onShareHandled: () -> Unit = {},
+    onShareClosed: () -> Unit = {},
+) {
     val nav = rememberNavController()
     val servers by graph.hub.servers.collectAsStateWithLifecycle()
+    val resolver = LocalContext.current.contentResolver
 
     // Ask every server once per start; the sessions screen refreshes again on pull.
     LaunchedEffect(graph) { graph.hub.refreshAll() }
+
+    // A share opens the picker over the sessions, once there is a server to send it to.
+    val canShare = share != null && !share.isEmpty && !servers.isNullOrEmpty()
+    LaunchedEffect(share, canShare) { if (canShare) nav.navigate(ShareRoute) { launchSingleTop = true } }
 
     NavHost(nav, startDestination = SessionsRoute) {
         composable<SessionsRoute> {
@@ -103,6 +126,33 @@ fun InakiApp(graph: AppGraph) {
                 onDone = { nav.popBackStack() },
             )
         }
+        composable<ShareRoute> {
+            val content = share ?: return@composable
+            val viewModel = viewModel {
+                ShareViewModel(
+                    content,
+                    graph.hub.servers,
+                    graph.sessions.observe(),
+                    graph.ephemerals.observe(),
+                    graph.sessions::create,
+                    graph::newEphemeral,
+                    graph.shares,
+                )
+            }
+            ShareScreen(
+                viewModel = viewModel,
+                onClose = onShareClosed,
+                onOpened = { target ->
+                    onShareHandled()
+                    val destination: Any = when (target) {
+                        is ShareTarget.Ephemeral -> EphemeralRoute(target.serverId, target.ephId)
+                        is ShareTarget.Session -> ChatRoute(target.serverId, target.sessionId, target.title)
+                        is ShareTarget.New -> return@ShareScreen
+                    }
+                    nav.navigate(destination) { popUpTo(ShareRoute) { inclusive = true } }
+                },
+            )
+        }
         composable<ChatRoute> { entry ->
             val route = entry.toRoute<ChatRoute>()
             val viewModel = viewModel {
@@ -117,6 +167,11 @@ fun InakiApp(graph: AppGraph) {
                     scheduleOutbox = graph.scheduleOutbox,
                 )
                 ChatViewModel(route.title, source)
+            }
+            LaunchedEffect(route) {
+                graph.shares.take(ShareTarget.Session(route.serverId, route.sessionId, route.title))?.let { handoff ->
+                    viewModel.sendShared(handoff.text, handoff.files.map { it.upload(resolver) })
+                }
             }
             val cached by graph.sessions.observe().collectAsStateWithLifecycle(emptyList())
             val session = cached.firstOrNull { it.serverId == route.serverId && it.session.id == route.sessionId }?.session
@@ -138,6 +193,11 @@ fun InakiApp(graph: AppGraph) {
                 EphemeralChatViewModel(
                     LiveEphemeralSource(route.serverId, route.ephId, graph.servers, graph.manager, graph.ephemerals, graph.online),
                 )
+            }
+            LaunchedEffect(route) {
+                graph.shares.take(ShareTarget.Ephemeral(route.serverId, route.ephId))?.let { handoff ->
+                    viewModel.sendShared(handoff.text, handoff.files.map { it.upload(resolver) })
+                }
             }
             val ephemerals by graph.ephemerals.observe().collectAsStateWithLifecycle(emptyList())
             val agentId = ephemerals.firstOrNull { it.serverId == route.serverId && it.ephId == route.ephId }?.agentId

@@ -34,6 +34,9 @@ interface ChatSource {
     suspend fun page(before: Long?): ApiResult<MessagePage>
     suspend fun send(text: String): ApiResult<SendResult>
 
+    /** Text with files, as one multipart message (S12). */
+    suspend fun sendFiles(text: String, files: List<Upload>): ApiResult<SendResult>
+
     /** A voice note (S11), sent as the `voz` part. */
     suspend fun sendVoice(voice: Upload): ApiResult<SendResult>
 
@@ -156,15 +159,20 @@ class ChatViewModel(
     fun send() {
         val text = mutable.value.draft.trim()
         if (text.isEmpty()) return
+        mutable.update { it.copy(draft = "") }
+        sendText(text)
+    }
+
+    private fun sendText(text: String) {
         if (mutable.value.queued.any { it.failure == null }) {
             // Earlier messages still wait for the network: this one goes behind them, in order.
-            mutable.update { it.copy(draft = "", problem = null) }
+            mutable.update { it.copy(problem = null) }
             viewModelScope.launch { source.queue(text) }
             return
         }
         val key = "local-${localKeys++}"
         mutable.update {
-            it.copy(draft = "", problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, text, pending = true))
+            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, text, pending = true))
         }
         viewModelScope.launch {
             when (val result = source.send(text)) {
@@ -177,6 +185,33 @@ class ChatViewModel(
                     mutable.update { state -> state.copy(messages = state.messages.filterNot { it.key == key }) }
                     source.queue(text)
                 }
+            }
+        }
+    }
+
+    /**
+     * Sends what another app shared (S12): its text and files as one message. Files are not
+     * kept on the device, so a share that does not reach the server is reported, not queued;
+     * its text returns to the draft.
+     */
+    fun sendShared(text: String, files: List<Upload>) {
+        val body = text.trim()
+        if (files.isEmpty()) {
+            // Only text (a link, a note): it is a message like any other, and can wait for the network.
+            if (body.isNotEmpty()) sendText(body)
+            return
+        }
+        val key = "local-${localKeys++}"
+        mutable.update {
+            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, body, files.map(Upload::shown), pending = true))
+        }
+        viewModelScope.launch {
+            when (val result = source.sendFiles(body, files)) {
+                is ApiResult.Ok -> if (result.value.state == SendState.QUEUED) {
+                    mutable.update { state -> state.copy(messages = state.messages.map { if (it.key == key) it.copy(acknowledged = true) else it }) }
+                }
+                is ApiResult.HttpError -> unsent(key, body, result)
+                is ApiResult.NetworkError -> unsent(key, body, result)
             }
         }
     }
@@ -346,6 +381,10 @@ class ChatViewModel(
         const val GONE = "sesion_no_encontrada"
     }
 }
+
+/** A file on its way, shown like the server's attachments until the server's copy replaces it. */
+internal fun Upload.shown(): Attachment =
+    Attachment("", fileName, mimeType, runCatching { body.contentLength() }.getOrDefault(-1L))
 
 /** What identifies a message sent from here in the server's copy: its text, and whether it is a voice note. */
 private fun ChatBubble.sentAs() = text to voice

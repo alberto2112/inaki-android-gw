@@ -45,8 +45,8 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T5 | S2, S4, S5 (persistent chat UI, delete dialog, W2 wiring, live events) | inline; independent verifier (risk item 4) | done | ce1af97, 7527dd4, 2613424, e6cdac5 |
 | T6 | S6, S9 (ephemeral chat) | inline | done | 85377e9, 6efc6ef |
 | T7a | S10 (offline queue: persistent outbox + WorkManager, ephemeral pending) | inline; independent verifier (risk item 1, migration v2→v3) | done | `0e6c449` |
-| T7b | S11 (voice notes, hold to record, `voz` part) | inline | done, awaiting commit | — |
-| T7c | S12 (share-sheet destination picker, attachments) | inline | pending | — |
+| T7b | S11 (voice notes, hold to record, `voz` part) | inline | done | `0403d08` |
+| T7c | S12 (share-sheet destination picker, attachments) | inline | done | pending commit |
 | T7d | S13 (biometric lock, Ajustes toggle) | inline | pending | — |
 
 ## Log
@@ -375,3 +375,34 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
     - audio playback in the bubble (CA-9 "la burbuja muestra el audio": only the marker and transcription are shown);
     - slide to cancel.
   - Risk: none of items 1–6 judged; the change adds a send path and does not change shared helpers beyond the bubble matching, which is covered by the existing echo tests.
+- **L38 (2026-12-04) — T7b committed.** User: "Sí, commitealo". Commit `0403d08`.
+  - RDD assess: medium / `under_budget`, so no review. The commit stays pending until a high-risk commit or the user asks for a review.
+  - Next: T7c (S12 share sheet).
+- **L39 (2026-12-04) — T7c implemented (S12 share sheet).**
+  - Inaki receives `SEND` / `SEND_MULTIPLE` (`*/*`). `SharedIntents.sharedContent` reads the streams, the name and size (OpenableColumns) and `EXTRA_TEXT`.
+  - `ShareScreen` follows the mockup:
+    - a card for the shared files and the too-large warning;
+    - an optional comment;
+    - "Enviar a" with the inbox, persistent and ephemeral sessions, plus "+ Nueva persistente / efímera". New sessions are created only at send time.
+  - The chosen chat takes a one-shot `Handoff` (`ShareHandoffs`) and calls `sendShared(text, uploads)`:
+    - files are streamed from their content URI with no copy on the device;
+    - an unreadable URI becomes an IOException;
+    - the 50 MB limit is checked on the client;
+    - a share carrying files is never queued offline: the failure is reported and the text returns to the draft;
+    - a text-only share goes through the normal text path.
+  - Bugs found on the emulator, each reproduced with a RED test where one is runnable:
+    - an ephemeral share handed over before the chat loaded was dropped; it now waits for `loaded`;
+    - a provider's SecurityException in `writeTo` crashed the app;
+    - BACK on the share screen left the share pending; it now closes the share.
+  - Emulator checks, sharing from Photos with a real grant, against the fake harness:
+    - ephemeral destination with the comment "para la cena": `POST /v1/ephemeral/turn` carried `IMG_2041.png` (25729 B); the bubble showed the attachment and the comment, and the turn streamed;
+    - persistent destination: a chunked body was POSTed (202), and the bubble was confirmed by the server's copy.
+  - **Unresolved:** the share activity once closed itself right after the keyboard opened. It did not repeat in two later runs.
+  - Follow-ups:
+    - uploads are chunked, so the server cannot know the size up front;
+    - the server does not expose `voice_enabled`;
+    - no playback in the voice bubble;
+    - no slide to cancel a recording;
+    - the `RECORD_AUDIO` permission dialog was not exercised (granted with `pm grant`);
+    - media are not queued offline.
+  - Risk: none of items 1–6. The change adds new send paths, and `ChatViewModel.send` now delegates to `sendText` with the same behavior, which the existing tests cover.

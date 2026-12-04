@@ -160,4 +160,17 @@
     <string name="ephemeral_close_title">Close this ephemeral session?</string>
     <string name="ephemeral_close_body">The conversation is deleted from this phone and cannot be recovered.</string>
     <string name="ephemeral_close_running">%1$s is still answering: closing stops it.</string>
+    <string name="share_title">Share with Inaki</string>
+    <string name="share_comment">Comment (optional)</string>
+    <string name="share_to">Send to</string>
+    <string name="share_new_persistent">New persistent</string>
+    <string name="share_new_ephemeral">New ephemeral</string>
+    <string name="share_send">Send</string>
+    <string name="share_kind_ephemeral">ephemeral</string>
+    <string name="share_kind_photo">Photo</string>
+    <string name="share_kind_video">Video</string>
+    <string name="share_kind_audio">Audio</string>
+    <string name="share_kind_file">File</string>
+    <string name="share_too_large">Too large to send (50 MB max): %1$s</string>
+    <string name="share_create_failed">The session could not be created. Try again.</string>
 </resources>

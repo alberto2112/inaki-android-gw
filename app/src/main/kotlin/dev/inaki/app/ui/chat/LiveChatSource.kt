@@ -49,6 +49,9 @@ class LiveChatSource(
 
     override suspend fun send(text: String): ApiResult<SendResult> = call { it.sendText(sessionId, text) }
 
+    override suspend fun sendFiles(text: String, files: List<Upload>): ApiResult<SendResult> =
+        call { it.sendMultipart(sessionId, text = text, files = files) }
+
     override suspend fun sendVoice(voice: Upload): ApiResult<SendResult> = call { it.sendMultipart(sessionId, voice = voice) }
 
     override val queued: Flow<List<QueuedMessage>> = outbox.observe(serverId, sessionId)

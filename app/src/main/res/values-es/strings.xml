@@ -152,4 +152,17 @@
     <string name="ephemeral_close_title">¿Cerrar la sesión efímera?</string>
     <string name="ephemeral_close_body">La conversación se borra de este móvil y no se puede recuperar.</string>
     <string name="ephemeral_close_running">%1$s todavía está respondiendo: cerrarla lo detiene.</string>
+    <string name="share_title">Compartir con Inaki</string>
+    <string name="share_comment">Comentario (opcional)</string>
+    <string name="share_to">Enviar a</string>
+    <string name="share_new_persistent">Nueva persistente</string>
+    <string name="share_new_ephemeral">Nueva efímera</string>
+    <string name="share_send">Enviar</string>
+    <string name="share_kind_ephemeral">efímera</string>
+    <string name="share_kind_photo">Foto</string>
+    <string name="share_kind_video">Vídeo</string>
+    <string name="share_kind_audio">Audio</string>
+    <string name="share_kind_file">Fichero</string>
+    <string name="share_too_large">Demasiado grande para enviar (máx. 50 MB): %1$s</string>
+    <string name="share_create_failed">No se pudo crear la sesión. Probá de nuevo.</string>
 </resources>

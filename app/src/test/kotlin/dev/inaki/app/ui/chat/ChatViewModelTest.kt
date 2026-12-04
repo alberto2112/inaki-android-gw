@@ -64,6 +64,12 @@ class ChatViewModelTest {
         }
         val voices = mutableListOf<Upload>()
         var voiceAnswer: ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
+        val shared = mutableListOf<Pair<String, List<String>>>()
+        var sharedAnswer: ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
+        override suspend fun sendFiles(text: String, files: List<Upload>): ApiResult<SendResult> {
+            shared += text to files.map { it.fileName }
+            return sharedAnswer
+        }
         override suspend fun sendVoice(voice: Upload): ApiResult<SendResult> {
             voices += voice
             return voiceAnswer
@@ -267,6 +273,60 @@ class ChatViewModelTest {
             assertEquals(emptyList(), vm.state.value.messages)
             assertIs<ChatProblem.SendFailed>(vm.state.value.problem)
         }
+    }
+
+    // --- shared from another app (S12) -------------------------------------------------------
+
+    private val photo = Upload("IMG_2041.jpg", "image/jpeg", byteArrayOf(1).toRequestBody())
+
+    /** RF-I6, RF-I5: a share shows at once with its files; the server's copy confirms it. */
+    @Test
+    fun `a share shows at once with its files and the server's copy confirms it`() {
+        source.pages += page()
+        val vm = vm()
+
+        vm.sendShared("mirá esto", listOf(photo))
+
+        assertEquals(listOf("mirá esto" to listOf("IMG_2041.jpg")), source.shared)
+        val pending = vm.state.value.messages.single()
+        assertTrue(pending.pending)
+        assertEquals(listOf("IMG_2041.jpg"), pending.attachments.map { it.name })
+
+        val stored = Attachment("f9", "IMG_2041.jpg", "image/jpeg", 1)
+        emit(ServerEvent.MessageCreated("s1", message(8, "user", "@image IMG_2041.jpg (image/jpeg) at file:f9\n@caption: mirá esto", listOf(stored)), 11))
+
+        val shown = vm.state.value.messages.single()
+        assertFalse(shown.pending)
+        assertEquals("mirá esto", shown.text)
+        assertEquals(listOf(stored), shown.attachments)
+    }
+
+    /** RF-I6: a shared link alone is a text message, so it can wait for the network like one. */
+    @Test
+    fun `a shared text alone is sent as a message and keeps the draft`() {
+        source.pages += page()
+        val vm = vm()
+        vm.setDraft("a medias")
+
+        vm.sendShared(" https://ejemplo.com ", emptyList())
+
+        assertEquals(listOf("https://ejemplo.com"), source.sent)
+        assertEquals(emptyList(), source.shared)
+        assertEquals("a medias", vm.state.value.draft)
+    }
+
+    /** RF-I6: a share that does not reach the server is not lost silently: its text returns. */
+    @Test
+    fun `a share that could not be sent returns its text and says so`() {
+        source.pages += page()
+        source.sharedAnswer = ApiResult.NetworkError(IOException("x"))
+        val vm = vm()
+
+        vm.sendShared("mirá esto", listOf(photo))
+
+        assertEquals(emptyList(), vm.state.value.messages)
+        assertEquals("mirá esto", vm.state.value.draft)
+        assertIs<ChatProblem.SendFailed>(vm.state.value.problem)
     }
 
     @Test

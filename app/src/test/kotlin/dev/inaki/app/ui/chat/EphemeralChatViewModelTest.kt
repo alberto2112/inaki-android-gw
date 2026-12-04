@@ -32,16 +32,23 @@ class EphemeralChatViewModelTest {
         val history = mutableListOf<Message>()
         val turns = mutableListOf<EphemeralTurn>()
         val voices = mutableListOf<Upload?>()
+        val files = mutableListOf<List<String>>()
         val streams = mutableListOf<Channel<EphemeralEvent>>()
         var closed = false
         var closeResult: ApiResult<Unit> = ApiResult.Ok(Unit)
         override val online = MutableStateFlow(true)
 
-        override suspend fun ephemeral() = stored
+        /** Holds the load back, like the encrypted store on a cold start. */
+        var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        override suspend fun ephemeral(): Ephemeral {
+            gate?.await()
+            return stored
+        }
         override suspend fun history() = history.toList()
-        override fun send(turn: EphemeralTurn, voice: Upload?): Flow<EphemeralEvent> {
+        override fun send(turn: EphemeralTurn, voice: Upload?, files: List<Upload>): Flow<EphemeralEvent> {
             turns += turn
             voices += voice
+            this.files += files.map { it.fileName }
             return Channel<EphemeralEvent>(Channel.UNLIMITED).also { streams += it }.receiveAsFlow()
         }
 
@@ -155,6 +162,49 @@ class EphemeralChatViewModelTest {
 
         assertEquals(emptyList(), vm.state.value.queued)
         assertEquals(emptyList(), vm.state.value.messages)
+        assertTrue(vm.state.value.problem is ChatProblem.SendFailed)
+    }
+
+    private val photo = Upload("IMG_2041.jpg", "image/jpeg", byteArrayOf(1).toRequestBody())
+
+    /** RF-I6: a share is a turn with its text and its files. */
+    @Test
+    fun `a share is sent as a turn with its files`() {
+        val vm = EphemeralChatViewModel(src)
+
+        vm.sendShared("mirá esto", listOf(photo))
+
+        assertEquals("mirá esto", src.turns.single().text)
+        assertEquals(listOf(listOf("IMG_2041.jpg")), src.files)
+        val pending = vm.state.value.messages.single()
+        assertTrue(pending.pending)
+        assertEquals(listOf("IMG_2041.jpg"), pending.attachments.map { it.name })
+    }
+
+    /** RF-I6: the picker opens the chat and hands the share over at once, before it has loaded. */
+    @Test
+    fun `a share handed over before the chat loads is sent once it has`() {
+        src.gate = kotlinx.coroutines.CompletableDeferred()
+        val vm = EphemeralChatViewModel(src)
+
+        vm.sendShared("mirá esto", listOf(photo))
+        assertEquals(emptyList(), src.turns)
+        src.gate!!.complete(Unit)
+
+        assertEquals("mirá esto", src.turns.single().text)
+        assertEquals(listOf(listOf("IMG_2041.jpg")), src.files)
+    }
+
+    /** RF-I6: files are not kept on the device, so a share that cannot get through is reported, not queued. */
+    @Test
+    fun `a share that cannot reach the server returns its text and is not queued`() {
+        val vm = EphemeralChatViewModel(src)
+
+        vm.sendShared("mirá esto", listOf(photo))
+        src.streams[0].trySend(EphemeralEvent.Interrupted(ApiResult.NetworkError(IOException("x"))))
+
+        assertEquals(emptyList(), vm.state.value.queued)
+        assertEquals("mirá esto", vm.state.value.draft)
         assertTrue(vm.state.value.problem is ChatProblem.SendFailed)
     }
 

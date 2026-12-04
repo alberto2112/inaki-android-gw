@@ -10,6 +10,7 @@ import dev.inaki.core.api.Upload
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.ephemeral.EphemeralEvent
 import dev.inaki.core.ephemeral.EphemeralTurn
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -26,8 +27,8 @@ interface EphemeralChatSource {
     /** The conversation kept on this device, oldest first. */
     suspend fun history(): List<Message>
 
-    /** A turn with [turn]'s text, or with a voice note (S11). */
-    fun send(turn: EphemeralTurn, voice: Upload? = null): Flow<EphemeralEvent>
+    /** A turn with [turn]'s text, a voice note (S11) or shared files (S12). */
+    fun send(turn: EphemeralTurn, voice: Upload? = null, files: List<Upload> = emptyList()): Flow<EphemeralEvent>
 
     /** Whether the device has a network now; pending messages go out when it comes back. */
     val online: Flow<Boolean>
@@ -69,6 +70,9 @@ class EphemeralChatViewModel(
     val state: StateFlow<EphemeralChatState> = mutable.asStateFlow()
 
     private var ephemeral: Ephemeral? = null
+
+    /** Completes once [ephemeral] and the history are loaded. */
+    private val loaded = CompletableDeferred<Unit>()
     private var history: List<Message> = emptyList()
 
     /** Messages sent from here and not settled yet, by bubble key. */
@@ -79,15 +83,23 @@ class EphemeralChatViewModel(
     private var online = true
     private var retry: Job? = null
 
-    private class Sent(val text: String, val voice: Boolean = false, var job: Job? = null, var joined: Boolean = false)
+    private class Sent(
+        val text: String,
+        val voice: Boolean = false,
+        /** Carried files: they are not kept here, so the message cannot wait for the network. */
+        val files: Boolean = false,
+        var job: Job? = null,
+        var joined: Boolean = false,
+    )
 
     init {
         viewModelScope.launch {
-            val loaded = source.ephemeral()
-            ephemeral = loaded
+            val stored = source.ephemeral()
+            ephemeral = stored
             history = source.history()
-            mutable.update { it.copy(title = loaded?.title, loading = false) }
+            mutable.update { it.copy(title = stored?.title, loading = false) }
             showHistory()
+            loaded.complete(Unit)
         }
         viewModelScope.launch {
             source.online.collect {
@@ -120,6 +132,32 @@ class EphemeralChatViewModel(
         }
         val turn = EphemeralTurn(current.agentId, current.ephId, history.takeLast(HISTORY_LIMIT), current.state, null)
         entry.job = viewModelScope.launch { source.send(turn, voice).collect { onEvent(key, it) } }
+    }
+
+    /** Sends what another app shared (S12) as a turn with its text and files. */
+    fun sendShared(text: String, files: List<Upload>) {
+        if (!loaded.isCompleted) {
+            // Handed over by the share picker as the chat opens: send once it has loaded.
+            viewModelScope.launch {
+                loaded.await()
+                sendShared(text, files)
+            }
+            return
+        }
+        val current = ephemeral ?: return
+        val body = text.trim()
+        if (files.isEmpty()) {
+            if (body.isNotEmpty()) sendText(body)
+            return
+        }
+        val key = "local-${localKeys++}"
+        val entry = Sent(body, files = true)
+        sent[key] = entry
+        mutable.update {
+            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, body, files.map(Upload::shown), pending = true))
+        }
+        val turn = EphemeralTurn(current.agentId, current.ephId, history.takeLast(HISTORY_LIMIT), current.state, body.ifEmpty { null })
+        entry.job = viewModelScope.launch { source.send(turn, files = files).collect { onEvent(key, it) } }
     }
 
     fun cancelQueued(key: String) = mutable.update { state -> state.copy(queued = state.queued.filterNot { it.key == key }) }
@@ -237,16 +275,19 @@ class EphemeralChatViewModel(
                 val error = event.error
                 if (error is ApiResult.NetworkError) {
                     // The server keeps nothing of an ephemeral: sending it again later is safe.
-                    // A voice note is not kept here, so it cannot wait: say it was not sent.
-                    val lostVoice = resolved.any { it.voice }
+                    // Voice notes and files are not kept here, so they cannot wait: say they
+                    // were not sent, and give back what was written with them.
+                    val (media, plain) = resolved.partition { it.voice || it.files }
+                    val waiting = plain.texts()
                     mutable.update { state ->
                         state.copy(
                             turn = null,
-                            queued = state.queued + texts.map { PendingText("queued-${localKeys++}", it) },
-                            problem = if (lostVoice) ChatProblem.SendFailed(error) else state.problem,
+                            queued = state.queued + waiting.map { PendingText("queued-${localKeys++}", it) },
+                            problem = if (media.isNotEmpty()) ChatProblem.SendFailed(error) else state.problem,
                         )
                     }
-                    if (texts.isNotEmpty()) retryLater()
+                    settle(media.texts())
+                    if (waiting.isNotEmpty()) retryLater()
                 } else {
                     mutable.update { it.copy(turn = null, problem = ChatProblem.TurnInterrupted) }
                     settle(texts)

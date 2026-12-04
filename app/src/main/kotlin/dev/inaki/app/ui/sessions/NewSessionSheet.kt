@@ -32,8 +32,9 @@ fun NewSessionSheet(
     targets: List<ServerView>,
     onCreate: (serverId: String, agentId: String, ephemeral: Boolean) -> Unit,
     onDismiss: () -> Unit,
+    initiallyEphemeral: Boolean = false,
 ) {
-    var ephemeral by rememberSaveable { mutableStateOf(false) }
+    var ephemeral by rememberSaveable { mutableStateOf(initiallyEphemeral) }
     // "serverId/agentId" of the chosen agent; the first one by default.
     var chosen by rememberSaveable(targets) {
         mutableStateOf(targets.firstOrNull()?.let { "${it.server.id}/${it.agents.first().id}" })
