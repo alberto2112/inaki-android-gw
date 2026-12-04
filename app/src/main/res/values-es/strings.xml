@@ -95,6 +95,8 @@
     <string name="chat_message_hint">Mensaje</string>
     <string name="chat_send">Enviar</string>
     <string name="chat_stop">Detener</string>
+    <string name="chat_queued">Pendiente · se enviará al reconectar</string>
+    <string name="chat_queued_failed">No se pudo enviar (%1$s)</string>
     <string name="chat_sending">Enviando…</string>
     <string name="chat_taken_in">%1$s: «Lo incorporo a lo que estoy haciendo»</string>
     <string name="chat_working">Trabajando · %1$s</string>

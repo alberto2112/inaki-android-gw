@@ -3,6 +3,7 @@ package dev.inaki.app.ui.chat
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import dev.inaki.app.data.db.InakiDatabase
+import dev.inaki.app.data.db.RoomOutbox
 import dev.inaki.app.data.db.RoomServerRepository
 import dev.inaki.app.data.db.RoomSessionStore
 import dev.inaki.core.api.ApiResult
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -61,7 +63,24 @@ class LiveChatSourceTest {
         manager = ServerManager(repo, NoTokens, OkHttpClient()) { "x" },
         cached = store.observe(),
         updates = updates,
+        outbox = RoomOutbox(db),
+        scheduleOutbox = { scheduled++ },
+        clock = { 5 },
     )
+
+    private var scheduled = 0
+
+    /** S10: a message queued from the chat is kept encrypted and its sending is scheduled. */
+    @Test
+    fun `queueing keeps the message and schedules sending`() = runTest {
+        repo.insert(Server("srv-1", "Casa", "https://a", null, null))
+
+        source().queue("sin red")
+
+        assertEquals(listOf("sin red"), RoomOutbox(db).waiting().map { it.text })
+        assertEquals(listOf("sin red"), source().queued.first().map { it.text })
+        assertEquals(1, scheduled)
+    }
 
     @Test
     fun `only the events of its own server reach the chat`() = runTest {

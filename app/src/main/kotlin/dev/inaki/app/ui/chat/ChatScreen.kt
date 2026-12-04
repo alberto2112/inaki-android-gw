@@ -130,7 +130,7 @@ fun ChatScreen(
                         Modifier.align(Alignment.Center).padding(32.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                else -> Conversation(state, agentName, onOlder = viewModel::loadOlder)
+                else -> Conversation(state, agentName, onOlder = viewModel::loadOlder, onCancelQueued = viewModel::cancelQueued)
             }
         }
     }
@@ -167,11 +167,11 @@ private fun ChatMenu(onDelete: () -> Unit) {
 }
 
 @Composable
-private fun Conversation(state: ChatState, agentName: String, onOlder: () -> Unit) {
+private fun Conversation(state: ChatState, agentName: String, onOlder: () -> Unit, onCancelQueued: (Long) -> Unit) {
     val list = rememberLazyListState()
     // Newest at the bottom: the list is reversed, so item 0 is the last thing said.
     val newestFirst = state.messages.asReversed()
-    LaunchedEffect(state.messages.size, state.turn != null) { list.animateScrollToItem(0) }
+    LaunchedEffect(state.messages.size, state.queued.size, state.turn != null) { list.animateScrollToItem(0) }
 
     LazyColumn(
         state = list,
@@ -180,6 +180,10 @@ private fun Conversation(state: ChatState, agentName: String, onOlder: () -> Uni
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom),
     ) {
+        // Waiting for the network: below everything already said, the newest last.
+        items(state.queued.asReversed(), key = { "queued-${it.id}" }) { queued ->
+            QueuedMessageItem(queued.text, queued.failure, onCancel = { onCancelQueued(queued.id) })
+        }
         state.turn?.let { turn -> item(key = "turn") { TurnCard(turn) } }
         items(newestFirst, key = { it.key }) { bubble ->
             when (bubble.role) {
@@ -218,6 +222,31 @@ internal fun UserMessage(bubble: ChatBubble, agentName: String) {
         when {
             bubble.acknowledged -> Note(stringResource(R.string.chat_taken_in, agentName))
             bubble.pending -> Note(stringResource(R.string.chat_sending))
+        }
+    }
+}
+
+/** A message waiting on this device for the network (S10), or refused by the server for good. */
+@Composable
+internal fun QueuedMessageItem(text: String, failure: String?, onCancel: () -> Unit) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        Surface(
+            shape = UserBubble,
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.widthIn(max = 300.dp),
+        ) {
+            Text(text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyLarge)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Note(
+                if (failure == null) {
+                    stringResource(R.string.chat_queued)
+                } else {
+                    stringResource(R.string.chat_queued_failed, failure)
+                },
+            )
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
         }
     }
 }

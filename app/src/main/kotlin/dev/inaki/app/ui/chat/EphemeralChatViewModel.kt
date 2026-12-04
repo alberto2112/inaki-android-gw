@@ -9,6 +9,7 @@ import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.ephemeral.EphemeralEvent
 import dev.inaki.core.ephemeral.EphemeralTurn
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +25,9 @@ interface EphemeralChatSource {
     suspend fun history(): List<Message>
 
     fun send(turn: EphemeralTurn): Flow<EphemeralEvent>
+
+    /** Whether the device has a network now; pending messages go out when it comes back. */
+    val online: Flow<Boolean>
 
     /** Keeps what a `final` returned. */
     suspend fun appendTurn(messages: List<Message>, state: TurnState, title: String?)
@@ -42,7 +46,12 @@ data class EphemeralChatState(
     val confirmClose: Boolean = false,
     /** Gone from this device: leave the chat. */
     val closed: Boolean = false,
+    /** Could not reach the server: sent when the network is back (S10). */
+    val queued: List<PendingText> = emptyList(),
 )
+
+/** A message waiting in the open ephemeral for the network. */
+data class PendingText(val key: String, val text: String)
 
 /**
  * One ephemeral session (S6, S9). The whole history travels with every turn and only a
@@ -63,6 +72,10 @@ class EphemeralChatViewModel(
     private val sent = linkedMapOf<String, Sent>()
     private var localKeys = 0
 
+    /** Whether the device has a network, as last reported. */
+    private var online = true
+    private var retry: Job? = null
+
     private class Sent(val text: String, var job: Job? = null, var joined: Boolean = false)
 
     init {
@@ -73,19 +86,52 @@ class EphemeralChatViewModel(
             mutable.update { it.copy(title = loaded?.title, loading = false) }
             showHistory()
         }
+        viewModelScope.launch {
+            source.online.collect {
+                online = it
+                if (it) sendQueued()
+            }
+        }
     }
 
     fun setDraft(text: String) = mutable.update { it.copy(draft = text) }
 
     fun send() {
-        val current = ephemeral ?: return
         val text = mutable.value.draft.trim()
-        if (text.isEmpty()) return
+        if (text.isEmpty() || ephemeral == null) return
+        mutable.update { it.copy(draft = "") }
+        sendText(text)
+    }
+
+    fun cancelQueued(key: String) = mutable.update { state -> state.copy(queued = state.queued.filterNot { it.key == key }) }
+
+    /**
+     * The device may be online and the server still out of reach (a dead connection, a server
+     * restarting): try again after a while instead of waiting for the network to change.
+     */
+    private fun retryLater() {
+        if (retry?.isActive == true) return
+        retry = viewModelScope.launch {
+            delay(RETRY_MILLIS)
+            if (online) sendQueued()
+        }
+    }
+
+    /** Sends what waited for the network, oldest first. */
+    private fun sendQueued() {
+        val waiting = mutable.value.queued
+        if (waiting.isEmpty()) return
+        mutable.update { it.copy(queued = emptyList()) }
+        waiting.forEach { sendText(it.text) }
+    }
+
+    private fun sendText(text: String) {
+        val current = ephemeral ?: return
         val key = "local-${localKeys++}"
         val entry = Sent(text)
         sent[key] = entry
         mutable.update {
-            it.copy(draft = "", problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, text, pending = true))
+            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, text, pending = true))
         }
         val turn = EphemeralTurn(current.agentId, current.ephId, history.takeLast(HISTORY_LIMIT), current.state, text)
         entry.job = viewModelScope.launch { source.send(turn).collect { onEvent(key, it) } }
@@ -162,8 +208,16 @@ class EphemeralChatViewModel(
             }
             is EphemeralEvent.Interrupted -> {
                 val texts = resolve(key)
-                mutable.update { it.copy(turn = null, problem = ChatProblem.TurnInterrupted) }
-                settle(texts)
+                if (event.error is ApiResult.NetworkError) {
+                    // The server keeps nothing of an ephemeral: sending it again later is safe.
+                    mutable.update { state ->
+                        state.copy(turn = null, queued = state.queued + texts.map { PendingText("queued-${localKeys++}", it) })
+                    }
+                    retryLater()
+                } else {
+                    mutable.update { it.copy(turn = null, problem = ChatProblem.TurnInterrupted) }
+                    settle(texts)
+                }
             }
         }
     }
@@ -195,9 +249,12 @@ class EphemeralChatViewModel(
     private fun updateTurn(change: (TurnActivity) -> TurnActivity) =
         mutable.update { it.copy(turn = change(it.turn ?: TurnActivity(clock()))) }
 
-    private companion object {
+    companion object {
         /** `HISTORIAL_MAX_MENSAJES` in `efimeros.py`. */
-        const val HISTORY_LIMIT = 500
+        private const val HISTORY_LIMIT = 500
+
+        /** How long a message that could not reach the server waits before trying again. */
+        const val RETRY_MILLIS = 15_000L
     }
 }
 

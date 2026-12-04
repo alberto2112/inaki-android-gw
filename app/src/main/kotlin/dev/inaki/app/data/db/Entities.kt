@@ -98,3 +98,20 @@ data class EphemeralMessageEntity(
     val position: Int,
     val message: String,
 )
+
+/** The offline queue (S10): messages written without network, kept encrypted until sent. */
+@Entity(
+    tableName = "outbox",
+    foreignKeys = [
+        ForeignKey(ServerEntity::class, ["id"], ["serverId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("serverId")],
+)
+data class OutboxEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val serverId: String,
+    val sessionId: String,
+    val text: String,
+    val createdAt: Long,
+    val failure: String? = null,
+)

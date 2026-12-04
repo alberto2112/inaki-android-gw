@@ -127,7 +127,7 @@ fun EphemeralChatScreen(
                 if (state.loading) {
                     CircularProgressIndicator(Modifier.align(Alignment.Center))
                 } else {
-                    EphemeralConversation(state, agentName)
+                    EphemeralConversation(state, agentName, onCancelQueued = viewModel::cancelQueued)
                 }
             }
         }
@@ -170,11 +170,11 @@ private fun Notice(agentName: String) {
 }
 
 @Composable
-private fun EphemeralConversation(state: EphemeralChatState, agentName: String) {
+private fun EphemeralConversation(state: EphemeralChatState, agentName: String, onCancelQueued: (String) -> Unit) {
     val list = rememberLazyListState()
     // Newest at the bottom: the list is reversed, so item 0 is the last thing said.
     val newestFirst = state.messages.asReversed()
-    LaunchedEffect(state.messages.size, state.turn != null) { list.animateScrollToItem(0) }
+    LaunchedEffect(state.messages.size, state.queued.size, state.turn != null) { list.animateScrollToItem(0) }
 
     LazyColumn(
         state = list,
@@ -183,6 +183,10 @@ private fun EphemeralConversation(state: EphemeralChatState, agentName: String) 
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom),
     ) {
+        // Waiting for the network: below everything already said, the newest last.
+        items(state.queued.asReversed(), key = { it.key }) { queued ->
+            QueuedMessageItem(queued.text, failure = null, onCancel = { onCancelQueued(queued.key) })
+        }
         state.turn?.let { turn -> item(key = "turn") { TurnCard(turn) } }
         items(newestFirst, key = { it.key }) { bubble ->
             when (bubble.role) {

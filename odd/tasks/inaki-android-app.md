@@ -43,8 +43,11 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T4a | S7, S15 (pairing code, TLS probe, SPKI pinning, pin stored per server) | inline; independent verifier (risk item 2) | done | `6d6aa32` (core) + the app pin storage commit |
 | T4b | S1, S7, S14 (pairing + servers + sessions list UI, app wiring) | inline | done | `8084659` (core API thread), `9e3393a` (core sessions), `99f28ff`, `307a78a`, `84467da`, `4bbf58b`, `82a098d` (app) |
 | T5 | S2, S4, S5 (persistent chat UI, delete dialog, W2 wiring, live events) | inline; independent verifier (risk item 4) | done | ce1af97, 7527dd4, 2613424, e6cdac5 |
-| T6 | S6, S9 (ephemeral chat) | inline | done (verifier pending) | uncommitted |
-| T7 | S10, S11, S12, S13 (offline, voice, share, biometric) | inline | pending | — |
+| T6 | S6, S9 (ephemeral chat) | inline | done | 85377e9, 6efc6ef |
+| T7a | S10 (offline queue: persistent outbox + WorkManager, ephemeral pending) | inline; independent verifier (risk item 1, migration v2→v3) | in progress | — |
+| T7b | S11 (voice notes, hold to record, `voz` part) | inline | pending | — |
+| T7c | S12 (share-sheet destination picker, attachments) | inline | pending | — |
+| T7d | S13 (biometric lock, Ajustes toggle) | inline | pending | — |
 
 ## Log
 
@@ -271,3 +274,60 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
     - N1: `takeLast(500)` can start on an orphan tool result.
     - N2: there is no client hint at the 2 MB / 422 `historial_demasiado_grande` limit.
     - N3: `appendTurn` is unguarded inside the collector.
+- **L31 (2026-12-03) — T6 committed.** User: "Sí, commitealo".
+  - **85377e9** (database unit): compiles standalone, checked in a scratch worktree.
+    - RDD assess: medium / under_budget, escalated to item 1 (migration).
+    - Review lineage `review-16fa69602b718ce4` with the risk and reliability lenses; consent pending.
+  - **6efc6ef** (UI unit): RDD assess medium / under_budget, so it is not auto-reviewed.
+- **L32 (2026-12-03) — RDD review of 85377e9.** User consent: "granted".
+  - Lineage `review-16fa69602b718ce4`, lenses risk and reliability: approved, acknowledged, authority burned.
+  - Four non-blocking advisory findings, none of which opens a correction. They are follow-ups; the review output only gives their locations:
+    - R1-001 / R3-003 at `RoomServerRepository.kt:57-60` (clearAccountData);
+    - R3-001 at `Daos.kt:132-136` (`appendTurn`; likely an FK failure if the ephemeral was deleted mid-final);
+    - R3-002 at `InakiDatabase.kt:70` (TRUNCATE journal mode has no unit test).
+- **L33 (2026-12-03) — T7 started.** User: "Sí, dale al T7".
+  - T7 is split into four units, each with its own commit: T7a offline, T7b voice, T7c share, T7d biometric.
+  - The units are not parallel-safe: they share the composer, the navigation and the dependencies, so they run inline and in order.
+  - **T7a design** (sources: RF-M2 "queda en cola en el dispositivo, marcado como pendiente, y se envía solo al reconectar. El usuario puede cancelarlo mientras tanto", diseño §13 "WorkManager con restricción de red", and the mockup Efimera "Pendiente · se enviará al reconectar · Cancelar"):
+    - **Persistent sessions.** A send that fails with a network error goes to an `outbox` table in the encrypted DB (Room v3, additive migration). It does not go into WorkManager's unencrypted DB, which receives only the trigger.
+    - **Worker.** A `CoroutineWorker` with a CONNECTED constraint drains the outbox in order. A network error, 429 or 5xx means retry. Any other HTTP error marks the message failed with its error class, and the person can still cancel it.
+    - **Ephemeral sessions.** The turn needs its live stream, so a network-failed message stays pending in the open chat and is retried when connectivity returns.
+  - **Assumption:** the queue holds text only. Voice and attachments without a network fail visibly (RF-M2 speaks of "un mensaje escrito").
+  - Dependencies: work-runtime-ktx 2.12.0 and biometric 1.4.0 (current releases on Google Maven).
+- **L34 (2026-12-03) — T7a implemented.**
+  - **Core:** `Outbox` and `QueuedMessage` in `core/outbox`. `OutboxSender.drain()` gives each server its own queue:
+    - Ok removes the message;
+    - a network error, 429 or 5xx blocks that server and means RETRY;
+    - any other HTTP error marks the message failed with its class.
+  - **App storage:** `outbox` table in Room v3 (additive `ADD_OUTBOX`; DDL identical to `3.json`), with FK cascade from servers. `clearAccountData` also drops the outbox.
+  - **Worker:** `OutboxWorker` (CoroutineWorker, CONNECTED constraint, exponential backoff 30 s, unique work `APPEND_OR_REPLACE` so a running drain is never cut).
+    - `InakiApplication` is the `Configuration.Provider`, with on-demand WorkManager; the manifest removes the startup initializer.
+    - It schedules the outbox on `onCreate`, for queues left by a killed process.
+  - **Persistent chat:** a NetworkError send goes to the queue. Queued messages show "Pendiente · se enviará al reconectar" with "Cancelar", or "No se pudo enviar (clase)" when failed.
+  - **Ephemeral chat:** `Interrupted(NetworkError)` keeps the texts as in-memory `queued`, resent in order when `online` turns true. Resending is safe because the server keeps nothing of an ephemeral.
+    - `onlineFlow` uses the default-network callback.
+    - Bug found on the emulator and fixed: `onLost` read `activeNetwork`, still the lost network, so `false` was never emitted.
+  - **Tests** (RED observed first for each; suites core 142/142, app 122/122, `assembleDebug` OK):
+    - OutboxSenderTest (5), RoomOutboxTest (4), OutboxWorkerTest (2);
+    - ChatViewModelTest (+2 new; the refused-send test now uses an HTTP 409 because a network error queues);
+    - EphemeralChatViewModelTest (+3), LiveChatSourceTest (+1), migration test extended to v3.
+  - **Emulator** (airplane mode, fake harness):
+    - v2→v3 migration kept the pairing, sessions and ephemerals.
+    - A persistent message shows pending.
+    - Process killed (`am kill`) and airplane mode off: WorkManager started the process and the POST was sent within 26 s. Reopening shows the message and the answer, with no pending left.
+    - An ephemeral message shows pending; with the network back it was resent within 8 s, and the final came with its title.
+  - **Ephemeral queue limit:** the queue is in memory only, so a process death loses an ephemeral pending message. Accepted per the T7a assumption.
+  - Risk: item 1 (migration v2→v3) and item 4 (async queue / WorkManager). This needs an independent verifier.
+- **L35 (2026-12-03) — T7a independent verifier.**
+  - Verdicts: S8 met, S7 met, migration v2→v3 met (DDL identical to `3.json`), S10 partial. Three item-4 blockers were fixed in one batch, each with RED observed first:
+    - **B1, cancel during an earlier send was ignored.** `drain` now reads `waiting()` again before each send. Test: `a message cancelled during an earlier send is not sent`.
+    - **B2, an ephemeral pending message was stranded while online.** A network-failed message is now retried after `RETRY_MILLIS` (15 s) when the device is online, as well as on an offline→online change. Test: `a pending message is retried later while the device stays online`.
+    - **B3, per-session order.** While the session has waiting messages, a new one is queued behind them instead of being sent directly. Test: `a message written while others wait is queued behind them`.
+  - Also fixed: an exception in the worker (the DB not opening yet) now returns `retry`, not `failure`.
+  - Suites: core 143/143, app 124/124, `assembleDebug` OK.
+  - **Non-blocking, left as follow-ups:**
+    - a 401 marks the message failed forever (the only action is to cancel);
+    - backoff can reach 5 h while a server stays down;
+    - the send is at-least-once, with no idempotency key on the server;
+    - `Retry-After` is ignored;
+    - a wifi→cellular handoff may emit only `onAvailable` (not checked on a device).

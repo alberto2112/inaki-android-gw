@@ -16,8 +16,9 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         SessionEntity::class,
         EphemeralEntity::class,
         EphemeralMessageEntity::class,
+        OutboxEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class InakiDatabase : RoomDatabase() {
@@ -25,6 +26,7 @@ abstract class InakiDatabase : RoomDatabase() {
     abstract fun agentDao(): AgentDao
     abstract fun sessionDao(): SessionDao
     abstract fun ephemeralDao(): EphemeralDao
+    abstract fun outboxDao(): OutboxDao
 
     companion object {
         const val FILE_NAME = "inaki.db"
@@ -48,8 +50,21 @@ abstract class InakiDatabase : RoomDatabase() {
             }
         }
 
+        /** 2 → 3: the offline queue (T7a). Only adds a table. */
+        private val ADD_OUTBOX = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `outbox` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`serverId` TEXT NOT NULL, `sessionId` TEXT NOT NULL, `text` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, `failure` TEXT, FOREIGN KEY(`serverId`) " +
+                        "REFERENCES `servers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_outbox_serverId` ON `outbox` (`serverId`)")
+            }
+        }
+
         /** Every schema step, oldest first: an installed database is migrated, never dropped. */
-        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS)
+        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX)
 
         /** The [DatabaseKey] for this database: a new passphrase drops the old file first. */
         fun key(context: Context, keyFile: java.io.File, cipher: AesGcmCipher): DatabaseKey =

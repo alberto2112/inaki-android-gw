@@ -135,3 +135,24 @@ interface EphemeralDao {
         updateTurn(serverId, ephId, state, title, now)
     }
 }
+
+@Dao
+interface OutboxDao {
+    @Query("SELECT * FROM outbox WHERE serverId = :serverId AND sessionId = :sessionId ORDER BY id")
+    fun observe(serverId: String, sessionId: String): Flow<List<OutboxEntity>>
+
+    @Query("SELECT * FROM outbox WHERE failure IS NULL ORDER BY id")
+    suspend fun waiting(): List<OutboxEntity>
+
+    @Insert
+    suspend fun insert(message: OutboxEntity): Long
+
+    @Query("DELETE FROM outbox WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("UPDATE outbox SET failure = :errorClass WHERE id = :id")
+    suspend fun fail(id: Long, errorClass: String)
+
+    @Query("DELETE FROM outbox WHERE serverId = :serverId")
+    suspend fun deleteForServer(serverId: String)
+}

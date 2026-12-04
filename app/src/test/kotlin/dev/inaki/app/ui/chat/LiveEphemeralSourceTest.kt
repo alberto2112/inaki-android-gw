@@ -60,6 +60,7 @@ class LiveEphemeralSourceTest {
         servers = repo,
         manager = ServerManager(repo, NoTokens, OkHttpClient()) { "x" },
         store = store,
+        online = kotlinx.coroutines.flow.flowOf(true),
         clock = { 77 },
     )
 

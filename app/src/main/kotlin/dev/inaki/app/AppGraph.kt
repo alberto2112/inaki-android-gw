@@ -10,12 +10,15 @@ import dev.inaki.app.data.crypto.KeystoreKey
 import dev.inaki.app.data.db.DatabaseKey
 import dev.inaki.app.data.db.InakiDatabase
 import dev.inaki.app.data.db.RoomEphemeralStore
+import dev.inaki.app.data.db.RoomOutbox
+import dev.inaki.app.data.net.onlineFlow
 import dev.inaki.app.data.db.RoomServerRepository
 import dev.inaki.app.data.db.RoomSessionStore
 import dev.inaki.app.ui.servers.ServerActions
 import dev.inaki.app.ui.servers.ServerHub
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.ephemeral.EphemeralIds
+import dev.inaki.core.outbox.OutboxSender
 import dev.inaki.core.servers.LiveEvents
 import dev.inaki.core.servers.Server
 import dev.inaki.core.servers.ServerManager
@@ -23,6 +26,7 @@ import dev.inaki.core.servers.ServerResult
 import dev.inaki.core.servers.ServerStatus
 import dev.inaki.core.servers.SessionDirectory
 import dev.inaki.core.tls.Fingerprint
+import dev.inaki.core.api.HttpErrors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -41,6 +45,13 @@ class AppGraph private constructor(
     val serverActions: ServerActions,
     /** Ephemeral sessions: only on this device (S9). */
     val ephemerals: RoomEphemeralStore,
+    /** Messages written without network (S10), sent by [outboxSender] when it comes back. */
+    val outbox: RoomOutbox,
+    val outboxSender: OutboxSender,
+    /** Asks for the queue to be sent as soon as the network allows. */
+    val scheduleOutbox: () -> Unit,
+    /** Whether the device has a network now, and whenever that changes. */
+    val online: kotlinx.coroutines.flow.Flow<Boolean>,
     /** The database key could not be unwrapped: the old data was dropped (diseño §13.2). */
     val dataWasLost: Boolean,
 ) {
@@ -51,7 +62,7 @@ class AppGraph private constructor(
     }
 
     companion object {
-        fun create(context: Context, scope: CoroutineScope): AppGraph {
+        fun create(context: Context, scope: CoroutineScope, scheduleOutbox: () -> Unit): AppGraph {
             val cipher = AesGcmCipher { KeystoreKey.getOrCreate() }
             // Not backed up: the key it wraps lives in this device's Keystore only.
             val keyFile = context.noBackupFilesDir.resolve("inaki-db.key")
@@ -79,7 +90,15 @@ class AppGraph private constructor(
                 }
             }
             val actions = ManagerActions(servers, manager, hub, scope, deviceName = Build.MODEL.orEmpty())
-            return AppGraph(servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database), (key as? DatabaseKey.Loaded.Created)?.previousLost == true)
+            val outbox = RoomOutbox(database)
+            val sender = OutboxSender(outbox) { queued ->
+                servers.get(queued.serverId)?.let(manager::api)?.sendText(queued.sessionId, queued.text) ?: HttpErrors.noToken()
+            }
+            return AppGraph(
+                servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database),
+                outbox, sender, scheduleOutbox, onlineFlow(context.applicationContext),
+                (key as? DatabaseKey.Loaded.Created)?.previousLost == true,
+            )
         }
     }
 }

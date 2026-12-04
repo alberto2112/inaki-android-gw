@@ -10,8 +10,10 @@ import dev.inaki.core.ephemeral.EphemeralEvent
 import dev.inaki.core.ephemeral.EphemeralTurn
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import org.junit.Rule
+import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -30,6 +32,7 @@ class EphemeralChatViewModelTest {
         val streams = mutableListOf<Channel<EphemeralEvent>>()
         var closed = false
         var closeResult: ApiResult<Unit> = ApiResult.Ok(Unit)
+        override val online = MutableStateFlow(true)
 
         override suspend fun ephemeral() = stored
         override suspend fun history() = history.toList()
@@ -177,6 +180,65 @@ class EphemeralChatViewModelTest {
         assertEquals(emptyList(), vm.state.value.texts())
         assertEquals("uno", vm.state.value.draft)
         assertEquals(ChatProblem.SendFailed(refusal), vm.state.value.problem)
+    }
+
+    /** S10: without network the message waits as pending instead of failing. */
+    @Test
+    fun `a message that cannot reach the server waits as pending`() {
+        val vm = EphemeralChatViewModel(src)
+        vm.setDraft("uno"); vm.send()
+
+        src.streams[0].trySend(EphemeralEvent.Interrupted(ApiResult.NetworkError(IOException("offline"))))
+
+        assertEquals(listOf("uno"), vm.state.value.queued.map { it.text })
+        assertEquals(emptyList(), vm.state.value.texts())
+        assertEquals("", vm.state.value.draft)
+        assertNull(vm.state.value.problem)
+        assertNull(vm.state.value.turn)
+    }
+
+    /** S10: when the network is back the pending messages are sent, in order. */
+    @Test
+    fun `pending messages are sent when the network is back`() {
+        val vm = EphemeralChatViewModel(src)
+        vm.setDraft("uno"); vm.send()
+        src.online.value = false
+        src.streams[0].trySend(EphemeralEvent.Interrupted(ApiResult.NetworkError(IOException("offline"))))
+
+        src.online.value = true
+
+        assertEquals(listOf("uno", "uno"), src.turns.map { it.text })
+        assertEquals(emptyList(), vm.state.value.queued)
+        assertEquals(listOf("uno"), vm.state.value.texts())
+    }
+
+    /** S10: the server could not be reached although the device is online: tried again a bit later. */
+    @Test
+    fun `a pending message is retried later while the device stays online`() {
+        val vm = EphemeralChatViewModel(src)
+        vm.setDraft("uno"); vm.send()
+        src.streams[0].trySend(EphemeralEvent.Interrupted(ApiResult.NetworkError(IOException("timeout"))))
+        assertEquals(1, src.turns.size)
+
+        main.dispatcher.scheduler.advanceTimeBy(EphemeralChatViewModel.RETRY_MILLIS + 1)
+
+        assertEquals(listOf("uno", "uno"), src.turns.map { it.text })
+        assertEquals(emptyList(), vm.state.value.queued)
+    }
+
+    /** S10: a pending message can be cancelled while it waits. */
+    @Test
+    fun `a pending message can be cancelled`() {
+        val vm = EphemeralChatViewModel(src)
+        vm.setDraft("uno"); vm.send()
+        src.online.value = false
+        src.streams[0].trySend(EphemeralEvent.Interrupted(ApiResult.NetworkError(IOException("offline"))))
+
+        vm.cancelQueued(vm.state.value.queued.single().key)
+        src.online.value = true
+
+        assertEquals(emptyList(), vm.state.value.queued)
+        assertEquals(1, src.turns.size)
     }
 
     /** S6: a stream cut without an outcome loses the turn; the text is not lost. */

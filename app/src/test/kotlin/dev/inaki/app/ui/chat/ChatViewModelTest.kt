@@ -9,8 +9,10 @@ import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.SendState
 import dev.inaki.core.api.Session
 import dev.inaki.core.events.ServerEvent
+import dev.inaki.core.outbox.QueuedMessage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import java.io.IOException
 import kotlin.test.Test
@@ -37,6 +39,16 @@ class ChatViewModelTest {
         var session: Session? = null
         var lastSeq: Long? = null
         override val events = MutableSharedFlow<ServerEvent>(extraBufferCapacity = 16)
+        override val queued = MutableStateFlow<List<QueuedMessage>>(emptyList())
+        val cancelledQueued = mutableListOf<Long>()
+
+        override suspend fun queue(text: String) {
+            queued.value += QueuedMessage(queued.value.size + 1L, "srv", sessionId, text, 0)
+        }
+        override suspend fun cancelQueued(id: Long) {
+            cancelledQueued += id
+            queued.value = queued.value.filterNot { it.id == id }
+        }
 
         override suspend fun session() = session
         override suspend fun lastSeq() = lastSeq
@@ -195,9 +207,9 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `a message that could not be sent goes back to the draft`() {
+    fun `a message the server refused goes back to the draft`() {
         source.pages += page()
-        source.sendAnswer = CompletableDeferred(ApiResult.NetworkError(IOException("x")))
+        source.sendAnswer = CompletableDeferred(ApiResult.HttpError(409, "turno_en_curso", ""))
         val vm = vm()
 
         vm.setDraft("hola")
@@ -206,6 +218,51 @@ class ChatViewModelTest {
         assertEquals(emptyList(), vm.texts())
         assertEquals("hola", vm.state.value.draft)
         assertIs<ChatProblem.SendFailed>(vm.state.value.problem)
+    }
+
+    /** S10: written without network, it waits on the device as pending instead of failing. */
+    @Test
+    fun `a message sent without network is queued as pending`() {
+        source.pages += page()
+        source.sendAnswer = CompletableDeferred(ApiResult.NetworkError(IOException("x")))
+        val vm = vm()
+
+        vm.setDraft("hola")
+        vm.send()
+
+        assertEquals(emptyList(), vm.texts())
+        assertEquals(listOf("hola"), vm.state.value.queued.map { it.text })
+        assertEquals("", vm.state.value.draft)
+        assertNull(vm.state.value.problem)
+    }
+
+    /** S10: while earlier messages wait for the network, a new one waits behind them. */
+    @Test
+    fun `a message written while others wait is queued behind them`() {
+        source.pages += page()
+        source.queued.value = listOf(QueuedMessage(7, "srv", "s1", "antes", 0))
+        val vm = vm()
+
+        vm.setDraft("después")
+        vm.send()
+
+        assertEquals(emptyList(), source.sent)
+        assertEquals(listOf("antes", "después"), vm.state.value.queued.map { it.text })
+        assertEquals(emptyList(), vm.texts())
+    }
+
+    /** S10: the person can cancel a pending message while it waits. */
+    @Test
+    fun `a queued message can be cancelled`() {
+        source.pages += page()
+        source.queued.value = listOf(QueuedMessage(7, "srv", "s1", "luego", 0))
+        val vm = vm()
+        assertEquals(listOf("luego"), vm.state.value.queued.map { it.text })
+
+        vm.cancelQueued(7)
+
+        assertEquals(listOf(7L), source.cancelledQueued)
+        assertEquals(emptyList(), vm.state.value.queued)
     }
 
     @Test

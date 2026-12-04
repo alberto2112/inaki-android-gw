@@ -113,6 +113,8 @@ fun InakiApp(graph: AppGraph) {
                     manager = graph.manager,
                     cached = graph.sessions.observe(),
                     updates = graph.live.updates,
+                    outbox = graph.outbox,
+                    scheduleOutbox = graph.scheduleOutbox,
                 )
                 ChatViewModel(route.title, source)
             }
@@ -134,7 +136,7 @@ fun InakiApp(graph: AppGraph) {
             val route = entry.toRoute<EphemeralRoute>()
             val viewModel = viewModel {
                 EphemeralChatViewModel(
-                    LiveEphemeralSource(route.serverId, route.ephId, graph.servers, graph.manager, graph.ephemerals),
+                    LiveEphemeralSource(route.serverId, route.ephId, graph.servers, graph.manager, graph.ephemerals, graph.online),
                 )
             }
             val ephemerals by graph.ephemerals.observe().collectAsStateWithLifecycle(emptyList())

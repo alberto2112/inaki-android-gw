@@ -23,6 +23,9 @@ class ChatViewModelMergeTest {
         val pages = ArrayDeque<CompletableDeferred<ApiResult<MessagePage>>>()
         val reads = mutableListOf<Long>()
         override val events = MutableSharedFlow<ServerEvent>(extraBufferCapacity = 16)
+        override val queued = kotlinx.coroutines.flow.MutableStateFlow<List<dev.inaki.core.outbox.QueuedMessage>>(emptyList())
+        override suspend fun queue(text: String) = Unit
+        override suspend fun cancelQueued(id: Long) = Unit
         override suspend fun session(): Session? = null
         override suspend fun lastSeq(): Long? = null
         override suspend fun page(before: Long?) = pages.removeFirst().await()

@@ -8,6 +8,8 @@ import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.Session
 import dev.inaki.core.events.ServerEvent
 import dev.inaki.core.events.StreamUpdate
+import dev.inaki.core.outbox.Outbox
+import dev.inaki.core.outbox.QueuedMessage
 import dev.inaki.core.servers.CachedSession
 import dev.inaki.core.servers.LiveUpdate
 import dev.inaki.core.servers.ServerManager
@@ -28,6 +30,10 @@ class LiveChatSource(
     private val manager: ServerManager,
     private val cached: Flow<List<CachedSession>>,
     updates: Flow<LiveUpdate>,
+    private val outbox: Outbox,
+    /** Asks for the offline queue to be sent as soon as the network allows. */
+    private val scheduleOutbox: () -> Unit,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : ChatSource {
     override val events: Flow<ServerEvent> = updates
         .filter { it.serverId == serverId }
@@ -41,6 +47,15 @@ class LiveChatSource(
     override suspend fun page(before: Long?): ApiResult<MessagePage> = call { it.messages(sessionId, before) }
 
     override suspend fun send(text: String): ApiResult<SendResult> = call { it.sendText(sessionId, text) }
+
+    override val queued: Flow<List<QueuedMessage>> = outbox.observe(serverId, sessionId)
+
+    override suspend fun queue(text: String) {
+        outbox.add(serverId, sessionId, text, clock())
+        scheduleOutbox()
+    }
+
+    override suspend fun cancelQueued(id: Long) = outbox.remove(id)
 
     override suspend fun markRead(seq: Long): ApiResult<Int> = call { it.markRead(sessionId, seq) }
 

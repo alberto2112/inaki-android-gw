@@ -10,6 +10,7 @@ import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.SendState
 import dev.inaki.core.api.Session
 import dev.inaki.core.events.ServerEvent
+import dev.inaki.core.outbox.QueuedMessage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +31,14 @@ interface ChatSource {
 
     suspend fun page(before: Long?): ApiResult<MessagePage>
     suspend fun send(text: String): ApiResult<SendResult>
+
+    /** This session's messages waiting on the device for the network (S10), oldest first. */
+    val queued: Flow<List<QueuedMessage>>
+
+    /** Keeps [text] until there is network, then sends it. */
+    suspend fun queue(text: String)
+
+    suspend fun cancelQueued(id: Long)
     suspend fun markRead(seq: Long): ApiResult<Int>
     suspend fun cancel(): ApiResult<Boolean>
     suspend fun delete(consolidate: Boolean?): ApiResult<Boolean>
@@ -84,6 +93,8 @@ data class ChatState(
     val delete: DeleteDialog? = null,
     /** The session is gone (here or on another device): close the chat. */
     val deleted: Boolean = false,
+    /** Written without network: waiting on this device to be sent (S10). */
+    val queued: List<QueuedMessage> = emptyList(),
 )
 
 /** One persistent session (S2, S4, S5): its history, sending, the live turn and deleting it. */
@@ -99,6 +110,7 @@ class ChatViewModel(
 
     init {
         viewModelScope.launch { source.events.collect(::onEvent) }
+        viewModelScope.launch { source.queued.collect { queued -> mutable.update { it.copy(queued = queued) } } }
         viewModelScope.launch {
             val session = source.session()
             if (session?.working == true) mutable.update { it.copy(turn = TurnActivity(clock())) }
@@ -132,6 +144,12 @@ class ChatViewModel(
     fun send() {
         val text = mutable.value.draft.trim()
         if (text.isEmpty()) return
+        if (mutable.value.queued.any { it.failure == null }) {
+            // Earlier messages still wait for the network: this one goes behind them, in order.
+            mutable.update { it.copy(draft = "", problem = null) }
+            viewModelScope.launch { source.queue(text) }
+            return
+        }
         val key = "local-${localKeys++}"
         mutable.update {
             it.copy(draft = "", problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, text, pending = true))
@@ -142,9 +160,17 @@ class ChatViewModel(
                     mutable.update { state -> state.copy(messages = state.messages.map { if (it.key == key) it.copy(acknowledged = true) else it }) }
                 }
                 is ApiResult.HttpError -> unsent(key, text, result)
-                is ApiResult.NetworkError -> unsent(key, text, result)
+                is ApiResult.NetworkError -> {
+                    // No network: the message waits on the device and is sent when it is back.
+                    mutable.update { state -> state.copy(messages = state.messages.filterNot { it.key == key }) }
+                    source.queue(text)
+                }
             }
         }
+    }
+
+    fun cancelQueued(id: Long) {
+        viewModelScope.launch { source.cancelQueued(id) }
     }
 
     /** Takes back a message the server did not accept and returns its text to the draft. */

@@ -24,6 +24,7 @@ class LiveEphemeralSource(
     private val servers: ServerRepository,
     private val manager: ServerManager,
     private val store: EphemeralStore,
+    override val online: Flow<Boolean>,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : EphemeralChatSource {
     override suspend fun ephemeral(): Ephemeral? = store.get(serverId, ephId)

@@ -15,7 +15,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 
-/** The database of a device that already ran version 1 keeps its data when it gains ephemerals. */
+/** The database of a device that already ran version 1 keeps its data when it gains ephemerals and the offline queue. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class InakiDatabaseMigrationTest {
@@ -43,7 +43,7 @@ class InakiDatabaseMigrationTest {
     }
 
     @Test
-    fun `version 1 keeps its servers and sessions and gains ephemerals`() = runTest {
+    fun `version 1 keeps its servers and sessions and gains ephemerals and the outbox`() = runTest {
         createVersion1()
 
         val db = Room.databaseBuilder(context, InakiDatabase::class.java, name)
@@ -60,6 +60,10 @@ class InakiDatabaseMigrationTest {
             ephemerals.create(Ephemeral("srv-1", "aaaaaaaa", "inaki", null, null, 1, 1))
             ephemerals.appendTurn("srv-1", "aaaaaaaa", emptyList(), TurnState(), "T", now = 2)
             assertEquals("T", ephemerals.get("srv-1", "aaaaaaaa")?.title)
+
+            val outbox = RoomOutbox(db)
+            outbox.add("srv-1", "s1", "hola", now = 3)
+            assertEquals(listOf("hola"), outbox.waiting().map { it.text })
         } finally {
             db.close()
         }
