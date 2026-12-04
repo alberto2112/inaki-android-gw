@@ -11,7 +11,6 @@ import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
@@ -28,8 +27,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import dev.inaki.app.data.share.sharedContent
 import dev.inaki.app.ui.InakiApp
 import dev.inaki.app.ui.Loading
+import dev.inaki.app.ui.lock.LockGate
 import dev.inaki.app.ui.settings.LockControl
-import dev.inaki.app.ui.settings.LockScreen
 import dev.inaki.app.ui.share.SharedContent
 import dev.inaki.app.ui.theme.InakiTheme
 import kotlinx.coroutines.launch
@@ -62,8 +61,7 @@ class MainActivity : FragmentActivity() {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     val loaded by produceState<AppGraph?>(null) { value = graph.await() }
                     val locked by app.lock.locked.collectAsStateWithLifecycle()
-                    // The app stays composed under the lock: where the person was survives it.
-                    Box(Modifier.fillMaxSize()) {
+                    LockGate(locked, onUnlock = ::unlock, onLeave = { moveTaskToBack(true) }) {
                         loaded?.let {
                             InakiApp(
                                 graph = it,
@@ -74,7 +72,6 @@ class MainActivity : FragmentActivity() {
                                 onShareClosed = ::closeShare,
                             )
                         } ?: Loading()
-                        if (locked) LockScreen(locked, onUnlock = ::unlock, onLeave = { moveTaskToBack(true) })
                     }
                 }
             }

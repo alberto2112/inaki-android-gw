@@ -1,8 +1,5 @@
 package dev.inaki.app.ui.settings
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,12 +7,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -24,12 +17,10 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -121,28 +112,6 @@ fun SettingsScreen(lock: LockControl, onBack: () -> Unit) {
                         )
                     }
                 }
-            }
-        }
-    }
-}
-
-/** Covers the app until the person unlocks it (S13). BACK leaves the app instead. */
-@Composable
-fun LockScreen(locked: Boolean, onUnlock: () -> Unit, onLeave: () -> Unit) {
-    // Asked as soon as it locks: the button is for a prompt the person dismissed.
-    LaunchedEffect(locked) { if (locked) onUnlock() }
-    BackHandler(onBack = onLeave)
-    Surface(
-        Modifier
-            .fillMaxSize()
-            // Nothing under it can be touched.
-            .clickable(remember { MutableInteractionSource() }, indication = null) {},
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text(stringResource(R.string.lock_title), style = MaterialTheme.typography.titleLarge)
-                Button(onClick = onUnlock) { Text(stringResource(R.string.lock_unlock)) }
             }
         }
     }

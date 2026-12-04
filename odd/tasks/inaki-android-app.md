@@ -47,7 +47,7 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T7a | S10 (offline queue: persistent outbox + WorkManager, ephemeral pending) | inline; independent verifier (risk item 1, migration v2→v3) | done | `0e6c449` |
 | T7b | S11 (voice notes, hold to record, `voz` part) | inline | done | `0403d08` |
 | T7c | S12 (share-sheet destination picker, attachments) | inline | done | `334b18f` |
-| T7d | S13 (biometric lock, Ajustes toggle) | inline; independent verifier (risk item 2) | done | pending commit |
+| T7d | S13 (biometric lock, Ajustes toggle) | inline; independent verifier (risk item 2) | done | `ccf0ba2` |
 
 ## Log
 
@@ -443,9 +443,36 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 - **L42 (2026-12-04) — T7d independent verifier.** Verdict: S13 holds, no blockers, no bypass while a device credential exists. Changes taken from its notes:
   - `lock.started()` now runs before `super.onStart()`, so the app is never shown unlocked for a frame when the lock is due.
   - No share is handed to the app while it is locked. Before, a share arriving while locked opened the share screen under the lock, and BACK dropped it instead of leaving the app.
-  - The read-error fallback moved into `LockSettingsStore.settings`, so every reader is covered, and it stays live. A new test covers a corrupt settings file.
+  - The read-error fallback moved into `LockSettingsStore.settings`, so every reader is covered. A new test covers a corrupt settings file. (Corrected in L43: the fallback does not stay live.)
   - The verifier's six probes were added as `AppLockProbeTest`.
   - Follow-ups:
     - content under the lock overlay is still composed, so a focused field could be reached with a hardware keyboard or TalkBack;
     - a `canAuthenticate` result of `UNSUPPORTED` or `SECURITY_UPDATE_REQUIRED` could leave the person unable to unlock (rare on API 30+).
   - Suites after the changes: core and app tests and `assembleDebug` pass. Lock tests: `AppLockTest` 7, `AppLockProbeTest` 6, `LockSettingsStoreTest` 3, all passing.
+- **L43 (2026-12-04) — T7d committed and reviewed.** User: "Sí, commitealo". Commit `ccf0ba2`.
+  - RDD assess with item 2 escalated: high, `review_due`. The open slice since `0e6c449` is 2360 lines, so the review took the high-risk commit alone (base `334b18f`). `0403d08` and `334b18f` stay pending as `under_budget`.
+  - User consent: "Revisar este cambio" (granted). Lenses: risk and reliability.
+  - Result: approved and acknowledged (lineage `review-132b9a51ad18d225`, authority burned). All findings are non-blocking:
+    - **R1-001 (WARNING):** content under the lock overlay keeps its semantics and focus, so TalkBack or a hardware keyboard can reach it. This is the same as the verifier's note. Fix: hide the semantics and block focus while locked.
+    - **R1-002 (SUGGESTION):** on API 29–32 the recent apps snapshot is still shown. FLAG_SECURE would close it.
+    - **R3-001 (WARNING):** valid. The read-error fallback is not live: `catch` emits once and the flow completes. `setEnabled` and `setTimeout` on a corrupt file throw inside `appScope`, which can crash the app. Fix: a `ReplaceFileCorruptionHandler` that rewrites the file with the lock on.
+    - **R3-002 (WARNING):** not valid. `biometric = "1.4.0"` is declared in `[versions]`, and the build passes.
+    - **R3-003 (SUGGESTION):** recreating the activity while locked (a rotation) runs `LaunchedEffect(locked)` again and may stack a second prompt. Not checked on the emulator.
+  - T7 is complete (T7a–T7d).
+- **L44 (2026-12-04) — T7d review findings R1-001 and R3-001 fixed.** User: "Sí, arreglalos".
+  - **R3-001:**
+    - `LockSettingsStore.create` builds the DataStore with a `ReplaceFileCorruptionHandler` that rewrites a corrupt file with the lock on (fail closed), so settings stay live and writable;
+    - `InakiApplication` uses it.
+    - RED: with a corrupt file, `setTimeout` threw `CorruptionException`. GREEN after the handler.
+  - **R1-001:** new `LockGate` (`ui/lock/Lock.kt`) wraps the app, and `LockScreen` moved there. While locked, it:
+    - clears focus;
+    - hides the content from accessibility (`clearAndSetSemantics`);
+    - lets no focus enter it (a focus group whose `onEnter` cancels).
+    - RED, with Robolectric and compose ui-test (new test-only dependencies): the text under the lock was in the semantics tree, and the focused field kept its focus. GREEN after the change.
+    - `unlocking gives the content back` passed both before and after.
+  - Emulator check (API 35, test PIN removed afterwards):
+    - while locked, `uiautomator dump`, which reads the accessibility tree, shows only "Inaki está bloqueada" and "Desbloquear";
+    - after unlocking, the sessions are back.
+  - Still open: R1-002 (recent apps snapshot on API 29–32) and R3-003 (a second prompt on rotation while locked).
+  - Independent verifier: both fixes met, no regression against S13, L41 or L42, no blockers. Its probe was added as `where the person was survives a lock and unlock`. Not pinned: Tab or D-pad traversal while locked, and focus is not restored after unlocking.
+  - Risk: item 2 (security guard). Checked by the independent verifier.

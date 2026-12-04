@@ -1,6 +1,5 @@
 package dev.inaki.app.data.lock
 
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -18,11 +17,9 @@ class LockSettingsStoreTest {
     private fun TestScope.store(contents: ByteArray? = null): LockSettingsStore {
         val file = folder.newFile("settings.preferences_pb").also { it.delete() }
         contents?.let(file::writeBytes)
-        return LockSettingsStore(
-            PreferenceDataStoreFactory.create(
-                scope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
-                produceFile = { file },
-            ),
+        return LockSettingsStore.create(
+            scope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
+            produceFile = { file },
         )
     }
 
@@ -46,5 +43,14 @@ class LockSettingsStoreTest {
         val settings = store(contents = byteArrayOf(0x7f, 0x01, 0x02, 0x03)).settings.first()
 
         assertEquals(true, settings.enabled)
+    }
+
+    @Test
+    fun `a corrupt settings file is replaced with the lock on, and can still be changed`() = runTest {
+        val store = store(contents = byteArrayOf(0x7f, 0x01, 0x02, 0x03))
+
+        store.setTimeout(15)
+
+        assertEquals(LockSettings(enabled = true, timeoutMinutes = 15), store.settings.first())
     }
 }

@@ -2,7 +2,6 @@ package dev.inaki.app
 
 import android.app.Application
 import android.os.SystemClock
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.work.Configuration
 import dev.inaki.app.data.lock.AppLock
@@ -29,11 +28,9 @@ class InakiApplication : Application(), OutboxHost, Configuration.Provider {
 
     /** The app lock (S13): read apart from the database, so it is known long before that opens. */
     val lockSettings by lazy {
-        LockSettingsStore(
-            PreferenceDataStoreFactory.create(scope = CoroutineScope(appScope.coroutineContext + Dispatchers.IO)) {
-                preferencesDataStoreFile("settings")
-            },
-        )
+        LockSettingsStore.create(CoroutineScope(appScope.coroutineContext + Dispatchers.IO)) {
+            preferencesDataStoreFile("settings")
+        }
     }
     val lock = AppLock(SystemClock::elapsedRealtime)
 

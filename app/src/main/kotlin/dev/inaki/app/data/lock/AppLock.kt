@@ -1,16 +1,21 @@
 package dev.inaki.app.data.lock
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.preferencesOf
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import java.io.File
 import java.io.IOException
 
 /** The app lock (S13, D-22): off by default, turned on in Ajustes. */
@@ -34,7 +39,7 @@ class LockSettingsStore(private val store: DataStore<Preferences>) {
                 timeoutMinutes = prefs[TIMEOUT] ?: LockSettings.DEFAULT_TIMEOUT_MINUTES,
             )
         }
-        // Settings that cannot be read keep the app locked, but unlockable.
+        // Any other read error keeps the app locked, but unlockable.
         .catch { if (it is IOException) emit(LockSettings(enabled = true)) else throw it }
 
     suspend fun setEnabled(enabled: Boolean) {
@@ -45,9 +50,19 @@ class LockSettingsStore(private val store: DataStore<Preferences>) {
         store.edit { it[TIMEOUT] = minutes }
     }
 
-    private companion object {
-        val ENABLED = booleanPreferencesKey("lock_enabled")
-        val TIMEOUT = intPreferencesKey("lock_timeout_minutes")
+    companion object {
+        fun create(scope: CoroutineScope, produceFile: () -> File) = LockSettingsStore(
+            PreferenceDataStoreFactory.create(
+                // A file that cannot be read is replaced with the lock on: never left open, and
+                // still writable, so the person can change it again.
+                corruptionHandler = ReplaceFileCorruptionHandler { preferencesOf(ENABLED to true) },
+                scope = scope,
+                produceFile = produceFile,
+            ),
+        )
+
+        private val ENABLED = booleanPreferencesKey("lock_enabled")
+        private val TIMEOUT = intPreferencesKey("lock_timeout_minutes")
     }
 }
 
