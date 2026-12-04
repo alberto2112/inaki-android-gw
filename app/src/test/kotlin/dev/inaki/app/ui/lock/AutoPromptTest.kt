@@ -15,16 +15,6 @@ class AutoPromptTest {
     }
 
     @Test
-    fun `a recreated screen remembers it already asked`() {
-        val before = AutoPrompt()
-        before.shouldAsk()
-
-        val after = AutoPrompt(asked = before.asked)
-
-        assertFalse(after.shouldAsk())
-    }
-
-    @Test
     fun `the next lock asks again`() {
         val prompt = AutoPrompt()
         prompt.shouldAsk()

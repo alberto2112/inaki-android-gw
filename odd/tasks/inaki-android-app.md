@@ -515,3 +515,14 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
     - Left with the lock off and no PIN.
   - Recheck limited to B1: B1 and its variant closed, no regression in the fix. Its residual note (settings marked known before the lock state was updated) was fixed by updating the lock state first.
   - Non-blocking verifier notes: after process death with `lock_auto_prompted=true` restored, the lock screen does not ask by itself and the person taps Desbloquear (UX only, no lockout).
+- **L48 (2026-12-04) — Committed L46/L47 as `641669c`; native review (risk + reliability, escalated item 2) approved and acknowledged.**
+  - Risk lens: no findings.
+  - Reliability lens, non-blocking:
+    - R3-001 (WARNING): `lock_auto_prompted` is restored after process death, so a fresh lock does not ask by itself. Keep it only across configuration changes (ViewModel or retained state).
+    - R3-002 (SUGGESTION): no test covers the `promptCallback` wiring (resetting `enableRequested` on success and on error, and restoring it).
+    - R3-003 (SUGGESTION): the SDK 35 `HideFromRecentsTest` does not observe `setRecentsScreenshotEnabled`.
+- **L49 (2026-12-04) — R3-001..R3-003 fixed (user: "Sí, arreglalos").**
+  - R3-001: `AutoPrompt` lives in `LockPromptModel` (a ViewModel), not the saved-instance Bundle, so it survives a rotation but not process death. `LockPromptModelTest` pins both.
+  - R3-002: the prompt result goes through `PromptRequests`; `PromptRequestsTest` pins that any result clears the Ajustes request, that it survives recreation, and that a locked success only unlocks (RED observed: 3 failures before the fix).
+  - R3-003: `HideFromRecentsTest` on SDK 35 records `setRecentsScreenshotEnabled(false/true)`. A mutation that drops the call fails it.
+  - Checks: 330 tests pass and `installDebug` succeeds. On the emulator (PIN 1234), the prompt asks by itself after process death (killed by revoking `RECORD_AUDIO`), a rotation keeps a single prompt, and the PIN unlocks. Left with the lock off and no PIN.

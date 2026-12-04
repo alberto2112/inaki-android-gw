@@ -7,6 +7,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -29,8 +30,22 @@ class HideFromRecentsTest {
     @Test
     @Config(sdk = [35])
     fun `android 13 and later hide only the snapshot, screenshots stay allowed`() {
-        activity.hideFromRecents(true)
+        val recording = Robolectric.buildActivity(RecordingActivity::class.java).setup().get()
 
-        assertFalse(secured)
+        recording.hideFromRecents(true)
+        assertEquals(false, recording.recentsScreenshot)
+        assertFalse(recording.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+
+        recording.hideFromRecents(false)
+        assertEquals(true, recording.recentsScreenshot)
+    }
+
+    class RecordingActivity : Activity() {
+        var recentsScreenshot: Boolean? = null
+
+        override fun setRecentsScreenshotEnabled(enabled: Boolean) {
+            recentsScreenshot = enabled
+            super.setRecentsScreenshotEnabled(enabled)
+        }
     }
 }

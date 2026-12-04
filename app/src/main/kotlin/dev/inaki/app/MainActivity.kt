@@ -22,6 +22,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import dev.inaki.app.data.share.sharedContent
@@ -30,8 +31,8 @@ import dev.inaki.app.ui.Loading
 import dev.inaki.app.ui.lock.AutoPrompt
 import dev.inaki.app.ui.lock.hideFromRecents
 import dev.inaki.app.ui.lock.LockGate
-import dev.inaki.app.ui.lock.PromptOutcome
-import dev.inaki.app.ui.lock.promptSucceeded
+import dev.inaki.app.ui.lock.LockPromptModel
+import dev.inaki.app.ui.lock.PromptRequests
 import dev.inaki.app.ui.settings.LockControl
 import dev.inaki.app.ui.share.SharedContent
 import dev.inaki.app.ui.theme.InakiTheme
@@ -44,10 +45,10 @@ class MainActivity : FragmentActivity() {
 
     /** Built in onCreate, so a prompt that outlives a rotation still reaches this screen. */
     private lateinit var prompt: BiometricPrompt
-    private lateinit var autoPrompt: AutoPrompt
 
-    /** Ajustes asked to turn the lock on: the only prompt whose success may do that. */
-    private var enableRequested = false
+    /** Kept across a rotation only: after the process is gone, a new lock asks by itself again. */
+    private lateinit var autoPrompt: AutoPrompt
+    private lateinit var requests: PromptRequests
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,8 +58,13 @@ class MainActivity : FragmentActivity() {
         val app = application as InakiApplication
         val graph = app.graph
         prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), promptCallback)
-        autoPrompt = AutoPrompt(asked = savedInstanceState?.getBoolean(AUTO_PROMPTED) == true)
-        enableRequested = savedInstanceState?.getBoolean(ENABLE_REQUESTED) == true
+        autoPrompt = ViewModelProvider(this)[LockPromptModel::class.java].autoPrompt
+        requests = PromptRequests(
+            enableRequested = savedInstanceState?.getBoolean(ENABLE_REQUESTED) == true,
+            isLocked = { app.lock.locked.value },
+            unlock = app.lock::unlocked,
+            enable = { app.appScope.launch { app.lockSettings.setEnabled(true) } },
+        )
         lifecycleScope.launch { app.lock.locked.collect { if (!it) autoPrompt.unlocked() } }
         // With the lock on, the recent apps list shows no snapshot of what was on screen.
         lifecycleScope.launch { app.lockSettings.settings.collect { hideFromRecents(it.enabled) } }
@@ -117,7 +123,7 @@ class MainActivity : FragmentActivity() {
                 onNoDeviceLock()
                 return
             }
-            enableRequested = true
+            requests.requestEnable()
             authenticate()
         }
 
@@ -143,18 +149,11 @@ class MainActivity : FragmentActivity() {
     /** What a success does is read when it arrives, so it still holds after a rotation. */
     private val promptCallback = object : BiometricPrompt.AuthenticationCallback() {
         override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-            val app = application as InakiApplication
-            val outcome = promptSucceeded(app.lock.locked.value, enableRequested)
-            enableRequested = false
-            when (outcome) {
-                PromptOutcome.UNLOCK -> app.lock.unlocked()
-                PromptOutcome.ENABLE -> app.appScope.launch { app.lockSettings.setEnabled(true) }
-                PromptOutcome.NONE -> Unit
-            }
+            requests.succeeded()
         }
 
         override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-            enableRequested = false
+            requests.failed()
             if (errorCode != BiometricPrompt.ERROR_USER_CANCELED && errorCode != BiometricPrompt.ERROR_CANCELED) {
                 Toast.makeText(this@MainActivity, errString, Toast.LENGTH_SHORT).show()
             }
@@ -178,8 +177,7 @@ class MainActivity : FragmentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(SHARE_HANDLED, share == null)
-        outState.putBoolean(AUTO_PROMPTED, autoPrompt.asked)
-        outState.putBoolean(ENABLE_REQUESTED, enableRequested)
+        outState.putBoolean(ENABLE_REQUESTED, requests.enableRequested)
     }
 
     /** Giving up a share goes back to the app it came from. */
@@ -190,7 +188,6 @@ class MainActivity : FragmentActivity() {
 
     private companion object {
         const val SHARE_HANDLED = "share_handled"
-        const val AUTO_PROMPTED = "lock_auto_prompted"
         const val ENABLE_REQUESTED = "lock_enable_requested"
 
         /** D-22. Android 10 cannot combine a strong biometric with the device credential. */

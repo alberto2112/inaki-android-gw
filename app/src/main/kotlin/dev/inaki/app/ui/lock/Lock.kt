@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
 import dev.inaki.app.R
 
 /**
@@ -92,11 +93,11 @@ private fun LockScreen(askable: Boolean, onUnlock: () -> Unit, onShown: () -> Un
 
 /**
  * Whether the lock screen asks to unlock by itself: once per lock, also across a recreation (a
- * rotation would otherwise stack a second prompt). The Desbloquear button always asks.
+ * rotation would otherwise stack a second prompt; see [LockPromptModel]). The Desbloquear button
+ * always asks.
  */
-class AutoPrompt(asked: Boolean = false) {
-    var asked = asked
-        private set
+class AutoPrompt {
+    private var asked = false
 
     fun shouldAsk(): Boolean {
         if (asked) return false
@@ -133,4 +134,41 @@ fun promptSucceeded(locked: Boolean, enableRequested: Boolean): PromptOutcome = 
     locked -> PromptOutcome.UNLOCK
     enableRequested -> PromptOutcome.ENABLE
     else -> PromptOutcome.NONE
+}
+
+/** Keeps [AutoPrompt] across a recreation (a rotation) but not after the process is gone. */
+class LockPromptModel : ViewModel() {
+    val autoPrompt = AutoPrompt()
+}
+
+/**
+ * What the prompt's result does. [enableRequested] is set only by Ajustes and cleared by any result,
+ * so a later prompt never turns the lock on by itself.
+ */
+class PromptRequests(
+    enableRequested: Boolean = false,
+    private val isLocked: () -> Boolean,
+    private val unlock: () -> Unit,
+    private val enable: () -> Unit,
+) {
+    var enableRequested = enableRequested
+        private set
+
+    fun requestEnable() {
+        enableRequested = true
+    }
+
+    fun succeeded() {
+        val outcome = promptSucceeded(isLocked(), enableRequested)
+        enableRequested = false
+        when (outcome) {
+            PromptOutcome.UNLOCK -> unlock()
+            PromptOutcome.ENABLE -> enable()
+            PromptOutcome.NONE -> Unit
+        }
+    }
+
+    fun failed() {
+        enableRequested = false
+    }
 }
