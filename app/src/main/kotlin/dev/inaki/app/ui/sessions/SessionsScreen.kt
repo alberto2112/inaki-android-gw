@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
@@ -64,6 +65,7 @@ fun SessionsScreen(
     onOpen: (serverId: String, sessionId: String, title: String?) -> Unit,
     onOpenEphemeral: (serverId: String, ephId: String) -> Unit,
     onServers: () -> Unit,
+    onSettings: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -96,6 +98,11 @@ fun SessionsScreen(
                     StatusChip(state.overall.label(), state.overall.tone())
                     IconButton(onClick = onServers) {
                         Icon(Icons.Default.AccountCircle, contentDescription = stringResource(R.string.open_servers))
+                    }
+                    onSettings?.let {
+                        IconButton(onClick = it) {
+                            Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.settings_title))
+                        }
                     }
                 },
             )

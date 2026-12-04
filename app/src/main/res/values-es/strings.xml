@@ -165,4 +165,13 @@
     <string name="share_kind_file">Fichero</string>
     <string name="share_too_large">Demasiado grande para enviar (máx. 50 MB): %1$s</string>
     <string name="share_create_failed">No se pudo crear la sesión. Probá de nuevo.</string>
+    <string name="settings_title">Ajustes</string>
+    <string name="settings_lock">Bloquear con huella o PIN</string>
+    <string name="settings_lock_detail">Pide desbloquear al abrir Inaki y tras un rato en segundo plano.</string>
+    <string name="settings_lock_after">Volver a pedir tras</string>
+    <string name="settings_lock_minutes">%1$d min en segundo plano</string>
+    <string name="settings_lock_unavailable">Configurá primero un bloqueo de pantalla en el dispositivo.</string>
+    <string name="lock_title">Inaki está bloqueada</string>
+    <string name="lock_unlock">Desbloquear</string>
+    <string name="lock_prompt_title">Desbloquear Inaki</string>
 </resources>

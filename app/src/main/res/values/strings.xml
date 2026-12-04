@@ -173,4 +173,13 @@
     <string name="share_kind_file">File</string>
     <string name="share_too_large">Too large to send (50 MB max): %1$s</string>
     <string name="share_create_failed">The session could not be created. Try again.</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_lock">Lock with fingerprint or PIN</string>
+    <string name="settings_lock_detail">Asks to unlock when Inaki opens and after some time in the background.</string>
+    <string name="settings_lock_after">Ask again after</string>
+    <string name="settings_lock_minutes">%1$d min in the background</string>
+    <string name="settings_lock_unavailable">Set a screen lock on this device first.</string>
+    <string name="lock_title">Inaki is locked</string>
+    <string name="lock_unlock">Unlock</string>
+    <string name="lock_prompt_title">Unlock Inaki</string>
 </resources>

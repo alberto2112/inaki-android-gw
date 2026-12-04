@@ -46,8 +46,8 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T6 | S6, S9 (ephemeral chat) | inline | done | 85377e9, 6efc6ef |
 | T7a | S10 (offline queue: persistent outbox + WorkManager, ephemeral pending) | inline; independent verifier (risk item 1, migration v2→v3) | done | `0e6c449` |
 | T7b | S11 (voice notes, hold to record, `voz` part) | inline | done | `0403d08` |
-| T7c | S12 (share-sheet destination picker, attachments) | inline | done | pending commit |
-| T7d | S13 (biometric lock, Ajustes toggle) | inline | pending | — |
+| T7c | S12 (share-sheet destination picker, attachments) | inline | done | `334b18f` |
+| T7d | S13 (biometric lock, Ajustes toggle) | inline; independent verifier (risk item 2) | done | pending commit |
 
 ## Log
 
@@ -406,3 +406,46 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
     - the `RECORD_AUDIO` permission dialog was not exercised (granted with `pm grant`);
     - media are not queued offline.
   - Risk: none of items 1–6. The change adds new send paths, and `ChatViewModel.send` now delegates to `sendText` with the same behavior, which the existing tests cover.
+- **L40 (2026-12-04) — T7c committed.** User: "Sí, commitealo". Commit `334b18f`.
+  - RDD assess: medium / `under_budget`, so no review. The commit stays pending, together with `0403d08`.
+  - Next: T7d (S13 biometric lock).
+- **L41 (2026-12-04) — T7d implemented (S13 biometric lock).** Source: diseño §13: "`BiometricPrompt` con `BIOMETRIC_STRONG | DEVICE_CREDENTIAL`. Es opcional, viene desactivado y se activa en Ajustes. Pide desbloqueo al abrir y tras N minutos en segundo plano."
+  - Assumptions:
+    - The app had no Ajustes screen and the mockup has none, so there is now a minimal one, opened from a gear next to Servidores.
+    - "N minutes" is a choice of 1, 5, 15 or 30 min, default 5.
+  - `AppLock` (pure, monotonic clock) decides when to lock:
+    - it stays locked until the settings are known;
+    - when the lock is on, it locks on open;
+    - it locks again after N minutes with no screen of the app shown, so a hand-off between two screens (the share sheet, a rotation) is not the background;
+    - turning the lock on while in the app does not lock it; turning it off unlocks.
+  - `LockSettingsStore` is its own DataStore file, read in `InakiApplication`, apart from the encrypted database, which takes up to 70 s to open on the emulator. Settings that cannot be read keep the app locked but unlockable.
+  - `MainActivity` is now a `FragmentActivity`, because BiometricPrompt needs one.
+    - The lock screen covers the app and the app stays composed under it, so navigation survives a lock. BACK on the lock screen sends the app to the background.
+    - Turning the lock on first requires `canAuthenticate` and a successful prompt, so a lock that cannot be opened is never turned on.
+    - If the device's screen lock was later removed (`BIOMETRIC_ERROR_NONE_ENROLLED`), unlocking lets the person in.
+    - Android 10 cannot combine `BIOMETRIC_STRONG` with the device credential, so it uses `BIOMETRIC_WEAK | DEVICE_CREDENTIAL`.
+    - On API 33+, while the lock is on, the recent apps list shows no snapshot.
+  - Tests: `AppLockTest` (7) and `LockSettingsStoreTest` (2), both RED first (compile), then GREEN.
+  - Emulator checks (API 35, test PIN set with `locksettings`, removed afterwards):
+    - with the lock off, nothing is asked;
+    - turning it on asked for the PIN and enabled it after success;
+    - with 1 min chosen: back after 30 s was not asked; after 65 s it locked and prompted;
+    - cancelling the prompt left the lock screen; unlocking returned to Ajustes, where the person was;
+    - a cold start prompted at once;
+    - BACK on the lock screen went to the launcher;
+    - the recent apps thumbnail was blank;
+    - with no device screen lock, turning it on showed "Configurá primero un bloqueo de pantalla en el dispositivo." and left it off.
+  - Follow-ups:
+    - returning to a locked app that was left with BACK shows the lock screen without prompting again, so the person taps Desbloquear;
+    - Android 10–12 still show a snapshot in recent apps (that would need FLAG_SECURE, which also blocks screenshots);
+    - a real fingerprint was not exercised, only the PIN.
+  - Risk: item 2 (security guard: the app lock), so it gets an independent verifier.
+- **L42 (2026-12-04) — T7d independent verifier.** Verdict: S13 holds, no blockers, no bypass while a device credential exists. Changes taken from its notes:
+  - `lock.started()` now runs before `super.onStart()`, so the app is never shown unlocked for a frame when the lock is due.
+  - No share is handed to the app while it is locked. Before, a share arriving while locked opened the share screen under the lock, and BACK dropped it instead of leaving the app.
+  - The read-error fallback moved into `LockSettingsStore.settings`, so every reader is covered, and it stays live. A new test covers a corrupt settings file.
+  - The verifier's six probes were added as `AppLockProbeTest`.
+  - Follow-ups:
+    - content under the lock overlay is still composed, so a focused field could be reached with a hardware keyboard or TalkBack;
+    - a `canAuthenticate` result of `UNSUPPORTED` or `SECURITY_UPDATE_REQUIRED` could leave the person unable to unlock (rare on API 30+).
+  - Suites after the changes: core and app tests and `assembleDebug` pass. Lock tests: `AppLockTest` 7, `AppLockProbeTest` 6, `LockSettingsStoreTest` 3, all passing.

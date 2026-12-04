@@ -30,6 +30,8 @@ import dev.inaki.app.ui.servers.ServerFormViewModel
 import dev.inaki.app.ui.servers.ServersScreen
 import dev.inaki.app.ui.sessions.SessionsScreen
 import dev.inaki.app.ui.sessions.SessionsViewModel
+import dev.inaki.app.ui.settings.LockControl
+import dev.inaki.app.ui.settings.SettingsScreen
 import dev.inaki.app.ui.share.ShareScreen
 import dev.inaki.app.ui.share.ShareTarget
 import dev.inaki.app.ui.share.ShareViewModel
@@ -55,6 +57,9 @@ private data class EphemeralRoute(val serverId: String, val ephId: String)
 @Serializable
 private data object ShareRoute
 
+@Serializable
+private data object SettingsRoute
+
 /**
  * [share] is what another app shared with this one (S12), until it is sent or dismissed:
  * [onShareHandled] says it was handed to a chat, [onShareClosed] that the person gave up.
@@ -62,6 +67,7 @@ private data object ShareRoute
 @Composable
 fun InakiApp(
     graph: AppGraph,
+    lock: LockControl? = null,
     share: SharedContent? = null,
     onShareHandled: () -> Unit = {},
     onShareClosed: () -> Unit = {},
@@ -102,9 +108,13 @@ fun InakiApp(
                         onOpen = { serverId, sessionId, title -> nav.navigate(ChatRoute(serverId, sessionId, title)) },
                         onOpenEphemeral = { serverId, ephId -> nav.navigate(EphemeralRoute(serverId, ephId)) },
                         onServers = { nav.navigate(ServersRoute) },
+                        onSettings = lock?.let { { nav.navigate(SettingsRoute) } },
                     )
                 }
             }
+        }
+        composable<SettingsRoute> {
+            lock?.let { SettingsScreen(lock = it, onBack = { nav.popBackStack() }) }
         }
         composable<ServersRoute> {
             ServersScreen(
