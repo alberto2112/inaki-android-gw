@@ -3,7 +3,10 @@ package dev.inaki.core.outbox
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.SendState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
@@ -31,6 +34,8 @@ class OutboxSenderTest {
         override suspend fun fail(id: Long, errorClass: String) {
             rows.value = rows.value.map { if (it.id == id) it.copy(failure = errorClass) else it }
         }
+
+        override suspend fun retry(id: Long) = Unit
 
         fun texts() = rows.value.map { it.text }
     }
@@ -126,5 +131,24 @@ class OutboxSenderTest {
         }.drain()
 
         assertEquals(listOf("uno"), sent)
+    }
+
+    /** S10: a run cut mid-send (WorkManager replacing it) finishes that message first, so it is not sent twice. */
+    @Test
+    fun `a run cut while sending finishes that message and stops before the next`() = runTest {
+        val outbox = FakeOutbox()
+        outbox.add("srv", "s1", "uno", 1)
+        outbox.add("srv", "s1", "dos", 2)
+        val answer = CompletableDeferred<ApiResult<SendResult>>()
+        val sent = mutableListOf<String>()
+
+        val run = launch { OutboxSender(outbox) { sent += it.text; answer.await() }.drain() }
+        runCurrent()
+        run.cancel()
+        answer.complete(ok)
+        run.join()
+
+        assertEquals(listOf("uno"), sent)
+        assertEquals(listOf("dos"), outbox.texts(), "the sent one left the queue; the next still waits")
     }
 }

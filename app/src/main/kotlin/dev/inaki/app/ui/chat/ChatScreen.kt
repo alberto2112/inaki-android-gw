@@ -133,7 +133,13 @@ fun ChatScreen(
                         Modifier.align(Alignment.Center).padding(32.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                else -> Conversation(state, agentName, onOlder = viewModel::loadOlder, onCancelQueued = viewModel::cancelQueued)
+                else -> Conversation(
+                    state,
+                    agentName,
+                    onOlder = viewModel::loadOlder,
+                    onCancelQueued = viewModel::cancelQueued,
+                    onRetryQueued = viewModel::retryQueued,
+                )
             }
         }
     }
@@ -170,7 +176,13 @@ private fun ChatMenu(onDelete: () -> Unit) {
 }
 
 @Composable
-private fun Conversation(state: ChatState, agentName: String, onOlder: () -> Unit, onCancelQueued: (Long) -> Unit) {
+private fun Conversation(
+    state: ChatState,
+    agentName: String,
+    onOlder: () -> Unit,
+    onCancelQueued: (Long) -> Unit,
+    onRetryQueued: (Long) -> Unit,
+) {
     val list = rememberLazyListState()
     // Newest at the bottom: the list is reversed, so item 0 is the last thing said.
     val newestFirst = state.messages.asReversed()
@@ -185,7 +197,7 @@ private fun Conversation(state: ChatState, agentName: String, onOlder: () -> Uni
     ) {
         // Waiting for the network: below everything already said, the newest last.
         items(state.queued.asReversed(), key = { "queued-${it.id}" }) { queued ->
-            QueuedMessageItem(queued.text, queued.failure, onCancel = { onCancelQueued(queued.id) })
+            QueuedMessageItem(queued.text, queued.failure, onCancel = { onCancelQueued(queued.id) }, onRetry = { onRetryQueued(queued.id) })
         }
         state.turn?.let { turn -> item(key = "turn") { TurnCard(turn) } }
         items(newestFirst, key = { it.key }) { bubble ->
@@ -233,7 +245,7 @@ internal fun UserMessage(bubble: ChatBubble, agentName: String) {
 
 /** A message waiting on this device for the network (S10), or refused by the server for good. */
 @Composable
-internal fun QueuedMessageItem(text: String, failure: String?, onCancel: () -> Unit) {
+internal fun QueuedMessageItem(text: String, failure: String?, onCancel: () -> Unit, onRetry: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Surface(
             shape = UserBubble,
@@ -251,6 +263,10 @@ internal fun QueuedMessageItem(text: String, failure: String?, onCancel: () -> U
                     stringResource(R.string.chat_queued_failed, failure)
                 },
             )
+            // A refused message (a revoked token, before re-pairing) can be tried again.
+            if (failure != null && onRetry != null) {
+                TextButton(onClick = onRetry) { Text(stringResource(R.string.chat_retry)) }
+            }
             TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
         }
     }

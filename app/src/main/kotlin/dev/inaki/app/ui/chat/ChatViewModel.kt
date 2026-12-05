@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
 
 /** What one open persistent session needs from its server; [events] are that server's live events. */
 interface ChatSource {
@@ -47,6 +49,9 @@ interface ChatSource {
     suspend fun queue(text: String)
 
     suspend fun cancelQueued(id: Long)
+
+    /** A message the server refused waits to be sent again. */
+    suspend fun retryQueued(id: Long)
     suspend fun markRead(seq: Long): ApiResult<Int>
     suspend fun cancel(): ApiResult<Boolean>
     suspend fun delete(consolidate: Boolean?): ApiResult<Boolean>
@@ -167,14 +172,17 @@ class ChatViewModel(
         if (mutable.value.queued.any { it.failure == null }) {
             // Earlier messages still wait for the network: this one goes behind them, in order.
             mutable.update { it.copy(problem = null) }
-            viewModelScope.launch { source.queue(text) }
+            // Kept even if the person leaves the chat right away.
+            viewModelScope.launch { withContext(NonCancellable) { source.queue(text) } }
             return
         }
         val key = "local-${localKeys++}"
         mutable.update {
             it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, text, pending = true))
         }
-        viewModelScope.launch {
+        // Leaving the chat while the message is on its way must not lose it: the send and its
+        // fallback to the queue finish even when the screen is gone.
+        viewModelScope.launch(NonCancellable) {
             when (val result = source.send(text)) {
                 is ApiResult.Ok -> if (result.value.state == SendState.QUEUED) {
                     mutable.update { state -> state.copy(messages = state.messages.map { if (it.key == key) it.copy(acknowledged = true) else it }) }
@@ -245,6 +253,10 @@ class ChatViewModel(
 
     private fun unsentVoice(key: String, error: ApiResult<Nothing>) = mutable.update { state ->
         state.copy(messages = state.messages.filterNot { it.key == key }, problem = ChatProblem.SendFailed(error))
+    }
+
+    fun retryQueued(id: Long) {
+        viewModelScope.launch { source.retryQueued(id) }
     }
 
     fun cancelQueued(id: Long) {

@@ -23,5 +23,7 @@ class RoomOutbox(db: InakiDatabase) : Outbox {
 
     override suspend fun fail(id: Long, errorClass: String) = dao.fail(id, errorClass)
 
+    override suspend fun retry(id: Long) = dao.retry(id)
+
     private fun OutboxEntity.toQueued() = QueuedMessage(id, serverId, sessionId, text, createdAt, failure)
 }

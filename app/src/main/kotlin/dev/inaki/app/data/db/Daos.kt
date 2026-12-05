@@ -153,6 +153,9 @@ interface OutboxDao {
     @Query("UPDATE outbox SET failure = :errorClass WHERE id = :id")
     suspend fun fail(id: Long, errorClass: String)
 
+    @Query("UPDATE outbox SET failure = NULL WHERE id = :id")
+    suspend fun retry(id: Long)
+
     @Query("DELETE FROM outbox WHERE serverId = :serverId")
     suspend fun deleteForServer(serverId: String)
 }

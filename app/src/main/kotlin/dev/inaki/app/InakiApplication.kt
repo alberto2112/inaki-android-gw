@@ -23,7 +23,7 @@ class InakiApplication : Application(), OutboxHost, Configuration.Provider {
 
     /** Opening the encrypted database touches the Keystore and the disk: never on the main thread. */
     val graph: Deferred<AppGraph> = appScope.async(Dispatchers.IO, start = CoroutineStart.LAZY) {
-        AppGraph.create(this@InakiApplication, appScope) { OutboxWorker.schedule(this@InakiApplication) }
+        AppGraph.create(this@InakiApplication, appScope) { OutboxWorker.schedule(this@InakiApplication, appScope) }
     }
 
     /** The app lock (S13): read apart from the database, so it is known long before that opens. */
@@ -39,8 +39,9 @@ class InakiApplication : Application(), OutboxHost, Configuration.Provider {
         appScope.launch {
             lockSettings.settings.collect(lock::configure)
         }
-        // A queue left by a process Android killed is sent once the network allows.
-        OutboxWorker.schedule(this)
+        // A queue left by a process Android killed is sent once the network allows, without
+        // waiting out the backoff of earlier tries.
+        OutboxWorker.schedule(this, appScope)
     }
 
     /** WorkManager starts on demand, the first time something is scheduled. */

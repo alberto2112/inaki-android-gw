@@ -63,6 +63,11 @@ class LiveChatSource(
 
     override suspend fun cancelQueued(id: Long) = outbox.remove(id)
 
+    override suspend fun retryQueued(id: Long) {
+        outbox.retry(id)
+        scheduleOutbox()
+    }
+
     override suspend fun markRead(seq: Long): ApiResult<Int> = call { it.markRead(sessionId, seq) }
 
     override suspend fun cancel(): ApiResult<Boolean> = call { it.cancel(sessionId) }

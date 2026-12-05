@@ -15,6 +15,10 @@ import dev.inaki.core.outbox.QueuedMessage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import org.junit.Rule
 import java.io.IOException
 import kotlin.test.Test
@@ -46,6 +50,11 @@ class ChatViewModelTest {
 
         override suspend fun queue(text: String) {
             queued.value += QueuedMessage(queued.value.size + 1L, "srv", sessionId, text, 0)
+        }
+        val retriedQueued = mutableListOf<Long>()
+        override suspend fun retryQueued(id: Long) {
+            retriedQueued += id
+            queued.value = queued.value.map { if (it.id == id) it.copy(failure = null) else it }
         }
         override suspend fun cancelQueued(id: Long) {
             cancelledQueued += id
@@ -383,6 +392,36 @@ class ChatViewModelTest {
         assertEquals(emptyList(), source.sent)
         assertEquals(listOf("antes", "después"), vm.state.value.queued.map { it.text })
         assertEquals(emptyList(), vm.texts())
+    }
+
+    /** S10: a message the server refused (a revoked token, before re-pairing) can be tried again. */
+    @Test
+    fun `a refused message can be tried again`() {
+        source.pages += page()
+        source.queued.value = listOf(QueuedMessage(7, "srv", "s1", "luego", 0, failure = "no_autenticado"))
+        val vm = vm()
+
+        vm.retryQueued(7)
+
+        assertEquals(listOf(7L), source.retriedQueued)
+        assertEquals(listOf<String?>(null), vm.state.value.queued.map { it.failure })
+    }
+
+    /** S10: leaving the chat while a message is on its way does not lose it. */
+    @Test
+    fun `a message whose send fails after leaving the chat is still queued`() {
+        source.pages += page()
+        val answer = CompletableDeferred<ApiResult<SendResult>>()
+        source.sendAnswer = answer
+        val store = ViewModelStore()
+        val vm = ViewModelProvider.create(store, viewModelFactory { initializer { vm() } })[ChatViewModel::class]
+
+        vm.setDraft("hola")
+        vm.send()
+        store.clear()
+        answer.complete(ApiResult.NetworkError(IOException("x")))
+
+        assertEquals(listOf("hola"), source.queued.value.map { it.text })
     }
 
     /** S10: the person can cancel a pending message while it waits. */

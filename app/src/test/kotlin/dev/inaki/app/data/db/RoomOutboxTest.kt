@@ -57,6 +57,19 @@ class RoomOutboxTest {
         assertEquals(listOf("sesion_no_encontrada", null), outbox.observe("srv-1", "s1").first().map { it.failure })
     }
 
+    /** S10: a refused message the person tries again waits to be sent, in its place. */
+    @Test
+    fun `a failed message tried again waits to be sent`() = runTest {
+        val first = outbox.add("srv-1", "s1", "uno", now = 1)
+        outbox.add("srv-1", "s1", "dos", now = 2)
+        outbox.fail(first.id, "no_autenticado")
+
+        outbox.retry(first.id)
+
+        assertEquals(listOf("uno", "dos"), outbox.waiting().map { it.text })
+        assertEquals(listOf(null, null), outbox.observe("srv-1", "s1").first().map { it.failure })
+    }
+
     /** S10: cancelling (or sending) takes it out of the queue. */
     @Test
     fun `a removed message is gone`() = runTest {

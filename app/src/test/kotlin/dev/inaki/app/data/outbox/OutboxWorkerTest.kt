@@ -38,6 +38,7 @@ class ListOutbox : Outbox {
         rows.removeAll { it.id == id }
     }
     override suspend fun fail(id: Long, errorClass: String) = Unit
+    override suspend fun retry(id: Long) = Unit
 }
 
 @RunWith(RobolectricTestRunner::class)

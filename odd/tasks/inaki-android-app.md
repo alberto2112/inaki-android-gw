@@ -48,8 +48,8 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T7b | S11 (voice notes, hold to record, `voz` part) | inline | done | `0403d08` |
 | T7c | S12 (share-sheet destination picker, attachments) | inline | done | `334b18f` |
 | T7d | S13 (biometric lock, Ajustes toggle) | inline; independent verifier (risk item 2) | done | `ccf0ba2` |
-| T8a | S13 follow-ups (no lockout when the biometric status is not SUCCESS; `PromptRequestsTest` asserts `after`) | inline; independent verifier (risk item 2) | done | pending commit |
-| T8b | S10 follow-ups (401, backoff cap, `Retry-After`, the window before queueing, ephemeral retry, connectivity handoff, worker retry and `APPEND_OR_REPLACE`) | inline | pending | |
+| T8a | S13 follow-ups (no lockout when the biometric status is not SUCCESS; `PromptRequestsTest` asserts `after`) | inline; independent verifier (risk item 2) | done | `001618f` |
+| T8b | S10 follow-ups (401, backoff cap, `Retry-After`, the window before queueing, ephemeral retry, connectivity handoff, worker retry and `APPEND_OR_REPLACE`) | inline; independent verifier (risk item 4) | done | pending commit |
 | T8c | S11 follow-up: play the voice note in its bubble (CA-9) | inline | pending | |
 | T8d | S11 follow-up: slide to cancel a recording | inline | pending | |
 | T8e | S10/S11/S12 follow-up: media written offline is queued | inline | pending | |
@@ -554,3 +554,32 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
     - The two missing cases it noted were added: NONE_ENROLLED with a screen lock, and API 29 with none.
     - Left open: on API 29 with a broken biometric, the code relies on androidx's own fallback to the PIN (not provable on the emulator). The `MainActivity` wiring has no test (as in L50).
   - Risk: item 2.
+- **L53 (2026-12-05) — T8a committed and reviewed.** User: "Sí, commitealo". Commit `001618f`.
+  - RDD with item 2 escalated: high. User consent: "Revisar este cambio" (granted).
+  - Lenses risk and reliability: approved and acknowledged.
+  - Risk lens: no findings.
+  - Reliability lens, non-blocking suggestions:
+    - R3-001: no Robolectric test checks the authenticators that `MainActivity` hands to the prompt.
+    - R3-002: on API 29 with a broken biometric, turning the lock on relies on androidx's PIN fallback. There is no lockout risk.
+- **L54 (2026-12-05) — T8b implemented (S10 follow-ups).**
+  - A refused queued message (`failure` set: a 401 before re-pairing, a 404…) can be tried again. The "Reintentar" button calls `Outbox.retry`, which sets `failure` back to NULL, and schedules the worker.
+  - `OutboxWorker.schedule(context, scope)` reads the unique work's states:
+    - RUNNING → `APPEND_OR_REPLACE` (a send in flight is never cut);
+    - otherwise → `REPLACE`, so a new message or an app start does not wait out a backoff of up to 5 h.
+  - `ChatViewModel.sendText`: the send and its NetworkError → queue fallback run under `NonCancellable`, so leaving the chat mid-send does not lose the message.
+  - `onlineFlow` follows the default network with `DefaultNetwork`: an `onLost` for a network that is no longer the default (wifi→cellular) does not report offline.
+  - Not changed, on purpose:
+    - `Retry-After`: the server sends it only for per-IP rate limits, and the worker's backoff starts at 30 s;
+    - the ephemeral queue: in memory by design, the server keeps nothing;
+    - the worker's `runCatching` retry: an error opening the DB must keep the schedule;
+    - at-least-once sends: needs an idempotency key on the server (L51).
+  - RED observed: `OutboxPolicyTest`, `RoomOutboxTest` (retry), two `ChatViewModelTest` cases, and `DefaultNetworkTest` (handoff). `QueuedMessageItemTest` added for the button.
+  - Suites: 342+ tests pass and `assembleDebug` OK. Not checked on the emulator: it and the fake harness were stopped.
+  - Risk: item 4 (async ordering: the WorkManager policy and a send that outlives its screen), so it gets an independent verifier.
+- **L55 (2026-12-05) — T8b independent verifier.** No blockers.
+  - Main risk: `schedule` reads the states and then enqueues, with nothing making the two atomic. At process start, or with two schedules racing, `REPLACE` could cut a worker that had just started a send. That message would be sent twice.
+  - Fixed at the root: `OutboxSender.drain` runs each send and its bookkeeping under `NonCancellable`, and checks for cancellation before the next message. A cut run (replaced or stopped by the system) finishes the message in flight and stops. This also closes the duplicate the old `APPEND_OR_REPLACE` comment worried about.
+  - RED: `a run cut while sending finishes that message and stops before the next`. It failed until the explicit `ensureActive()` was added, because `withContext(NonCancellable)` does not check cancellation on return.
+  - Added the two `DefaultNetwork` cases it noted: lost-then-new, and the same network twice.
+  - Non-blocking, kept: a retried message may arrive after later ones that were already delivered (refused messages do not block, S10). The `schedule` race itself and the `retryQueued` → schedule wiring are not tested.
+  - Suites: 345+ tests pass and `assembleDebug` OK.
