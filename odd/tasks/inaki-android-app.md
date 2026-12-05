@@ -50,8 +50,8 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T7d | S13 (biometric lock, Ajustes toggle) | inline; independent verifier (risk item 2) | done | `ccf0ba2` |
 | T8a | S13 follow-ups (no lockout when the biometric status is not SUCCESS; `PromptRequestsTest` asserts `after`) | inline; independent verifier (risk item 2) | done | `001618f` |
 | T8b | S10 follow-ups (401, backoff cap, `Retry-After`, the window before queueing, ephemeral retry, connectivity handoff, worker retry and `APPEND_OR_REPLACE`) | inline; independent verifier (risk item 4) | done | `97175c3` + review fix |
-| T8c | S11 follow-up: play the voice note in its bubble (CA-9) | inline | done | pending commit |
-| T8d | S11 follow-up: slide to cancel a recording | inline | pending | |
+| T8c | S11 follow-up: play the voice note in its bubble (CA-9) | inline | done | `cd25393` |
+| T8d | S11 follow-up: slide to cancel a recording | inline | done, awaiting commit | |
 | T8e | S10/S11/S12 follow-up: media written offline is queued | inline | pending | |
 
 ## Log
@@ -611,3 +611,15 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
     - a second play makes no new download;
     - tapping again stops it, and leaving the chat stops it.
   - Risk: none. The shared `UserMessage` and `problemMessage` only gained defaulted parameters and a new branch; the ephemeral screen passes no `onVoice`.
+- **L59 (2026-12-05) — T8c committed.** User: "Sí, commitealo". Commit `cd25393`.
+  - RDD assess: medium, `under_budget`, so no review. Pending with `0403d08` and `334b18f`.
+- **L60 (2026-12-05) — T8d slide to cancel.**
+  - Finding: `detectTapGestures` already dropped the note once the finger left the 48dp button, in any direction. A drift up or right while holding lost the note, and nothing told the user that sliding cancels.
+  - RED: "a slide short of the mark still sends, even off the button" (60dp left) and "the finger drifting up or right while holding does not lose the note" both failed.
+  - GREEN: `awaitEachGesture` in `VoiceButton`. A slide of 100dp toward the start of the line (RTL-aware) discards at once. Releasing anywhere else sends. The pointer going away, or the gesture's coroutine ending, cancels.
+  - `NoteRecorder` is injectable. The default `VoiceRecorder` is now built once inside `remember`.
+  - `chat_recording` now hints at the slide (en/es).
+  - Checks: `VoiceButtonTest` 4/4. All unit tests: 359 passing, 0 failing.
+  - `lintDebug` fails on `MissingTranslation` for `app_name`. This predates the change (`fb23c15`) and is untouched here.
+  - Not checked on the emulator.
+  - Risk: none. Only `VoiceButton` uses the gesture and the recorder interface.

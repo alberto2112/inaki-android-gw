@@ -14,13 +14,23 @@ import java.io.File
  * transcription accepts. The recording only lives in the app's cache while it is being made:
  * once handed over as an [Upload] (or cancelled) the file is gone.
  */
-class VoiceRecorder(private val context: Context) {
+/** What the voice button needs from a recorder. */
+interface NoteRecorder {
+    /** False when the microphone could not be opened. */
+    fun start(): Boolean
+
+    /** The note, or null when the press was too short to be one or the recording failed. */
+    fun stop(): Upload?
+
+    fun cancel()
+}
+
+class VoiceRecorder(private val context: Context) : NoteRecorder {
     private var recorder: MediaRecorder? = null
     private var file: File? = null
     private var startedAt = 0L
 
-    /** False when the microphone could not be opened. */
-    fun start(): Boolean {
+    override fun start(): Boolean {
         cancel()
         return runCatching {
             val out = File.createTempFile("voice", ".m4a", context.cacheDir)
@@ -43,8 +53,7 @@ class VoiceRecorder(private val context: Context) {
         }
     }
 
-    /** The note, or null when the press was too short to be one or the recording failed. */
-    fun stop(): Upload? {
+    override fun stop(): Upload? {
         val active = recorder ?: return null
         val long = SystemClock.elapsedRealtime() - startedAt >= MIN_MILLIS
         val stopped = runCatching { active.stop() }.isSuccess
@@ -57,7 +66,7 @@ class VoiceRecorder(private val context: Context) {
         return bytes?.let { Upload(FILE_NAME, MIME, it.toRequestBody(MIME.toMediaType())) }
     }
 
-    fun cancel() {
+    override fun cancel() {
         recorder?.let { active ->
             runCatching { active.stop() }
             active.release()
