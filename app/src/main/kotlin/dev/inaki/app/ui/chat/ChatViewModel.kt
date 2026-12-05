@@ -182,17 +182,21 @@ class ChatViewModel(
         }
         // Leaving the chat while the message is on its way must not lose it: the send and its
         // fallback to the queue finish even when the screen is gone.
-        viewModelScope.launch(NonCancellable) {
-            when (val result = source.send(text)) {
-                is ApiResult.Ok -> if (result.value.state == SendState.QUEUED) {
-                    mutable.update { state -> state.copy(messages = state.messages.map { if (it.key == key) it.copy(acknowledged = true) else it }) }
-                }
-                is ApiResult.HttpError -> unsent(key, text, result)
-                is ApiResult.NetworkError -> {
-                    // No network: the message waits on the device and is sent when it is back.
-                    mutable.update { state -> state.copy(messages = state.messages.filterNot { it.key == key }) }
-                    source.queue(text)
-                }
+        viewModelScope.launch {
+            withContext(NonCancellable) { sendNow(key, text) }
+        }
+    }
+
+    private suspend fun sendNow(key: String, text: String) {
+        when (val result = source.send(text)) {
+            is ApiResult.Ok -> if (result.value.state == SendState.QUEUED) {
+                mutable.update { state -> state.copy(messages = state.messages.map { if (it.key == key) it.copy(acknowledged = true) else it }) }
+            }
+            is ApiResult.HttpError -> unsent(key, text, result)
+            is ApiResult.NetworkError -> {
+                // No network: the message waits on the device and is sent when it is back.
+                mutable.update { state -> state.copy(messages = state.messages.filterNot { it.key == key }) }
+                source.queue(text)
             }
         }
     }
@@ -256,7 +260,8 @@ class ChatViewModel(
     }
 
     fun retryQueued(id: Long) {
-        viewModelScope.launch { source.retryQueued(id) }
+        // Cleared and scheduled together, even if the person leaves the chat right away.
+        viewModelScope.launch { withContext(NonCancellable) { source.retryQueued(id) } }
     }
 
     fun cancelQueued(id: Long) {

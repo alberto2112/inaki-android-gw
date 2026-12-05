@@ -6,6 +6,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** A message written without network, waiting on this device to be sent (S10). */
@@ -53,7 +55,15 @@ class OutboxSender(
         RETRY,
     }
 
-    suspend fun drain(): Outcome {
+    /**
+     * One drain at a time: WorkManager may start a replacement run while a cut one still waits
+     * on the server, and both would read the same message as waiting.
+     */
+    private val draining = Mutex()
+
+    suspend fun drain(): Outcome = draining.withLock { drainOnce() }
+
+    private suspend fun drainOnce(): Outcome {
         val blocked = mutableSetOf<String>()
         while (true) {
             // Read again before each send: a message cancelled meanwhile is not sent.

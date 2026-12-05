@@ -49,7 +49,7 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T7c | S12 (share-sheet destination picker, attachments) | inline | done | `334b18f` |
 | T7d | S13 (biometric lock, Ajustes toggle) | inline; independent verifier (risk item 2) | done | `ccf0ba2` |
 | T8a | S13 follow-ups (no lockout when the biometric status is not SUCCESS; `PromptRequestsTest` asserts `after`) | inline; independent verifier (risk item 2) | done | `001618f` |
-| T8b | S10 follow-ups (401, backoff cap, `Retry-After`, the window before queueing, ephemeral retry, connectivity handoff, worker retry and `APPEND_OR_REPLACE`) | inline; independent verifier (risk item 4) | done | pending commit |
+| T8b | S10 follow-ups (401, backoff cap, `Retry-After`, the window before queueing, ephemeral retry, connectivity handoff, worker retry and `APPEND_OR_REPLACE`) | inline; independent verifier (risk item 4) | done | `97175c3` + review fix |
 | T8c | S11 follow-up: play the voice note in its bubble (CA-9) | inline | pending | |
 | T8d | S11 follow-up: slide to cancel a recording | inline | pending | |
 | T8e | S10/S11/S12 follow-up: media written offline is queued | inline | pending | |
@@ -583,3 +583,12 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
   - Added the two `DefaultNetwork` cases it noted: lost-then-new, and the same network twice.
   - Non-blocking, kept: a retried message may arrive after later ones that were already delivered (refused messages do not block, S10). The `schedule` race itself and the `retryQueued` → schedule wiring are not tested.
   - Suites: 345+ tests pass and `assembleDebug` OK.
+- **L56 (2026-12-05) — T8b committed and reviewed.** User: "Sí, commitealo". Commit `97175c3`.
+  - RDD with item 4 escalated: high. User consent: "Revisar este cambio" (granted).
+  - Lenses risk, resilience and reliability: approved and acknowledged.
+  - All three lenses raised the same WARNING (R1-001, R4-001, R3-001): `NonCancellable` only narrowed the duplicate. WorkManager starts the replacement run without waiting for the cut one, so two drains could read the same waiting message.
+  - Fixed: `OutboxSender.drain` holds a process-wide `Mutex`, since there is one sender per process in `AppGraph`. The cut run keeps it until its in-flight send is removed from the queue. RED: `two runs at once send each message once`.
+  - Also fixed:
+    - R4-002: the send runs as `launch { withContext(NonCancellable) }`, so it keeps structured parenting;
+    - R3-002: `retryQueued` clears and schedules under `NonCancellable`.
+  - Suites: 348 tests pass and `assembleDebug` OK.

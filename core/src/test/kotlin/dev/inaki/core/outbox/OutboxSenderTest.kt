@@ -151,4 +151,25 @@ class OutboxSenderTest {
         assertEquals(listOf("uno"), sent)
         assertEquals(listOf("dos"), outbox.texts(), "the sent one left the queue; the next still waits")
     }
+
+    /** S10: a replacement run started while a cut one still waits on the server does not send the same message again. */
+    @Test
+    fun `two runs at once send each message once`() = runTest {
+        val outbox = FakeOutbox()
+        outbox.add("srv", "s1", "uno", 1)
+        val answer = CompletableDeferred<ApiResult<SendResult>>()
+        val sent = mutableListOf<String>()
+        val sender = OutboxSender(outbox) { sent += it.text; answer.await() }
+
+        val first = launch { sender.drain() }
+        runCurrent()
+        val second = launch { sender.drain() }
+        runCurrent()
+        answer.complete(ok)
+        first.join()
+        second.join()
+
+        assertEquals(listOf("uno"), sent)
+        assertEquals(emptyList(), outbox.texts())
+    }
 }
