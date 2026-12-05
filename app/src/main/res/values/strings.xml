@@ -117,6 +117,9 @@
     <string name="chat_retry">Retry</string>
     <string name="chat_load_older">Show earlier messages</string>
     <string name="chat_send_failed">The message was not sent. It is back in the box.</string>
+    <string name="chat_voice_play_failed">The voice note could not be played.</string>
+    <string name="chat_voice_play">Play voice note</string>
+    <string name="chat_voice_stop">Stop voice note</string>
     <string name="chat_voice_note">Voice note</string>
     <string name="chat_voice_disabled">%1$s does not take voice notes.</string>
     <string name="chat_voice_too_long">The voice note is too long to transcribe.</string>

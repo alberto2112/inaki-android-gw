@@ -1,5 +1,9 @@
 package dev.inaki.app.ui.chat
 
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -139,6 +143,7 @@ fun ChatScreen(
                     onOlder = viewModel::loadOlder,
                     onCancelQueued = viewModel::cancelQueued,
                     onRetryQueued = viewModel::retryQueued,
+                    onVoice = viewModel::toggleVoice,
                 )
             }
         }
@@ -182,6 +187,7 @@ private fun Conversation(
     onOlder: () -> Unit,
     onCancelQueued: (Long) -> Unit,
     onRetryQueued: (Long) -> Unit,
+    onVoice: (String) -> Unit,
 ) {
     val list = rememberLazyListState()
     // Newest at the bottom: the list is reversed, so item 0 is the last thing said.
@@ -202,7 +208,7 @@ private fun Conversation(
         state.turn?.let { turn -> item(key = "turn") { TurnCard(turn) } }
         items(newestFirst, key = { it.key }) { bubble ->
             when (bubble.role) {
-                ChatRole.USER -> UserMessage(bubble, agentName)
+                ChatRole.USER -> UserMessage(bubble, agentName, voice = state.voice, onVoice = onVoice)
                 ChatRole.AGENT -> AgentMessage(bubble)
             }
         }
@@ -221,7 +227,12 @@ private fun Conversation(
 }
 
 @Composable
-internal fun UserMessage(bubble: ChatBubble, agentName: String) {
+internal fun UserMessage(
+    bubble: ChatBubble,
+    agentName: String,
+    voice: VoicePlayback? = null,
+    onVoice: ((String) -> Unit)? = null,
+) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Surface(
             shape = UserBubble,
@@ -230,7 +241,15 @@ internal fun UserMessage(bubble: ChatBubble, agentName: String) {
             modifier = Modifier.widthIn(max = 300.dp),
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (bubble.voice) VoiceNote(bubble.transcription)
+                if (bubble.voice) {
+                    // Only the server's copy can be played: a note still on its way has no file yet.
+                    val playable = onVoice != null && bubble.attachments.any { it.mime.startsWith("audio/") }
+                    VoiceNote(
+                        bubble.transcription,
+                        playback = voice?.takeIf { it.key == bubble.key },
+                        onToggle = if (playable) ({ onVoice?.invoke(bubble.key) }) else null,
+                    )
+                }
                 // The note's own audio file is the voice row above, not a chip.
                 bubble.attachments.filterNot { bubble.voice && it.mime.startsWith("audio/") }.forEach { AttachmentChip(it) }
                 if (bubble.text.isNotBlank()) Text(bubble.text, style = MaterialTheme.typography.bodyLarge)
@@ -282,10 +301,20 @@ internal fun AgentMessage(bubble: ChatBubble) {
 
 /** A voice note in a bubble, with what it said under it (CA-9). */
 @Composable
-private fun VoiceNote(transcription: String?) {
+internal fun VoiceNote(transcription: String?, playback: VoicePlayback? = null, onToggle: (() -> Unit)? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(MicIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+            when {
+                onToggle == null -> Icon(MicIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                playback?.loading == true -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else -> IconButton(onClick = onToggle, modifier = Modifier.size(32.dp)) {
+                    if (playback != null) {
+                        Icon(StopIcon, contentDescription = stringResource(R.string.chat_voice_stop))
+                    } else {
+                        Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.chat_voice_play))
+                    }
+                }
+            }
             Text(stringResource(R.string.chat_voice_note), style = MaterialTheme.typography.labelLarge)
         }
         if (transcription != null) {
@@ -439,10 +468,18 @@ internal fun problemMessage(problem: ChatProblem, agentName: String): String = w
         ?.let { stringResource(R.string.chat_turn_failed, agentName, it) }
         ?: stringResource(R.string.chat_turn_failed_unknown, agentName)
     ChatProblem.TurnInterrupted -> stringResource(R.string.chat_turn_interrupted, agentName)
+    ChatProblem.VoicePlaybackFailed -> stringResource(R.string.chat_voice_play_failed)
     is ChatProblem.DeleteFailed -> when (problem.errorClass) {
         "turno_en_curso" -> stringResource(R.string.chat_delete_busy)
         "consolidacion_fallida" -> stringResource(R.string.chat_delete_learning_failed)
         "sesion_borrandose" -> stringResource(R.string.chat_delete_in_progress)
         else -> stringResource(R.string.chat_delete_failed)
     }
+}
+
+/** A plain square: material-icons-core has no stop icon. */
+private val StopIcon: ImageVector by lazy {
+    ImageVector.Builder("Stop", 24.dp, 24.dp, 24f, 24f)
+        .addPath(addPathNodes("M6,6h12v12H6z"), fill = SolidColor(Color.Black))
+        .build()
 }

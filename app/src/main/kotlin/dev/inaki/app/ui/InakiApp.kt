@@ -21,6 +21,7 @@ import dev.inaki.app.R
 import dev.inaki.app.data.share.upload
 import dev.inaki.app.ui.chat.ChatScreen
 import dev.inaki.app.ui.chat.ChatViewModel
+import dev.inaki.app.ui.chat.MediaVoicePlayer
 import dev.inaki.app.ui.chat.EphemeralChatScreen
 import dev.inaki.app.ui.chat.EphemeralChatViewModel
 import dev.inaki.app.ui.chat.LiveEphemeralSource
@@ -176,7 +177,7 @@ fun InakiApp(
                     outbox = graph.outbox,
                     scheduleOutbox = graph.scheduleOutbox,
                 )
-                ChatViewModel(route.title, source)
+                ChatViewModel(route.title, source, player = MediaVoicePlayer())
             }
             LaunchedEffect(route) {
                 graph.shares.take(ShareTarget.Session(route.serverId, route.sessionId, route.title))?.let { handoff ->

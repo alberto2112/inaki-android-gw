@@ -109,6 +109,9 @@
     <string name="chat_retry">Reintentar</string>
     <string name="chat_load_older">Ver mensajes anteriores</string>
     <string name="chat_send_failed">El mensaje no se envió. Quedó de nuevo en la caja.</string>
+    <string name="chat_voice_play_failed">No se pudo reproducir la nota de voz.</string>
+    <string name="chat_voice_play">Reproducir nota de voz</string>
+    <string name="chat_voice_stop">Detener nota de voz</string>
     <string name="chat_voice_note">Nota de voz</string>
     <string name="chat_voice_disabled">%1$s no acepta notas de voz.</string>
     <string name="chat_voice_too_long">La nota de voz es demasiado larga para transcribirla.</string>

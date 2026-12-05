@@ -3,6 +3,7 @@ package dev.inaki.app.ui.chat
 import dev.inaki.app.ui.MainDispatcherRule
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
+import dev.inaki.core.api.DownloadedFile
 import dev.inaki.core.api.Message
 import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.SendResult
@@ -82,6 +83,12 @@ class ChatViewModelTest {
         override suspend fun sendVoice(voice: Upload): ApiResult<SendResult> {
             voices += voice
             return voiceAnswer
+        }
+        val downloads = mutableListOf<String>()
+        var downloadAnswer: ApiResult<DownloadedFile> = ApiResult.Ok(DownloadedFile("audio/mp4", "voz.m4a", byteArrayOf(9, 9)))
+        override suspend fun download(fileId: String): ApiResult<DownloadedFile> {
+            downloads += fileId
+            return downloadAnswer
         }
         override suspend fun markRead(seq: Long): ApiResult<Int> {
             reads += seq
@@ -254,6 +261,103 @@ class ChatViewModelTest {
         assertTrue(bubble.voice)
         assertEquals("busca casas rurales", bubble.transcription)
         assertEquals("en Asturias", bubble.text)
+    }
+
+    private class FakePlayer : VoicePlayer {
+        val played = mutableListOf<List<Byte>>()
+        var stops = 0
+        var onEnd: (() -> Unit)? = null
+        override fun play(audio: ByteArray, onEnd: () -> Unit) {
+            played += audio.toList()
+            this.onEnd = onEnd
+        }
+        override fun stop() {
+            stops++
+            onEnd = null
+        }
+    }
+
+    private val player = FakePlayer()
+    private val audio = Attachment("f1", "voz.m4a", "audio/mp4", 2)
+
+    private fun voiceVm(vararg newestFirst: Message): ChatViewModel {
+        source.pages += page(*newestFirst)
+        return ChatViewModel("Asturias", source, clock = { now }, player = player)
+    }
+
+    /** CA-9: the bubble plays its audio, fetched from the server once. */
+    @Test
+    fun `a voice note plays its audio and fetches it once`() {
+        val vm = voiceVm(message(1, "user", noteContent, listOf(audio)))
+        val key = vm.state.value.messages.single().key
+
+        vm.toggleVoice(key)
+        assertEquals(VoicePlayback(key, loading = false), vm.state.value.voice)
+        player.onEnd!!()
+        assertNull(vm.state.value.voice, "it ended")
+
+        vm.toggleVoice(key)
+
+        assertEquals(listOf("f1"), source.downloads)
+        assertEquals(listOf(listOf<Byte>(9, 9), listOf<Byte>(9, 9)), player.played)
+    }
+
+    /** CA-9: tapping the playing note stops it. */
+    @Test
+    fun `tapping the playing note stops it`() {
+        val vm = voiceVm(message(1, "user", noteContent, listOf(audio)))
+        val key = vm.state.value.messages.single().key
+        vm.toggleVoice(key)
+
+        vm.toggleVoice(key)
+
+        assertNull(vm.state.value.voice)
+        assertTrue(player.stops > 0)
+    }
+
+    /** CA-9: one note at a time: playing another stops the first. */
+    @Test
+    fun `playing another note stops the first`() {
+        val other = Attachment("f2", "otra.m4a", "audio/mp4", 2)
+        val vm = voiceVm(message(2, "user", noteContent, listOf(other)), message(1, "user", noteContent, listOf(audio)))
+        val (first, second) = vm.state.value.messages.map { it.key }
+        vm.toggleVoice(first)
+
+        vm.toggleVoice(second)
+
+        assertEquals(VoicePlayback(second, loading = false), vm.state.value.voice)
+        assertEquals(listOf("f1", "f2"), source.downloads)
+        player.onEnd?.invoke()
+        assertNull(vm.state.value.voice)
+    }
+
+    /** CA-9: audio that cannot be fetched says so and plays nothing. */
+    @Test
+    fun `audio that cannot be fetched says so`() {
+        source.downloadAnswer = ApiResult.NetworkError(IOException("x"))
+        val vm = voiceVm(message(1, "user", noteContent, listOf(audio)))
+
+        vm.toggleVoice(vm.state.value.messages.single().key)
+
+        assertEquals(ChatProblem.VoicePlaybackFailed, vm.state.value.problem)
+        assertNull(vm.state.value.voice)
+        assertEquals(emptyList(), player.played)
+    }
+
+    /** CA-9: leaving the chat stops the note. */
+    @Test
+    fun `leaving the chat stops the note`() {
+        source.pages += page(message(1, "user", noteContent, listOf(audio)))
+        val store = ViewModelStore()
+        val vm = ViewModelProvider.create(store, viewModelFactory {
+            initializer { ChatViewModel("Asturias", source, clock = { now }, player = player) }
+        })[ChatViewModel::class]
+        vm.toggleVoice(vm.state.value.messages.single().key)
+        val before = player.stops
+
+        store.clear()
+
+        assertTrue(player.stops > before)
     }
 
     /** S11: the server kept the audio without a turn (`depositado` + `aviso`): say why. */

@@ -1,6 +1,7 @@
 package dev.inaki.app.ui.chat
 
 import dev.inaki.core.api.ApiResult
+import dev.inaki.core.api.DownloadedFile
 import dev.inaki.core.api.HttpErrors
 import dev.inaki.core.api.InakiApi
 import dev.inaki.core.api.MessagePage
@@ -53,6 +54,8 @@ class LiveChatSource(
         call { it.sendMultipart(sessionId, text = text, files = files) }
 
     override suspend fun sendVoice(voice: Upload): ApiResult<SendResult> = call { it.sendMultipart(sessionId, voice = voice) }
+
+    override suspend fun download(fileId: String): ApiResult<DownloadedFile> = call { it.downloadFile(fileId) }
 
     override val queued: Flow<List<QueuedMessage>> = outbox.observe(serverId, sessionId)
 

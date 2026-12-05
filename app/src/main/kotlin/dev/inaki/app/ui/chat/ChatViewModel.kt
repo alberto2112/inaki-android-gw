@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.api.Message
+import dev.inaki.core.api.DownloadedFile
 import dev.inaki.core.api.MessageBody
 import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.SendResult
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 
 /** What one open persistent session needs from its server; [events] are that server's live events. */
@@ -41,6 +43,9 @@ interface ChatSource {
 
     /** A voice note (S11), sent as the `voz` part. */
     suspend fun sendVoice(voice: Upload): ApiResult<SendResult>
+
+    /** An attachment's bytes (`GET /v1/files/{id}`): a voice note to play (CA-9). */
+    suspend fun download(fileId: String): ApiResult<DownloadedFile>
 
     /** This session's messages waiting on the device for the network (S10), oldest first. */
     val queued: Flow<List<QueuedMessage>>
@@ -96,7 +101,12 @@ sealed interface ChatProblem {
     /** The answer's stream ended without an outcome (ephemeral turns). */
     data object TurnInterrupted : ChatProblem
     data class DeleteFailed(val errorClass: String?) : ChatProblem
+
+    /** A voice note that could not be fetched to play. */
+    data object VoicePlaybackFailed : ChatProblem
 }
+
+data class VoicePlayback(val key: String, val loading: Boolean)
 
 /** The delete confirmation (S4). [pending] is set once the server said how much is unlearned. */
 data class DeleteDialog(val pending: Int?, val busy: Boolean)
@@ -113,6 +123,8 @@ data class ChatState(
     val delete: DeleteDialog? = null,
     /** The session is gone (here or on another device): close the chat. */
     val deleted: Boolean = false,
+    /** The bubble whose voice note is playing, or being fetched to play. */
+    val voice: VoicePlayback? = null,
     /** Written without network: waiting on this device to be sent (S10). */
     val queued: List<QueuedMessage> = emptyList(),
 )
@@ -122,6 +134,7 @@ class ChatViewModel(
     title: String?,
     private val source: ChatSource,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val player: VoicePlayer? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatState(title))
     val state: StateFlow<ChatState> = mutable.asStateFlow()
@@ -257,6 +270,46 @@ class ChatViewModel(
 
     private fun unsentVoice(key: String, error: ApiResult<Nothing>) = mutable.update { state ->
         state.copy(messages = state.messages.filterNot { it.key == key }, problem = ChatProblem.SendFailed(error))
+    }
+
+    /** Played voice notes, by file id, so playing one again does not fetch it again. */
+    private val voiceCache = object : LinkedHashMap<String, ByteArray>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>) = size > VOICE_CACHE_SIZE
+    }
+    private var voiceJob: Job? = null
+
+    /** Plays the bubble's voice note, or stops it if it is the one playing (CA-9). One at a time. */
+    fun toggleVoice(key: String) {
+        val player = player ?: return
+        val playing = mutable.value.voice?.key == key
+        stopVoice()
+        if (playing) return
+        val fileId = mutable.value.messages.firstOrNull { it.key == key }
+            ?.attachments?.firstOrNull { it.mime.startsWith("audio/") }?.fileId ?: return
+        mutable.update { it.copy(voice = VoicePlayback(key, loading = true)) }
+        voiceJob = viewModelScope.launch {
+            val audio = voiceCache[fileId] ?: when (val result = source.download(fileId)) {
+                is ApiResult.Ok -> result.value.bytes.also { voiceCache[fileId] = it }
+                else -> {
+                    mutable.update { it.copy(voice = null, problem = ChatProblem.VoicePlaybackFailed) }
+                    return@launch
+                }
+            }
+            mutable.update { it.copy(voice = VoicePlayback(key, loading = false)) }
+            player.play(audio) {
+                mutable.update { state -> if (state.voice?.key == key) state.copy(voice = null) else state }
+            }
+        }
+    }
+
+    private fun stopVoice() {
+        voiceJob?.cancel()
+        player?.stop()
+        mutable.update { it.copy(voice = null) }
+    }
+
+    override fun onCleared() {
+        player?.stop()
     }
 
     fun retryQueued(id: Long) {
@@ -396,6 +449,7 @@ class ChatViewModel(
     private companion object {
         const val UNLEARNED = "sin_consolidar"
         const val GONE = "sesion_no_encontrada"
+        const val VOICE_CACHE_SIZE = 8
     }
 }
 

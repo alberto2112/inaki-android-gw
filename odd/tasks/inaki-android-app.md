@@ -50,7 +50,7 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T7d | S13 (biometric lock, Ajustes toggle) | inline; independent verifier (risk item 2) | done | `ccf0ba2` |
 | T8a | S13 follow-ups (no lockout when the biometric status is not SUCCESS; `PromptRequestsTest` asserts `after`) | inline; independent verifier (risk item 2) | done | `001618f` |
 | T8b | S10 follow-ups (401, backoff cap, `Retry-After`, the window before queueing, ephemeral retry, connectivity handoff, worker retry and `APPEND_OR_REPLACE`) | inline; independent verifier (risk item 4) | done | `97175c3` + review fix |
-| T8c | S11 follow-up: play the voice note in its bubble (CA-9) | inline | pending | |
+| T8c | S11 follow-up: play the voice note in its bubble (CA-9) | inline | done | pending commit |
 | T8d | S11 follow-up: slide to cancel a recording | inline | pending | |
 | T8e | S10/S11/S12 follow-up: media written offline is queued | inline | pending | |
 
@@ -592,3 +592,22 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
     - R4-002: the send runs as `launch { withContext(NonCancellable) }`, so it keeps structured parenting;
     - R3-002: `retryQueued` clears and schedules under `NonCancellable`.
   - Suites: 348 tests pass and `assembleDebug` OK.
+- **L57 (2026-12-05) — Review fix committed.** User: "Sí, commitealo". Commit `e5aa5ec`.
+  - RDD with item 4 escalated: high, `review_due`. User consent: "Saltear esta vez" (declined), so no review record for this commit.
+  - Next: T8c (play the voice note in its bubble).
+- **L58 (2026-12-05) — T8c implemented (CA-9: "la burbuja muestra el audio").**
+  - A voice note from the server (its `audio/` attachment in `adjuntos`) shows a play/stop button. `ChatViewModel.toggleVoice(key)` works as follows:
+    - it downloads through `ChatSource.download` (`GET /v1/files/{id}`), once per file, with an LRU cache of 8 in memory;
+    - it plays one note at a time;
+    - a failure shows "No se pudo reproducir la nota de voz";
+    - leaving the chat stops it.
+  - `MediaVoicePlayer` plays from memory through a `MediaDataSource`: the audio is never written to disk in the clear (S8).
+  - Ephemeral chats are not covered: their attachments have no `file_id` and cannot be downloaded (`adjuntos_efimeros.py`).
+  - RED: 5 `ChatViewModelTest` cases. `VoiceNoteTest` covers the button: play and stop, and no button while the note is on its way. Suites: 355 tests pass, `assembleDebug` OK.
+  - Emulator, against the fake harness (extended in scratch to serve `/v1/files` and voice `adjuntos`):
+    - a 5 s recording (39456 bytes) shows the button;
+    - tapping it downloads `v39456` once, and `dumpsys audio` shows a `MediaPlayer` started at 44100 Hz;
+    - it returns to "Reproducir" at the end;
+    - a second play makes no new download;
+    - tapping again stops it, and leaving the chat stops it.
+  - Risk: none. The shared `UserMessage` and `problemMessage` only gained defaulted parameters and a new branch; the ephemeral screen passes no `onVoice`.

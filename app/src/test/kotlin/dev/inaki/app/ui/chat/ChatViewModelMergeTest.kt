@@ -2,6 +2,7 @@ package dev.inaki.app.ui.chat
 
 import dev.inaki.app.ui.MainDispatcherRule
 import dev.inaki.core.api.ApiResult
+import dev.inaki.core.api.DownloadedFile
 import dev.inaki.core.api.Message
 import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.SendResult
@@ -34,6 +35,7 @@ class ChatViewModelMergeTest {
         override suspend fun sendFiles(text: String, files: List<dev.inaki.core.api.Upload>): ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
         override suspend fun sendVoice(voice: dev.inaki.core.api.Upload): ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
         override suspend fun markRead(seq: Long): ApiResult<Int> { reads += seq; return ApiResult.Ok(0) }
+        override suspend fun download(fileId: String): ApiResult<DownloadedFile> = error("unused")
         override suspend fun cancel(): ApiResult<Boolean> = ApiResult.Ok(true)
         var deleteResult: ApiResult<Boolean> = ApiResult.Ok(true)
         override suspend fun delete(consolidate: Boolean?): ApiResult<Boolean> = deleteResult
