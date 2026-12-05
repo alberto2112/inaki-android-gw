@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import java.io.IOException
 
 /** What one open persistent session needs from its server; [events] are that server's live events. */
 interface ChatSource {
@@ -50,8 +51,11 @@ interface ChatSource {
     /** This session's messages waiting on the device for the network (S10), oldest first. */
     val queued: Flow<List<QueuedMessage>>
 
-    /** Keeps [text] until there is network, then sends it. */
-    suspend fun queue(text: String)
+    /**
+     * Keeps [text], and any [files] or [voice] note, until there is network, then sends them
+     * (S10, S16). Files that cannot be read are an IOException, and nothing is kept.
+     */
+    suspend fun queue(text: String, files: List<Upload> = emptyList(), voice: Upload? = null)
 
     suspend fun cancelQueued(id: Long)
 
@@ -215,9 +219,9 @@ class ChatViewModel(
     }
 
     /**
-     * Sends what another app shared (S12): its text and files as one message. Files are not
-     * kept on the device, so a share that does not reach the server is reported, not queued;
-     * its text returns to the draft.
+     * Sends what another app shared (S12): its text and files as one message. Without network it
+     * waits on the device with its files, encrypted (S16); one whose files cannot be kept is
+     * reported and its text returns to the draft.
      */
     fun sendShared(text: String, files: List<Upload>) {
         val body = text.trim()
@@ -226,46 +230,82 @@ class ChatViewModel(
             if (body.isNotEmpty()) sendText(body)
             return
         }
+        if (queueBehindWaiting(body, files, voice = null)) return
         val key = "local-${localKeys++}"
         mutable.update {
             it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, body, files.map(Upload::shown), pending = true))
         }
         viewModelScope.launch {
-            when (val result = source.sendFiles(body, files)) {
-                is ApiResult.Ok -> if (result.value.state == SendState.QUEUED) {
-                    mutable.update { state -> state.copy(messages = state.messages.map { if (it.key == key) it.copy(acknowledged = true) else it }) }
+            withContext(NonCancellable) {
+                when (val result = source.sendFiles(body, files)) {
+                    is ApiResult.Ok -> if (result.value.state == SendState.QUEUED) {
+                        mutable.update { state -> state.copy(messages = state.messages.map { if (it.key == key) it.copy(acknowledged = true) else it }) }
+                    }
+                    is ApiResult.HttpError -> unsent(key, body, result)
+                    is ApiResult.NetworkError -> if (!keep(key, body, files, voice = null)) unsent(key, body, result)
                 }
-                is ApiResult.HttpError -> unsent(key, body, result)
-                is ApiResult.NetworkError -> unsent(key, body, result)
             }
         }
     }
 
     /**
-     * Sends a voice note (S11). Unlike text it does not wait for the network: a recording is not
-     * kept on the device, so a note that does not reach the server is reported, not queued.
+     * Sends a voice note (S11). Without network it waits on the device, encrypted, like text
+     * (S16); one the server refuses is reported.
      */
     fun sendVoice(voice: Upload) {
+        if (queueBehindWaiting("", emptyList(), voice)) return
         val key = "local-${localKeys++}"
         mutable.update {
             it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, "", pending = true, voice = true))
         }
         viewModelScope.launch {
-            when (val result = source.sendVoice(voice)) {
-                is ApiResult.Ok -> mutable.update { state ->
-                    val warning = result.value.warning
-                    state.copy(
-                        messages = state.messages.map {
-                            if (it.key == key && result.value.state == SendState.QUEUED) it.copy(acknowledged = true) else it
-                        },
-                        // Kept without a turn: the audio stays in the conversation, unanswered.
-                        problem = warning?.let(ChatProblem::VoiceNotTranscribed) ?: state.problem,
-                    )
+            withContext(NonCancellable) {
+                when (val result = source.sendVoice(voice)) {
+                    is ApiResult.Ok -> mutable.update { state ->
+                        val warning = result.value.warning
+                        state.copy(
+                            messages = state.messages.map {
+                                if (it.key == key && result.value.state == SendState.QUEUED) it.copy(acknowledged = true) else it
+                            },
+                            // Kept without a turn: the audio stays in the conversation, unanswered.
+                            problem = warning?.let(ChatProblem::VoiceNotTranscribed) ?: state.problem,
+                        )
+                    }
+                    is ApiResult.HttpError -> unsentVoice(key, result)
+                    is ApiResult.NetworkError -> if (!keep(key, "", emptyList(), voice)) unsentVoice(key, result)
                 }
-                is ApiResult.HttpError -> unsentVoice(key, result)
-                is ApiResult.NetworkError -> unsentVoice(key, result)
             }
         }
+    }
+
+    /**
+     * Earlier messages still wait for the network: this one goes behind them, in order, without
+     * trying the server first. False when nothing waits.
+     */
+    private fun queueBehindWaiting(text: String, files: List<Upload>, voice: Upload?): Boolean {
+        if (mutable.value.queued.none { it.failure == null }) return false
+        mutable.update { it.copy(problem = null) }
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                try {
+                    source.queue(text, files, voice)
+                } catch (_: IOException) {
+                    mutable.update { it.copy(draft = it.draft.ifEmpty { text }, problem = ChatProblem.SendFailed(ApiResult.NetworkError(IOException("Not kept")))) }
+                }
+            }
+        }
+        return true
+    }
+
+    /** No network: the pending bubble becomes a queued message. False when its files cannot be kept. */
+    private suspend fun keep(key: String, text: String, files: List<Upload>, voice: Upload?): Boolean {
+        try {
+            source.queue(text, files, voice)
+        } catch (_: IOException) {
+            return false
+        }
+        mutable.update { state -> state.copy(messages = state.messages.filterNot { it.key == key }) }
+        return true
     }
 
     private fun unsentVoice(key: String, error: ApiResult<Nothing>) = mutable.update { state ->

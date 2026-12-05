@@ -12,6 +12,7 @@ import dev.inaki.core.api.Session
 import dev.inaki.core.api.Upload
 import okhttp3.RequestBody.Companion.toRequestBody
 import dev.inaki.core.events.ServerEvent
+import dev.inaki.core.outbox.QueuedFile
 import dev.inaki.core.outbox.QueuedMessage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -49,8 +50,13 @@ class ChatViewModelTest {
         override val queued = MutableStateFlow<List<QueuedMessage>>(emptyList())
         val cancelledQueued = mutableListOf<Long>()
 
-        override suspend fun queue(text: String) {
-            queued.value += QueuedMessage(queued.value.size + 1L, "srv", sessionId, text, 0)
+        /** Set to make keeping a message's files fail, as an unreadable share would. */
+        var keepFails = false
+        override suspend fun queue(text: String, files: List<Upload>, voice: Upload?) {
+            if (keepFails && (files.isNotEmpty() || voice != null)) throw IOException("cannot read")
+            val kept = files.map { QueuedFile(it.fileName, it.mimeType) } +
+                listOfNotNull(voice?.let { QueuedFile(it.fileName, it.mimeType, voice = true) })
+            queued.value += QueuedMessage(queued.value.size + 1L, "srv", sessionId, text, 0, files = kept)
         }
         val retriedQueued = mutableListOf<Long>()
         override suspend fun retryQueued(id: Long) {
@@ -373,19 +379,47 @@ class ChatViewModelTest {
         assertTrue(vm.state.value.messages.single().voice)
     }
 
-    /** S11: a voice note that did not reach the server is not shown as sent. */
+    /** S11: a voice note the server refused is not shown as sent. */
     @Test
-    fun `a voice note that could not be sent says so`() {
-        for (answer in listOf(ApiResult.NetworkError(IOException("x")), ApiResult.HttpError(413, "fichero_demasiado_grande", ""))) {
-            source.pages += page()
-            source.voiceAnswer = answer
-            val vm = vm()
+    fun `a voice note the server refused says so`() {
+        source.pages += page()
+        source.voiceAnswer = ApiResult.HttpError(413, "fichero_demasiado_grande", "")
+        val vm = vm()
 
-            vm.sendVoice(note)
+        vm.sendVoice(note)
 
-            assertEquals(emptyList(), vm.state.value.messages)
-            assertIs<ChatProblem.SendFailed>(vm.state.value.problem)
-        }
+        assertEquals(emptyList(), vm.state.value.messages)
+        assertEquals(emptyList(), vm.state.value.queued)
+        assertIs<ChatProblem.SendFailed>(vm.state.value.problem)
+    }
+
+    /** S16: a voice note recorded without network waits on the device, like text. */
+    @Test
+    fun `a voice note sent without network is queued as pending`() {
+        source.pages += page()
+        source.voiceAnswer = ApiResult.NetworkError(IOException("x"))
+        val vm = vm()
+
+        vm.sendVoice(note)
+
+        assertEquals(emptyList(), vm.state.value.messages)
+        val queued = vm.state.value.queued.single()
+        assertEquals(listOf(QueuedFile(note.fileName, note.mimeType, voice = true)), queued.files)
+        assertNull(vm.state.value.problem)
+    }
+
+    /** S16: while earlier messages wait for the network, a voice note waits behind them, in order. */
+    @Test
+    fun `a voice note recorded while others wait is queued behind them`() {
+        source.pages += page()
+        source.queued.value = listOf(QueuedMessage(7, "srv", "s1", "antes", 0))
+        val vm = vm()
+
+        vm.sendVoice(note)
+
+        assertEquals(emptyList(), source.voices)
+        assertEquals(listOf(emptyList(), listOf(true)), vm.state.value.queued.map { q -> q.files.map { it.voice } })
+        assertEquals(emptyList(), vm.state.value.messages)
     }
 
     // --- shared from another app (S12) -------------------------------------------------------
@@ -428,9 +462,24 @@ class ChatViewModelTest {
         assertEquals("a medias", vm.state.value.draft)
     }
 
-    /** RF-I6: a share that does not reach the server is not lost silently: its text returns. */
+    /** RF-I6: a share the server refused is not lost silently: its text returns. */
     @Test
-    fun `a share that could not be sent returns its text and says so`() {
+    fun `a share the server refused returns its text and says so`() {
+        source.pages += page()
+        source.sharedAnswer = ApiResult.HttpError(413, "fichero_demasiado_grande", "")
+        val vm = vm()
+
+        vm.sendShared("mirá esto", listOf(photo))
+
+        assertEquals(emptyList(), vm.state.value.messages)
+        assertEquals(emptyList(), vm.state.value.queued)
+        assertEquals("mirá esto", vm.state.value.draft)
+        assertIs<ChatProblem.SendFailed>(vm.state.value.problem)
+    }
+
+    /** S16: a share made without network waits on the device with its files and text. */
+    @Test
+    fun `a share sent without network is queued with its files`() {
         source.pages += page()
         source.sharedAnswer = ApiResult.NetworkError(IOException("x"))
         val vm = vm()
@@ -438,6 +487,38 @@ class ChatViewModelTest {
         vm.sendShared("mirá esto", listOf(photo))
 
         assertEquals(emptyList(), vm.state.value.messages)
+        val queued = vm.state.value.queued.single()
+        assertEquals("mirá esto", queued.text)
+        assertEquals(listOf(QueuedFile("IMG_2041.jpg", "image/jpeg")), queued.files)
+        assertEquals("", vm.state.value.draft)
+        assertNull(vm.state.value.problem)
+    }
+
+    /** S16: a share made while others wait goes behind them, without trying the server first. */
+    @Test
+    fun `a share made while others wait is queued behind them`() {
+        source.pages += page()
+        source.queued.value = listOf(QueuedMessage(7, "srv", "s1", "antes", 0))
+        val vm = vm()
+
+        vm.sendShared("mirá esto", listOf(photo))
+
+        assertEquals(emptyList(), source.shared)
+        assertEquals(listOf("antes", "mirá esto"), vm.state.value.queued.map { it.text })
+    }
+
+    /** S16: a share whose files cannot be kept (the grant is gone) is reported and its text returns. */
+    @Test
+    fun `a share that cannot be kept offline returns its text and says so`() {
+        source.pages += page()
+        source.sharedAnswer = ApiResult.NetworkError(IOException("x"))
+        source.keepFails = true
+        val vm = vm()
+
+        vm.sendShared("mirá esto", listOf(photo))
+
+        assertEquals(emptyList(), vm.state.value.messages)
+        assertEquals(emptyList(), vm.state.value.queued)
         assertEquals("mirá esto", vm.state.value.draft)
         assertIs<ChatProblem.SendFailed>(vm.state.value.problem)
     }

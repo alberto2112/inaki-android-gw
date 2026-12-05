@@ -158,4 +158,27 @@ interface OutboxDao {
 
     @Query("DELETE FROM outbox WHERE serverId = :serverId")
     suspend fun deleteForServer(serverId: String)
+
+    @Insert
+    suspend fun insertFiles(files: List<OutboxFileEntity>)
+
+    /** A message and its files, saved together or not at all. */
+    @Transaction
+    suspend fun insertWithFiles(message: OutboxEntity, files: List<OutboxFileEntity>): Long {
+        val id = insert(message)
+        insertFiles(files.map { it.copy(messageId = id) })
+        return id
+    }
+
+    @Query("SELECT * FROM outbox_files WHERE messageId = :messageId ORDER BY position")
+    suspend fun files(messageId: Long): List<OutboxFileEntity>
+
+    @Query("SELECT * FROM outbox_files WHERE messageId IN (:messageIds) ORDER BY messageId, position")
+    suspend fun filesOf(messageIds: List<Long>): List<OutboxFileEntity>
+
+    @Query("SELECT * FROM outbox_files WHERE messageId IN (SELECT id FROM outbox WHERE serverId = :serverId AND sessionId = :sessionId) ORDER BY messageId, position")
+    fun observeFiles(serverId: String, sessionId: String): Flow<List<OutboxFileEntity>>
+
+    @Query("SELECT blob FROM outbox_files")
+    suspend fun blobs(): List<String>
 }

@@ -31,6 +31,11 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 - **S12 — Share-sheet.** `SEND` / `SEND_MULTIPLE` opens the destination picker (`servidor · agente`).
 - **S13 — Biometric lock (D-22).** Optional, off by default, `BIOMETRIC_STRONG | DEVICE_CREDENTIAL`, on open and after N minutes in background.
 - **S15 — Transport security (user decisions 2026-12-03, L16).** "TLS autofirmado + pin", then "QR con token y huella". No cleartext `http://`. A server whose certificate is CA-valid for its host (e.g. Cloudflare Tunnel) uses normal TLS. Any other server is pinned to its leaf SPKI SHA-256. The pin comes from the QR `inaki://pair?token=<XXXX-XXXX>&pin=<base64url(spki)>`, or, for a pasted bare token, from the person confirming the displayed fingerprint (`base32(spki[0:10])` as `XXXX-XXXX-XXXX-XXXX`). A mismatch refuses pairing before anything is sent. A pinned server ignores the host name, so editing the IP keeps the pairing. Contract shared with the server side: side-session note `tls-pin-contract.md`.
+- **S16 — Media in the offline queue (T8e).** User's choice (2026-12-05): "Encolar cifrado (Recomendado)":
+  - Store an encrypted AES-GCM copy in private storage; the outbox row points to it; delete it once sent or cancelled.
+  - Needs a v3→v4 migration (risk item 1, independent verifier).
+  - 50 MB limit per message.
+  - A voice note or share that hits no network, or that is written while earlier messages are still waiting, joins the queue like text, in order. It is shown as pending with its files, and it can be cancelled or retried.
 - **S14 — Done means.** "la app instala, empareja contra un arnés real con un token de `inaki users add <id> --qr`, lista servidores, agentes y sesiones, y chatea en sesión persistente y efímera con intermedios en vivo por SSE." No push in v1.
 
 ## Tasks
@@ -51,8 +56,8 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T8a | S13 follow-ups (no lockout when the biometric status is not SUCCESS; `PromptRequestsTest` asserts `after`) | inline; independent verifier (risk item 2) | done | `001618f` |
 | T8b | S10 follow-ups (401, backoff cap, `Retry-After`, the window before queueing, ephemeral retry, connectivity handoff, worker retry and `APPEND_OR_REPLACE`) | inline; independent verifier (risk item 4) | done | `97175c3` + review fix |
 | T8c | S11 follow-up: play the voice note in its bubble (CA-9) | inline | done | `cd25393` |
-| T8d | S11 follow-up: slide to cancel a recording | inline | done, awaiting commit | |
-| T8e | S10/S11/S12 follow-up: media written offline is queued | inline | pending | |
+| T8d | S11 follow-up: slide to cancel a recording | inline | done | `42ccacd` |
+| T8e | S16 (S10/S11/S12 follow-up): media written offline is queued, encrypted | inline; independent verifier (risk items 1, 2) | done, awaiting commit | |
 
 ## Log
 
@@ -623,3 +628,51 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
   - `lintDebug` fails on `MissingTranslation` for `app_name`. This predates the change (`fb23c15`) and is untouched here.
   - Not checked on the emulator.
   - Risk: none. Only `VoiceButton` uses the gesture and the recorder interface.
+- **L61 (2026-12-05) — T8d committed.** User: "Sí, commitealo". Commit `42ccacd`.
+  - RDD assess: medium, `under_budget`, so no review. Pending with `0403d08`, `334b18f` and `cd25393`.
+- **L62 (2026-12-05) — T8e decision.** This reverses the L-T7b/T7c decision that nothing audio or shared stays on the device. User, asked how to proceed: "Encolar cifrado (Recomendado)" (see S16).
+  - Design:
+    - each blob gets a random 256-bit key, stored in its outbox row inside SQLCipher;
+    - the blob lives in `noBackupFilesDir/outbox`, sealed with chunked AES-GCM (64 KiB chunks; the nonce is the chunk index; the AAD flags the last chunk). This streams up to 50 MB without holding it in memory;
+    - a new table `outbox_files` cascades from `outbox`;
+    - blobs left without a row (a server removed, a crash between writing and inserting) are swept at start-up.
+- **L63 (2026-12-05) — T8e implemented.**
+  - Core:
+    - `QueuedMessage.files` (`QueuedFile`);
+    - `Outbox.add(..., files, voice)` and `Outbox.parts(id)`;
+    - `InakiApi.sendQueued` sends the text alone, or a multipart message with `files[]` or `voz`. A message whose files are gone gets 410 `attachment_lost` and stays refused, so it is not retried forever.
+  - App:
+    - `ChunkedSeal`: chunked AES-256-GCM (64 KiB chunks), one random key per file;
+    - `AttachmentVault` in `noBackupFilesDir/outbox`: it seals, opens with a full check first, deletes, and sweeps;
+    - the `outbox_files` table and the v3→v4 migration (SQL identical to `4.json`);
+    - `RoomOutbox`: if one file fails, nothing is kept; `remove` deletes the blobs;
+    - a sweep at start-up removes blobs with no row that are more than a minute older than the start.
+  - ViewModel:
+    - a voice note or a share that gets a NetworkError joins the queue;
+    - one made while earlier messages wait goes behind them without trying the server;
+    - a share whose files cannot be kept is reported and its text returns to the draft.
+  - UI:
+    - `QueuedMessageItem` shows the files and the voice note;
+    - bug found on the emulator: the "Escribí para empezar…" hint hid the queue in a chat with no messages, for text too. It is fixed with `ChatState.showsEmptyHint()`. No unit RED was seen for it, because the predicate is new; the RED was what the emulator showed.
+  - RED observed:
+    - 4 `ChatViewModelTest` cases (a voice note or share offline is queued; a voice note or share made while others wait goes behind them).
+    - Not observed: the new units (`ChunkedSeal`, `AttachmentVault`, `sendQueued`, `QueuedMessageItem` files) were written together with their code.
+  - Checks:
+    - 390 tests pass, 0 fail;
+    - the v3 migration test runs on Room's real v3 schema;
+    - `lintDebug` fails only on the old `app_name` error.
+  - Independent verifier (sonnet), risk items 1 and 2: S16 met, no blockers. Two of its notes are applied: the one-minute sweep margin, and a sweep that cannot fail the app. Notes left open:
+    - blobs of a removed server stay until the next start;
+    - an upload stuck under NonCancellable has no timeout;
+    - voice notes have no size cap (they are short).
+  - Emulator, against the fake harness:
+    - updating the app migrated the real SQLCipher database, and its sessions and local ephemeral survived;
+    - a voice note recorded with no network was kept as one encrypted blob of 20154 B;
+    - after restarting the app it still showed as a pending "Nota de voz";
+    - with the network back it went out as `voz` `voice.m4a` (20137 B; `POST /v1/sessions/bandeja-marta/messages 202`), and the blob was deleted.
+  - Not checked on the emulator: an offline share, and cancelling a queued note.
+  - Seen, not caused by this change: a cold start takes about 25 s on the emulator (SQLCipher).
+  - Risk:
+    - item 1 (migration, new stored data);
+    - item 2 (encryption of media at rest);
+    - item 3: the public `Outbox.add` and `ChatSource.queue` gained parameters with defaults, and every implementation was updated.

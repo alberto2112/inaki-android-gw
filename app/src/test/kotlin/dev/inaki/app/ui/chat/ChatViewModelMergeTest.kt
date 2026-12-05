@@ -25,7 +25,7 @@ class ChatViewModelMergeTest {
         val reads = mutableListOf<Long>()
         override val events = MutableSharedFlow<ServerEvent>(extraBufferCapacity = 16)
         override val queued = kotlinx.coroutines.flow.MutableStateFlow<List<dev.inaki.core.outbox.QueuedMessage>>(emptyList())
-        override suspend fun queue(text: String) = Unit
+        override suspend fun queue(text: String, files: List<dev.inaki.core.api.Upload>, voice: dev.inaki.core.api.Upload?) = Unit
         override suspend fun retryQueued(id: Long) = Unit
         override suspend fun cancelQueued(id: Long) = Unit
         override suspend fun session(): Session? = null

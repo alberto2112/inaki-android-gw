@@ -32,7 +32,15 @@ class ListOutbox : Outbox {
     val rows = mutableListOf(QueuedMessage(1, "srv", "s1", "hola", 1))
 
     override fun observe(serverId: String, sessionId: String): Flow<List<QueuedMessage>> = emptyFlow()
-    override suspend fun add(serverId: String, sessionId: String, text: String, now: Long) = error("unused")
+    override suspend fun add(
+        serverId: String,
+        sessionId: String,
+        text: String,
+        now: Long,
+        files: List<dev.inaki.core.api.Upload>,
+        voice: dev.inaki.core.api.Upload?,
+    ): QueuedMessage = error("unused")
+    override suspend fun parts(id: Long): dev.inaki.core.outbox.QueuedParts? = null
     override suspend fun waiting() = rows.toList()
     override suspend fun remove(id: Long) {
         rows.removeAll { it.id == id }

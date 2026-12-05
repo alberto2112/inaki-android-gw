@@ -22,8 +22,16 @@ class OutboxSenderTest {
         override fun observe(serverId: String, sessionId: String): Flow<List<QueuedMessage>> =
             rows.map { all -> all.filter { it.serverId == serverId && it.sessionId == sessionId } }
 
-        override suspend fun add(serverId: String, sessionId: String, text: String, now: Long): QueuedMessage =
-            QueuedMessage(ids++, serverId, sessionId, text, now).also { rows.value = rows.value + it }
+        override suspend fun add(
+            serverId: String,
+            sessionId: String,
+            text: String,
+            now: Long,
+            files: List<dev.inaki.core.api.Upload>,
+            voice: dev.inaki.core.api.Upload?,
+        ): QueuedMessage = QueuedMessage(ids++, serverId, sessionId, text, now).also { rows.value = rows.value + it }
+
+        override suspend fun parts(id: Long): QueuedParts? = null
 
         override suspend fun waiting(): List<QueuedMessage> = rows.value.filter { it.failure == null }.sortedBy { it.id }
 

@@ -1,0 +1,130 @@
+package dev.inaki.core.outbox
+
+import dev.inaki.core.api.ApiResult
+import dev.inaki.core.api.HttpErrors
+import dev.inaki.core.api.InakiApi
+import dev.inaki.core.api.Upload
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.runTest
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+/** S16: a queued message goes out as it was written: text alone, or with its kept files. */
+class SendQueuedTest {
+    private val server = MockWebServer()
+    private lateinit var api: InakiApi
+
+    /** Hands back whatever parts the test puts in it, by message id. */
+    private class PartsOutbox(private val parts: Map<Long, QueuedParts?>) : Outbox {
+        override fun observe(serverId: String, sessionId: String): Flow<List<QueuedMessage>> = emptyFlow()
+        override suspend fun add(
+            serverId: String,
+            sessionId: String,
+            text: String,
+            now: Long,
+            files: List<Upload>,
+            voice: Upload?,
+        ): QueuedMessage = error("unused")
+        override suspend fun parts(id: Long): QueuedParts? = parts[id]
+        override suspend fun waiting(): List<QueuedMessage> = emptyList()
+        override suspend fun remove(id: Long) = Unit
+        override suspend fun fail(id: Long, errorClass: String) = Unit
+        override suspend fun retry(id: Long) = Unit
+    }
+
+    private fun upload(name: String, mime: String, bytes: String) =
+        Upload(name, mime, bytes.toByteArray().toRequestBody(mime.toMediaType()))
+
+    @Before
+    fun setUp() {
+        server.start()
+        api = InakiApi(server.url("/"), OkHttpClient()) { "device-token" }
+        server.enqueue(MockResponse.Builder().code(202).body("""{"estado":"iniciado"}""").addHeader("Content-Type", "application/json").build())
+    }
+
+    @After
+    fun tearDown() = server.close()
+
+    @Test
+    fun `a message without files is sent as text`() = runTest {
+        val message = QueuedMessage(1, "srv", "01J2", "hola", 1)
+
+        assertIs<ApiResult.Ok<*>>(api.sendQueued(PartsOutbox(emptyMap()), message))
+
+        val request = server.takeRequest()
+        assertTrue(request.headers["Content-Type"]!!.startsWith("application/json"))
+        assertTrue(request.body!!.utf8().contains("hola"))
+    }
+
+    @Test
+    fun `a message with files sends its text and files together`() = runTest {
+        val message = QueuedMessage(2, "srv", "01J2", "para la cena", 1, files = listOf(QueuedFile("receta.pdf", "application/pdf")))
+        val outbox = PartsOutbox(mapOf(2L to QueuedParts(listOf(upload("receta.pdf", "application/pdf", "pdf-bytes")), null)))
+
+        assertIs<ApiResult.Ok<*>>(api.sendQueued(outbox, message))
+
+        val body = server.takeRequest().body!!.utf8()
+        assertTrue(body.contains("name=\"texto\""), body)
+        assertTrue(body.contains("para la cena"), body)
+        assertTrue(body.contains("name=\"files[]\"; filename=\"receta.pdf\""), body)
+        assertTrue(body.contains("pdf-bytes"), body)
+    }
+
+    @Test
+    fun `a queued voice note goes as the voz part`() = runTest {
+        val message = QueuedMessage(3, "srv", "01J2", "", 1, files = listOf(QueuedFile("voice.m4a", "audio/mp4", voice = true)))
+        val outbox = PartsOutbox(mapOf(3L to QueuedParts(emptyList(), upload("voice.m4a", "audio/mp4", "aac-bytes"))))
+
+        assertIs<ApiResult.Ok<*>>(api.sendQueued(outbox, message))
+
+        val body = server.takeRequest().body!!.utf8()
+        assertTrue(body.contains("name=\"voz\"; filename=\"voice.m4a\""), body)
+        assertTrue(!body.contains("name=\"texto\""), body)
+    }
+
+    @Test
+    fun `a message whose files are gone is refused without a request`() = runTest {
+        val message = QueuedMessage(4, "srv", "01J2", "", 1, files = listOf(QueuedFile("voice.m4a", "audio/mp4", voice = true)))
+
+        val result = assertIs<ApiResult.HttpError>(api.sendQueued(PartsOutbox(mapOf(4L to null)), message))
+
+        assertEquals(HttpErrors.ATTACHMENT_LOST, result.error)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `a lost file leaves the message refused, and the next one still goes`() = runTest {
+        val outbox = PartsOutbox(emptyMap())
+        val queue = mutableListOf(
+            QueuedMessage(5, "srv", "01J2", "", 1, files = listOf(QueuedFile("voice.m4a", "audio/mp4", voice = true))),
+            QueuedMessage(6, "srv", "01J2", "sigue", 2),
+        )
+        val failed = mutableMapOf<Long, String>()
+        val tracking = object : Outbox by outbox {
+            override suspend fun waiting() = queue.filter { it.id !in failed }
+            override suspend fun remove(id: Long) {
+                queue.removeAll { it.id == id }
+            }
+            override suspend fun fail(id: Long, errorClass: String) {
+                failed[id] = errorClass
+            }
+        }
+
+        val outcome = OutboxSender(tracking) { api.sendQueued(tracking, it) }.drain()
+
+        assertEquals(OutboxSender.Outcome.DONE, outcome)
+        assertEquals(mapOf(5L to HttpErrors.ATTACHMENT_LOST), failed)
+        assertEquals(listOf(5L), queue.map { it.id })
+        assertEquals(1, server.requestCount)
+    }
+}

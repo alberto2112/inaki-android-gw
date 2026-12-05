@@ -3,6 +3,14 @@ package dev.inaki.app.data.db
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
+import dev.inaki.app.data.outbox.AttachmentVault
+import dev.inaki.core.api.Upload
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
 import androidx.test.core.app.ApplicationProvider
 import dev.inaki.core.api.TurnState
 import dev.inaki.core.ephemeral.Ephemeral
@@ -61,9 +69,52 @@ class InakiDatabaseMigrationTest {
             ephemerals.appendTurn("srv-1", "aaaaaaaa", emptyList(), TurnState(), "T", now = 2)
             assertEquals("T", ephemerals.get("srv-1", "aaaaaaaa")?.title)
 
-            val outbox = RoomOutbox(db)
+            val outbox = RoomOutbox(db, dev.inaki.app.data.outbox.AttachmentVault(java.io.File(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "vault")))
             outbox.add("srv-1", "s1", "hola", now = 3)
             assertEquals(listOf("hola"), outbox.waiting().map { it.text })
+        } finally {
+            db.close()
+        }
+    }
+
+    /** Version 3 exactly as Room exported it (`schemas/.../3.json`), with one message waiting. */
+    private fun createVersion3() {
+        val schema = Json.parseToJsonElement(File("schemas/dev.inaki.app.data.db.InakiDatabase/3.json").readText())
+            .jsonObject.getValue("database").jsonObject
+        val file = context.getDatabasePath(name).also { it.parentFile?.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            schema.getValue("entities").jsonArray.forEach { entity ->
+                val table = entity.jsonObject.getValue("tableName").jsonPrimitive.content
+                db.execSQL(entity.jsonObject.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+                entity.jsonObject["indices"]?.jsonArray?.forEach { index ->
+                    db.execSQL(index.jsonObject.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+                }
+            }
+            schema.getValue("setupQueries").jsonArray.forEach { db.execSQL(it.jsonPrimitive.content) }
+            db.execSQL("INSERT INTO servers (id, alias, url) VALUES ('srv-1', 'Casa', 'https://a')")
+            db.execSQL("INSERT INTO outbox (serverId, sessionId, text, createdAt) VALUES ('srv-1', 's1', 'escrito sin red', 5)")
+            db.version = 3
+        }
+    }
+
+    /** S16: a device on version 3 keeps its queued messages and can now queue files with them. */
+    @Test
+    fun `version 3 keeps its queue and gains files for queued messages`() = runTest {
+        createVersion3()
+
+        val db = Room.databaseBuilder(context, InakiDatabase::class.java, name)
+            .addMigrations(*InakiDatabase.MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val outbox = RoomOutbox(db, AttachmentVault(File(context.cacheDir, "vault")))
+            val waiting = outbox.waiting().single()
+            assertEquals("escrito sin red", waiting.text)
+            assertEquals(emptyList(), waiting.files)
+
+            val voice = Upload("voice.m4a", "audio/mp4", "aac".toByteArray().toRequestBody())
+            val queued = outbox.add("srv-1", "s1", "", now = 6, voice = voice)
+            assertEquals("voice.m4a", outbox.parts(queued.id)?.voice?.fileName)
         } finally {
             db.close()
         }

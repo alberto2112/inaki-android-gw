@@ -1,7 +1,10 @@
 package dev.inaki.core.outbox
 
 import dev.inaki.core.api.ApiResult
+import dev.inaki.core.api.HttpErrors
+import dev.inaki.core.api.InakiApi
 import dev.inaki.core.api.SendResult
+import dev.inaki.core.api.Upload
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -19,13 +22,35 @@ data class QueuedMessage(
     val createdAt: Long,
     /** The server refused it for good (its error class): it stays until the person cancels it. */
     val failure: String? = null,
+    /** Files (or a voice note) kept on the device with it (S16), in order. */
+    val files: List<QueuedFile> = emptyList(),
 )
+
+/** A file of a queued message, as shown while it waits. */
+data class QueuedFile(val name: String, val mime: String, val voice: Boolean = false)
+
+/** A queued message's files, read back to be sent. */
+class QueuedParts(val files: List<Upload>, val voice: Upload?)
 
 /** The offline queue, per server and session, kept in the encrypted database. */
 interface Outbox {
     fun observe(serverId: String, sessionId: String): Flow<List<QueuedMessage>>
 
-    suspend fun add(serverId: String, sessionId: String, text: String, now: Long): QueuedMessage
+    /**
+     * Keeps a message until there is network. Its [files] or [voice] are copied to the device,
+     * encrypted (S16); one that cannot be read is an IOException, and nothing is kept.
+     */
+    suspend fun add(
+        serverId: String,
+        sessionId: String,
+        text: String,
+        now: Long,
+        files: List<Upload> = emptyList(),
+        voice: Upload? = null,
+    ): QueuedMessage
+
+    /** The files kept with message [id]; null when one is gone or damaged. */
+    suspend fun parts(id: Long): QueuedParts?
 
     /** Messages still to send, oldest first. */
     suspend fun waiting(): List<QueuedMessage>
@@ -37,6 +62,16 @@ interface Outbox {
 
     /** A refused message waits to be sent again (after re-pairing, say). */
     suspend fun retry(id: Long)
+}
+
+/**
+ * Sends one queued message: its text alone, or with the files kept for it. A message whose
+ * files are gone is refused for good (`attachment_lost`), not tried again and again.
+ */
+suspend fun InakiApi.sendQueued(outbox: Outbox, message: QueuedMessage): ApiResult<SendResult> {
+    if (message.files.isEmpty()) return sendText(message.sessionId, message.text)
+    val parts = outbox.parts(message.id) ?: return HttpErrors.attachmentLost()
+    return sendMultipart(message.sessionId, message.text, parts.files, parts.voice)
 }
 
 /**

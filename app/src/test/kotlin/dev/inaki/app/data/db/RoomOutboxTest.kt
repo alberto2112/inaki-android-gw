@@ -1,6 +1,20 @@
 package dev.inaki.app.data.db
 
+import android.content.Context
 import androidx.room.Room
+import dev.inaki.app.data.outbox.AttachmentVault
+import dev.inaki.core.api.Upload
+import dev.inaki.core.outbox.QueuedFile
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okio.Buffer
+import okio.BufferedSink
+import java.io.File
+import java.io.IOException
+import kotlin.test.assertContentEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import androidx.test.core.app.ApplicationProvider
 import dev.inaki.core.servers.Server
 import kotlinx.coroutines.flow.first
@@ -19,6 +33,7 @@ class RoomOutboxTest {
     private lateinit var db: InakiDatabase
     private lateinit var repo: RoomServerRepository
     private lateinit var outbox: RoomOutbox
+    private lateinit var vaultDir: File
 
     @Before
     fun setUp() = runTest {
@@ -26,7 +41,8 @@ class RoomOutboxTest {
             .allowMainThreadQueries()
             .build()
         repo = RoomServerRepository(db)
-        outbox = RoomOutbox(db)
+        vaultDir = File(ApplicationProvider.getApplicationContext<Context>().cacheDir, "vault").also { it.deleteRecursively() }
+        outbox = RoomOutbox(db, AttachmentVault(vaultDir))
         repo.insert(Server("srv-1", "Casa", "https://a", null, null))
         repo.insert(Server("srv-2", "Oficina", "https://b", null, null))
     }
@@ -90,5 +106,92 @@ class RoomOutboxTest {
         repo.delete("srv-2")
 
         assertEquals(emptyList(), outbox.waiting())
+    }
+
+    // --- files kept with a queued message (S16) ----------------------------------------
+
+    private fun upload(name: String, mime: String, bytes: String) = Upload(name, mime, bytes.toByteArray().toRequestBody())
+
+    private fun RequestBody.text() = Buffer().also(::writeTo).readUtf8()
+
+    private fun blobs() = vaultDir.listFiles().orEmpty().map { it.name }.toSet()
+
+    @Test
+    fun `a share is kept with its files, shown in order, and read back for sending`() = runTest {
+        val queued = outbox.add(
+            "srv-1", "s1", "mirá esto", now = 1,
+            files = listOf(upload("a.jpg", "image/jpeg", "foto"), upload("b.pdf", "application/pdf", "doc")),
+        )
+
+        val expected = listOf(QueuedFile("a.jpg", "image/jpeg"), QueuedFile("b.pdf", "application/pdf"))
+        assertEquals(expected, queued.files)
+        assertEquals(expected, outbox.observe("srv-1", "s1").first().single().files)
+        assertEquals(expected, outbox.waiting().single().files)
+        val parts = assertNotNull(outbox.parts(queued.id))
+        assertEquals(listOf("foto", "doc"), parts.files.map { it.body.text() })
+        assertEquals(listOf("a.jpg", "b.pdf"), parts.files.map { it.fileName })
+        assertNull(parts.voice)
+        assertEquals(2, blobs().size)
+    }
+
+    @Test
+    fun `a voice note is kept as the voice part`() = runTest {
+        val queued = outbox.add("srv-1", "s1", "", now = 1, voice = upload("voice.m4a", "audio/mp4", "aac"))
+
+        assertEquals(listOf(QueuedFile("voice.m4a", "audio/mp4", voice = true)), queued.files)
+        val parts = assertNotNull(outbox.parts(queued.id))
+        assertEquals(emptyList(), parts.files)
+        assertEquals("aac", parts.voice?.body?.text())
+        assertEquals("audio/mp4", parts.voice?.mimeType)
+    }
+
+    @Test
+    fun `sent or cancelled, a message's files leave the device`() = runTest {
+        val queued = outbox.add("srv-1", "s1", "", now = 1, voice = upload("voice.m4a", "audio/mp4", "aac"))
+        val other = outbox.add("srv-1", "s1", "", now = 2, files = listOf(upload("a.jpg", "image/jpeg", "foto")))
+
+        outbox.remove(queued.id)
+
+        assertEquals(1, blobs().size)
+        assertNotNull(outbox.parts(other.id))
+    }
+
+    @Test
+    fun `a file that cannot be read keeps nothing`() = runTest {
+        val unreadable = Upload(
+            "b.pdf", "application/pdf",
+            object : RequestBody() {
+                override fun contentType() = null
+
+                override fun writeTo(sink: BufferedSink) = throw IOException("grant gone")
+            },
+        )
+
+        assertFailsWith<IOException> {
+            outbox.add("srv-1", "s1", "x", now = 1, files = listOf(upload("a.jpg", "image/jpeg", "foto"), unreadable))
+        }
+
+        assertEquals(emptyList(), outbox.waiting())
+        assertEquals(emptySet(), blobs())
+    }
+
+    @Test
+    fun `a message whose file is gone has no parts to send`() = runTest {
+        val queued = outbox.add("srv-1", "s1", "", now = 1, voice = upload("voice.m4a", "audio/mp4", "aac"))
+        vaultDir.listFiles()!!.forEach { it.delete() }
+
+        assertNull(outbox.parts(queued.id))
+    }
+
+    @Test
+    fun `files of a removed server are swept, those still queued stay`() = runTest {
+        outbox.add("srv-1", "s1", "", now = 1, voice = upload("voice.m4a", "audio/mp4", "aac"))
+        val kept = outbox.add("srv-2", "s9", "", now = 2, voice = upload("voice.m4a", "audio/mp4", "otro"))
+
+        repo.clearAccountData("srv-1")
+        outbox.sweep(since = Long.MAX_VALUE)
+
+        assertEquals(1, blobs().size)
+        assertEquals("otro", outbox.parts(kept.id)?.voice?.body?.text())
     }
 }

@@ -59,8 +59,8 @@ class LiveChatSource(
 
     override val queued: Flow<List<QueuedMessage>> = outbox.observe(serverId, sessionId)
 
-    override suspend fun queue(text: String) {
-        outbox.add(serverId, sessionId, text, clock())
+    override suspend fun queue(text: String, files: List<Upload>, voice: Upload?) {
+        outbox.add(serverId, sessionId, text, clock(), files, voice)
         scheduleOutbox()
     }
 

@@ -11,6 +11,7 @@ import dev.inaki.app.data.db.DatabaseKey
 import dev.inaki.app.data.db.InakiDatabase
 import dev.inaki.app.data.db.RoomEphemeralStore
 import dev.inaki.app.data.db.RoomOutbox
+import dev.inaki.app.data.outbox.AttachmentVault
 import dev.inaki.app.data.net.onlineFlow
 import dev.inaki.app.data.db.RoomServerRepository
 import dev.inaki.app.data.db.RoomSessionStore
@@ -19,6 +20,7 @@ import dev.inaki.app.ui.servers.ServerHub
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.ephemeral.EphemeralIds
 import dev.inaki.core.outbox.OutboxSender
+import dev.inaki.core.outbox.sendQueued
 import dev.inaki.core.servers.LiveEvents
 import dev.inaki.core.servers.Server
 import dev.inaki.core.servers.ServerManager
@@ -27,6 +29,7 @@ import dev.inaki.core.servers.ServerStatus
 import dev.inaki.core.servers.SessionDirectory
 import dev.inaki.core.tls.Fingerprint
 import dev.inaki.core.api.HttpErrors
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -94,9 +97,14 @@ class AppGraph private constructor(
                 }
             }
             val actions = ManagerActions(servers, manager, hub, scope, deviceName = Build.MODEL.orEmpty())
-            val outbox = RoomOutbox(database)
+            val outbox = RoomOutbox(database, AttachmentVault(File(context.noBackupFilesDir, "outbox")))
+            // Files left by a removed server or a run cut between sealing and saving. Any newer
+            // than a minute before this start may belong to a message being queued right now
+            // (file times can be coarse). A failed sweep only leaves them for the next start.
+            val sweepBefore = System.currentTimeMillis() - 60_000
+            scope.launch { runCatching { outbox.sweep(since = sweepBefore) } }
             val sender = OutboxSender(outbox) { queued ->
-                servers.get(queued.serverId)?.let(manager::api)?.sendText(queued.sessionId, queued.text) ?: HttpErrors.noToken()
+                servers.get(queued.serverId)?.let(manager::api)?.sendQueued(outbox, queued) ?: HttpErrors.noToken()
             }
             return AppGraph(
                 servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database),

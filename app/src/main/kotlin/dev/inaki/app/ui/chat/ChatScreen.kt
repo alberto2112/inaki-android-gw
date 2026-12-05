@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
+import dev.inaki.core.outbox.QueuedFile
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.api.Upload
 import kotlinx.coroutines.delay
@@ -131,7 +132,7 @@ fun ChatScreen(
             when {
                 state.loading && state.messages.isEmpty() ->
                     CircularProgressIndicator(Modifier.align(Alignment.Center))
-                state.messages.isEmpty() && state.turn == null && state.problem == null ->
+                state.showsEmptyHint() ->
                     Text(
                         stringResource(R.string.chat_empty),
                         Modifier.align(Alignment.Center).padding(32.dp),
@@ -180,6 +181,10 @@ private fun ChatMenu(onDelete: () -> Unit) {
     }
 }
 
+/** Nothing said yet and nothing waiting to be sent: the hint to start, instead of the conversation. */
+internal fun ChatState.showsEmptyHint() =
+    messages.isEmpty() && turn == null && problem == null && queued.isEmpty()
+
 @Composable
 private fun Conversation(
     state: ChatState,
@@ -203,7 +208,7 @@ private fun Conversation(
     ) {
         // Waiting for the network: below everything already said, the newest last.
         items(state.queued.asReversed(), key = { "queued-${it.id}" }) { queued ->
-            QueuedMessageItem(queued.text, queued.failure, onCancel = { onCancelQueued(queued.id) }, onRetry = { onRetryQueued(queued.id) })
+            QueuedMessageItem(queued.text, queued.failure, onCancel = { onCancelQueued(queued.id) }, onRetry = { onRetryQueued(queued.id) }, files = queued.files)
         }
         state.turn?.let { turn -> item(key = "turn") { TurnCard(turn) } }
         items(newestFirst, key = { it.key }) { bubble ->
@@ -264,7 +269,13 @@ internal fun UserMessage(
 
 /** A message waiting on this device for the network (S10), or refused by the server for good. */
 @Composable
-internal fun QueuedMessageItem(text: String, failure: String?, onCancel: () -> Unit, onRetry: (() -> Unit)? = null) {
+internal fun QueuedMessageItem(
+    text: String,
+    failure: String?,
+    onCancel: () -> Unit,
+    onRetry: (() -> Unit)? = null,
+    files: List<QueuedFile> = emptyList(),
+) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Surface(
             shape = UserBubble,
@@ -272,7 +283,12 @@ internal fun QueuedMessageItem(text: String, failure: String?, onCancel: () -> U
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier.widthIn(max = 300.dp),
         ) {
-            Text(text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyLarge)
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                files.forEach { file ->
+                    if (file.voice) VoiceNote(transcription = null) else AttachmentChip(Attachment("", file.name, file.mime, -1))
+                }
+                if (text.isNotBlank() || files.isEmpty()) Text(text, style = MaterialTheme.typography.bodyLarge)
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Note(

@@ -45,6 +45,11 @@ object HttpErrors {
 
     fun noToken() = ApiResult.HttpError(401, ApiResult.NOT_AUTHENTICATED, "No device token stored.")
 
+    /** A queued message's kept file is gone or damaged: it cannot be sent as written. */
+    fun attachmentLost() = ApiResult.HttpError(410, ATTACHMENT_LOST, "A file kept for this message is gone.")
+
+    const val ATTACHMENT_LOST = "attachment_lost"
+
     fun invalid(detail: String) = ApiResult.HttpError(422, ApiResult.INVALID_REQUEST, detail)
 
     private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull

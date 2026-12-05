@@ -64,7 +64,7 @@ class LiveChatSourceTest {
         manager = ServerManager(repo, NoTokens, OkHttpClient()) { "x" },
         cached = store.observe(),
         updates = updates,
-        outbox = RoomOutbox(db),
+        outbox = RoomOutbox(db, dev.inaki.app.data.outbox.AttachmentVault(java.io.File(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "vault"))),
         scheduleOutbox = { scheduled++ },
         clock = { 5 },
     )
@@ -78,7 +78,7 @@ class LiveChatSourceTest {
 
         source().queue("sin red")
 
-        assertEquals(listOf("sin red"), RoomOutbox(db).waiting().map { it.text })
+        assertEquals(listOf("sin red"), RoomOutbox(db, dev.inaki.app.data.outbox.AttachmentVault(java.io.File(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "vault"))).waiting().map { it.text })
         assertEquals(listOf("sin red"), source().queued.first().map { it.text })
         assertEquals(1, scheduled)
     }

@@ -115,3 +115,26 @@ data class OutboxEntity(
     val createdAt: Long,
     val failure: String? = null,
 )
+
+/**
+ * A file of a queued message (S16). The file itself is sealed in the app's private storage;
+ * its [key] lives only here, in the encrypted database.
+ */
+@Entity(
+    tableName = "outbox_files",
+    foreignKeys = [
+        ForeignKey(OutboxEntity::class, ["id"], ["messageId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("messageId")],
+)
+data class OutboxFileEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val messageId: Long,
+    val position: Int,
+    val fileName: String,
+    val mimeType: String,
+    val voice: Boolean,
+    val blob: String,
+    val key: ByteArray,
+    val size: Long,
+)
