@@ -15,6 +15,7 @@ import dev.inaki.app.data.outbox.AttachmentVault
 import dev.inaki.app.data.net.onlineFlow
 import dev.inaki.app.data.db.RoomServerRepository
 import dev.inaki.app.data.db.RoomSessionStore
+import dev.inaki.app.ui.chat.AttachmentPicker
 import dev.inaki.app.ui.servers.ServerActions
 import dev.inaki.app.ui.servers.ServerHub
 import dev.inaki.core.ephemeral.Ephemeral
@@ -103,6 +104,8 @@ class AppGraph private constructor(
             // (file times can be coarse). A failed sweep only leaves them for the next start.
             val sweepBefore = System.currentTimeMillis() - 60_000
             scope.launch { runCatching { outbox.sweep(since = sweepBefore) } }
+            // Photos taken from the composer in an earlier run were sent or kept in the outbox by now.
+            scope.launch(Dispatchers.IO) { runCatching { AttachmentPicker.clearCameraShots(context) } }
             val sender = OutboxSender(outbox) { queued ->
                 servers.get(queued.serverId)?.let(manager::api)?.sendQueued(outbox, queued) ?: HttpErrors.noToken()
             }

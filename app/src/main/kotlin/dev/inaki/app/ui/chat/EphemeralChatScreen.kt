@@ -55,6 +55,7 @@ fun EphemeralChatScreen(
     onClosed: () -> Unit,
 ) = InakiTheme(ephemeral = true) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val picker = rememberAttachmentPicker()
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(state.closed) { if (state.closed) onClosed() }
@@ -114,10 +115,20 @@ fun EphemeralChatScreen(
                     draft = state.draft,
                     working = state.turn != null,
                     onDraft = viewModel::setDraft,
-                    onSend = viewModel::send,
+                    onSend = {
+                        if (picker.files.isEmpty()) {
+                            viewModel.send()
+                        } else {
+                            viewModel.sendShared(state.draft, picker.take())
+                            viewModel.setDraft("")
+                        }
+                    },
                     onStop = viewModel::stop,
                     onVoice = viewModel::sendVoice,
                     hint = stringResource(R.string.ephemeral_message_hint),
+                    attachments = picker.files,
+                    onAttach = picker::pick,
+                    onDetach = picker::remove,
                 )
             }
         },

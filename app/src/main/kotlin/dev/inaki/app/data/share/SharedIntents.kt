@@ -27,7 +27,8 @@ fun sharedContent(intent: Intent, resolver: ContentResolver): SharedContent? {
     return SharedContent(text, files)
 }
 
-private fun describe(uri: Uri, index: Int, resolver: ContentResolver, intentType: String?): SharedFile {
+/** A content URI as a file to send: its name, type and size as its provider tells them. */
+fun describe(uri: Uri, index: Int, resolver: ContentResolver, intentType: String? = null): SharedFile {
     var name: String? = null
     var size: Long? = null
     runCatching {

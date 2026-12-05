@@ -33,6 +33,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Hands the camera app a file to write a photo taken from the composer (S17). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- WorkManager starts on demand (InakiApplication is its Configuration.Provider). -->
         <provider
             android:name="androidx.startup.InitializationProvider"

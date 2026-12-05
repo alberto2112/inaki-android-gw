@@ -6,7 +6,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import dev.inaki.app.ui.share.ShareViewModel
+import dev.inaki.app.ui.share.SharedFile
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,6 +84,7 @@ fun ChatScreen(
     onDeleted: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val picker = rememberAttachmentPicker()
     val snackbar = remember { SnackbarHostState() }
     val title = state.title ?: untitled
 
@@ -122,9 +127,20 @@ fun ChatScreen(
                 draft = state.draft,
                 working = state.turn != null,
                 onDraft = viewModel::setDraft,
-                onSend = viewModel::send,
+                onSend = {
+                    // S17: picked files go out with the draft as their caption.
+                    if (picker.files.isEmpty()) {
+                        viewModel.send()
+                    } else {
+                        viewModel.sendShared(state.draft, picker.take())
+                        viewModel.setDraft("")
+                    }
+                },
                 onStop = viewModel::stop,
                 onVoice = viewModel::sendVoice,
+                attachments = picker.files,
+                onAttach = picker::pick,
+                onDetach = picker::remove,
             )
         },
     ) { padding ->
@@ -428,47 +444,137 @@ internal fun Composer(
     onStop: () -> Unit,
     onVoice: (Upload) -> Unit,
     hint: String = stringResource(R.string.chat_message_hint),
+    /** Photos and files picked to go with the draft (S17); the draft is their caption. */
+    attachments: List<SharedFile> = emptyList(),
+    onAttach: ((AttachSource) -> Unit)? = null,
+    onDetach: (SharedFile) -> Unit = {},
 ) {
     var recording by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().imePadding().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (recording) {
+    // RF-I8: the server takes up to 50 MB a file; a bigger one is caught before it is sent.
+    val tooLarge = attachments.filter { (it.size ?: 0) > ShareViewModel.MAX_UPLOAD_BYTES }.map { it.name }
+    val hasContent = draft.isNotBlank() || attachments.isNotEmpty()
+    Column(Modifier.fillMaxWidth().imePadding()) {
+        if (attachments.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                attachments.forEach { file -> PickedChip(file, onRemove = { onDetach(file) }) }
+            }
+        }
+        if (tooLarge.isNotEmpty()) {
             Text(
-                stringResource(R.string.chat_recording),
-                Modifier.weight(1f).padding(horizontal = 16.dp),
+                stringResource(R.string.share_too_large, tooLarge.joinToString(", ")),
                 color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyLarge,
-            )
-        } else {
-            TextField(
-                value = draft,
-                onValueChange = onDraft,
-                placeholder = { Text(hint) },
-                shape = RoundedCornerShape(24.dp),
-                maxLines = 5,
-                colors = TextFieldDefaults.colors(
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
-                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
         }
-        if (working && draft.isBlank()) {
-            FilledIconButton(onClick = onStop, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.chat_stop))
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (recording) {
+                Text(
+                    stringResource(R.string.chat_recording),
+                    Modifier.weight(1f).padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            } else {
+                if (onAttach != null) AttachMenu(onAttach)
+                TextField(
+                    value = draft,
+                    onValueChange = onDraft,
+                    placeholder = { Text(hint) },
+                    shape = RoundedCornerShape(24.dp),
+                    maxLines = 5,
+                    colors = TextFieldDefaults.colors(
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
             }
-        } else if (draft.isBlank()) {
-            // Nothing written: the button records a voice note instead (mockup Chat.dc.html).
-            VoiceButton(onVoice = onVoice, onRecording = { recording = it })
-        } else {
-            FilledIconButton(onClick = onSend, enabled = draft.isNotBlank(), modifier = Modifier.size(48.dp)) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.chat_send))
+            if (working && !hasContent) {
+                FilledIconButton(onClick = onStop, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.chat_stop))
+                }
+            } else if (!hasContent) {
+                // Nothing written: the button records a voice note instead (mockup Chat.dc.html).
+                VoiceButton(onVoice = onVoice, onRecording = { recording = it })
+            } else {
+                FilledIconButton(onClick = onSend, enabled = tooLarge.isEmpty(), modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.chat_send))
+                }
             }
         }
     }
+}
+
+/** Where the composer's attach menu picks from (S17). */
+enum class AttachSource { PHOTOS, CAMERA, FILES }
+
+@Composable
+private fun AttachMenu(onAttach: (AttachSource) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(AttachIcon, contentDescription = stringResource(R.string.chat_attach))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            listOf(
+                AttachSource.PHOTOS to R.string.chat_attach_photos,
+                AttachSource.CAMERA to R.string.chat_attach_camera,
+                AttachSource.FILES to R.string.chat_attach_files,
+            ).forEach { (source, label) ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(label)) },
+                    onClick = {
+                        open = false
+                        onAttach(source)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickedChip(file: SharedFile, onRemove: () -> Unit) {
+    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                file.name,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.widthIn(max = 180.dp).padding(start = 12.dp),
+            )
+            IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.chat_attach_remove, file.name),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+/** Material's "attach_file" glyph (Apache 2.0); the icon set the app ships does not include it. */
+private val AttachIcon: ImageVector by lazy {
+    ImageVector.Builder("AttachFile", 24.dp, 24.dp, 24f, 24f)
+        .addPath(
+            addPathNodes(
+                "M16.5,6v11.5c0,2.21 -1.79,4 -4,4s-4,-1.79 -4,-4V5c0,-1.38 1.12,-2.5 2.5,-2.5s2.5,1.12 2.5,2.5v10.5" +
+                    "c0,0.55 -0.45,1 -1,1s-1,-0.45 -1,-1V6H10v9.5c0,1.38 1.12,2.5 2.5,2.5s2.5,-1.12 2.5,-2.5V5" +
+                    "c0,-2.21 -1.79,-4 -4,-4S7,2.79 7,5v12.5c0,3.04 2.46,5.5 5.5,5.5s5.5,-2.46 5.5,-5.5V6h-1.5z",
+            ),
+            fill = SolidColor(Color.Black),
+        )
+        .build()
 }
 
 @Composable

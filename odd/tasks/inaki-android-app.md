@@ -36,6 +36,12 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
   - Needs a v3→v4 migration (risk item 1, independent verifier).
   - 50 MB limit per message.
   - A voice note or share that hits no network, or that is written while earlier messages are still waiting, joins the queue like text, in order. It is shown as pending with its files, and it can be cancelled or retried.
+- **S17 — Attach from the composer (RF-I3, RF-I4; T9a).** From `requisitos.md`:
+  - "**Fotos** desde la galería o la cámara, una o varias. Varias forman un **álbum** (`format_album`). Pasan por `process_photo` (visión y caras) como en Telegram."
+  - "**Ficheros** de cualquier tipo, con `@file nombre (mime) at <path>`."
+  - "Cualquier adjunto puede ir con **texto** (`@caption:`)."
+  - The album and `process_photo` are the server's job; the app sends `files[]` with the draft as `texto`.
+- **S18 — Show what the agent sends (RF-O2; T9b).** From `requisitos.md`: "La app renderiza inline las fotos y los álbumes, un reproductor para audio y vídeo, y una tarjeta de descarga para ficheros." Files come from `GET /v1/files/{file_id}`, authenticated (RF-O3).
 - **S14 — Done means.** "la app instala, empareja contra un arnés real con un token de `inaki users add <id> --qr`, lista servidores, agentes y sesiones, y chatea en sesión persistente y efímera con intermedios en vivo por SSE." No push in v1.
 
 ## Tasks
@@ -57,7 +63,9 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T8b | S10 follow-ups (401, backoff cap, `Retry-After`, the window before queueing, ephemeral retry, connectivity handoff, worker retry and `APPEND_OR_REPLACE`) | inline; independent verifier (risk item 4) | done | `97175c3` + review fix |
 | T8c | S11 follow-up: play the voice note in its bubble (CA-9) | inline | done | `cd25393` |
 | T8d | S11 follow-up: slide to cancel a recording | inline | done | `42ccacd` |
-| T8e | S16 (S10/S11/S12 follow-up): media written offline is queued, encrypted | inline; independent verifier (risk items 1, 2) | done, awaiting commit | |
+| T8e | S16 (S10/S11/S12 follow-up): media written offline is queued, encrypted | inline; independent verifier (risk items 1, 2) | done | `43e960a` |
+| T9a | S17 (RF-I3, RF-I4): attach photos, camera and files from the composer | inline | done, awaiting commit | |
+| T9b | S18 (RF-O2): photos and albums inline, audio/video player, download card | inline | pending | |
 
 ## Log
 
@@ -676,3 +684,32 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
     - item 1 (migration, new stored data);
     - item 2 (encryption of media at rest);
     - item 3: the public `Outbox.add` and `ChatSource.queue` gained parameters with defaults, and every implementation was updated.
+- **L64 (2026-12-05) — T8e committed.** User: "Sí, commitealo". Commit `43e960a`.
+  - RDD assess: high (escalated, item 1), so review was due. Consent: "Revisar este cambio". Lenses: risk, resilience, reliability.- **L65 (2026-12-05) — T8e review.** Lineage `review-167d3a202ba702e5`: approved and acknowledged (`gentle-ai.review-acknowledged/v1`). The reviewed boundary moves to `43e960a`.
+  - 12 non-blocking findings, informational only:
+    - risk: R1-001..003 (`AttachmentVault` seal and open);
+    - reliability: R3-001..005 (`AttachmentVault.open`, `RoomOutbox.add` and `parts`, the `ChatViewModel` keep path);
+    - resilience: R4-001..004 (`AttachmentVault` open and seal, `RoomOutbox.waiting`, the `AppGraph` sweep).
+  - The most likely candidate is in `AttachmentVault.open`: `runCatching` turns a passing read error into "lost". The same message also lands on `seal` (no size cap) and on the sweep.
+  - Left as later work, not part of T8e.
+- **L66 (2026-12-05) — RF-I3/RF-I4/RF-O2 decision.** User, asked what to do with the gap: "Implementar ambos (Recomendado)". This adds T9a (S17) and T9b (S18), one commit each. Both touch `ChatScreen.kt` and `ChatViewModel.kt`, so they are done one after the other, inline.
+- **L67 (2026-12-05) — T9a implemented.**
+  - `Composer` gained:
+    - an attach menu: Fotos (`PickMultipleVisualMedia`, images), Cámara (`TakePicture` into `cache/camera` through a new `FileProvider` `${applicationId}.files`) and Archivo (`OpenMultipleDocuments` `*/*`);
+    - a chip for each picked file, with "Quitar";
+    - the RF-I8 message for files over 50 MB, which blocks the send;
+    - the send button whenever there is text or files.
+  - Sending calls `sendShared(draft, files)`: the draft is the caption, files stream from their URI, and offline the T8e encrypted queue takes them.
+  - It works the same in persistent and ephemeral chats.
+  - `rememberAttachmentPicker` keeps the picked files across rotation. Camera shots from an earlier run are cleared at start-up.
+  - `describe(uri)` from the share-sheet is reused.
+  - RED: `ComposerAttachmentsTest` did not compile against the old `Composer` (no attachments). Then 4/4 pass, plus 2 `AttachmentPickerTest` cases.
+  - Checks: 396 tests pass, 0 fail.
+  - Emulator, against the fake harness:
+    - two gallery photos with "fotos del barrio" went out as one multipart (`files[]` 288947 B + 227692 B, `texto`; 202), and the server answered with its album `@image ... @caption: fotos del barrio`;
+    - a camera photo went out as `IMG_….jpg` (63986 B);
+    - the composer was empty afterwards.
+  - Not checked on the emulator: Archivo (the picker shows), the ephemeral chat, offline.
+  - Risk: none of items 1–6.
+    - `Composer` gained parameters with defaults; the existing behavior (mic when empty, stop while working) keeps its condition with `hasContent`.
+    - The manifest gains a non-exported `FileProvider`, limited to `cache/camera`.
