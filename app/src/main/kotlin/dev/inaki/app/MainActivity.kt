@@ -1,5 +1,6 @@
 package dev.inaki.app
 
+import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -33,6 +34,8 @@ import dev.inaki.app.ui.lock.hideFromRecents
 import dev.inaki.app.ui.lock.LockGate
 import dev.inaki.app.ui.lock.LockPromptModel
 import dev.inaki.app.ui.lock.PromptRequests
+import dev.inaki.app.ui.lock.UnlockRoute
+import dev.inaki.app.ui.lock.unlockRoute
 import dev.inaki.app.ui.settings.LockControl
 import dev.inaki.app.ui.share.SharedContent
 import dev.inaki.app.ui.theme.InakiTheme
@@ -119,12 +122,13 @@ class MainActivity : FragmentActivity() {
 
         override fun enable(onNoDeviceLock: () -> Unit) {
             // Turned on only once it is proven to work here: a lock that cannot be opened is a lockout.
-            if (BiometricManager.from(this@MainActivity).canAuthenticate(AUTHENTICATORS) != BiometricManager.BIOMETRIC_SUCCESS) {
-                onNoDeviceLock()
-                return
+            when (val route = unlockRoute()) {
+                UnlockRoute.LetIn -> onNoDeviceLock()
+                is UnlockRoute.Ask -> {
+                    requests.requestEnable()
+                    authenticate(route.authenticators)
+                }
             }
-            requests.requestEnable()
-            authenticate()
         }
 
         override fun disable() {
@@ -137,14 +141,19 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun unlock() {
-        val lock = (application as InakiApplication).lock
-        // A device whose screen lock was removed has nothing to ask for: the lock cannot hold.
-        if (BiometricManager.from(this).canAuthenticate(AUTHENTICATORS) == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED) {
-            lock.unlocked()
-            return
+        when (val route = unlockRoute()) {
+            // A device whose screen lock was removed has nothing to ask for: the lock cannot hold.
+            UnlockRoute.LetIn -> (application as InakiApplication).lock.unlocked()
+            is UnlockRoute.Ask -> authenticate(route.authenticators)
         }
-        authenticate()
     }
+
+    private fun unlockRoute() = unlockRoute(
+        status = BiometricManager.from(this).canAuthenticate(AUTHENTICATORS),
+        deviceSecure = getSystemService(KeyguardManager::class.java).isDeviceSecure,
+        sdk = Build.VERSION.SDK_INT,
+        authenticators = AUTHENTICATORS,
+    )
 
     /** What a success does is read when it arrives, so it still holds after a rotation. */
     private val promptCallback = object : BiometricPrompt.AuthenticationCallback() {
@@ -160,11 +169,11 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun authenticate() {
+    private fun authenticate(authenticators: Int) {
         prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
                 .setTitle(getString(R.string.lock_prompt_title))
-                .setAllowedAuthenticators(AUTHENTICATORS)
+                .setAllowedAuthenticators(authenticators)
                 .build(),
         )
     }

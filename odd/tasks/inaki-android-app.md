@@ -48,6 +48,11 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T7b | S11 (voice notes, hold to record, `voz` part) | inline | done | `0403d08` |
 | T7c | S12 (share-sheet destination picker, attachments) | inline | done | `334b18f` |
 | T7d | S13 (biometric lock, Ajustes toggle) | inline; independent verifier (risk item 2) | done | `ccf0ba2` |
+| T8a | S13 follow-ups (no lockout when the biometric status is not SUCCESS; `PromptRequestsTest` asserts `after`) | inline; independent verifier (risk item 2) | done | pending commit |
+| T8b | S10 follow-ups (401, backoff cap, `Retry-After`, the window before queueing, ephemeral retry, connectivity handoff, worker retry and `APPEND_OR_REPLACE`) | inline | pending | |
+| T8c | S11 follow-up: play the voice note in its bubble (CA-9) | inline | pending | |
+| T8d | S11 follow-up: slide to cancel a recording | inline | pending | |
+| T8e | S10/S11/S12 follow-up: media written offline is queued | inline | pending | |
 
 ## Log
 
@@ -526,3 +531,26 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
   - R3-002: the prompt result goes through `PromptRequests`; `PromptRequestsTest` pins that any result clears the Ajustes request, that it survives recreation, and that a locked success only unlocks (RED observed: 3 failures before the fix).
   - R3-003: `HideFromRecentsTest` on SDK 35 records `setRecentsScreenshotEnabled(false/true)`. A mutation that drops the call fails it.
   - Checks: 330 tests pass and `installDebug` succeeds. On the emulator (PIN 1234), the prompt asks by itself after process death (killed by revoking `RECORD_AUDIO`), a rotation keeps a single prompt, and the PIN unlocks. Left with the lock off and no PIN.
+- **L50 (2026-12-04) — Committed L49 as `bf72745`; native review (risk + reliability, escalated item 2) approved and acknowledged.**
+  - Risk lens: no findings.
+  - Reliability lens, non-blocking suggestions, all about the `MainActivity` wiring having no test:
+    - R3-001: nothing proves the callbacks call `requests.failed()` / `requests.succeeded()`, or that `enableRequested` makes the Bundle round-trip.
+    - R3-002: `LockPromptModelTest`'s process-death case is tautological; only a Robolectric recreate of `MainActivity` would pin that the flag is no longer restored. The emulator check in L49 covers it manually.
+    - R3-003: the recreation case in `PromptRequestsTest` asserts `before` instead of `after`.
+- **L51 (2026-12-04) — Follow-ups before the S14 acceptance run.** User: "Follow-ups primero".
+  - Tasks T8a–T8e added from the follow-ups logged in L35–L50. Each gets its own commit.
+  - Left to the server, not fixable in the app: an idempotency key for at-least-once sends, and `voice_enabled` in `/v1/me`/`/v1/agents`.
+  - Gap found while reading `requisitos.md`, not part of S1–S15 or of these follow-ups: RF-I3/RF-I4 (photos and files from the composer) and RF-O2 (inline photos, an audio/video player and a download card for outbound files via `GET /v1/files/{id}`). Left for a user decision.
+- **L52 (2026-12-04) — T8a implemented.**
+  - `unlockRoute(status, deviceSecure, sdk, authenticators)`:
+    - no screen lock (`KeyguardManager.isDeviceSecure` false) lets the person in, and Ajustes cannot turn the lock on;
+    - a working biometric asks as before;
+    - on API 30+, any other biometric status (UNSUPPORTED, SECURITY_UPDATE_REQUIRED, HW_UNAVAILABLE, NO_HARDWARE, UNKNOWN, NONE_ENROLLED with a screen lock) asks for the screen lock alone;
+    - API 29 keeps `BIOMETRIC_WEAK|DEVICE_CREDENTIAL`.
+  - `MainActivity.unlock()` and `enable()` both use it. `PromptRequestsTest` now asserts `after` (L50 R3-003).
+  - RED: 2 `UnlockRouteTest` failures before the fix. Suites: 334 tests pass.
+  - Emulator: with a PIN, turning the lock on, a cold start and the unlock all work. Without a PIN, the toggle stays off.
+  - Independent verifier: no blockers.
+    - The two missing cases it noted were added: NONE_ENROLLED with a screen lock, and API 29 with none.
+    - Left open: on API 29 with a broken biometric, the code relies on androidx's own fallback to the PIN (not provable on the emulator). The `MainActivity` wiring has no test (as in L50).
+  - Risk: item 2.

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.biometric.BiometricManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -171,4 +172,25 @@ class PromptRequests(
     fun failed() {
         enableRequested = false
     }
+}
+
+/**
+ * How the lock is opened (or turned on): asking with these authenticators, or [LetIn] when the
+ * device has no screen lock. For turning it on, [LetIn] means it cannot be turned on.
+ */
+sealed interface UnlockRoute {
+    data class Ask(val authenticators: Int) : UnlockRoute
+    data object LetIn : UnlockRoute
+}
+
+/**
+ * [status] is `BiometricManager.canAuthenticate` for [authenticators]. A screen lock always opens
+ * the app: a biometric that is missing, broken or needs an update never locks the person out.
+ */
+fun unlockRoute(status: Int, deviceSecure: Boolean, sdk: Int, authenticators: Int): UnlockRoute = when {
+    !deviceSecure -> UnlockRoute.LetIn
+    status == BiometricManager.BIOMETRIC_SUCCESS -> UnlockRoute.Ask(authenticators)
+    // The screen lock alone can be asked for from Android 11 on.
+    sdk >= Build.VERSION_CODES.R -> UnlockRoute.Ask(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+    else -> UnlockRoute.Ask(authenticators)
 }

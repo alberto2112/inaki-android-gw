@@ -56,9 +56,9 @@ class PromptRequestsTest {
         before.requestEnable()
 
         val after = requests(enableRequested = before.enableRequested)
-        after.succeeded()
+        assertTrue(after.enableRequested)
 
-        assertTrue(before.enableRequested)
+        after.succeeded()
         assertEquals(1, enables)
     }
 }
