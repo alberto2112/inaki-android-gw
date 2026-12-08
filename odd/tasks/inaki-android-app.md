@@ -740,3 +740,24 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
   - The proposed alternative was an isolated `INAKI_HOME` copy with a local self-signed TLS proxy in front.
   - User: "Esperar el TLS del servidor".
   - S14 stays pending until the server implements the contract.
+- **L70 (2026-12-08) — T9a native review.**
+  - User: "ok, tls fue implementado, podemos continuar con S14 y la revisión de T9a".
+  - Candidate: `b62ab1a` alone (base `b62ab1a~1`, committed-only, in a detached worktree). Assessed medium (`executable_change` in `AndroidManifest.xml`, 12 paths, 493 lines). Consent granted.
+  - Lenses: risk and reliability. Outcome: approved and acknowledged (lineage `review-7829e37f920b4340`, authority burned).
+  - Advisory findings, non-blocking, left as follow-ups:
+    - R1-001: camera shots stay as plaintext JPEGs in `cache/camera` until the next start-up, including for ephemeral chats and shots removed from the composer.
+    - R3-001: the start-up `clearCameraShots` sweep has no age cutoff. If the process dies while the camera is open, a fresh shot can be deleted before its restored result is used.
+    - R3-002: picked URIs survive process death only as strings, without persisted grants, so a restored selection can fail at send time.
+    - R3-003: no test covers the send path `sendShared(draft, picker.take())`. `take()` empties the picker before the send reports, so a rejected send loses the selection.
+    - R3-004 (suggestion): no test covers the picker's own dedup, index and camera-cancel logic.
+- **L71 (2026-12-08) — S14 accepted.**
+  - Server: `inaki` branch `feat/android-tls-pin` at `6cef79e` (detached worktree), run as `inaki daemon` with an isolated `INAKI_HOME`.
+    - Agent `inaki` on deepseek `deepseek-flash`, with `channels.android`.
+    - Listener with TLS on `127.0.0.1:6511`.
+    - User decisions: "Tu deepseek" for the LLM, and "Tu key de OpenAI" for embeddings (`text-embedding-3-small`), because the default `e5_onnx` model was not downloaded and every turn failed with `EmbeddingError`.
+  - App: a fresh install of the `main` debug APK on the emulator.
+  - Pairing: `inaki users add alberto --operador --qr` gave token `XXXX-XXXX`. The app was paired with the QR text `inaki://pair?token=…&pin=<SPKI pin>` against `https://10.0.2.2:6511` (`POST /v1/pair` 200, "Connected", "Paired as alberto · operador").
+  - Lists: servers (Arnes, Connected), agents ("Inaki · Asistente de prueba S14" in the new-session sheet), sessions (Inbox "Bandeja", plus the new persistent session).
+  - Persistent chat: "Working · 0:02" and "memory · done" ×2 arrived live over SSE before the deepseek reply. The session was auto-titled "Sin memoria ni hora disponible".
+  - Ephemeral chat: `POST /v1/ephemeral/turn` 200, then "Working", "memory · done" and the reply, titled "No te conozco aún".
+  - The isolated home, which held the copied keys, and both worktrees were removed after the run.
