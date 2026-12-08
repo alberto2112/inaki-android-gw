@@ -67,6 +67,7 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T9a | S17 (RF-I3, RF-I4): attach photos, camera and files from the composer | inline | done | `b62ab1a` |
 | T9b | S18 (RF-O2): photos and albums inline, audio/video player, download card | inline | done | `8d79152` |
 | T9c | S17 follow-ups from the T9a review (R1-001, R3-001, R3-003) | inline | done | `0f5ce34` |
+| T9d | S17 follow-up from the T9a review (R3-002): picked files stay readable after process death | inline | done | pending commit |
 
 ## Log
 
@@ -779,3 +780,19 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
     - Not checked on the emulator: release after a real send, since the harness was taken down after S14.
   - Risk: none. The only files deleted are the app's own camera shots in `cache/camera`, and only once they were sent or dropped. The share handoff now passes `SharedFile`s, and its existing tests still pass.
   - Committed as `0f5ce34`. RDD assessment: medium (`executable_change`, 393 lines), `under_budget`, so no review was started.
+- **L73 (2026-12-08) — T9d: R3-002.**
+  - User: "encarémoslo ahora, arreglá R3-002".
+  - Source: the Android photo picker guide says `takePersistableUriPermission(uri, FLAG_GRANT_READ_URI_PERMISSION)` keeps access beyond an app restart, up to 5,000 media grants with the oldest dropped. SAF (`OpenMultipleDocuments`) also offers persistable grants.
+  - `PickedGrants`:
+    - `keep` runs on every file picked from Photos or Files. A provider that offers no persistable grant is ignored.
+    - `drop` runs when a file is taken out of the composer or released after a send.
+    - `sweep` runs at start-up and gives up grants older than 24 h, the same grace as camera shots.
+  - Tests: RED observed first (the code did not compile without `PickedGrants`). 4 new tests; 421 tests pass across all modules, with 0 failures.
+  - Emulator, server down:
+    1. Photos → selected one → chip shown; `dumpsys activity permissions` showed `persisted=0x1`.
+    2. Home, then `am kill dev.inaki.app` (process dead), then reopened from recents: the chip was restored.
+    3. Send: the message was queued ("Pending · will be sent when back online"), so the outbox read and sealed the file after process death.
+    4. The grant then showed `persisted=0x0`.
+    - The old build was not run for a differential check: the review finding was inferential, and the unit RED stands in for it.
+  - Known limit: the same file picked in two chats at once shares one grant, so sending it from one drops it for the other until it is picked again.
+  - Risk: none. It only adds and releases the app's own read grants on files the person picked.

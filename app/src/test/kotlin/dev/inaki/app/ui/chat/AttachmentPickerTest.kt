@@ -1,6 +1,7 @@
 package dev.inaki.app.ui.chat
 
 import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
@@ -120,5 +121,49 @@ class AttachmentPickerTest {
 
         assertEquals(1, texts)
         assertEquals("hola", draft)
+    }
+
+    // --- R3-002: a picked file stays readable after the process dies -------------------------
+
+    private val resolver get() = context.contentResolver
+    private fun granted() = resolver.persistedUriPermissions.map { it.uri.toString() }.toSet()
+    private val galleryUri = Uri.parse("content://media/picker/0/com.android.providers.media.photopicker/media/7")
+
+    @Test
+    fun `a picked file keeps its read grant until it is let go`() {
+        PickedGrants.keep(context, galleryUri)
+        assertEquals(setOf(galleryUri.toString()), granted())
+
+        ContentPickedFiles(context).release(listOf(SharedFile(galleryUri.toString(), "IMG_7.jpg", "image/jpeg", 1)))
+
+        assertEquals(emptySet(), granted())
+    }
+
+    @Test
+    fun `a picked file taken out of the composer gives up its grant`() {
+        PickedGrants.keep(context, galleryUri)
+        val file = SharedFile(galleryUri.toString(), "IMG_7.jpg", "image/jpeg", 1)
+
+        picker(file).remove(file)
+
+        assertEquals(emptySet(), granted())
+    }
+
+    /** A provider that offers no persistable grant is not an error: the file is still picked. */
+    @Test
+    fun `a grant that cannot be kept is ignored`() {
+        PickedGrants.keep(context, Uri.parse("content://nobody.offers.this/1"))
+    }
+
+    /** Grants of selections abandoned in earlier runs go at start-up; recent ones may still be in use. */
+    @Test
+    fun `only grants older than the cutoff are given up at start-up`() {
+        PickedGrants.keep(context, galleryUri)
+
+        PickedGrants.sweep(context, before = 0)
+        assertEquals(setOf(galleryUri.toString()), granted())
+
+        PickedGrants.sweep(context, before = Long.MAX_VALUE)
+        assertEquals(emptySet(), granted())
     }
 }

@@ -2,6 +2,7 @@ package dev.inaki.app.ui.chat
 
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -34,10 +35,11 @@ class AttachmentPicker internal constructor(
 
     fun pick(source: AttachSource) = launch(source)
 
-    /** Takes [file] out of the composer; a camera shot is deleted with it. */
+    /** Takes [file] out of the composer; a camera shot is deleted with it, a kept grant given up. */
     fun remove(file: SharedFile) {
         picked.value = picked.value - file
         deleteCameraShot(context, file.ref)
+        PickedGrants.drop(context, file.ref)
     }
 
     /**
@@ -104,8 +106,49 @@ interface PickedFiles {
 class ContentPickedFiles(private val context: Context) : PickedFiles {
     override fun open(file: SharedFile) = file.upload(context.contentResolver)
 
-    override fun release(files: List<SharedFile>) =
-        files.forEach { AttachmentPicker.deleteCameraShot(context, it.ref) }
+    override fun release(files: List<SharedFile>) = files.forEach {
+        AttachmentPicker.deleteCameraShot(context, it.ref)
+        PickedGrants.drop(context, it.ref)
+    }
+}
+
+/**
+ * Read grants on files picked from the gallery or a files app (R3-002). Without them a
+ * selection the system restores after killing the process points at files the app can no
+ * longer open. Kept while the file is picked; given up once it is sent or taken out.
+ */
+internal object PickedGrants {
+    private const val READ = Intent.FLAG_GRANT_READ_URI_PERMISSION
+
+    /** A provider that offers no persistable grant leaves the file readable for this run only. */
+    fun keep(context: Context, uri: Uri) {
+        try {
+            context.contentResolver.takePersistableUriPermission(uri, READ)
+        } catch (_: SecurityException) {
+            // Not offered as persistable: nothing to keep.
+        }
+    }
+
+    fun drop(context: Context, ref: String) {
+        val resolver = context.contentResolver
+        val uri = Uri.parse(ref)
+        if (resolver.persistedUriPermissions.none { it.uri == uri }) return
+        try {
+            resolver.releasePersistableUriPermission(uri, READ)
+        } catch (_: SecurityException) {
+            // Already gone.
+        }
+    }
+
+    /**
+     * Gives up grants of selections abandoned in earlier runs. Grants kept after [before] are
+     * left alone: a selection restored after the process died may still hold them.
+     */
+    fun sweep(context: Context, before: Long) {
+        context.contentResolver.persistedUriPermissions
+            .filter { it.persistedTime < before }
+            .forEach { drop(context, it.uri.toString()) }
+    }
 }
 
 private val pickedSaver = listSaver<MutableState<List<SharedFile>>, String>(
@@ -122,6 +165,7 @@ fun rememberAttachmentPicker(): AttachmentPicker {
     val cameraTarget = rememberSaveable { mutableStateOf<String?>(null) }
 
     fun add(uris: List<Uri>) {
+        uris.forEach { PickedGrants.keep(context, it) }
         val known = picked.value.map { it.ref }.toSet()
         val start = picked.value.size
         picked.value = picked.value + uris.filter { it.toString() !in known }

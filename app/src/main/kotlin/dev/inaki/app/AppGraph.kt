@@ -16,6 +16,7 @@ import dev.inaki.app.data.net.onlineFlow
 import dev.inaki.app.data.db.RoomServerRepository
 import dev.inaki.app.data.db.RoomSessionStore
 import dev.inaki.app.ui.chat.AttachmentPicker
+import dev.inaki.app.ui.chat.PickedGrants
 import dev.inaki.app.ui.servers.ServerActions
 import dev.inaki.app.ui.servers.ServerHub
 import dev.inaki.core.ephemeral.Ephemeral
@@ -106,10 +107,14 @@ class AppGraph private constructor(
             // (file times can be coarse). A failed sweep only leaves them for the next start.
             val sweepBefore = System.currentTimeMillis() - 60_000
             scope.launch { runCatching { outbox.sweep(since = sweepBefore) } }
-            // Camera shots picked and abandoned in an earlier run (sent ones are deleted as they
-            // go). A day's grace: a selection restored after the process died may still hold one.
+            // Camera shots and read grants picked and abandoned in an earlier run (sent ones are
+            // let go as they go). A day's grace: a selection restored after the process died may
+            // still hold one.
             val shotsBefore = System.currentTimeMillis() - CAMERA_SHOT_GRACE_MILLIS
-            scope.launch(Dispatchers.IO) { runCatching { AttachmentPicker.clearCameraShots(context, before = shotsBefore) } }
+            scope.launch(Dispatchers.IO) {
+                runCatching { AttachmentPicker.clearCameraShots(context, before = shotsBefore) }
+                runCatching { PickedGrants.sweep(context, before = shotsBefore) }
+            }
             val sender = OutboxSender(outbox) { queued ->
                 servers.get(queued.serverId)?.let(manager::api)?.sendQueued(outbox, queued) ?: HttpErrors.noToken()
             }
