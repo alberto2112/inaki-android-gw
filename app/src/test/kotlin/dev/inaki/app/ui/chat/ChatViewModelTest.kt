@@ -1,6 +1,7 @@
 package dev.inaki.app.ui.chat
 
 import dev.inaki.app.ui.MainDispatcherRule
+import dev.inaki.app.ui.share.SharedFile
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.api.DownloadedFile
@@ -119,7 +120,9 @@ class ChatViewModelTest {
     private fun session(unread: Int = 0, working: Boolean = false) =
         Session("s1", "inaki", Session.KIND_PERSISTENT, "Asturias", "a", "a", unread, working)
 
-    private fun vm(title: String? = "Asturias") = ChatViewModel(title, source, clock = { now })
+    private val picked = FakePickedFiles()
+
+    private fun vm(title: String? = "Asturias") = ChatViewModel(title, source, clock = { now }, picked = picked)
 
     private fun ChatViewModel.texts() = state.value.messages.map { it.text }
 
@@ -424,7 +427,7 @@ class ChatViewModelTest {
 
     // --- shared from another app (S12) -------------------------------------------------------
 
-    private val photo = Upload("IMG_2041.jpg", "image/jpeg", byteArrayOf(1).toRequestBody())
+    private val photo = SharedFile("content://media/1", "IMG_2041.jpg", "image/jpeg", 1)
 
     /** RF-I6, RF-I5: a share shows at once with its files; the server's copy confirms it. */
     @Test
@@ -475,6 +478,24 @@ class ChatViewModelTest {
         assertEquals(emptyList(), vm.state.value.queued)
         assertEquals("mirá esto", vm.state.value.draft)
         assertIs<ChatProblem.SendFailed>(vm.state.value.problem)
+        // The selection comes back too, so the person can drop the file that was refused.
+        assertEquals(listOf(photo), vm.state.value.returnedFiles)
+        assertEquals(emptyList(), picked.released)
+
+        vm.filesReturned()
+        assertEquals(emptyList(), vm.state.value.returnedFiles)
+    }
+
+    /** R1-001: once the server has the files the chat lets them go (a camera shot is deleted). */
+    @Test
+    fun `files the server took are let go`() {
+        source.pages += page()
+        val vm = vm()
+
+        vm.sendShared("mirá esto", listOf(photo))
+
+        assertEquals(listOf(photo), picked.released)
+        assertEquals(emptyList(), vm.state.value.returnedFiles)
     }
 
     /** S16: a share made without network waits on the device with its files and text. */
@@ -492,6 +513,8 @@ class ChatViewModelTest {
         assertEquals(listOf(QueuedFile("IMG_2041.jpg", "image/jpeg")), queued.files)
         assertEquals("", vm.state.value.draft)
         assertNull(vm.state.value.problem)
+        // A sealed copy waits in the outbox: the picked file is no longer needed.
+        assertEquals(listOf(photo), picked.released)
     }
 
     /** S16: a share made while others wait goes behind them, without trying the server first. */
@@ -505,6 +528,7 @@ class ChatViewModelTest {
 
         assertEquals(emptyList(), source.shared)
         assertEquals(listOf("antes", "mirá esto"), vm.state.value.queued.map { it.text })
+        assertEquals(listOf(photo), picked.released)
     }
 
     /** S16: a share whose files cannot be kept (the grant is gone) is reported and its text returns. */
@@ -521,6 +545,8 @@ class ChatViewModelTest {
         assertEquals(emptyList(), vm.state.value.queued)
         assertEquals("mirá esto", vm.state.value.draft)
         assertIs<ChatProblem.SendFailed>(vm.state.value.problem)
+        assertEquals(listOf(photo), vm.state.value.returnedFiles)
+        assertEquals(emptyList(), picked.released)
     }
 
     @Test

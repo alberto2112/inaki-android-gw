@@ -56,6 +56,13 @@ fun EphemeralChatScreen(
 ) = InakiTheme(ephemeral = true) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val picker = rememberAttachmentPicker()
+    // A refused send gives its files back, like its text goes back to the draft (R3-003).
+    LaunchedEffect(state.returnedFiles) {
+        if (state.returnedFiles.isNotEmpty()) {
+            picker.restore(state.returnedFiles)
+            viewModel.filesReturned()
+        }
+    }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(state.closed) { if (state.closed) onClosed() }
@@ -115,14 +122,7 @@ fun EphemeralChatScreen(
                     draft = state.draft,
                     working = state.turn != null,
                     onDraft = viewModel::setDraft,
-                    onSend = {
-                        if (picker.files.isEmpty()) {
-                            viewModel.send()
-                        } else {
-                            viewModel.sendShared(state.draft, picker.take())
-                            viewModel.setDraft("")
-                        }
-                    },
+                    onSend = { picker.send(state.draft, viewModel::send, viewModel::sendShared, viewModel::setDraft) },
                     onStop = viewModel::stop,
                     onVoice = viewModel::sendVoice,
                     hint = stringResource(R.string.ephemeral_message_hint),

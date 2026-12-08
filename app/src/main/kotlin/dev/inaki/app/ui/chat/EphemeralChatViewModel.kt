@@ -1,5 +1,6 @@
 package dev.inaki.app.ui.chat
 
+import dev.inaki.app.ui.share.SharedFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.inaki.core.api.ApiResult
@@ -52,6 +53,8 @@ data class EphemeralChatState(
     val closed: Boolean = false,
     /** Could not reach the server: sent when the network is back (S10). */
     val queued: List<PendingText> = emptyList(),
+    /** Picked files a turn gave back (refused or not delivered): they return to the composer. */
+    val returnedFiles: List<SharedFile> = emptyList(),
 )
 
 /** A message waiting in the open ephemeral for the network. */
@@ -65,6 +68,7 @@ data class PendingText(val key: String, val text: String)
 class EphemeralChatViewModel(
     private val source: EphemeralChatSource,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val picked: PickedFiles? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(EphemeralChatState())
     val state: StateFlow<EphemeralChatState> = mutable.asStateFlow()
@@ -87,7 +91,7 @@ class EphemeralChatViewModel(
         val text: String,
         val voice: Boolean = false,
         /** Carried files: they are not kept here, so the message cannot wait for the network. */
-        val files: Boolean = false,
+        val files: List<SharedFile> = emptyList(),
         var job: Job? = null,
         var joined: Boolean = false,
     )
@@ -135,7 +139,7 @@ class EphemeralChatViewModel(
     }
 
     /** Sends what another app shared (S12) as a turn with its text and files. */
-    fun sendShared(text: String, files: List<Upload>) {
+    fun sendShared(text: String, files: List<SharedFile>) {
         if (!loaded.isCompleted) {
             // Handed over by the share picker as the chat opens: send once it has loaded.
             viewModelScope.launch {
@@ -150,15 +154,19 @@ class EphemeralChatViewModel(
             if (body.isNotEmpty()) sendText(body)
             return
         }
+        val uploads = files.map(requireNotNull(picked) { "No PickedFiles to read the files from" }::open)
         val key = "local-${localKeys++}"
-        val entry = Sent(body, files = true)
+        val entry = Sent(body, files = files)
         sent[key] = entry
         mutable.update {
-            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, body, files.map(Upload::shown), pending = true))
+            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, body, uploads.map(Upload::shown), pending = true))
         }
         val turn = EphemeralTurn(current.agentId, current.ephId, history.takeLast(HISTORY_LIMIT), current.state, body.ifEmpty { null })
-        entry.job = viewModelScope.launch { source.send(turn, files = files).collect { onEvent(key, it) } }
+        entry.job = viewModelScope.launch { source.send(turn, files = uploads).collect { onEvent(key, it) } }
     }
+
+    /** The screen put [EphemeralChatState.returnedFiles] back in the composer. */
+    fun filesReturned() = mutable.update { it.copy(returnedFiles = emptyList()) }
 
     fun cancelQueued(key: String) = mutable.update { state -> state.copy(queued = state.queued.filterNot { it.key == key }) }
 
@@ -241,7 +249,8 @@ class EphemeralChatViewModel(
             is EphemeralEvent.Final -> {
                 // Settles this message and every one that joined it: the final holds them,
                 // or hands back as not incorporated the ones that came too late.
-                resolve(key)
+                val held = resolve(key).flatMap { it.files }
+                if (held.isNotEmpty()) picked?.release(held)
                 source.appendTurn(event.newMessages, event.state, event.title)
                 history = history + event.newMessages
                 ephemeral = ephemeral?.copy(state = event.state, title = event.title ?: ephemeral?.title)
@@ -253,9 +262,11 @@ class EphemeralChatViewModel(
                 // Nothing of the turn is kept: every message it held comes back. The server only
                 // hands back the ones still queued, so those are not repeated.
                 val back = event.notIncorporated
-                val texts = resolve(key).texts().filterNot { back != null && back.contains(it) }
+                val resolved = resolve(key)
+                val texts = resolved.texts().filterNot { back != null && back.contains(it) }
                 mutable.update { it.copy(turn = null, problem = ChatProblem.TurnFailed(event.errorClass)) }
                 settle(texts + listOfNotNull(back))
+                giveBack(resolved)
             }
             is EphemeralEvent.Rejected -> {
                 val own = sent.remove(key)
@@ -268,6 +279,7 @@ class EphemeralChatViewModel(
                 mutable.update { it.copy(problem = problem) }
                 if (own != null) dropBubbles(setOf(key))
                 settle(listOfNotNull(own?.text))
+                giveBack(listOfNotNull(own))
             }
             is EphemeralEvent.Interrupted -> {
                 val resolved = resolve(key)
@@ -277,7 +289,7 @@ class EphemeralChatViewModel(
                     // The server keeps nothing of an ephemeral: sending it again later is safe.
                     // Voice notes and files are not kept here, so they cannot wait: say they
                     // were not sent, and give back what was written with them.
-                    val (media, plain) = resolved.partition { it.voice || it.files }
+                    val (media, plain) = resolved.partition { it.voice || it.files.isNotEmpty() }
                     val waiting = plain.texts()
                     mutable.update { state ->
                         state.copy(
@@ -287,10 +299,12 @@ class EphemeralChatViewModel(
                         )
                     }
                     settle(media.texts())
+                    giveBack(media)
                     if (waiting.isNotEmpty()) retryLater()
                 } else {
                     mutable.update { it.copy(turn = null, problem = ChatProblem.TurnInterrupted) }
                     settle(texts)
+                    giveBack(resolved)
                 }
             }
         }
@@ -315,6 +329,12 @@ class EphemeralChatViewModel(
         val back = texts.filter { it.isNotBlank() }
         if (back.isEmpty()) return
         mutable.update { state -> state.copy(draft = (back + state.draft).filter { it.isNotBlank() }.joinToString("\n")) }
+    }
+
+    /** Puts the files [messages] carried back in the composer: they did not reach a turn. */
+    private fun giveBack(messages: List<Sent>) {
+        val files = messages.flatMap { it.files }
+        if (files.isNotEmpty()) mutable.update { it.copy(returnedFiles = it.returnedFiles + files) }
     }
 
     /** The kept history and, after it, what is still on its way. */

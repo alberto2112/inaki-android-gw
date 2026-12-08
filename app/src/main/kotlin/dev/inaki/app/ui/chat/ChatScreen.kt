@@ -87,6 +87,13 @@ fun ChatScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val picker = rememberAttachmentPicker()
+    // A refused send gives its files back, like its text goes back to the draft (R3-003).
+    LaunchedEffect(state.returnedFiles) {
+        if (state.returnedFiles.isNotEmpty()) {
+            picker.restore(state.returnedFiles)
+            viewModel.filesReturned()
+        }
+    }
     // RF-O2: a file is saved where the user picks, through the system's save dialog.
     var saving by remember { mutableStateOf<Attachment?>(null) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
@@ -145,15 +152,7 @@ fun ChatScreen(
                 draft = state.draft,
                 working = state.turn != null,
                 onDraft = viewModel::setDraft,
-                onSend = {
-                    // S17: picked files go out with the draft as their caption.
-                    if (picker.files.isEmpty()) {
-                        viewModel.send()
-                    } else {
-                        viewModel.sendShared(state.draft, picker.take())
-                        viewModel.setDraft("")
-                    }
-                },
+                onSend = { picker.send(state.draft, viewModel::send, viewModel::sendShared, viewModel::setDraft) },
                 onStop = viewModel::stop,
                 onVoice = viewModel::sendVoice,
                 attachments = picker.files,

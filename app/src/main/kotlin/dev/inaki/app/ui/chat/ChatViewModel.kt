@@ -1,5 +1,6 @@
 package dev.inaki.app.ui.chat
 
+import dev.inaki.app.ui.share.SharedFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.inaki.core.api.ApiResult
@@ -142,6 +143,8 @@ data class ChatState(
     val voice: VoicePlayback? = null,
     /** Written without network: waiting on this device to be sent (S10). */
     val queued: List<QueuedMessage> = emptyList(),
+    /** Picked files a send gave back (the server refused them): they return to the composer. */
+    val returnedFiles: List<SharedFile> = emptyList(),
 )
 
 /** One persistent session (S2, S4, S5): its history, sending, the live turn and deleting it. */
@@ -151,6 +154,7 @@ class ChatViewModel(
     private val clock: () -> Long = System::currentTimeMillis,
     private val player: VoicePlayer? = null,
     private val saver: FileSaver? = null,
+    private val picked: PickedFiles? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatState(title))
     val state: StateFlow<ChatState> = mutable.asStateFlow()
@@ -235,30 +239,39 @@ class ChatViewModel(
      * waits on the device with its files, encrypted (S16); one whose files cannot be kept is
      * reported and its text returns to the draft.
      */
-    fun sendShared(text: String, files: List<Upload>) {
+    fun sendShared(text: String, files: List<SharedFile>) {
         val body = text.trim()
         if (files.isEmpty()) {
             // Only text (a link, a note): it is a message like any other, and can wait for the network.
             if (body.isNotEmpty()) sendText(body)
             return
         }
-        if (queueBehindWaiting(body, files, voice = null)) return
+        val opener = requireNotNull(picked) { "No PickedFiles to read the files from" }
+        val uploads = files.map(opener::open)
+        if (queueBehindWaiting(body, uploads, voice = null, files)) return
         val key = "local-${localKeys++}"
         mutable.update {
-            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, body, files.map(Upload::shown), pending = true))
+            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, body, uploads.map(Upload::shown), pending = true))
         }
         viewModelScope.launch {
             withContext(NonCancellable) {
-                when (val result = source.sendFiles(body, files)) {
-                    is ApiResult.Ok -> if (result.value.state == SendState.QUEUED) {
-                        mutable.update { state -> state.copy(messages = state.messages.map { if (it.key == key) it.copy(acknowledged = true) else it }) }
+                when (val result = source.sendFiles(body, uploads)) {
+                    is ApiResult.Ok -> {
+                        opener.release(files)
+                        if (result.value.state == SendState.QUEUED) {
+                            mutable.update { state -> state.copy(messages = state.messages.map { if (it.key == key) it.copy(acknowledged = true) else it }) }
+                        }
                     }
-                    is ApiResult.HttpError -> unsent(key, body, result)
-                    is ApiResult.NetworkError -> if (!keep(key, body, files, voice = null)) unsent(key, body, result)
+                    is ApiResult.HttpError -> unsent(key, body, result, files)
+                    is ApiResult.NetworkError ->
+                        if (keep(key, body, uploads, voice = null)) opener.release(files) else unsent(key, body, result, files)
                 }
             }
         }
     }
+
+    /** The screen put [ChatState.returnedFiles] back in the composer. */
+    fun filesReturned() = mutable.update { it.copy(returnedFiles = emptyList()) }
 
     /**
      * Sends a voice note (S11). Without network it waits on the device, encrypted, like text
@@ -294,15 +307,22 @@ class ChatViewModel(
      * Earlier messages still wait for the network: this one goes behind them, in order, without
      * trying the server first. False when nothing waits.
      */
-    private fun queueBehindWaiting(text: String, files: List<Upload>, voice: Upload?): Boolean {
+    private fun queueBehindWaiting(text: String, files: List<Upload>, voice: Upload?, picked: List<SharedFile> = emptyList()): Boolean {
         if (mutable.value.queued.none { it.failure == null }) return false
         mutable.update { it.copy(problem = null) }
         viewModelScope.launch {
             withContext(NonCancellable) {
                 try {
                     source.queue(text, files, voice)
+                    if (picked.isNotEmpty()) this@ChatViewModel.picked?.release(picked)
                 } catch (_: IOException) {
-                    mutable.update { it.copy(draft = it.draft.ifEmpty { text }, problem = ChatProblem.SendFailed(ApiResult.NetworkError(IOException("Not kept")))) }
+                    mutable.update {
+                        it.copy(
+                            draft = it.draft.ifEmpty { text },
+                            problem = ChatProblem.SendFailed(ApiResult.NetworkError(IOException("Not kept"))),
+                            returnedFiles = it.returnedFiles + picked,
+                        )
+                    }
                 }
             }
         }
@@ -400,11 +420,12 @@ class ChatViewModel(
     }
 
     /** Takes back a message the server did not accept and returns its text to the draft. */
-    private fun unsent(key: String, text: String, error: ApiResult<Nothing>) = mutable.update { state ->
+    private fun unsent(key: String, text: String, error: ApiResult<Nothing>, files: List<SharedFile> = emptyList()) = mutable.update { state ->
         state.copy(
             messages = state.messages.filterNot { it.key == key },
             draft = state.draft.ifEmpty { text },
             problem = ChatProblem.SendFailed(error),
+            returnedFiles = state.returnedFiles + files,
         )
     }
 

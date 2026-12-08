@@ -70,6 +70,8 @@ class AppGraph private constructor(
     }
 
     companion object {
+        private const val CAMERA_SHOT_GRACE_MILLIS = 24L * 60 * 60 * 1000
+
         fun create(context: Context, scope: CoroutineScope, scheduleOutbox: () -> Unit): AppGraph {
             val cipher = AesGcmCipher { KeystoreKey.getOrCreate() }
             // Not backed up: the key it wraps lives in this device's Keystore only.
@@ -104,8 +106,10 @@ class AppGraph private constructor(
             // (file times can be coarse). A failed sweep only leaves them for the next start.
             val sweepBefore = System.currentTimeMillis() - 60_000
             scope.launch { runCatching { outbox.sweep(since = sweepBefore) } }
-            // Photos taken from the composer in an earlier run were sent or kept in the outbox by now.
-            scope.launch(Dispatchers.IO) { runCatching { AttachmentPicker.clearCameraShots(context) } }
+            // Camera shots picked and abandoned in an earlier run (sent ones are deleted as they
+            // go). A day's grace: a selection restored after the process died may still hold one.
+            val shotsBefore = System.currentTimeMillis() - CAMERA_SHOT_GRACE_MILLIS
+            scope.launch(Dispatchers.IO) { runCatching { AttachmentPicker.clearCameraShots(context, before = shotsBefore) } }
             val sender = OutboxSender(outbox) { queued ->
                 servers.get(queued.serverId)?.let(manager::api)?.sendQueued(outbox, queued) ?: HttpErrors.noToken()
             }

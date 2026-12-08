@@ -34,26 +34,78 @@ class AttachmentPicker internal constructor(
 
     fun pick(source: AttachSource) = launch(source)
 
+    /** Takes [file] out of the composer; a camera shot is deleted with it. */
     fun remove(file: SharedFile) {
         picked.value = picked.value - file
+        deleteCameraShot(context, file.ref)
     }
 
-    /** The picked files as uploads, emptying the picker: they go out with the draft as caption. */
-    fun take(): List<Upload> {
-        val uploads = picked.value.map { it.upload(context.contentResolver) }
-        picked.value = emptyList()
-        return uploads
+    /**
+     * The picked files, emptying the picker: they go out with the draft as caption. The chat
+     * lets them go once sent ([PickedFiles.release]) or gives them back ([restore]).
+     */
+    fun take(): List<SharedFile> = picked.value.also { picked.value = emptyList() }
+
+    /**
+     * The composer's send (S17): with no files picked, the draft goes as a message; with files,
+     * they go out with the draft as their caption and the draft is cleared.
+     */
+    fun send(draft: String, sendText: () -> Unit, sendFiles: (String, List<SharedFile>) -> Unit, setDraft: (String) -> Unit) {
+        if (files.isEmpty()) {
+            sendText()
+        } else {
+            sendFiles(draft, take())
+            setDraft("")
+        }
+    }
+
+    /** Puts back files a send gave back, before the ones picked since, without repeats. */
+    fun restore(files: List<SharedFile>) {
+        picked.value = (files + picked.value).distinctBy { it.ref }
     }
 
     internal companion object {
         const val CAMERA_DIR = "camera"
         const val AUTHORITY_SUFFIX = ".files"
 
-        /** Photos taken for earlier messages: by the time the app starts again they were sent or kept. */
-        fun clearCameraShots(context: Context) {
-            File(context.cacheDir, CAMERA_DIR).listFiles()?.forEach { it.delete() }
+        /**
+         * Photos left from earlier runs: sent shots are deleted as they go, so what is left was
+         * picked and abandoned. Shots newer than [before] are kept: a selection restored after
+         * the process died may still hold them.
+         */
+        fun clearCameraShots(context: Context, before: Long) {
+            File(context.cacheDir, CAMERA_DIR).listFiles()?.forEach { if (it.lastModified() < before) it.delete() }
+        }
+
+        /** Deletes the camera shot [ref] points to; any other uri (another app's file) is left alone. */
+        fun deleteCameraShot(context: Context, ref: String) {
+            val uri = Uri.parse(ref)
+            if (uri.scheme != "content" || uri.authority != context.packageName + AUTHORITY_SUFFIX) return
+            val segments = uri.pathSegments
+            if (segments.size != 2 || segments[0] != CAMERA_DIR) return
+            val dir = File(context.cacheDir, CAMERA_DIR)
+            val shot = File(dir, segments[1])
+            // A name like "../x" (decoded from %2F) must not reach outside the camera directory.
+            if (shot.parentFile?.canonicalPath == dir.canonicalPath) shot.delete()
         }
     }
+}
+
+/** How the chats read what the person picked or shared, and let it go once sent (S17). */
+interface PickedFiles {
+    /** Read from its content uri while it is uploaded: nothing is copied. */
+    fun open(file: SharedFile): Upload
+
+    /** Done with [files]: the server has them, or a sealed copy waits in the outbox. */
+    fun release(files: List<SharedFile>)
+}
+
+/** [PickedFiles] over the content resolver: a released camera shot leaves the device. */
+class ContentPickedFiles(private val context: Context) : PickedFiles {
+    override fun open(file: SharedFile) = file.upload(context.contentResolver)
+
+    override fun release(files: List<SharedFile>) =
+        files.forEach { AttachmentPicker.deleteCameraShot(context, it.ref) }
 }
 
 private val pickedSaver = listSaver<MutableState<List<SharedFile>>, String>(

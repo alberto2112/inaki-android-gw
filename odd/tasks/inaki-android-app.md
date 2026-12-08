@@ -66,6 +66,7 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T8e | S16 (S10/S11/S12 follow-up): media written offline is queued, encrypted | inline; independent verifier (risk items 1, 2) | done | `43e960a` |
 | T9a | S17 (RF-I3, RF-I4): attach photos, camera and files from the composer | inline | done | `b62ab1a` |
 | T9b | S18 (RF-O2): photos and albums inline, audio/video player, download card | inline | done | `8d79152` |
+| T9c | S17 follow-ups from the T9a review (R1-001, R3-001, R3-003) | inline | done | pending commit |
 
 ## Log
 
@@ -761,3 +762,19 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
   - Persistent chat: "Working · 0:02" and "memory · done" ×2 arrived live over SSE before the deepseek reply. The session was auto-titled "Sin memoria ni hora disponible".
   - Ephemeral chat: `POST /v1/ephemeral/turn` 200, then "Working", "memory · done" and the reply, titled "No te conozco aún".
   - The isolated home, which held the copied keys, and both worktrees were removed after the run.
+- **L72 (2026-12-08) — T9c: T9a review follow-ups.**
+  - User: "Sí, arreglalos" (R1-001, R3-001, R3-003).
+  - New port `PickedFiles` (`open`, `release`), with `ContentPickedFiles` in production.
+    - Both chat view models now take `SharedFile`s and open them when sending.
+    - The files are released once the server or the turn holds them, or once a sealed copy waits in the outbox. Releasing deletes the camera shots only; other apps' uris are left alone, and names that would escape `cache/camera` are refused.
+  - R1-001: removing a camera chip deletes the shot. A sent shot is deleted when it is released, in persistent and ephemeral chats alike.
+  - R3-001: the start-up sweep only deletes shots older than 24 h, so a selection restored after process death keeps its photo.
+  - R3-003:
+    - A refused send gives its files back through `returnedFiles`, and the screen restores them to the picker without repeats. This covers HTTP refusals, outbox sealing failures, and ephemeral rejected, failed and interrupted turns.
+    - The composer's send moved to `AttachmentPicker.send`, which both screens share and which has its own tests.
+  - Tests:
+    - RED observed first (the code did not compile without the new API).
+    - 8 new tests, plus assertions added to the existing share tests. 417 tests pass across all modules, with 0 failures.
+  - Emulator: Camera → Done shows the chip, and `cache/camera` holds `IMG_….jpg`. Removing the chip leaves `cache/camera` empty.
+    - Not checked on the emulator: release after a real send, since the harness was taken down after S14.
+  - Risk: none. The only files deleted are the app's own camera shots in `cache/camera`, and only once they were sent or dropped. The share handoff now passes `SharedFile`s, and its existing tests still pass.

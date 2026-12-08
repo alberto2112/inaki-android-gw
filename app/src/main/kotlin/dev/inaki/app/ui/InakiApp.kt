@@ -18,9 +18,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import dev.inaki.app.AppGraph
 import dev.inaki.app.R
-import dev.inaki.app.data.share.upload
 import dev.inaki.app.ui.chat.ChatScreen
 import dev.inaki.app.ui.chat.ContentFileSaver
+import dev.inaki.app.ui.chat.ContentPickedFiles
 import dev.inaki.app.ui.chat.ChatViewModel
 import dev.inaki.app.ui.chat.MediaVoicePlayer
 import dev.inaki.app.ui.chat.EphemeralChatScreen
@@ -76,7 +76,8 @@ fun InakiApp(
 ) {
     val nav = rememberNavController()
     val servers by graph.hub.servers.collectAsStateWithLifecycle()
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
+    val resolver = context.contentResolver
 
     // Ask every server once per start; the sessions screen refreshes again on pull.
     LaunchedEffect(graph) { graph.hub.refreshAll() }
@@ -183,11 +184,12 @@ fun InakiApp(
                     source,
                     player = MediaVoicePlayer(),
                     saver = ContentFileSaver(resolver),
+                    picked = ContentPickedFiles(context),
                 )
             }
             LaunchedEffect(route) {
                 graph.shares.take(ShareTarget.Session(route.serverId, route.sessionId, route.title))?.let { handoff ->
-                    viewModel.sendShared(handoff.text, handoff.files.map { it.upload(resolver) })
+                    viewModel.sendShared(handoff.text, handoff.files)
                 }
             }
             val cached by graph.sessions.observe().collectAsStateWithLifecycle(emptyList())
@@ -209,11 +211,12 @@ fun InakiApp(
             val viewModel = viewModel {
                 EphemeralChatViewModel(
                     LiveEphemeralSource(route.serverId, route.ephId, graph.servers, graph.manager, graph.ephemerals, graph.online),
+                    picked = ContentPickedFiles(context),
                 )
             }
             LaunchedEffect(route) {
                 graph.shares.take(ShareTarget.Ephemeral(route.serverId, route.ephId))?.let { handoff ->
-                    viewModel.sendShared(handoff.text, handoff.files.map { it.upload(resolver) })
+                    viewModel.sendShared(handoff.text, handoff.files)
                 }
             }
             val ephemerals by graph.ephemerals.observe().collectAsStateWithLifecycle(emptyList())

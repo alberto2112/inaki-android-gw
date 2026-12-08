@@ -1,6 +1,7 @@
 package dev.inaki.app.ui.chat
 
 import dev.inaki.app.ui.MainDispatcherRule
+import dev.inaki.app.ui.share.SharedFile
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.HttpErrors
 import dev.inaki.core.api.Message
@@ -165,12 +166,13 @@ class EphemeralChatViewModelTest {
         assertTrue(vm.state.value.problem is ChatProblem.SendFailed)
     }
 
-    private val photo = Upload("IMG_2041.jpg", "image/jpeg", byteArrayOf(1).toRequestBody())
+    private val photo = SharedFile("content://media/1", "IMG_2041.jpg", "image/jpeg", 1)
+    private val picked = FakePickedFiles()
 
     /** RF-I6: a share is a turn with its text and its files. */
     @Test
     fun `a share is sent as a turn with its files`() {
-        val vm = EphemeralChatViewModel(src)
+        val vm = EphemeralChatViewModel(src, picked = picked)
 
         vm.sendShared("mirá esto", listOf(photo))
 
@@ -185,7 +187,7 @@ class EphemeralChatViewModelTest {
     @Test
     fun `a share handed over before the chat loads is sent once it has`() {
         src.gate = kotlinx.coroutines.CompletableDeferred()
-        val vm = EphemeralChatViewModel(src)
+        val vm = EphemeralChatViewModel(src, picked = picked)
 
         vm.sendShared("mirá esto", listOf(photo))
         assertEquals(emptyList(), src.turns)
@@ -198,7 +200,7 @@ class EphemeralChatViewModelTest {
     /** RF-I6: files are not kept on the device, so a share that cannot get through is reported, not queued. */
     @Test
     fun `a share that cannot reach the server returns its text and is not queued`() {
-        val vm = EphemeralChatViewModel(src)
+        val vm = EphemeralChatViewModel(src, picked = picked)
 
         vm.sendShared("mirá esto", listOf(photo))
         src.streams[0].trySend(EphemeralEvent.Interrupted(ApiResult.NetworkError(IOException("x"))))
@@ -206,7 +208,34 @@ class EphemeralChatViewModelTest {
         assertEquals(emptyList(), vm.state.value.queued)
         assertEquals("mirá esto", vm.state.value.draft)
         assertTrue(vm.state.value.problem is ChatProblem.SendFailed)
+        assertEquals(listOf(photo), vm.state.value.returnedFiles)
+        assertEquals(emptyList(), picked.released)
     }
+
+    /** R1-001: once the turn holds the files the chat lets them go (a camera shot is deleted). */
+    @Test
+    fun `files the turn took are let go`() {
+        val vm = EphemeralChatViewModel(src, picked = picked)
+
+        vm.sendShared("mirá esto", listOf(photo))
+        assertEquals(emptyList(), picked.released)
+        src.streams[0].trySend(final(msg("user", "mirá esto"), msg("assistant", "lindo")))
+
+        assertEquals(listOf(photo), picked.released)
+    }
+
+    /** R3-003: a share the server refuses gives its files back to the composer. */
+    @Test
+    fun `a refused share gives its files back`() {
+        val vm = EphemeralChatViewModel(src, picked = picked)
+
+        vm.sendShared("mirá esto", listOf(photo))
+        src.streams[0].trySend(EphemeralEvent.Rejected(ApiResult.HttpError(413, "fichero_demasiado_grande", "")))
+
+        assertEquals(listOf(photo), vm.state.value.returnedFiles)
+        assertEquals(emptyList(), picked.released)
+    }
+
 
     /** S6: a message sent while the turn runs gets `inflight.ack` and is answered in that turn's final. */
     @Test
