@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 /** A message written without network, waiting on this device to be sent (S10). */
 data class QueuedMessage(
@@ -49,7 +50,10 @@ interface Outbox {
         voice: Upload? = null,
     ): QueuedMessage
 
-    /** The files kept with message [id]; null when one is gone or damaged. */
+    /**
+     * The files kept with message [id]; null when one is gone or damaged. Throws an
+     * [java.io.IOException] when one is there but cannot be read right now.
+     */
     suspend fun parts(id: Long): QueuedParts?
 
     /** Messages still to send, oldest first. */
@@ -66,11 +70,16 @@ interface Outbox {
 
 /**
  * Sends one queued message: its text alone, or with the files kept for it. A message whose
- * files are gone is refused for good (`attachment_lost`), not tried again and again.
+ * files are gone is refused for good (`attachment_lost`), not tried again and again. Files
+ * that cannot be read right now are a [ApiResult.NetworkError]: the message waits for the next try.
  */
 suspend fun InakiApi.sendQueued(outbox: Outbox, message: QueuedMessage): ApiResult<SendResult> {
     if (message.files.isEmpty()) return sendText(message.sessionId, message.text)
-    val parts = outbox.parts(message.id) ?: return HttpErrors.attachmentLost()
+    val parts = try {
+        outbox.parts(message.id)
+    } catch (failure: IOException) {
+        return ApiResult.NetworkError(failure)
+    } ?: return HttpErrors.attachmentLost()
     return sendMultipart(message.sessionId, message.text, parts.files, parts.voice)
 }
 

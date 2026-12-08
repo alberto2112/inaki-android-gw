@@ -40,12 +40,13 @@ class AttachmentVault(private val dir: File, private val random: SecureRandom = 
 
     /**
      * The file, read back as an upload. Null when it is gone or does not authenticate: it is
-     * checked in full first, so a damaged file is not half sent.
+     * checked in full first, so a damaged file is not half sent. A file that is there but
+     * cannot be read right now is an [IOException]: it is not lost, the send waits.
      */
     fun open(blob: String, key: ByteArray, mime: String, size: Long): RequestBody? {
         val file = File(dir, blob)
-        val intact = runCatching { file.inputStream().use { ChunkedSeal.open(it, key, Discard) } }
-            .getOrDefault(false)
+        if (!file.exists()) return null
+        val intact = file.inputStream().use { ChunkedSeal.open(it, key, Discard) }
         if (!intact) return null
         val type = mime.toMediaTypeOrNull()
         return object : RequestBody() {

@@ -68,6 +68,7 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T9b | S18 (RF-O2): photos and albums inline, audio/video player, download card | inline | done | `8d79152` |
 | T9c | S17 follow-ups from the T9a review (R1-001, R3-001, R3-003) | inline | done | `0f5ce34` |
 | T9d | S17 follow-up from the T9a review (R3-002): picked files stay readable after process death | inline | done | `46fc351` |
+| T9e | S16 follow-up: a kept file that cannot be read right now is retried, not `attachment_lost` | inline | done | pending commit |
 
 ## Log
 
@@ -797,3 +798,14 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
   - Known limit: the same file picked in two chats at once shares one grant, so sending it from one drops it for the other until it is picked again.
   - Risk: none. It only adds and releases the app's own read grants on files the person picked.
   - Committed as `46fc351`. RDD assessment: medium (`executable_change`, 123 lines), `under_budget`, so no review was started.
+- **L74 (2026-12-08) — T9e: transient read errors in the outbox.**
+  - User: "encaremos el error AttachmentVault.open".
+  - Problem: `AttachmentVault.open` wrapped the whole read in `runCatching`, so any read error became `null`. `sendQueued` turned that `null` into `attachment_lost`, and the message was refused for good.
+  - Fix:
+    - `open` returns `null` only when the file is missing or does not authenticate. A file that is present but cannot be read throws `IOException`, which `RoomOutbox.parts` lets through.
+    - `sendQueued` maps that `IOException` to `ApiResult.NetworkError`. `OutboxSender` then blocks that server's queue and returns `RETRY`, without failing the message.
+    - Without this change the `IOException` would have escaped `drain()` altogether.
+  - Tests:
+    - RED observed first: the vault returned `null` (AssertionError), and the `IOException` escaped `sendQueued`.
+    - 2 new tests. 423 tests pass across all modules, with 0 failures.
+  - Risk: none. Lost and damaged files keep `attachment_lost`, and the change only moves read failures from refused to retried.

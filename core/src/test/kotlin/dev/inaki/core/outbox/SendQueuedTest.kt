@@ -15,6 +15,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -25,7 +26,7 @@ class SendQueuedTest {
     private lateinit var api: InakiApi
 
     /** Hands back whatever parts the test puts in it, by message id. */
-    private class PartsOutbox(private val parts: Map<Long, QueuedParts?>) : Outbox {
+    private class PartsOutbox(private val parts: Map<Long, QueuedParts?>, private val unreadable: Set<Long> = emptySet()) : Outbox {
         override fun observe(serverId: String, sessionId: String): Flow<List<QueuedMessage>> = emptyFlow()
         override suspend fun add(
             serverId: String,
@@ -35,7 +36,7 @@ class SendQueuedTest {
             files: List<Upload>,
             voice: Upload?,
         ): QueuedMessage = error("unused")
-        override suspend fun parts(id: Long): QueuedParts? = parts[id]
+        override suspend fun parts(id: Long): QueuedParts? = if (id in unreadable) throw IOException("busy") else parts[id]
         override suspend fun waiting(): List<QueuedMessage> = emptyList()
         override suspend fun remove(id: Long) = Unit
         override suspend fun fail(id: Long, errorClass: String) = Unit
@@ -99,6 +100,27 @@ class SendQueuedTest {
         val result = assertIs<ApiResult.HttpError>(api.sendQueued(PartsOutbox(mapOf(4L to null)), message))
 
         assertEquals(HttpErrors.ATTACHMENT_LOST, result.error)
+        assertEquals(0, server.requestCount)
+    }
+
+    /** A kept file that cannot be read right now is not lost: the message waits and is tried again. */
+    @Test
+    fun `a file that cannot be read right now is retried later, not refused`() = runTest {
+        val message = QueuedMessage(7, "srv", "01J2", "", 1, files = listOf(QueuedFile("voice.m4a", "audio/mp4", voice = true)))
+        val outbox = PartsOutbox(emptyMap(), unreadable = setOf(7L))
+        val failed = mutableMapOf<Long, String>()
+        val tracking = object : Outbox by outbox {
+            override suspend fun waiting() = listOf(message).filter { it.id !in failed }
+            override suspend fun fail(id: Long, errorClass: String) {
+                failed[id] = errorClass
+            }
+        }
+
+        assertIs<ApiResult.NetworkError>(api.sendQueued(tracking, message))
+        val outcome = OutboxSender(tracking) { api.sendQueued(tracking, it) }.drain()
+
+        assertEquals(OutboxSender.Outcome.RETRY, outcome)
+        assertEquals(emptyMap(), failed)
         assertEquals(0, server.requestCount)
     }
 

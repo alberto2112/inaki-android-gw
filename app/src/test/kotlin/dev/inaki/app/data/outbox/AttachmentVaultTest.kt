@@ -53,6 +53,17 @@ class AttachmentVaultTest {
         assertNull(vault.open(other.blob, other.key, "audio/mp4", other.size))
     }
 
+    /** A file that is there but cannot be read right now is not lost: the send is tried again later. */
+    @Test
+    fun `a file that cannot be read right now is an error, not a lost file`() {
+        val sealed = vault.seal("hola".toByteArray().toRequestBody())
+        val file = File(dir, sealed.blob)
+        file.delete()
+        file.mkdir() // Still there, but opening it to read fails with an IOException.
+
+        assertFailsWith<IOException> { vault.open(sealed.blob, sealed.key, "audio/mp4", sealed.size) }
+    }
+
     @Test
     fun `a file that cannot be read leaves nothing behind`() {
         val unreadable = object : RequestBody() {
