@@ -67,7 +67,7 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T9a | S17 (RF-I3, RF-I4): attach photos, camera and files from the composer | inline | done | `b62ab1a` |
 | T9b | S18 (RF-O2): photos and albums inline, audio/video player, download card | inline | done | `8d79152` |
 | T9c | S17 follow-ups from the T9a review (R1-001, R3-001, R3-003) | inline | done | `0f5ce34` |
-| T9d | S17 follow-up from the T9a review (R3-002): picked files stay readable after process death | inline | done | pending commit |
+| T9d | S17 follow-up from the T9a review (R3-002): picked files stay readable after process death | inline | done | `46fc351` |
 
 ## Log
 
@@ -796,3 +796,4 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
     - The old build was not run for a differential check: the review finding was inferential, and the unit RED stands in for it.
   - Known limit: the same file picked in two chats at once shares one grant, so sending it from one drops it for the other until it is picked again.
   - Risk: none. It only adds and releases the app's own read grants on files the person picked.
+  - Committed as `46fc351`. RDD assessment: medium (`executable_change`, 123 lines), `under_budget`, so no review was started.
