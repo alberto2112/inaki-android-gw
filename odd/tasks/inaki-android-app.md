@@ -65,7 +65,7 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T8d | S11 follow-up: slide to cancel a recording | inline | done | `42ccacd` |
 | T8e | S16 (S10/S11/S12 follow-up): media written offline is queued, encrypted | inline; independent verifier (risk items 1, 2) | done | `43e960a` |
 | T9a | S17 (RF-I3, RF-I4): attach photos, camera and files from the composer | inline | done | `b62ab1a` |
-| T9b | S18 (RF-O2): photos and albums inline, audio/video player, download card | inline | done, awaiting commit | |
+| T9b | S18 (RF-O2): photos and albums inline, audio/video player, download card | inline | done | `8d79152` |
 
 ## Log
 
@@ -734,3 +734,9 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
     - "Download" opened the save dialog, and `/sdcard/Download/menu.pdf` was written with the server's 45 bytes, with the "Saved menu.pdf" snackbar.
   - Seen on the way: the client rejects a file id with a dot before any request (`isValidId`). The fake ids were changed; the real server's ids are valid.
   - Risk: none of items 1–6. `UserMessage` and `AgentMessage` take `actions` with a null default, so the ephemeral chat and `VoiceNote` keep their behavior.
+  - Committed as `8d79152`. RDD assess: medium, `under_budget`, so not reviewed and left pending.
+- **L69 (2026-12-08) — S14 on hold.**
+  - Before the run, the real harness (`inaki` branch `fix/android-follow-ups`, `1e0fc5f`) has no TLS: the server side of `tls-pin-contract.md` (certificate, pin in the `--qr`, fingerprint) is not implemented. The listener serves plain HTTP, which the app rejects.
+  - The proposed alternative was an isolated `INAKI_HOME` copy with a local self-signed TLS proxy in front.
+  - User: "Esperar el TLS del servidor".
+  - S14 stays pending until the server implements the contract.
