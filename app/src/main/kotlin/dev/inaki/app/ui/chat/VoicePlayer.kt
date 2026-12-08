@@ -40,17 +40,18 @@ class MediaVoicePlayer : VoicePlayer {
         player?.release()
         player = null
     }
+}
 
-    private class BytesSource(private val bytes: ByteArray) : MediaDataSource() {
-        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-            if (position >= bytes.size) return -1
-            val count = minOf(size, bytes.size - position.toInt())
-            System.arraycopy(bytes, position.toInt(), buffer, offset, count)
-            return count
-        }
-
-        override fun getSize(): Long = bytes.size.toLong()
-
-        override fun close() = Unit
+/** Media read from memory: what is played is never written to disk in the clear. */
+internal class BytesSource(private val bytes: ByteArray) : MediaDataSource() {
+    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+        if (position >= bytes.size) return -1
+        val count = minOf(size, bytes.size - position.toInt())
+        System.arraycopy(bytes, position.toInt(), buffer, offset, count)
+        return count
     }
+
+    override fun getSize(): Long = bytes.size.toLong()
+
+    override fun close() = Unit
 }

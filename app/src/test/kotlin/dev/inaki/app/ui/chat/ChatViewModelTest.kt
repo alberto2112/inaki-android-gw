@@ -816,4 +816,94 @@ class ChatViewModelTest {
 
         assertTrue(vm.state.value.deleted)
     }
+
+    // --- what the agent sends (S18, RF-O2) -------------------------------------------------
+
+    private class FakeSaver : FileSaver {
+        val written = mutableListOf<Pair<String, List<Byte>>>()
+        var fails = false
+        override suspend fun write(target: String, bytes: ByteArray) {
+            if (fails) throw IOException("disk full")
+            written += target to bytes.toList()
+        }
+    }
+
+    private val saver = FakeSaver()
+    private val photoFile = Attachment("p1", "plato.jpg", "image/jpeg", 2)
+    private val song = Attachment("a7", "receta.mp3", "audio/mpeg", 2)
+    private val pdfFile = Attachment("d3", "menu.pdf", "application/pdf", 2)
+
+    private fun mediaVm(vararg newestFirst: Message): ChatViewModel {
+        source.pages += page(*newestFirst)
+        return ChatViewModel("Asturias", source, clock = { now }, player = player, saver = saver)
+    }
+
+    /** S18: a photo is fetched once from the server and shown again from memory. */
+    @Test
+    fun `an attachment is fetched once and then kept in memory`() = kotlinx.coroutines.test.runTest {
+        val vm = mediaVm(message(1, "assistant", "mirá", listOf(photoFile)))
+
+        assertEquals(listOf<Byte>(9, 9), vm.attachmentBytes("p1")?.toList())
+        assertEquals(listOf<Byte>(9, 9), vm.attachmentBytes("p1")?.toList())
+
+        assertEquals(listOf("p1"), source.downloads)
+    }
+
+    @Test
+    fun `an attachment that cannot be fetched is null, and is tried again later`() = kotlinx.coroutines.test.runTest {
+        val vm = mediaVm(message(1, "assistant", "mirá", listOf(photoFile)))
+        source.downloadAnswer = ApiResult.NetworkError(IOException("x"))
+
+        assertNull(vm.attachmentBytes("p1"))
+        source.downloadAnswer = ApiResult.Ok(DownloadedFile("image/jpeg", "plato.jpg", byteArrayOf(4)))
+
+        assertEquals(listOf<Byte>(4), vm.attachmentBytes("p1")?.toList())
+    }
+
+    /** S18: an audio file the agent sends plays in the chat, one sound at a time, and stops on a second tap. */
+    @Test
+    fun `an audio file plays from its bubble and stops on a second tap`() {
+        val vm = mediaVm(message(1, "assistant", "escuchá", listOf(song)))
+
+        vm.toggleAudio("a7")
+        assertEquals(VoicePlayback("file:a7", loading = false), vm.state.value.voice)
+        assertEquals(listOf(listOf<Byte>(9, 9)), player.played)
+
+        vm.toggleAudio("a7")
+
+        assertNull(vm.state.value.voice)
+        assertTrue(player.stops > 0)
+    }
+
+    /** S18: a file of another kind is saved where the person chose, and they are told. */
+    @Test
+    fun `a file is saved where the person chose`() {
+        val vm = mediaVm(message(1, "assistant", "acá va", listOf(pdfFile)))
+
+        vm.saveAttachment(pdfFile, target = "content://docs/menu.pdf")
+
+        assertEquals(listOf("content://docs/menu.pdf" to listOf<Byte>(9, 9)), saver.written)
+        assertEquals(ChatProblem.FileSaved("menu.pdf"), vm.state.value.problem)
+    }
+
+    @Test
+    fun `a file that cannot be saved says so`() {
+        val vm = mediaVm(message(1, "assistant", "acá va", listOf(pdfFile)))
+        saver.fails = true
+
+        vm.saveAttachment(pdfFile, target = "content://docs/menu.pdf")
+
+        assertEquals(ChatProblem.SaveFailed("menu.pdf"), vm.state.value.problem)
+    }
+
+    @Test
+    fun `a file that cannot be downloaded is not saved and says so`() {
+        val vm = mediaVm(message(1, "assistant", "acá va", listOf(pdfFile)))
+        source.downloadAnswer = ApiResult.NetworkError(IOException("x"))
+
+        vm.saveAttachment(pdfFile, target = "content://docs/menu.pdf")
+
+        assertEquals(emptyList(), saver.written)
+        assertEquals(ChatProblem.SaveFailed("menu.pdf"), vm.state.value.problem)
+    }
 }

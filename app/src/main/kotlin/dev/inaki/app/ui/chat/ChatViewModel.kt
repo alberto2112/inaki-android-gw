@@ -108,6 +108,17 @@ sealed interface ChatProblem {
 
     /** A voice note that could not be fetched to play. */
     data object VoicePlaybackFailed : ChatProblem
+
+    /** An attachment saved where the person chose (S18). Not a problem: the snackbar says it. */
+    data class FileSaved(val name: String) : ChatProblem
+
+    data class SaveFailed(val name: String) : ChatProblem
+}
+
+/** Writes a downloaded attachment where the person chose to save it (S18). */
+fun interface FileSaver {
+    /** [target] is the document URI the system picker returned. Fails with an IOException. */
+    suspend fun write(target: String, bytes: ByteArray)
 }
 
 data class VoicePlayback(val key: String, val loading: Boolean)
@@ -139,6 +150,7 @@ class ChatViewModel(
     private val source: ChatSource,
     private val clock: () -> Long = System::currentTimeMillis,
     private val player: VoicePlayer? = null,
+    private val saver: FileSaver? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatState(title))
     val state: StateFlow<ChatState> = mutable.asStateFlow()
@@ -312,33 +324,59 @@ class ChatViewModel(
         state.copy(messages = state.messages.filterNot { it.key == key }, problem = ChatProblem.SendFailed(error))
     }
 
-    /** Played voice notes, by file id, so playing one again does not fetch it again. */
-    private val voiceCache = object : LinkedHashMap<String, ByteArray>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>) = size > VOICE_CACHE_SIZE
+    /** Attachments fetched to show or play, by file id, so showing one again does not fetch it again. */
+    private val fileCache = object : LinkedHashMap<String, ByteArray>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>) = size > FILE_CACHE_SIZE
     }
     private var voiceJob: Job? = null
 
+    /** An attachment's bytes (S18): from memory, or fetched once. Null when it cannot be fetched now. */
+    suspend fun attachmentBytes(fileId: String): ByteArray? =
+        fileCache[fileId] ?: when (val result = source.download(fileId)) {
+            is ApiResult.Ok -> result.value.bytes.also { fileCache[fileId] = it }
+            else -> null
+        }
+
     /** Plays the bubble's voice note, or stops it if it is the one playing (CA-9). One at a time. */
     fun toggleVoice(key: String) {
+        val fileId = mutable.value.messages.firstOrNull { it.key == key }
+            ?.attachments?.firstOrNull { it.mime.startsWith("audio/") }?.fileId ?: return
+        togglePlayback(key, fileId)
+    }
+
+    /** Plays an audio file the agent sent (S18), or stops it if it is the one playing. */
+    fun toggleAudio(fileId: String) = togglePlayback("file:$fileId", fileId)
+
+    private fun togglePlayback(key: String, fileId: String) {
         val player = player ?: return
         val playing = mutable.value.voice?.key == key
         stopVoice()
         if (playing) return
-        val fileId = mutable.value.messages.firstOrNull { it.key == key }
-            ?.attachments?.firstOrNull { it.mime.startsWith("audio/") }?.fileId ?: return
         mutable.update { it.copy(voice = VoicePlayback(key, loading = true)) }
         voiceJob = viewModelScope.launch {
-            val audio = voiceCache[fileId] ?: when (val result = source.download(fileId)) {
-                is ApiResult.Ok -> result.value.bytes.also { voiceCache[fileId] = it }
-                else -> {
-                    mutable.update { it.copy(voice = null, problem = ChatProblem.VoicePlaybackFailed) }
-                    return@launch
-                }
+            val audio = attachmentBytes(fileId) ?: run {
+                mutable.update { it.copy(voice = null, problem = ChatProblem.VoicePlaybackFailed) }
+                return@launch
             }
             mutable.update { it.copy(voice = VoicePlayback(key, loading = false)) }
             player.play(audio) {
                 mutable.update { state -> if (state.voice?.key == key) state.copy(voice = null) else state }
             }
+        }
+    }
+
+    /** Saves [file] where the person chose ([target], from the system's save dialog) (S18). */
+    fun saveAttachment(file: Attachment, target: String) {
+        val saver = saver ?: return
+        viewModelScope.launch {
+            val bytes = attachmentBytes(file.fileId)
+            val saved = bytes != null && try {
+                saver.write(target, bytes)
+                true
+            } catch (_: IOException) {
+                false
+            }
+            mutable.update { it.copy(problem = if (saved) ChatProblem.FileSaved(file.name) else ChatProblem.SaveFailed(file.name)) }
         }
     }
 
@@ -489,7 +527,7 @@ class ChatViewModel(
     private companion object {
         const val UNLEARNED = "sin_consolidar"
         const val GONE = "sesion_no_encontrada"
-        const val VOICE_CACHE_SIZE = 8
+        const val FILE_CACHE_SIZE = 8
     }
 }
 

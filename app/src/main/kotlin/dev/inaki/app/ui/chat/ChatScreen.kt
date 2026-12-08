@@ -1,5 +1,7 @@
 package dev.inaki.app.ui.chat
 
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -85,6 +87,22 @@ fun ChatScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val picker = rememberAttachmentPicker()
+    // RF-O2: a file is saved where the user picks, through the system's save dialog.
+    var saving by remember { mutableStateOf<Attachment?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val file = saving
+        saving = null
+        if (uri != null && file != null) viewModel.saveAttachment(file, uri.toString())
+    }
+    val actions = AttachmentActions(
+        fetch = viewModel::attachmentBytes,
+        playing = state.voice,
+        onAudio = viewModel::toggleAudio,
+        onSave = {
+            saving = it
+            save.launch(it.name)
+        },
+    )
     val snackbar = remember { SnackbarHostState() }
     val title = state.title ?: untitled
 
@@ -161,6 +179,7 @@ fun ChatScreen(
                     onCancelQueued = viewModel::cancelQueued,
                     onRetryQueued = viewModel::retryQueued,
                     onVoice = viewModel::toggleVoice,
+                    actions = actions,
                 )
             }
         }
@@ -209,6 +228,7 @@ private fun Conversation(
     onCancelQueued: (Long) -> Unit,
     onRetryQueued: (Long) -> Unit,
     onVoice: (String) -> Unit,
+    actions: AttachmentActions,
 ) {
     val list = rememberLazyListState()
     // Newest at the bottom: the list is reversed, so item 0 is the last thing said.
@@ -229,8 +249,8 @@ private fun Conversation(
         state.turn?.let { turn -> item(key = "turn") { TurnCard(turn) } }
         items(newestFirst, key = { it.key }) { bubble ->
             when (bubble.role) {
-                ChatRole.USER -> UserMessage(bubble, agentName, voice = state.voice, onVoice = onVoice)
-                ChatRole.AGENT -> AgentMessage(bubble)
+                ChatRole.USER -> UserMessage(bubble, agentName, voice = state.voice, onVoice = onVoice, actions = actions)
+                ChatRole.AGENT -> AgentMessage(bubble, actions)
             }
         }
         if (state.olderCursor != null) {
@@ -253,6 +273,7 @@ internal fun UserMessage(
     agentName: String,
     voice: VoicePlayback? = null,
     onVoice: ((String) -> Unit)? = null,
+    actions: AttachmentActions? = null,
 ) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Surface(
@@ -271,8 +292,8 @@ internal fun UserMessage(
                         onToggle = if (playable) ({ onVoice?.invoke(bubble.key) }) else null,
                     )
                 }
-                // The note's own audio file is the voice row above, not a chip.
-                bubble.attachments.filterNot { bubble.voice && it.mime.startsWith("audio/") }.forEach { AttachmentChip(it) }
+                // The note's own audio file is the voice row above.
+                Attachments(bubble.attachments.filterNot { bubble.voice && it.mime.startsWith("audio/") }, actions)
                 if (bubble.text.isNotBlank()) Text(bubble.text, style = MaterialTheme.typography.bodyLarge)
             }
         }
@@ -324,9 +345,9 @@ internal fun QueuedMessageItem(
 }
 
 @Composable
-internal fun AgentMessage(bubble: ChatBubble) {
+internal fun AgentMessage(bubble: ChatBubble, actions: AttachmentActions? = null) {
     Column(Modifier.widthIn(max = 330.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        bubble.attachments.forEach { AttachmentChip(it) }
+        Attachments(bubble.attachments, actions)
         if (bubble.text.isNotBlank()) Text(markdown(bubble.text), style = MaterialTheme.typography.bodyLarge)
     }
 }
@@ -356,7 +377,7 @@ internal fun VoiceNote(transcription: String?, playback: VoicePlayback? = null, 
 }
 
 @Composable
-private fun AttachmentChip(attachment: Attachment) {
+internal fun AttachmentChip(attachment: Attachment) {
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
         Text(
             attachment.name,
@@ -591,6 +612,8 @@ internal fun problemMessage(problem: ChatProblem, agentName: String): String = w
         ?: stringResource(R.string.chat_turn_failed_unknown, agentName)
     ChatProblem.TurnInterrupted -> stringResource(R.string.chat_turn_interrupted, agentName)
     ChatProblem.VoicePlaybackFailed -> stringResource(R.string.chat_voice_play_failed)
+    is ChatProblem.FileSaved -> stringResource(R.string.chat_file_saved, problem.name)
+    is ChatProblem.SaveFailed -> stringResource(R.string.chat_file_save_failed, problem.name)
     is ChatProblem.DeleteFailed -> when (problem.errorClass) {
         "turno_en_curso" -> stringResource(R.string.chat_delete_busy)
         "consolidacion_fallida" -> stringResource(R.string.chat_delete_learning_failed)
@@ -600,7 +623,7 @@ internal fun problemMessage(problem: ChatProblem, agentName: String): String = w
 }
 
 /** A plain square: material-icons-core has no stop icon. */
-private val StopIcon: ImageVector by lazy {
+internal val StopIcon: ImageVector by lazy {
     ImageVector.Builder("Stop", 24.dp, 24.dp, 24f, 24f)
         .addPath(addPathNodes("M6,6h12v12H6z"), fill = SolidColor(Color.Black))
         .build()

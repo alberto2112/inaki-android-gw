@@ -64,8 +64,8 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T8c | S11 follow-up: play the voice note in its bubble (CA-9) | inline | done | `cd25393` |
 | T8d | S11 follow-up: slide to cancel a recording | inline | done | `42ccacd` |
 | T8e | S16 (S10/S11/S12 follow-up): media written offline is queued, encrypted | inline; independent verifier (risk items 1, 2) | done | `43e960a` |
-| T9a | S17 (RF-I3, RF-I4): attach photos, camera and files from the composer | inline | done, awaiting commit | |
-| T9b | S18 (RF-O2): photos and albums inline, audio/video player, download card | inline | pending | |
+| T9a | S17 (RF-I3, RF-I4): attach photos, camera and files from the composer | inline | done | `b62ab1a` |
+| T9b | S18 (RF-O2): photos and albums inline, audio/video player, download card | inline | done, awaiting commit | |
 
 ## Log
 
@@ -713,3 +713,24 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
   - Risk: none of items 1–6.
     - `Composer` gained parameters with defaults; the existing behavior (mic when empty, stop while working) keeps its condition with `hasContent`.
     - The manifest gains a non-exported `FileProvider`, limited to `cache/camera`.
+- **L68 (2026-12-08) — T9a committed; T9b implemented.**
+  - T9a is `b62ab1a`. RDD assess: medium, `under_budget`, so not reviewed and left pending.
+  - New `Attachments.kt` renders a bubble's files, for the agent's and the user's messages:
+    - one photo shows inline;
+    - several photos form an album grid of two per row;
+    - audio gets a play/stop row that plays through the voice player under the key `file:<id>`;
+    - video gets a play button; only when pressed is the video fetched and played from memory on a `SurfaceView`, never written in the clear;
+    - any other file gets a download card with its size; "Descargar" opens the system save dialog (`CreateDocument`) and `ContentFileSaver` writes it there, saying "Se guardó …" or "No se pudo guardar …".
+  - Photos are decoded off the main thread, subsampled to about 1280 px. Downloads are kept in an 8-file LRU in `ChatViewModel`.
+  - Ephemeral chats, and files with no `file_id`, keep the name chip: ephemeral attachments have no `file_id` on the server.
+  - `BytesSource` became a shared internal class.
+  - RED: `AttachmentsTest` (7) did not compile without `Attachments`, and 6 `ChatViewModelTest` cases failed first. All pass now.
+  - The album test first raced the off-thread decode; it now waits for the node.
+  - Checks: 409 tests pass, 0 fail.
+  - Emulator, against the fake harness (rebuilt after the scratchpad was cleared, new pin, re-paired), the agent answered with 2 JPEGs, an m4a, an mp4 and a PDF:
+    - the album showed both photos (`GET /v1/files/o0`, `o1`);
+    - the audio played and went back to Play (`o2`);
+    - the video played inline (`o3`, 389279 B);
+    - "Download" opened the save dialog, and `/sdcard/Download/menu.pdf` was written with the server's 45 bytes, with the "Saved menu.pdf" snackbar.
+  - Seen on the way: the client rejects a file id with a dot before any request (`isValidId`). The fake ids were changed; the real server's ids are valid.
+  - Risk: none of items 1–6. `UserMessage` and `AgentMessage` take `actions` with a null default, so the ephemeral chat and `VoiceNote` keep their behavior.
