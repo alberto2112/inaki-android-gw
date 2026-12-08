@@ -68,7 +68,7 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T9b | S18 (RF-O2): photos and albums inline, audio/video player, download card | inline | done | `8d79152` |
 | T9c | S17 follow-ups from the T9a review (R1-001, R3-001, R3-003) | inline | done | `0f5ce34` |
 | T9d | S17 follow-up from the T9a review (R3-002): picked files stay readable after process death | inline | done | `46fc351` |
-| T9e | S16 follow-up: a kept file that cannot be read right now is retried, not `attachment_lost` | inline | done | pending commit |
+| T9e | S16 follow-up: a kept file that cannot be read right now is retried, not `attachment_lost` | inline | done | `583d2c8` |
 
 ## Log
 
@@ -809,3 +809,4 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
     - RED observed first: the vault returned `null` (AssertionError), and the `IOException` escaped `sendQueued`.
     - 2 new tests. 423 tests pass across all modules, with 0 failures.
   - Risk: none. Lost and damaged files keep `attachment_lost`, and the change only moves read failures from refused to retried.
+  - Committed as `583d2c8`. RDD assessment: medium (`executable_change`, 71 lines), `under_budget`, so no review was started.
