@@ -66,7 +66,7 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
 | T8e | S16 (S10/S11/S12 follow-up): media written offline is queued, encrypted | inline; independent verifier (risk items 1, 2) | done | `43e960a` |
 | T9a | S17 (RF-I3, RF-I4): attach photos, camera and files from the composer | inline | done | `b62ab1a` |
 | T9b | S18 (RF-O2): photos and albums inline, audio/video player, download card | inline | done | `8d79152` |
-| T9c | S17 follow-ups from the T9a review (R1-001, R3-001, R3-003) | inline | done | pending commit |
+| T9c | S17 follow-ups from the T9a review (R1-001, R3-001, R3-003) | inline | done | `0f5ce34` |
 
 ## Log
 
@@ -778,3 +778,4 @@ Source of truth, in order: server code `inaki/channels/android/` @ `1abcdc1` > `
   - Emulator: Camera → Done shows the chip, and `cache/camera` holds `IMG_….jpg`. Removing the chip leaves `cache/camera` empty.
     - Not checked on the emulator: release after a real send, since the harness was taken down after S14.
   - Risk: none. The only files deleted are the app's own camera shots in `cache/camera`, and only once they were sent or dropped. The share handoff now passes `SharedFile`s, and its existing tests still pass.
+  - Committed as `0f5ce34`. RDD assessment: medium (`executable_change`, 393 lines), `under_budget`, so no review was started.
