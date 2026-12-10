@@ -1,0 +1,52 @@
+package dev.inaki.app.ui.settings
+
+import dev.inaki.core.devicetools.DeviceToolSettings
+
+/** The switches of the Device tools page that may need an Android permission (S12). */
+enum class DeviceToolSwitch { NOTIFY, GET_LOCATION, SEND_SMS, BACKGROUND }
+
+/** What a permission round decided: whether the switch goes on, and whether to show the location note. */
+data class PermissionOutcome(val enable: Boolean, val locationNote: Boolean = false)
+
+/**
+ * Which runtime permissions a switch needs and what a refusal means (S11, S12). Pure: the
+ * screen only launches the requests it plans and reports back what was granted.
+ */
+class DeviceToolPermissions(private val sdk: Int) {
+    /** Permission groups to ask in order; each group is one system request. Empty: nothing to ask. */
+    fun plan(switch: DeviceToolSwitch, settings: DeviceToolSettings): List<List<String>> = when (switch) {
+        DeviceToolSwitch.NOTIFY -> listOfNotNull(notifications())
+        DeviceToolSwitch.GET_LOCATION ->
+            listOfNotNull(listOf(FINE, COARSE), if (settings.background) listOf(BACKGROUND_LOCATION) else null)
+        DeviceToolSwitch.SEND_SMS -> listOf(listOf(SMS, CONTACTS))
+        // Android wants background location asked on its own, after the foreground one.
+        DeviceToolSwitch.BACKGROUND -> listOfNotNull(notifications(), if (settings.getLocation) listOf(BACKGROUND_LOCATION) else null)
+    }
+
+    fun outcome(switch: DeviceToolSwitch, settings: DeviceToolSettings, granted: Set<String>): PermissionOutcome =
+        when (switch) {
+            DeviceToolSwitch.NOTIFY -> PermissionOutcome(notificationsOk(granted))
+            DeviceToolSwitch.GET_LOCATION -> {
+                val enable = FINE in granted || COARSE in granted
+                PermissionOutcome(enable, locationNote = enable && settings.background && BACKGROUND_LOCATION !in granted)
+            }
+            DeviceToolSwitch.SEND_SMS -> PermissionOutcome(SMS in granted && CONTACTS in granted)
+            DeviceToolSwitch.BACKGROUND -> PermissionOutcome(
+                enable = notificationsOk(granted),
+                locationNote = notificationsOk(granted) && settings.getLocation && BACKGROUND_LOCATION !in granted,
+            )
+        }
+
+    private fun notifications(): List<String>? = if (sdk >= 33) listOf(NOTIFICATIONS) else null
+
+    private fun notificationsOk(granted: Set<String>) = sdk < 33 || NOTIFICATIONS in granted
+
+    private companion object {
+        const val NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
+        const val FINE = "android.permission.ACCESS_FINE_LOCATION"
+        const val COARSE = "android.permission.ACCESS_COARSE_LOCATION"
+        const val BACKGROUND_LOCATION = "android.permission.ACCESS_BACKGROUND_LOCATION"
+        const val SMS = "android.permission.SEND_SMS"
+        const val CONTACTS = "android.permission.READ_CONTACTS"
+    }
+}
