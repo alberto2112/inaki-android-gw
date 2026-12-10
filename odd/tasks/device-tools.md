@@ -32,10 +32,10 @@ Source of truth: this document > mockup in the 2026-12-10 conversation (settings
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T0 | S1-S5 | inline: contract + shared core types | in progress | |
-| T1 | S1-S6, S8 | delegated (parallel unit A): core protocol, API, SMS policy, dispatcher | pending | |
-| T2 | S10 | delegated (parallel unit B): journal domain, Room table, screen | pending | |
-| T3 | S7 | delegated (parallel unit C): settings store and page | pending | |
+| T0 | S1-S5 | inline: contract + shared core types | done | 6e6ba67 |
+| T1 | S1-S6, S8 | delegated (parallel unit A): core protocol, API, SMS policy, dispatcher | done (verified by parent, one correction round) | a3b06b3, 1d8e51e, 3fec300 |
+| T2 | S10 | delegated (parallel unit B): journal domain, Room table, screen | done (verified by parent) | 4f9ab38 |
+| T3 | S7, S11, S12 | delegated (parallel unit C): settings store and page | done (verified by parent, one correction round) | 9c0a2e8, c6f146a |
 | T4 | S5, S9, S11, S12 | delegated after T1-T3: Android adapters, confirmation, foreground service, wiring | pending | |
 | T5 | S1-S4 | server session in `python/IA/inaki` | pending | |
 | T6 | all | end-to-end check against the server | pending | |
@@ -48,3 +48,5 @@ Route evidence: T1-T3 are independent units with disjoint edit surfaces (core/de
 - L2 (2026-12-10) Unknown numbers with "Contacts only": "rechazo directo". Journal: "además en la página de configuración implementa un botón para ver el journal, donde un registro de este tipo de eventos. el registro guardará las entradas de hasta 21 días de antigüedad; luego se purgan". Journal keeps the "texto completo".
 - L3 (2026-12-10) "el destinatario del sms sea en formato de lista"; capabilities sync on reconnect. Then: "enviar a válidos y rechazar desconocidos" and the background service as a user switch (S11).
 - L4 (2026-12-10) "sí, empieza. actúa como un agente coordinador. delega las tareas a subagentes sonnet y verifica su trabajo cuando terminen." Server findings: the gateway channel lives in `inaki/channels/gateway/`; `HubEventos.publicar` fans out per `usuario_id` only, so S2 needs per-device targeting. App: SSE closes in `MainActivity.onStop`.
+- L5 (2026-12-10) T0 committed in 6e6ba67. T1-T3 launched in parallel worktrees. Checked for T4: `remoteMessaging` FGS type exists since API 34 and needs `FOREGROUND_SERVICE_REMOTE_MESSAGING`; the documented 6 h / 24 h limit applies to `dataSync` and `mediaProcessing` on Android 15, not to `remoteMessaging` (developer.android.com fgs/timeout, fgs/service-types).
+- L6 (2026-12-10) T1-T3 verified and merged. Corrections sent back: T1 kept the sent SMS results when permission fails mid-batch (an error would make the agent resend duplicates); T3 asked background location when get_location goes on after background, and added the Spanish strings. Full suite on the merged branch: `./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug` green. T4 split in two parallel units: T4a Android adapters for the core ports, T4b runtime (call handling, announce, journal), confirmation, foreground service and navigation; the parent swaps T4b's placeholder ports for T4a's adapters at merge.
