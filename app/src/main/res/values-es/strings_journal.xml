@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Diario de las herramientas del dispositivo (S10) -->
+    <string name="journal_title">Diario</string>
+    <string name="journal_hint">Actividad de las herramientas de los últimos 21 días. Las entradas más antiguas se borran solas.</string>
+    <string name="journal_empty">Sin actividad en los últimos 21 días.</string>
+    <string name="journal_today">Hoy</string>
+    <plurals name="journal_days_ago">
+        <item quantity="one">Hace %1$d día</item>
+        <item quantity="other">Hace %1$d días</item>
+    </plurals>
+    <string name="journal_outcome_done">Hecho</string>
+    <string name="journal_outcome_refused">Rechazado</string>
+    <string name="journal_outcome_failed">Fallido</string>
+</resources>
