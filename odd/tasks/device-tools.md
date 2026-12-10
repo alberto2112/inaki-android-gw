@@ -1,0 +1,50 @@
+# Device tools
+
+Objective: the app becomes a remote tool provider for the Inaki agent: `notify`, `get_location`, `send_sms`, with per-tool switches, an SMS policy, a 21-day journal and an optional background service.
+Branch: `feat/device-tools` (app); server work in `python/IA/inaki` by its own session. Delivery strategy: `ask-on-risk`. Test runner: Gradle (`./gradlew :core:test`, `./gradlew :app:testDebugUnitTest`).
+Source of truth: this document > mockup in the 2026-12-10 conversation (settings page, SMS confirmation, journal).
+
+## Specs
+
+### Protocol (shared contract with the server)
+
+- **S1 — Capability announce.** The app sends its full enabled set: `PUT /v1/device/tools {"tools": ["notify", "get_location", "send_sms"]}` → `200 {"tools": [...]}` (the names the server accepted; unknown names are ignored, not an error). Idempotent full state, stored per `device_id`, overwritten on each call. Sent to every paired server on every SSE (re)connect and on every switch change while online. "las capacidades se sincronizan al reabrir la aplicacion teniendo una conexion a internet" — an offline change stays local and goes out on the next connect.
+- **S2 — Call (server → device).** Transient SSE event `device.tool_call`, data `{"call_id": "<opaque id>", "tool": "<name>", "args": {...}, "expira": "<ISO-8601 UTC>"}`, published **only to the streams of the target device** (the hub today fans out per user; it needs per-device targeting). Target = the user's device with the tool enabled and an open stream that connected most recently. No device → the tool returns `device_unavailable` at once.
+- **S3 — Result (device → server).** `POST /v1/device/tool-calls/{call_id}` with `{"estado": "ok", "resultado": {...}}` or `{"estado": "error", "error": "<class>", "detalle": "..."?}` → `204`. Only the device the call went to may answer: any other device, an unknown or expired id → `404 llamada_desconocida`; a second answer → `409 llamada_resuelta`. Errors follow the channel's stable `{"error", "detalle"}` shape.
+- **S4 — Timeouts.** Server waits 30 s for `notify` and `get_location`, 120 s for `send_sms` (human confirmation). On expiry the tool returns `device_timeout`; a late answer gets `404`.
+- **S5 — Tools and wire shapes.**
+  - `notify` args `{"title": str, "text": str}` → `{"shown": true}`.
+  - `get_location` args `{}` → `{"lat": num, "lon": num, "accuracy_m": num, "time": "<ISO-8601 UTC>"}`.
+  - `send_sms` args `{"to": [str, 1..20], "text": str}` → `{"results": [{"to": str, "status": "sent" | "failed" | "not_in_contacts"}]}`. "el destinatario del sms sea en formato de lista, pues podria necesitar enviar el mismo mensaje a multiples destinatarios".
+  - Error classes from the device: `tool_disabled`, `permission_denied`, `invalid_args`, `location_unavailable`, `rejected_by_user`. From the server: `device_unavailable`, `device_timeout`.
+- **S6 — Policies live on the device.** The phone re-checks its own switches and SMS policy when it executes a call; the server is never trusted with them. A stale server view is harmless: a disabled tool answers `tool_disabled`.
+
+### App
+
+- **S7 — Settings page "Device tools".** One switch per tool (`get_location`, `notify`, `send_sms`). `send_sms` adds "Send without asking" (off → confirmation showing number(s) and text) and "Contacts only" ("limitar el envio unicamente a los contactos de la agenda"). Sub-switches are dimmed while `send_sms` is off but keep their values. A "Work in background" switch (S11). A "Journal" button opens S10. Assumed defaults (safest): all tools off, silent off, contacts only on, background off.
+- **S8 — SMS policy.** Order: tool disabled → `tool_disabled`; `to` empty, more than 20 numbers or empty text → `invalid_args`; with "Contacts only", recipients not in the contacts get `not_in_contacts` and the rest go on ("enviar a válidos y rechazar desconocidos"); if nobody is left, answer the results without asking. Silent on → send; off → one confirmation for the batch listing who gets it and who is refused; reject → `rejected_by_user`. Number matching uses Android's `PhoneNumberUtils` (handles `+34` vs no prefix).
+- **S9 — Confirmation.** In-app sheet when the app is visible; a notification with Send / Reject actions when it is in the background (S11), lock-screen visibility private. No answer before `expira` → `rejected_by_user`.
+- **S10 — Journal.** Every call is logged, refusals included: time, server, tool, outcome, summary; SMS entries keep the **full text** and every recipient with its status. Stored in the app's encrypted database. "guardará las entradas de hasta 21 días de antigüedad; luego se purgan": purge on read and on write. Screen lists newest first with "N days ago".
+- **S11 — Background mode.** "si el usuario quiere que sea reactivo entonces activa este servicio, si prefiere que solo funcione con la app abierta entonces lo desactiva". On → a foreground service keeps the SSE streams alive with a persistent notification. Off → streams close with the app (today's behaviour) and the agent gets `device_unavailable`. `get_location` in background needs `ACCESS_BACKGROUND_LOCATION`, requested when the switch goes on with `get_location` enabled.
+- **S12 — Permissions.** Each tool asks for its Android permission when its switch goes on (`POST_NOTIFICATIONS`, `ACCESS_FINE_LOCATION`/`COARSE`, `SEND_SMS` + `READ_CONTACTS`). Refused → the switch stays off. Revoked later → the call answers `permission_denied`.
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+|---|---|---|---|---|
+| T0 | S1-S5 | inline: contract + shared core types | in progress | |
+| T1 | S1-S6, S8 | delegated (parallel unit A): core protocol, API, SMS policy, dispatcher | pending | |
+| T2 | S10 | delegated (parallel unit B): journal domain, Room table, screen | pending | |
+| T3 | S7 | delegated (parallel unit C): settings store and page | pending | |
+| T4 | S5, S9, S11, S12 | delegated after T1-T3: Android adapters, confirmation, foreground service, wiring | pending | |
+| T5 | S1-S4 | server session in `python/IA/inaki` | pending | |
+| T6 | all | end-to-end check against the server | pending | |
+
+Route evidence: T1-T3 are independent units with disjoint edit surfaces (core/devicetools + core/events + core/api; core/journal + app/data/db + app/ui/journal; app/data/devicetools + app/ui/settings), each several files, launched together in isolated worktrees (parallel Gradle builds in one tree contend for locks). Shared navigation (`ui/InakiApp.kt`) and `AppGraph.kt` stay with the parent.
+
+## Log
+
+- L1 (2026-12-10) "sólo sideload. me gustaría hacer las tools get_location, notify y send_sms. todas las tools deberian tener un lugar en la página de configuracion, con un interruptor para habilitarla. la herramienta send_sms iría más allá de un solo interruptor, además contaria con los interruptores para aceptar el envio silencioso (si desactivado la app pediria confirmación mostrando texto y numero) y otro interruptor para limitar el envio unicamente a los contactos de la agenda."
+- L2 (2026-12-10) Unknown numbers with "Contacts only": "rechazo directo". Journal: "además en la página de configuración implementa un botón para ver el journal, donde un registro de este tipo de eventos. el registro guardará las entradas de hasta 21 días de antigüedad; luego se purgan". Journal keeps the "texto completo".
+- L3 (2026-12-10) "el destinatario del sms sea en formato de lista"; capabilities sync on reconnect. Then: "enviar a válidos y rechazar desconocidos" and the background service as a user switch (S11).
+- L4 (2026-12-10) "sí, empieza. actúa como un agente coordinador. delega las tareas a subagentes sonnet y verifica su trabajo cuando terminen." Server findings: the gateway channel lives in `inaki/channels/gateway/`; `HubEventos.publicar` fans out per `usuario_id` only, so S2 needs per-device targeting. App: SSE closes in `MainActivity.onStop`.
