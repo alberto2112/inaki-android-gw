@@ -16,7 +16,8 @@ class DeviceToolPermissions(private val sdk: Int) {
     /** Permission groups to ask in order; each group is one system request. Empty: nothing to ask. */
     fun plan(switch: DeviceToolSwitch, settings: DeviceToolSettings): List<List<String>> = when (switch) {
         DeviceToolSwitch.NOTIFY -> listOfNotNull(notifications())
-        DeviceToolSwitch.GET_LOCATION -> listOf(listOf(FINE, COARSE))
+        DeviceToolSwitch.GET_LOCATION ->
+            listOfNotNull(listOf(FINE, COARSE), if (settings.background) listOf(BACKGROUND_LOCATION) else null)
         DeviceToolSwitch.SEND_SMS -> listOf(listOf(SMS, CONTACTS))
         // Android wants background location asked on its own, after the foreground one.
         DeviceToolSwitch.BACKGROUND -> listOfNotNull(notifications(), if (settings.getLocation) listOf(BACKGROUND_LOCATION) else null)
@@ -25,7 +26,10 @@ class DeviceToolPermissions(private val sdk: Int) {
     fun outcome(switch: DeviceToolSwitch, settings: DeviceToolSettings, granted: Set<String>): PermissionOutcome =
         when (switch) {
             DeviceToolSwitch.NOTIFY -> PermissionOutcome(notificationsOk(granted))
-            DeviceToolSwitch.GET_LOCATION -> PermissionOutcome(FINE in granted || COARSE in granted)
+            DeviceToolSwitch.GET_LOCATION -> {
+                val enable = FINE in granted || COARSE in granted
+                PermissionOutcome(enable, locationNote = enable && settings.background && BACKGROUND_LOCATION !in granted)
+            }
             DeviceToolSwitch.SEND_SMS -> PermissionOutcome(SMS in granted && CONTACTS in granted)
             DeviceToolSwitch.BACKGROUND -> PermissionOutcome(
                 enable = notificationsOk(granted),

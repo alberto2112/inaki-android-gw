@@ -82,4 +82,29 @@ class DeviceToolPermissionsTest {
     @Test fun `background without location has no note`() {
         assertFalse(perms().outcome(DeviceToolSwitch.BACKGROUND, off, setOf(notif)).locationNote)
     }
+
+    @Test fun `location turned on while background is on asks background location as a separate step after the foreground one`() {
+        val plan = perms().plan(DeviceToolSwitch.GET_LOCATION, off.copy(background = true))
+        assertEquals(listOf(listOf(fine, coarse), listOf(bg)), plan)
+    }
+
+    @Test fun `location while background is on enables on foreground alone and notes the missing background grant`() {
+        val settings = off.copy(background = true)
+        val refused = perms().outcome(DeviceToolSwitch.GET_LOCATION, settings, setOf(fine))
+        assertTrue(refused.enable)
+        assertTrue(refused.locationNote)
+        val granted = perms().outcome(DeviceToolSwitch.GET_LOCATION, settings, setOf(fine, bg))
+        assertTrue(granted.enable)
+        assertFalse(granted.locationNote)
+    }
+
+    @Test fun `location while background is off has no note`() {
+        assertFalse(perms().outcome(DeviceToolSwitch.GET_LOCATION, off, setOf(fine)).locationNote)
+    }
+
+    @Test fun `location refused while background is on stays off without a note`() {
+        val outcome = perms().outcome(DeviceToolSwitch.GET_LOCATION, off.copy(background = true), emptySet())
+        assertFalse(outcome.enable)
+        assertFalse(outcome.locationNote)
+    }
 }
