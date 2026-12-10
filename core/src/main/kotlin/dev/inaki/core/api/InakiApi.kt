@@ -1,10 +1,13 @@
 package dev.inaki.core.api
 
+import dev.inaki.core.devicetools.DeviceTool
+import dev.inaki.core.devicetools.DeviceToolOutcome
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.serializer
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -121,6 +124,21 @@ class InakiApi(
         }
     }
 
+    /** Announces the full set of enabled device tools (S1); returns the names the server accepted. */
+    suspend fun announceDeviceTools(tools: Set<DeviceTool>): ApiResult<Set<String>> =
+        call<DeviceToolsBody>(
+            request(url("v1", "device", "tools")).put(jsonBody(DeviceToolsBody(tools.map { it.wire }))),
+        ).map { it.tools.toSet() }
+
+    /** Answers a `device.tool_call` (S3). `404 llamada_desconocida` / `409 llamada_resuelta` come back typed. */
+    suspend fun answerDeviceToolCall(callId: String, outcome: DeviceToolOutcome): ApiResult<Unit> = withIds(callId) {
+        val body = when (outcome) {
+            is DeviceToolOutcome.Ok -> ToolAnswerBody(state = "ok", result = outcome.result)
+            is DeviceToolOutcome.Error -> ToolAnswerBody(state = "error", error = outcome.error, detail = outcome.detail)
+        }
+        execute(post(url("v1", "device", "tool-calls", callId), body), authenticated = true) { Unit }
+    }
+
     // --- plumbing -------------------------------------------------------------------------
 
     /** Each argument is exactly one path segment: ids are validated first by [withIds]. */
@@ -201,6 +219,17 @@ class InakiApi(
 
     @Serializable
     private data class TextBody(@SerialName("texto") val text: String)
+
+    @Serializable
+    private data class DeviceToolsBody(val tools: List<String>)
+
+    @Serializable
+    private data class ToolAnswerBody(
+        @SerialName("estado") val state: String,
+        @SerialName("resultado") val result: JsonObject? = null,
+        val error: String? = null,
+        @SerialName("detalle") val detail: String? = null,
+    )
 
     @Serializable
     private data class ReadRequest(val seq: Long)

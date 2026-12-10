@@ -2,6 +2,7 @@ package dev.inaki.core.events
 
 import dev.inaki.core.api.Message
 import dev.inaki.core.api.Session
+import dev.inaki.core.devicetools.DeviceToolCall
 
 /**
  * One event of a server's `/v1/events` stream (diseño §9). Durable events carry the [seq]
@@ -24,6 +25,9 @@ sealed interface ServerEvent {
     data class ToolStarted(val sessionId: String, val name: String) : Transient
     data class ToolFinished(val sessionId: String, val name: String, val ok: Boolean?) : Transient
     data class InflightAck(val sessionId: String) : Transient
+
+    /** The server asks this device to run a tool (`device.tool_call`, never replayed). */
+    data class DeviceToolCallRequested(val call: DeviceToolCall) : Transient
 
     /** The `Last-Event-ID` predates retention: reload the sessions. */
     data object Resync : Transient

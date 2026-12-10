@@ -1,5 +1,6 @@
 package dev.inaki.core.events
 
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -77,5 +78,47 @@ class ServerEventsTest {
     @Test
     fun `a non numeric id is not a seq`() {
         assertNull(ServerEvents.parse("turn.finished", """{"session_id":"s1"}""", "abc").seq)
+    }
+
+    @Test
+    fun `device tool call is a transient event with the call and its expiry`() {
+        val event = ServerEvents.parse(
+            "device.tool_call",
+            """{"call_id":"c_1","tool":"notify","args":{"title":"Hi","text":"there"},"expira":"2026-12-10T10:00:30Z"}""",
+            null,
+        )
+
+        val requested = assertIs<ServerEvent.DeviceToolCallRequested>(event)
+        assertIs<ServerEvent.Transient>(event)
+        assertNull(requested.seq)
+        assertEquals("c_1", requested.call.callId)
+        assertEquals("notify", requested.call.tool)
+        assertEquals("Hi", requested.call.args["title"]!!.jsonPrimitive.content)
+        assertEquals(java.time.Instant.parse("2026-12-10T10:00:30Z"), requested.call.expiresAt)
+    }
+
+    @Test
+    fun `device tool call without a readable expiry has none`() {
+        val missing = ServerEvents.parse("device.tool_call", """{"call_id":"c","tool":"get_location","args":{}}""", null)
+        val garbage = ServerEvents.parse("device.tool_call", """{"call_id":"c","tool":"get_location","args":{},"expira":"soon"}""", null)
+        val offset = ServerEvents.parse("device.tool_call", """{"call_id":"c","tool":"get_location","args":{},"expira":"2026-12-10T11:00:30+01:00"}""", null)
+
+        assertNull(assertIs<ServerEvent.DeviceToolCallRequested>(missing).call.expiresAt)
+        assertNull(assertIs<ServerEvent.DeviceToolCallRequested>(garbage).call.expiresAt)
+        assertEquals(java.time.Instant.parse("2026-12-10T10:00:30Z"), assertIs<ServerEvent.DeviceToolCallRequested>(offset).call.expiresAt)
+    }
+
+    @Test
+    fun `malformed device tool call is an unknown event like other malformed ones`() {
+        val noId = ServerEvents.parse("device.tool_call", """{"tool":"notify","args":{}}""", null)
+        val notJson = ServerEvents.parse("device.tool_call", "nope", null)
+
+        assertEquals("device.tool_call", assertIs<ServerEvent.Unknown>(noId).type)
+        assertIs<ServerEvent.Unknown>(notJson)
+    }
+
+    @Test
+    fun `an existing transient event still parses after the device tool call was added`() {
+        assertEquals("s1", assertIs<ServerEvent.TurnStarted>(ServerEvents.parse("turn.started", """{"session_id":"s1"}""", null)).sessionId)
     }
 }
