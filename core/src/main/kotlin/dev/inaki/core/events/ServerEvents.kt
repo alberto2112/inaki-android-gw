@@ -3,9 +3,14 @@ package dev.inaki.core.events
 import dev.inaki.core.api.InakiApi
 import dev.inaki.core.api.Message
 import dev.inaki.core.api.Session
+import dev.inaki.core.devicetools.DeviceToolCall
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
 
 /** Reads one SSE frame of `/v1/events` into a [ServerEvent]. Never throws. */
 object ServerEvents {
@@ -36,6 +41,9 @@ object ServerEvents {
                     ServerEvent.ToolFinished(it.sessionId, it.name, it.ok)
                 }
                 "inflight.ack" -> ServerEvent.InflightAck(read(SessionRef.serializer(), data).sessionId)
+                "device.tool_call" -> read(ToolCall.serializer(), data).let {
+                    ServerEvent.DeviceToolCallRequested(DeviceToolCall(it.callId, it.tool, it.args, parseInstant(it.expires)))
+                }
                 "resync" -> ServerEvent.Resync
                 "server.restarting" -> ServerEvent.ServerRestarting
                 else -> ServerEvent.Unknown(type, data, seq)
@@ -45,6 +53,13 @@ object ServerEvents {
             ServerEvent.Unknown(type, data, seq)
         }
     }
+
+    private fun parseInstant(text: String?): Instant? =
+        try {
+            text?.let { OffsetDateTime.parse(it).toInstant() }
+        } catch (_: DateTimeParseException) {
+            null
+        }
 
     private fun <T> read(serializer: KSerializer<T>, data: String): T = InakiApi.JSON.decodeFromString(serializer, data)
 
@@ -71,4 +86,12 @@ object ServerEvents {
 
     @Serializable
     private data class Tool(@SerialName("session_id") val sessionId: String, val name: String, val ok: Boolean? = null)
+
+    @Serializable
+    private data class ToolCall(
+        @SerialName("call_id") val callId: String,
+        val tool: String,
+        val args: JsonObject = JsonObject(emptyMap()),
+        @SerialName("expira") val expires: String? = null,
+    )
 }

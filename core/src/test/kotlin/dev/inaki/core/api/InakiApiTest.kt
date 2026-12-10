@@ -1,6 +1,12 @@
 package dev.inaki.core.api
 
+import dev.inaki.core.devicetools.DeviceTool
+import dev.inaki.core.devicetools.DeviceToolOutcome
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -354,6 +360,96 @@ class InakiApiTest {
         assertEquals("DELETE", request.method)
         assertEquals("/v1/ephemeral/eph_12345678", request.url.encodedPath)
         assertEquals("efimera_no_encontrada", missing.error)
+    }
+
+    // --- device tools -------------------------------------------------------------------
+
+    @Test
+    fun `announceDeviceTools puts the full enabled set and returns the accepted names`() = runTest {
+        respond(200, """{"tools":["notify","send_sms"]}""")
+
+        val accepted = api.announceDeviceTools(setOf(DeviceTool.NOTIFY, DeviceTool.SEND_SMS, DeviceTool.GET_LOCATION)).ok()
+
+        val request = server.takeRequest()
+        assertEquals("PUT", request.method)
+        assertEquals("/v1/device/tools", request.url.encodedPath)
+        assertEquals("Bearer device-token", request.headers["Authorization"])
+        assertEquals(
+            setOf("notify", "get_location", "send_sms"),
+            request.json()["tools"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet(),
+        )
+        assertEquals(setOf("notify", "send_sms"), accepted)
+    }
+
+    @Test
+    fun `announceDeviceTools with nothing enabled sends an empty list`() = runTest {
+        respond(200, """{"tools":[]}""")
+
+        assertEquals(emptySet(), api.announceDeviceTools(emptySet()).ok())
+
+        assertEquals(0, server.takeRequest().json()["tools"]!!.jsonArray.size)
+    }
+
+    @Test
+    fun `announceDeviceTools surfaces a server error`() = runTest {
+        respond(401, """{"error":"no_autenticado","detalle":"x"}""")
+
+        assertEquals("no_autenticado", assertIs<ApiResult.HttpError>(api.announceDeviceTools(emptySet())).error)
+    }
+
+    @Test
+    fun `answerDeviceToolCall posts an ok result and accepts 204`() = runTest {
+        server.enqueue(MockResponse.Builder().code(204).build())
+
+        api.answerDeviceToolCall("call_1-x", DeviceToolOutcome.Ok(buildJsonObject { put("shown", true) })).ok()
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/v1/device/tool-calls/call_1-x", request.url.encodedPath)
+        assertEquals("Bearer device-token", request.headers["Authorization"])
+        assertEquals("ok", request.json()["estado"]!!.jsonPrimitive.content)
+        assertEquals(true, request.json()["resultado"]!!.jsonObject["shown"]!!.jsonPrimitive.boolean)
+        assertNull(request.json()["error"])
+    }
+
+    @Test
+    fun `answerDeviceToolCall posts an error with its detail, and omits a null detail`() = runTest {
+        server.enqueue(MockResponse.Builder().code(204).build())
+        server.enqueue(MockResponse.Builder().code(204).build())
+
+        api.answerDeviceToolCall("c1", DeviceToolOutcome.Error("invalid_args", "to is empty")).ok()
+        api.answerDeviceToolCall("c2", DeviceToolOutcome.Error("tool_disabled")).ok()
+
+        val first = server.takeRequest().json()
+        assertEquals("error", first["estado"]!!.jsonPrimitive.content)
+        assertEquals("invalid_args", first["error"]!!.jsonPrimitive.content)
+        assertEquals("to is empty", first["detalle"]!!.jsonPrimitive.content)
+        assertNull(first["resultado"])
+        val second = server.takeRequest().json()
+        assertEquals("tool_disabled", second["error"]!!.jsonPrimitive.content)
+        assertNull(second["detalle"])
+    }
+
+    @Test
+    fun `answerDeviceToolCall maps unknown and already resolved calls to typed errors`() = runTest {
+        respond(404, """{"error":"llamada_desconocida","detalle":"x"}""")
+        respond(409, """{"error":"llamada_resuelta","detalle":"x"}""")
+        val outcome = DeviceToolOutcome.Error("tool_disabled")
+
+        val unknown = assertIs<ApiResult.HttpError>(api.answerDeviceToolCall("c1", outcome))
+        val resolved = assertIs<ApiResult.HttpError>(api.answerDeviceToolCall("c1", outcome))
+
+        assertEquals(404 to "llamada_desconocida", unknown.status to unknown.error)
+        assertEquals(409 to "llamada_resuelta", resolved.status to resolved.error)
+    }
+
+    @Test
+    fun `answerDeviceToolCall refuses a call id that is not one path segment`() = runTest {
+        val outcome = DeviceToolOutcome.Error("tool_disabled")
+        for (bad in listOf("a/b", "..", "", "x?y")) {
+            assertEquals(ApiResult.INVALID_REQUEST, assertIs<ApiResult.HttpError>(api.answerDeviceToolCall(bad, outcome)).error, bad)
+        }
+        assertEquals(0, server.requestCount)
     }
 
     // --- files --------------------------------------------------------------------------
