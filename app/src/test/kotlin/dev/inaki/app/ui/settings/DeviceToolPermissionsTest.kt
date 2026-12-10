@@ -1,0 +1,85 @@
+package dev.inaki.app.ui.settings
+
+import dev.inaki.core.devicetools.DeviceToolSettings
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class DeviceToolPermissionsTest {
+    private val notif = "android.permission.POST_NOTIFICATIONS"
+    private val fine = "android.permission.ACCESS_FINE_LOCATION"
+    private val coarse = "android.permission.ACCESS_COARSE_LOCATION"
+    private val bg = "android.permission.ACCESS_BACKGROUND_LOCATION"
+    private val sms = "android.permission.SEND_SMS"
+    private val contacts = "android.permission.READ_CONTACTS"
+    private val off = DeviceToolSettings()
+
+    private fun perms(sdk: Int = 34) = DeviceToolPermissions(sdk)
+
+    @Test fun `notify asks POST_NOTIFICATIONS on API 33 and later`() {
+        assertEquals(listOf(listOf(notif)), perms(33).plan(DeviceToolSwitch.NOTIFY, off))
+    }
+
+    @Test fun `notify needs no permission before API 33`() {
+        assertEquals(emptyList(), perms(32).plan(DeviceToolSwitch.NOTIFY, off))
+    }
+
+    @Test fun `location asks fine and coarse together`() {
+        assertEquals(listOf(listOf(fine, coarse)), perms().plan(DeviceToolSwitch.GET_LOCATION, off))
+    }
+
+    @Test fun `sms asks SEND_SMS and READ_CONTACTS`() {
+        assertEquals(listOf(listOf(sms, contacts)), perms().plan(DeviceToolSwitch.SEND_SMS, off))
+    }
+
+    @Test fun `background asks notifications only when location is off`() {
+        assertEquals(listOf(listOf(notif)), perms().plan(DeviceToolSwitch.BACKGROUND, off))
+    }
+
+    @Test fun `background with location on asks background location as a separate step after the first`() {
+        val plan = perms().plan(DeviceToolSwitch.BACKGROUND, off.copy(getLocation = true))
+        assertEquals(listOf(listOf(notif), listOf(bg)), plan)
+    }
+
+    @Test fun `background with location on before API 33 asks only background location`() {
+        assertEquals(listOf(listOf(bg)), perms(31).plan(DeviceToolSwitch.BACKGROUND, off.copy(getLocation = true)))
+    }
+
+    @Test fun `refusing notify keeps it off`() {
+        assertFalse(perms().outcome(DeviceToolSwitch.NOTIFY, off, emptySet()).enable)
+        assertTrue(perms().outcome(DeviceToolSwitch.NOTIFY, off, setOf(notif)).enable)
+    }
+
+    @Test fun `location turns on with either precision but stays off with none`() {
+        assertTrue(perms().outcome(DeviceToolSwitch.GET_LOCATION, off, setOf(coarse)).enable)
+        assertTrue(perms().outcome(DeviceToolSwitch.GET_LOCATION, off, setOf(fine, coarse)).enable)
+        assertFalse(perms().outcome(DeviceToolSwitch.GET_LOCATION, off, emptySet()).enable)
+    }
+
+    @Test fun `sms needs both permissions`() {
+        assertTrue(perms().outcome(DeviceToolSwitch.SEND_SMS, off, setOf(sms, contacts)).enable)
+        assertFalse(perms().outcome(DeviceToolSwitch.SEND_SMS, off, setOf(sms)).enable)
+        assertFalse(perms().outcome(DeviceToolSwitch.SEND_SMS, off, setOf(contacts)).enable)
+    }
+
+    @Test fun `refusing background location keeps background on with the location note`() {
+        val outcome = perms().outcome(DeviceToolSwitch.BACKGROUND, off.copy(getLocation = true), setOf(notif))
+        assertTrue(outcome.enable)
+        assertTrue(outcome.locationNote)
+    }
+
+    @Test fun `granting background location leaves no note`() {
+        val outcome = perms().outcome(DeviceToolSwitch.BACKGROUND, off.copy(getLocation = true), setOf(notif, bg))
+        assertTrue(outcome.enable)
+        assertFalse(outcome.locationNote)
+    }
+
+    @Test fun `refusing the notification permission keeps background off`() {
+        assertFalse(perms().outcome(DeviceToolSwitch.BACKGROUND, off, emptySet()).enable)
+    }
+
+    @Test fun `background without location has no note`() {
+        assertFalse(perms().outcome(DeviceToolSwitch.BACKGROUND, off, setOf(notif)).locationNote)
+    }
+}

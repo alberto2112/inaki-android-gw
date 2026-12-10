@@ -193,6 +193,23 @@
     <string name="settings_lock_after">Ask again after</string>
     <string name="settings_lock_minutes">%1$d min in the background</string>
     <string name="settings_lock_unavailable">Set a screen lock on this device first.</string>
+    <string name="settings_device_tools">Device tools</string>
+    <string name="settings_device_tools_detail">Let Inaki use features of this phone.</string>
+
+    <!-- Device tools -->
+    <string name="device_tools_title">Device tools</string>
+    <string name="device_tools_journal">Journal</string>
+    <string name="device_tools_hint">Let Inaki use features of this phone. Each tool asks Android for its own permission.</string>
+    <string name="device_tools_location_detail">Share the current position</string>
+    <string name="device_tools_notify_detail">Show notifications from Inaki</string>
+    <string name="device_tools_sms_detail">Send text messages</string>
+    <string name="device_tools_sms_silent">Send without asking</string>
+    <string name="device_tools_sms_silent_detail">Off: you confirm number and text first</string>
+    <string name="device_tools_sms_contacts">Contacts only</string>
+    <string name="device_tools_sms_contacts_detail">Refuse numbers not in your contacts</string>
+    <string name="device_tools_background">Work in background</string>
+    <string name="device_tools_background_detail">Keep Inaki reachable when the app is closed. Shows a permanent notification.</string>
+    <string name="device_tools_location_note">Location works only while the app is open.</string>
     <string name="lock_title">Inaki is locked</string>
     <string name="lock_unlock">Unlock</string>
     <string name="lock_prompt_title">Unlock Inaki</string>

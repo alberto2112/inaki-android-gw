@@ -1,5 +1,6 @@
 package dev.inaki.app.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,7 +50,7 @@ interface LockControl {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(lock: LockControl, onBack: () -> Unit) {
+fun SettingsScreen(lock: LockControl, onBack: () -> Unit, onOpenDeviceTools: (() -> Unit)? = null) {
     val settings by lock.settings.collectAsStateWithLifecycle(LockSettings())
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -69,6 +70,18 @@ fun SettingsScreen(lock: LockControl, onBack: () -> Unit) {
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            if (onOpenDeviceTools != null) {
+                Column(
+                    Modifier.fillMaxWidth().clickable(onClick = onOpenDeviceTools).padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Text(stringResource(R.string.settings_device_tools), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        stringResource(R.string.settings_device_tools_detail),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             Row(
                 Modifier
                     .fillMaxWidth()

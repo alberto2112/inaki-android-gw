@@ -1,0 +1,102 @@
+package dev.inaki.app.ui.settings
+
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import dev.inaki.app.data.devicetools.DeviceToolSettingsStore
+import dev.inaki.app.data.lock.LockSettings
+import dev.inaki.core.devicetools.DeviceToolSettings
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class SettingsScreenTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Before fun setMain() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    @After fun resetMain() = Dispatchers.resetMain()
+
+    private class FakeLock(initial: LockSettings = LockSettings()) : LockControl {
+        val state = MutableStateFlow(initial)
+        var enabled = 0
+        var disabled = 0
+        var timeout: Int? = null
+        override val settings: Flow<LockSettings> = state
+        override fun enable(onNoDeviceLock: () -> Unit) { enabled++ }
+        override fun disable() { disabled++ }
+        override fun setTimeout(minutes: Int) { timeout = minutes }
+    }
+
+    private class FakeStore(initial: DeviceToolSettings = DeviceToolSettings()) : DeviceToolSettingsStore {
+        val state = MutableStateFlow(initial)
+        override val settings: Flow<DeviceToolSettings> = state
+        override suspend fun update(transform: (DeviceToolSettings) -> DeviceToolSettings) {
+            state.value = transform(state.value)
+        }
+    }
+
+    @Test fun `the lock row still toggles the lock exactly as before`() {
+        val lock = FakeLock()
+        compose.setContent { SettingsScreen(lock = lock, onBack = {}) }
+        compose.onNodeWithText("Lock with fingerprint or PIN").performClick()
+        assertEquals(1, lock.enabled)
+    }
+
+    @Test fun `without the callback there is no Device tools row`() {
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}) }
+        compose.onNodeWithText("Device tools").assertDoesNotExist()
+    }
+
+    @Test fun `the Device tools row opens the page`() {
+        var opened = 0
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, onOpenDeviceTools = { opened++ }) }
+        compose.onNodeWithText("Device tools").performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test fun `the Journal button calls onOpenJournal`() {
+        var opened = 0
+        compose.setContent {
+            DeviceToolsScreen(DeviceToolsViewModel(FakeStore(), DeviceToolPermissions(34)), onBack = {}, onOpenJournal = { opened++ })
+        }
+        compose.onNodeWithText("Journal").performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test fun `sms sub-switches are not clickable while send_sms is off and keep their values`() {
+        val store = FakeStore(DeviceToolSettings(sendSms = false, smsSilent = true, smsContactsOnly = false))
+        compose.setContent {
+            DeviceToolsScreen(DeviceToolsViewModel(store, DeviceToolPermissions(34)), onBack = {}, onOpenJournal = {})
+        }
+        compose.onNodeWithText("Send without asking").assertIsNotEnabled()
+        compose.onNodeWithText("Contacts only").assertIsNotEnabled()
+        compose.onNodeWithText("Send without asking").performClick()
+        assertEquals(DeviceToolSettings(sendSms = false, smsSilent = true, smsContactsOnly = false), store.state.value)
+    }
+
+    @Test fun `sms sub-switches work once send_sms is on`() {
+        val store = FakeStore(DeviceToolSettings(sendSms = true))
+        compose.setContent {
+            DeviceToolsScreen(DeviceToolsViewModel(store, DeviceToolPermissions(34)), onBack = {}, onOpenJournal = {})
+        }
+        compose.onNodeWithText("Send without asking").assertIsEnabled().performClick()
+        assertEquals(true, store.state.value.smsSilent)
+    }
+}
