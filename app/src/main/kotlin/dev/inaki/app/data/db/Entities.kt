@@ -138,3 +138,15 @@ data class OutboxFileEntity(
     val key: ByteArray,
     val size: Long,
 )
+
+/** One entry of the device tools journal (S10); [at] is epoch millis, [outcome] the enum name. */
+@Entity(tableName = "journal", indices = [Index("at")])
+data class JournalEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val at: Long,
+    val server: String,
+    val tool: String,
+    val outcome: String,
+    val summary: String,
+    val detail: String,
+)

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Device tools journal (S10) -->
+    <string name="journal_title">Journal</string>
+    <string name="journal_hint">Tool activity from the last 21 days. Older entries are deleted automatically.</string>
+    <string name="journal_empty">No activity in the last 21 days.</string>
+    <string name="journal_today">Today</string>
+    <plurals name="journal_days_ago">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
+    <string name="journal_outcome_done">Done</string>
+    <string name="journal_outcome_refused">Refused</string>
+    <string name="journal_outcome_failed">Failed</string>
+</resources>

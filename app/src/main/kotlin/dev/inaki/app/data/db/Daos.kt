@@ -182,3 +182,15 @@ interface OutboxDao {
     @Query("SELECT blob FROM outbox_files")
     suspend fun blobs(): List<String>
 }
+
+@Dao
+interface JournalDao {
+    @Insert
+    suspend fun insert(entry: JournalEntity)
+
+    @Query("SELECT * FROM journal WHERE at >= :from ORDER BY at DESC, id DESC")
+    suspend fun since(from: Long): List<JournalEntity>
+
+    @Query("DELETE FROM journal WHERE at < :cutoff")
+    suspend fun deleteBefore(cutoff: Long)
+}

@@ -18,8 +18,9 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         EphemeralMessageEntity::class,
         OutboxEntity::class,
         OutboxFileEntity::class,
+        JournalEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class InakiDatabase : RoomDatabase() {
@@ -28,6 +29,7 @@ abstract class InakiDatabase : RoomDatabase() {
     abstract fun sessionDao(): SessionDao
     abstract fun ephemeralDao(): EphemeralDao
     abstract fun outboxDao(): OutboxDao
+    abstract fun journalDao(): JournalDao
 
     companion object {
         const val FILE_NAME = "inaki.db"
@@ -78,8 +80,20 @@ abstract class InakiDatabase : RoomDatabase() {
             }
         }
 
+        /** 4 → 5: the device tools journal (S10). Only adds a table. */
+        private val ADD_JOURNAL = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `journal` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`at` INTEGER NOT NULL, `server` TEXT NOT NULL, `tool` TEXT NOT NULL, " +
+                        "`outcome` TEXT NOT NULL, `summary` TEXT NOT NULL, `detail` TEXT NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_journal_at` ON `journal` (`at`)")
+            }
+        }
+
         /** Every schema step, oldest first: an installed database is migrated, never dropped. */
-        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES)
+        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL)
 
         /** The [DatabaseKey] for this database: a new passphrase drops the old file first. */
         fun key(context: Context, keyFile: java.io.File, cipher: AesGcmCipher): DatabaseKey =
