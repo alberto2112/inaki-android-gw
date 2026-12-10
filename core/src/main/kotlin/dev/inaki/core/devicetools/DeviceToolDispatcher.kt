@@ -83,7 +83,9 @@ class DeviceToolDispatcher(
             sent[number] = when (smsSender.send(number, request.text)) {
                 SmsSendResult.SENT -> SmsStatus.SENT
                 SmsSendResult.FAILED -> SmsStatus.FAILED
-                SmsSendResult.PERMISSION_DENIED -> return denied()
+                // Once something went out, report it: an error would make the agent retry and duplicate.
+                SmsSendResult.PERMISSION_DENIED ->
+                    if (SmsStatus.SENT in sent.values) break else return denied()
             }
         }
         return DeviceToolOutcome.Ok(SmsPolicy.result(request.to, split.refused, sent))

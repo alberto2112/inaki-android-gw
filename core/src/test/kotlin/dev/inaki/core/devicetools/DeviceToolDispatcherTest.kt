@@ -259,4 +259,21 @@ class DeviceToolDispatcherTest {
 
         assertEquals(DeviceToolErrors.PERMISSION_DENIED, dispatcher.handle(sms("600")).error())
     }
+
+    @Test
+    fun `a permission loss after some texts went out reports the sent ones and fails the rest`() = runTest {
+        settings = settings.copy(smsSilent = true, smsContactsOnly = true)
+        contacts["611"] = ContactMatch.IN_CONTACTS
+        contacts["622"] = ContactMatch.IN_CONTACTS
+        contacts["633"] = ContactMatch.IN_CONTACTS
+        sendResults["622"] = SmsSendResult.PERMISSION_DENIED
+
+        val outcome = dispatcher.handle(sms("600", "611", "622", "633"))
+
+        assertEquals(listOf("611", "622"), sent.map { it.first })
+        assertEquals(
+            listOf("600" to "not_in_contacts", "611" to "sent", "622" to "failed", "633" to "failed"),
+            outcome.result().statuses(),
+        )
+    }
 }
