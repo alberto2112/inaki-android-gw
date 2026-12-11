@@ -107,4 +107,10 @@ class DeviceToolPermissionsTest {
         assertFalse(outcome.enable)
         assertFalse(outcome.locationNote)
     }
+
+    @Test fun `find_contact asks READ_CONTACTS alone and needs it to turn on`() {
+        assertEquals(listOf(listOf(contacts)), perms().plan(DeviceToolSwitch.FIND_CONTACT, off))
+        assertTrue(perms().outcome(DeviceToolSwitch.FIND_CONTACT, off, setOf(contacts)).enable)
+        assertFalse(perms().outcome(DeviceToolSwitch.FIND_CONTACT, off, emptySet()).enable)
+    }
 }

@@ -2,6 +2,7 @@ package dev.inaki.app.ui.settings
 
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -98,5 +99,13 @@ class SettingsScreenTest {
         }
         compose.onNodeWithText("Send without asking").assertIsEnabled().performClick()
         assertEquals(true, store.state.value.smsSilent)
+    }
+
+    @Test fun `the find_contact switch is shown off by default`() {
+        compose.setContent {
+            DeviceToolsScreen(DeviceToolsViewModel(FakeStore(), DeviceToolPermissions(34)), onBack = {}, onOpenJournal = {})
+        }
+        compose.onNodeWithText("find_contact").assertIsEnabled().assertIsOff()
+        compose.onNodeWithText("Look up contacts by name", substring = true).assertExists()
     }
 }

@@ -3,6 +3,8 @@ package dev.inaki.core.devicetools
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.time.Duration
@@ -17,6 +19,7 @@ class DeviceToolDispatcher(
     private val notifier: DeviceNotifier,
     private val locator: DeviceLocator,
     private val contacts: ContactsLookup,
+    private val directory: ContactsDirectory,
     private val smsSender: SmsSender,
     private val smsConfirmer: SmsConfirmer,
     private val clock: () -> Instant,
@@ -29,7 +32,33 @@ class DeviceToolDispatcher(
             DeviceTool.NOTIFY -> notify(call.args)
             DeviceTool.GET_LOCATION -> location()
             DeviceTool.SEND_SMS -> sendSms(call, current)
+            DeviceTool.FIND_CONTACT -> findContact(call.args)
         }
+    }
+
+    /** find-contact S1: contacts with no number are useless to the agent; at most [MAX_CONTACTS]. */
+    private suspend fun findContact(args: JsonObject): DeviceToolOutcome {
+        val query = args.text("query")?.trim() ?: return invalid("`query` must be a non-empty string.")
+        val found = when (val result = directory.search(query, MAX_CONTACTS)) {
+            is ContactSearchResult.Found -> result.contacts
+            ContactSearchResult.PermissionDenied -> return denied()
+        }
+        val contacts = found
+            .map { it.copy(numbers = it.numbers.distinct()) }
+            .filter { it.numbers.isNotEmpty() }
+            .take(MAX_CONTACTS)
+        return DeviceToolOutcome.Ok(
+            buildJsonObject {
+                put("contacts", buildJsonArray {
+                    contacts.forEach { contact ->
+                        add(buildJsonObject {
+                            put("name", contact.name)
+                            put("numbers", buildJsonArray { contact.numbers.forEach { add(it) } })
+                        })
+                    }
+                })
+            },
+        )
     }
 
     private suspend fun notify(args: JsonObject): DeviceToolOutcome {
@@ -102,6 +131,11 @@ class DeviceToolDispatcher(
     private fun invalid(detail: String) = DeviceToolOutcome.Error(DeviceToolErrors.INVALID_ARGS, detail)
 
     private fun denied() = DeviceToolOutcome.Error(DeviceToolErrors.PERMISSION_DENIED)
+
+    companion object {
+        /** Most contacts one find_contact call answers (find-contact S1). */
+        const val MAX_CONTACTS = 10
+    }
 
     private fun JsonObject.text(key: String): String? =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }

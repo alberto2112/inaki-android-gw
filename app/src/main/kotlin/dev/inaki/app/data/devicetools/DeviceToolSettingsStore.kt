@@ -31,6 +31,7 @@ class DataStoreDeviceToolSettingsStore(private val store: DataStore<Preferences>
             prefs[SMS_SILENT] = next.smsSilent
             prefs[SMS_CONTACTS_ONLY] = next.smsContactsOnly
             prefs[BACKGROUND] = next.background
+            prefs[FIND_CONTACT] = next.findContact
         }
     }
 
@@ -43,6 +44,7 @@ class DataStoreDeviceToolSettingsStore(private val store: DataStore<Preferences>
             smsSilent = this[SMS_SILENT] ?: defaults.smsSilent,
             smsContactsOnly = this[SMS_CONTACTS_ONLY] ?: defaults.smsContactsOnly,
             background = this[BACKGROUND] ?: defaults.background,
+            findContact = this[FIND_CONTACT] ?: defaults.findContact,
         )
     }
 
@@ -56,5 +58,6 @@ class DataStoreDeviceToolSettingsStore(private val store: DataStore<Preferences>
         private val SMS_SILENT = booleanPreferencesKey("sms_silent")
         private val SMS_CONTACTS_ONLY = booleanPreferencesKey("sms_contacts_only")
         private val BACKGROUND = booleanPreferencesKey("background")
+        private val FIND_CONTACT = booleanPreferencesKey("tool_find_contact")
     }
 }

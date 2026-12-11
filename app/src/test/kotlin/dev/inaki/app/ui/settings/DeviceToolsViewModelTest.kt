@@ -80,4 +80,14 @@ class DeviceToolsViewModelTest {
         store.state.value = DeviceToolSettings(notify = true)
         assertTrue(vm.settings.value.notify)
     }
+
+    @Test fun `find_contact has its own switch, independent of send_sms`() {
+        store.state.value = DeviceToolSettings(sendSms = true)
+        vm.toggle(DeviceToolSwitch.FIND_CONTACT, true)
+        vm.resolved(DeviceToolSwitch.FIND_CONTACT, setOf("android.permission.READ_CONTACTS"))
+        assertEquals(DeviceToolSettings(sendSms = true, findContact = true), store.state.value)
+
+        vm.toggle(DeviceToolSwitch.FIND_CONTACT, false)
+        assertEquals(DeviceToolSettings(sendSms = true), store.state.value)
+    }
 }

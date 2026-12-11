@@ -3,7 +3,7 @@ package dev.inaki.app.ui.settings
 import dev.inaki.core.devicetools.DeviceToolSettings
 
 /** The switches of the Device tools page that may need an Android permission (S12). */
-enum class DeviceToolSwitch { NOTIFY, GET_LOCATION, SEND_SMS, BACKGROUND }
+enum class DeviceToolSwitch { NOTIFY, GET_LOCATION, SEND_SMS, FIND_CONTACT, BACKGROUND }
 
 /** What a permission round decided: whether the switch goes on, and whether to show the location note. */
 data class PermissionOutcome(val enable: Boolean, val locationNote: Boolean = false)
@@ -19,6 +19,7 @@ class DeviceToolPermissions(private val sdk: Int) {
         DeviceToolSwitch.GET_LOCATION ->
             listOfNotNull(listOf(FINE, COARSE), if (settings.background) listOf(BACKGROUND_LOCATION) else null)
         DeviceToolSwitch.SEND_SMS -> listOf(listOf(SMS, CONTACTS))
+        DeviceToolSwitch.FIND_CONTACT -> listOf(listOf(CONTACTS))
         // Android wants background location asked on its own, after the foreground one.
         DeviceToolSwitch.BACKGROUND -> listOfNotNull(notifications(), if (settings.getLocation) listOf(BACKGROUND_LOCATION) else null)
     }
@@ -31,6 +32,7 @@ class DeviceToolPermissions(private val sdk: Int) {
                 PermissionOutcome(enable, locationNote = enable && settings.background && BACKGROUND_LOCATION !in granted)
             }
             DeviceToolSwitch.SEND_SMS -> PermissionOutcome(SMS in granted && CONTACTS in granted)
+            DeviceToolSwitch.FIND_CONTACT -> PermissionOutcome(CONTACTS in granted)
             DeviceToolSwitch.BACKGROUND -> PermissionOutcome(
                 enable = notificationsOk(granted),
                 locationNote = notificationsOk(granted) && settings.getLocation && BACKGROUND_LOCATION !in granted,

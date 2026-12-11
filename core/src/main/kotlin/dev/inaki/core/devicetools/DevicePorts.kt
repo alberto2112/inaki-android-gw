@@ -27,6 +27,19 @@ fun interface ContactsLookup {
     suspend fun check(number: String): ContactMatch
 }
 
+/** One address-book contact found by name (find-contact S1). */
+data class FoundContact(val name: String, val numbers: List<String>)
+
+sealed interface ContactSearchResult {
+    data class Found(val contacts: List<FoundContact>) : ContactSearchResult
+    data object PermissionDenied : ContactSearchResult
+}
+
+/** Finds contacts by display name, matched the way Android's contacts filter does (find-contact S1). */
+fun interface ContactsDirectory {
+    suspend fun search(query: String, limit: Int): ContactSearchResult
+}
+
 enum class SmsSendResult { SENT, FAILED, PERMISSION_DENIED }
 
 fun interface SmsSender {

@@ -56,6 +56,7 @@ class DeviceToolsViewModel(
                 DeviceToolSwitch.NOTIFY -> it.copy(notify = on)
                 DeviceToolSwitch.GET_LOCATION -> it.copy(getLocation = on)
                 DeviceToolSwitch.SEND_SMS -> it.copy(sendSms = on)
+                DeviceToolSwitch.FIND_CONTACT -> it.copy(findContact = on)
                 DeviceToolSwitch.BACKGROUND -> it.copy(background = on)
             }
         }

@@ -163,11 +163,13 @@ class AppGraph private constructor(
                 context.preferencesDataStoreFile("device-tools")
             }
             val journal = Journal(RoomJournalStore(database), Clock.systemUTC())
+            val contacts = AndroidContactsLookup(context)
             val dispatcher = DeviceToolDispatcher(
                 settings = { deviceToolSettings.settings.first() },
                 notifier = AndroidDeviceNotifier(context),
                 locator = AndroidDeviceLocator(context),
-                contacts = AndroidContactsLookup(context),
+                contacts = contacts,
+                directory = contacts,
                 smsSender = AndroidSmsSender(context),
                 smsConfirmer = smsBroker,
                 clock = Instant::now,

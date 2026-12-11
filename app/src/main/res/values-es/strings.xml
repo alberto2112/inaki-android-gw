@@ -199,6 +199,7 @@
     <string name="device_tools_sms_silent_detail">Desactivado: confirmas el número y el texto antes</string>
     <string name="device_tools_sms_contacts">Solo contactos</string>
     <string name="device_tools_sms_contacts_detail">Rechaza los números que no están en tus contactos</string>
+    <string name="device_tools_find_contact_detail">Busca contactos por nombre. Inaki recibe los nombres y números que encuentra.</string>
     <string name="device_tools_background">Funcionar en segundo plano</string>
     <string name="device_tools_background_detail">Mantiene a Inaki disponible con la app cerrada. Muestra una notificación permanente.</string>
     <string name="device_tools_location_note">La ubicación solo funciona con la app abierta.</string>

@@ -124,6 +124,11 @@ fun DeviceToolsScreen(viewModel: DeviceToolsViewModel, onBack: () -> Unit, onOpe
                 )
             }
             ToolCard {
+                ToolRow("find_contact", stringResource(R.string.device_tools_find_contact_detail), settings.findContact) {
+                    flip(DeviceToolSwitch.FIND_CONTACT, it)
+                }
+            }
+            ToolCard {
                 ToolRow(
                     stringResource(R.string.device_tools_background),
                     stringResource(R.string.device_tools_background_detail),

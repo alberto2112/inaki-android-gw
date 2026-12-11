@@ -48,6 +48,7 @@ object DeviceToolJournal {
         DeviceTool.SEND_SMS.wire -> if (recipients.isEmpty()) "SMS" else "To ${recipients.joinToString(", ")}"
         DeviceTool.NOTIFY.wire -> "Notification \"${text(call.args, "title").orEmpty()}\""
         DeviceTool.GET_LOCATION.wire -> "Location"
+        DeviceTool.FIND_CONTACT.wire -> "Contacts \"${text(call.args, "query").orEmpty()}\""
         else -> call.tool
     }
 
@@ -69,6 +70,7 @@ object DeviceToolJournal {
                 add("Title: ${text(call.args, "title").orEmpty()}")
                 add("Text: ${text(call.args, "text").orEmpty()}")
             }
+            call.tool == DeviceTool.FIND_CONTACT.wire -> add("Query: ${text(call.args, "query").orEmpty()}")
         }
         when (outcome) {
             is DeviceToolOutcome.Ok -> if (!sms) add("Result: ${outcome.result}")

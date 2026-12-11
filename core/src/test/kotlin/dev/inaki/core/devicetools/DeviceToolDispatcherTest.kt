@@ -20,7 +20,7 @@ import kotlin.test.assertIs
 @OptIn(ExperimentalCoroutinesApi::class)
 class DeviceToolDispatcherTest {
     private val now = Instant.parse("2026-12-10T10:00:00Z")
-    private var settings = DeviceToolSettings(notify = true, getLocation = true, sendSms = true)
+    private var settings = DeviceToolSettings(notify = true, getLocation = true, sendSms = true, findContact = true)
 
     private var notifyResult = NotifyResult.SHOWN
     private val shown = mutableListOf<Pair<String, String>>()
@@ -34,12 +34,15 @@ class DeviceToolDispatcherTest {
     private var confirmation = SmsConfirmation.APPROVED
     private val confirmations = mutableListOf<SmsConfirmationRequest>()
     private var confirmGate: CompletableDeferred<Unit>? = null
+    private var directory: ContactSearchResult = ContactSearchResult.Found(emptyList())
+    private val searches = mutableListOf<Pair<String, Int>>()
 
     private val dispatcher = DeviceToolDispatcher(
         settings = { settings },
         notifier = DeviceNotifier { title, text -> shown += title to text; notifyResult },
         locator = DeviceLocator { locationCalls++; location },
         contacts = ContactsLookup { number -> contactChecks += number; contacts[number] ?: ContactMatch.NOT_IN_CONTACTS },
+        directory = ContactsDirectory { query, limit -> searches += query to limit; directory },
         smsSender = SmsSender { number, text -> sent += number to text; sendResults[number] ?: SmsSendResult.SENT },
         smsConfirmer = SmsConfirmer { request ->
             confirmations += request
@@ -60,6 +63,8 @@ class DeviceToolDispatcherTest {
     private fun notify(title: String = "Hi", text: String = "there") =
         call("notify", buildJsonObject { put("title", title); put("text", text) })
 
+    private fun findContact(query: String) = call("find_contact", buildJsonObject { put("query", query) })
+
     private fun DeviceToolOutcome.error() = assertIs<DeviceToolOutcome.Error>(this).error
     private fun DeviceToolOutcome.result() = assertIs<DeviceToolOutcome.Ok>(this).result
     private fun JsonObject.statuses() =
@@ -79,11 +84,13 @@ class DeviceToolDispatcherTest {
         assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle(notify()).error())
         assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle(call("get_location")).error())
         assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle(sms("600")).error())
+        assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle(findContact("isabelle")).error())
 
         assertEquals(emptyList(), shown)
         assertEquals(0, locationCalls)
         assertEquals(emptyList(), sent)
         assertEquals(emptyList(), confirmations)
+        assertEquals(emptyList(), searches)
     }
 
     @Test
@@ -139,6 +146,61 @@ class DeviceToolDispatcherTest {
 
         location = LocationResult.Unavailable
         assertEquals(DeviceToolErrors.LOCATION_UNAVAILABLE, dispatcher.handle(call("get_location")).error())
+    }
+
+    // --- find_contact (find-contact S1) --------------------------------------------------------
+
+    private fun JsonObject.contacts() = this["contacts"]!!.jsonArray.map { row ->
+        row.jsonObject["name"]!!.jsonPrimitive.content to row.jsonObject["numbers"]!!.jsonArray.map { it.jsonPrimitive.content }
+    }
+
+    @Test
+    fun `find_contact answers the matching contacts with their numbers`() = runTest {
+        directory = ContactSearchResult.Found(
+            listOf(FoundContact("Isabelle Martin", listOf("+34600111222", "611333444")), FoundContact("Isabelle Roux", listOf("+33612345678"))),
+        )
+
+        val result = dispatcher.handle(findContact("  isabelle ")).result()
+
+        assertEquals(
+            listOf("Isabelle Martin" to listOf("+34600111222", "611333444"), "Isabelle Roux" to listOf("+33612345678")),
+            result.contacts(),
+        )
+        assertEquals(listOf("isabelle" to 10), searches)
+    }
+
+    @Test
+    fun `find_contact with no match answers an empty list`() = runTest {
+        assertEquals(emptyList(), dispatcher.handle(findContact("nobody")).result().contacts())
+    }
+
+    @Test
+    fun `find_contact drops contacts without numbers, repeated numbers and anything past ten`() = runTest {
+        directory = ContactSearchResult.Found(
+            listOf(FoundContact("No phone", emptyList()), FoundContact("Twice", listOf("600", "600", "611"))) +
+                (1..12).map { FoundContact("C$it", listOf("$it")) },
+        )
+
+        val contacts = dispatcher.handle(findContact("c")).result().contacts()
+
+        assertEquals(10, contacts.size)
+        assertEquals("Twice" to listOf("600", "611"), contacts.first())
+        assertEquals("C9", contacts.last().first)
+    }
+
+    @Test
+    fun `find_contact without a query is invalid_args`() = runTest {
+        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle(call("find_contact")).error())
+        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle(findContact(" ")).error())
+        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle(call("find_contact", buildJsonObject { put("query", 3) })).error())
+        assertEquals(emptyList(), searches)
+    }
+
+    @Test
+    fun `find_contact without the contacts permission is permission_denied`() = runTest {
+        directory = ContactSearchResult.PermissionDenied
+
+        assertEquals(DeviceToolErrors.PERMISSION_DENIED, dispatcher.handle(findContact("isabelle")).error())
     }
 
     // --- send_sms (S8) ------------------------------------------------------------------------

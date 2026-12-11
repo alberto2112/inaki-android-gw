@@ -106,4 +106,20 @@ class DeviceToolJournalTest {
         assertEquals("format_disk", entry.tool)
         assertEquals(JournalOutcome.REFUSED, entry.outcome)
     }
+
+    @Test
+    fun `find_contact is logged with the query and the result`() {
+        val call = DeviceToolCall("c", "find_contact", buildJsonObject { put("query", "isabelle") }, null)
+        val found = DeviceToolOutcome.Ok(buildJsonObject { put("contacts", buildJsonArray { }) })
+
+        val ok = entry(call, found)
+        assertEquals(JournalOutcome.DONE, ok.outcome)
+        assertEquals("Contacts \"isabelle\"", ok.summary)
+        assertEquals("Query: isabelle\nResult: {\"contacts\":[]}", ok.detail)
+
+        val denied = entry(call, DeviceToolOutcome.Error(DeviceToolErrors.PERMISSION_DENIED))
+        assertEquals(JournalOutcome.REFUSED, denied.outcome)
+        assertEquals("Contacts \"isabelle\": permission_denied", denied.summary)
+        assertEquals("Query: isabelle\nError: permission_denied", denied.detail)
+    }
 }

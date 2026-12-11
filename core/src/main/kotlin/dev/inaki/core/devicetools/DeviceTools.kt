@@ -10,7 +10,8 @@ import java.time.Instant
 enum class DeviceTool(val wire: String) {
     NOTIFY("notify"),
     GET_LOCATION("get_location"),
-    SEND_SMS("send_sms");
+    SEND_SMS("send_sms"),
+    FIND_CONTACT("find_contact");
 
     companion object {
         fun fromWire(name: String): DeviceTool? = entries.firstOrNull { it.wire == name }
@@ -25,11 +26,13 @@ data class DeviceToolSettings(
     val smsSilent: Boolean = false,
     val smsContactsOnly: Boolean = true,
     val background: Boolean = false,
+    val findContact: Boolean = false,
 ) {
     fun isEnabled(tool: DeviceTool): Boolean = when (tool) {
         DeviceTool.NOTIFY -> notify
         DeviceTool.GET_LOCATION -> getLocation
         DeviceTool.SEND_SMS -> sendSms
+        DeviceTool.FIND_CONTACT -> findContact
     }
 
     /** The full enabled set sent by the capability announce (S1). */

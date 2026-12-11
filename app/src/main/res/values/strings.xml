@@ -207,6 +207,7 @@
     <string name="device_tools_sms_silent_detail">Off: you confirm number and text first</string>
     <string name="device_tools_sms_contacts">Contacts only</string>
     <string name="device_tools_sms_contacts_detail">Refuse numbers not in your contacts</string>
+    <string name="device_tools_find_contact_detail">Look up contacts by name. Inaki receives the names and numbers it finds.</string>
     <string name="device_tools_background">Work in background</string>
     <string name="device_tools_background_detail">Keep Inaki reachable when the app is closed. Shows a permanent notification.</string>
     <string name="device_tools_location_note">Location works only while the app is open.</string>
