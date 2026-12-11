@@ -348,7 +348,7 @@ internal fun QueuedMessageItem(
 internal fun AgentMessage(bubble: ChatBubble, actions: AttachmentActions? = null) {
     Column(Modifier.widthIn(max = 330.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Attachments(bubble.attachments, actions)
-        if (bubble.text.isNotBlank()) Text(markdown(bubble.text), style = MaterialTheme.typography.bodyLarge)
+        if (bubble.text.isNotBlank()) MarkdownText(bubble.text)
     }
 }
 
@@ -422,7 +422,7 @@ internal fun TurnCard(turn: TurnActivity) {
                 )
             }
             turn.intermediate?.let {
-                Text(markdown(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                MarkdownText(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             turn.tools.forEach { tool -> ToolLine(tool) }
         }
