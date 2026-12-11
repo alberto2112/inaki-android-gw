@@ -99,6 +99,27 @@ data class EphemeralMessageEntity(
     val message: String,
 )
 
+/**
+ * The device copy of a persistent session's newest messages (offline history), as JSON in the
+ * `GET .../messages` shape. It references the server, not the session: a refreshed session list
+ * rewrites every session row, and the copy must outlive that.
+ */
+@Entity(
+    tableName = "session_messages",
+    primaryKeys = ["serverId", "sessionId", "messageId"],
+    foreignKeys = [
+        ForeignKey(ServerEntity::class, ["id"], ["serverId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("serverId")],
+)
+data class SessionMessageEntity(
+    val serverId: String,
+    val sessionId: String,
+    /** The server's message id (history.db rowid): newer messages have higher ids. */
+    val messageId: Long,
+    val message: String,
+)
+
 /** The offline queue (S10): messages written without network, kept encrypted until sent. */
 @Entity(
     tableName = "outbox",

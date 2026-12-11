@@ -90,11 +90,51 @@ interface SessionDao {
     @Query("SELECT * FROM sessions ORDER BY updatedAt DESC, serverId, sessionId")
     fun observeAll(): Flow<List<SessionEntity>>
 
-    /** Makes the server's cached sessions exactly [sessions], in one transaction. */
+    @Query("DELETE FROM session_messages WHERE serverId = :serverId AND sessionId NOT IN (:keep)")
+    suspend fun deleteMessagesExcept(serverId: String, keep: List<String>)
+
+    @Query("DELETE FROM session_messages WHERE serverId = :serverId AND sessionId = :sessionId")
+    suspend fun deleteMessages(serverId: String, sessionId: String)
+
+    @Query("DELETE FROM session_messages WHERE serverId = :serverId")
+    suspend fun deleteMessagesForServer(serverId: String)
+
+    /** Makes the server's cached sessions exactly [sessions], in one transaction; gone sessions lose their messages. */
     @Transaction
     suspend fun replace(serverId: String, sessions: List<SessionEntity>) {
         deleteForServer(serverId)
         upsert(sessions)
+        deleteMessagesExcept(serverId, sessions.map { it.sessionId })
+    }
+
+    /** Removes a session and its kept messages. */
+    @Transaction
+    suspend fun remove(serverId: String, sessionId: String) {
+        delete(serverId, sessionId)
+        deleteMessages(serverId, sessionId)
+    }
+}
+
+@Dao
+interface SessionMessageDao {
+    @Query("SELECT message FROM session_messages WHERE serverId = :serverId AND sessionId = :sessionId ORDER BY messageId")
+    suspend fun messages(serverId: String, sessionId: String): List<String>
+
+    @Upsert
+    suspend fun upsert(messages: List<SessionMessageEntity>)
+
+    @Query(
+        "DELETE FROM session_messages WHERE serverId = :serverId AND sessionId = :sessionId AND messageId NOT IN " +
+            "(SELECT messageId FROM session_messages WHERE serverId = :serverId AND sessionId = :sessionId " +
+            "ORDER BY messageId DESC LIMIT :limit)",
+    )
+    suspend fun trim(serverId: String, sessionId: String, limit: Int)
+
+    /** Adds the messages and trims the session to its newest [limit], together or not at all. */
+    @Transaction
+    suspend fun keep(serverId: String, sessionId: String, messages: List<SessionMessageEntity>, limit: Int) {
+        upsert(messages)
+        trim(serverId, sessionId, limit)
     }
 }
 
