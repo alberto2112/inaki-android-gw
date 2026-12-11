@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -473,7 +474,7 @@ internal fun Composer(
     // RF-I8: the server takes up to 50 MB a file; a bigger one is caught before it is sent.
     val tooLarge = attachments.filter { (it.size ?: 0) > ShareViewModel.MAX_UPLOAD_BYTES }.map { it.name }
     val hasContent = draft.isNotBlank() || attachments.isNotEmpty()
-    Column(Modifier.fillMaxWidth().imePadding()) {
+    Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
         if (attachments.isNotEmpty()) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 8.dp),
