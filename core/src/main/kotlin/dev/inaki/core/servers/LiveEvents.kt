@@ -17,7 +17,8 @@ data class LiveUpdate(val serverId: String, val update: StreamUpdate)
 
 /**
  * Follows the event stream of every paired server (S5, S7: one connection and one
- * `Last-Event-ID` per server). Session events keep the cached list current, a `resync`
+ * `Last-Event-ID` per server). Session events keep the cached list current, created messages
+ * go to the device copy of their session (missed ones arrive replayed on reconnect), a `resync`
  * reloads that server's sessions, and every update is passed on in [updates] for the
  * screens that show it live, such as an open chat.
  *
@@ -33,6 +34,8 @@ data class LiveUpdate(val serverId: String, val update: StreamUpdate)
 class LiveEvents(
     private val servers: ServerRepository,
     private val store: SessionStore,
+    /** Every `message.created` is kept here, open chat or not, so it can be read offline. */
+    private val messages: MessageCache,
     private val resync: suspend (serverId: String) -> Unit,
     private val open: (Server, lastEventId: Long?) -> Flow<StreamUpdate>?,
 ) {
@@ -82,6 +85,7 @@ class LiveEvents(
 
     private suspend fun apply(serverId: String, event: ServerEvent) {
         when (event) {
+            is ServerEvent.MessageCreated -> messages.keep(serverId, event.sessionId, listOf(event.message))
             is ServerEvent.SessionCreated -> store.upsert(serverId, event.session)
             is ServerEvent.SessionUpdated -> store.upsert(serverId, event.session)
             is ServerEvent.SessionDeleted -> store.remove(serverId, event.sessionId)

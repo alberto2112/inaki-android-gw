@@ -5,6 +5,7 @@ import dev.inaki.core.api.Session
 import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.tls.Tls
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 /** A session as cached on this device; `(serverId, session.id)` identifies it (diseño §13.1). */
 data class CachedSession(val serverId: String, val session: Session)
@@ -49,6 +50,7 @@ class SessionDirectory(
     private val servers: ServerRepository,
     private val manager: ServerManager,
     private val store: SessionStore,
+    private val messages: MessageCache,
 ) {
     fun observe(): Flow<List<CachedSession>> = store.observe()
 
@@ -69,6 +71,24 @@ class SessionDirectory(
             is ApiResult.HttpError -> statusOf(sessions)
             is ApiResult.NetworkError -> statusOf(sessions)
         }
+    }
+
+    /**
+     * [refresh], then the newest page of every session of that server with unread messages is
+     * kept on the device (offline history), so what arrived while away can be read offline.
+     * A page that cannot be fetched is left for the next time.
+     */
+    suspend fun refreshAndSync(serverId: String): ServerStatus {
+        val status = refresh(serverId)
+        if (status != ServerStatus.ONLINE) return status
+        val api = servers.get(serverId)?.let(manager::api) ?: return status
+        store.observe().first()
+            .filter { it.serverId == serverId && it.session.unread > 0 }
+            .forEach { cached ->
+                val page = api.messages(cached.session.id)
+                if (page is ApiResult.Ok) messages.keep(serverId, cached.session.id, page.value.messages)
+            }
+        return status
     }
 
     /** [refresh] for every server, keyed by server id. */

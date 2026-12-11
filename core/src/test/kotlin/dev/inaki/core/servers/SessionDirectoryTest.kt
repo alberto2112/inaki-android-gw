@@ -28,6 +28,7 @@ class SessionDirectoryTest {
     private val repo = FakeServerRepository()
     private val vault = FakeTokenVault()
     private val store = FakeSessionStore()
+    private val messages = FakeMessageCache()
     private lateinit var directory: SessionDirectory
     private val marta = ServerPairing("dev1", User("marta", "Marta", "usuario"))
 
@@ -36,7 +37,7 @@ class SessionDirectoryTest {
         web.serve(TlsFixtures.caSigned)
         web.start()
         val manager = ServerManager(repo, vault, TlsFixtures.baseClient()) { "x" }
-        directory = SessionDirectory(repo, manager, store)
+        directory = SessionDirectory(repo, manager, store, messages)
     }
 
     @After
@@ -73,6 +74,49 @@ class SessionDirectoryTest {
         assertEquals(listOf("b", "s1"), directory.observe().first().map { it.session.id })
         assertEquals(listOf("inaki"), repo.agents("srv-1").map { it.id })
         assertEquals("Bearer device-tok", web.takeRequest().headers["Authorization"])
+    }
+
+    private fun sessionWith(id: String, unread: Int) =
+        """{"session_id":"$id","agent_id":"inaki","tipo":"persistente","titulo":"T $id",
+           "creada":"2026-12-02T10:00:00+00:00","actualizada":"2026-12-02T10:00:00+00:00","no_leidos":$unread,"trabajando":false}"""
+
+    /** Offline history S5: after a refresh, sessions with unread messages get their newest page kept. */
+    @Test
+    fun `refreshing and syncing keeps the newest page of every session with unread messages`() = runTest {
+        paired()
+        json(200, me)
+        json(200, """{"sesiones":[${sessionWith("nuevo", 2)},${sessionWith("leido", 0)}]}""")
+        json(200, """{"mensajes":[{"id":8,"role":"assistant","content":"hola"},{"id":7,"role":"user","content":"ey"}],"siguiente":7}""")
+
+        assertEquals(ServerStatus.ONLINE, directory.refreshAndSync("srv-1"))
+
+        web.takeRequest()
+        web.takeRequest()
+        assertEquals("/v1/sessions/nuevo/messages", web.takeRequest().url.encodedPath)
+        assertEquals(3, web.requestCount)
+        assertEquals<List<Long?>?>(listOf(8L, 7L), messages.kept["srv-1" to "nuevo"]?.map { it.id })
+        assertEquals(null, messages.kept["srv-1" to "leido"])
+    }
+
+    @Test
+    fun `a page that cannot be fetched keeps nothing and the refresh still reads as online`() = runTest {
+        paired()
+        json(200, me)
+        json(200, """{"sesiones":[${sessionWith("nuevo", 1)}]}""")
+        json(500, """{"error":"interno","detalle":"x"}""")
+
+        assertEquals(ServerStatus.ONLINE, directory.refreshAndSync("srv-1"))
+        assertEquals(emptyMap(), messages.kept)
+    }
+
+    @Test
+    fun `an unreachable server is not synced`() = runTest {
+        paired()
+        store.replace("srv-1", listOf(Session("s1", "inaki", "persistente", null, "a", "a", unread = 3)))
+        web.close()
+
+        assertEquals(ServerStatus.OFFLINE, directory.refreshAndSync("srv-1"))
+        assertEquals(emptyMap(), messages.kept)
     }
 
     @Test
@@ -161,6 +205,17 @@ class SessionDirectoryTest {
         assertEquals(ServerStatus.OFFLINE, SessionDirectory.statusOf(http(403, "prohibido")))
         assertEquals(ServerStatus.OFFLINE, SessionDirectory.statusOf(http(502, "x")))
         assertEquals(ServerStatus.OFFLINE, SessionDirectory.statusOf(ApiResult.NetworkError(java.io.IOException("x"))))
+    }
+}
+
+/** Keeps what it is given per (server, session), in arrival order. */
+class FakeMessageCache : MessageCache {
+    val kept = mutableMapOf<Pair<String, String>, MutableList<dev.inaki.core.api.Message>>()
+
+    override suspend fun recent(serverId: String, sessionId: String) = kept[serverId to sessionId].orEmpty().toList()
+
+    override suspend fun keep(serverId: String, sessionId: String, messages: List<dev.inaki.core.api.Message>) {
+        kept.getOrPut(serverId to sessionId) { mutableListOf() } += messages
     }
 }
 

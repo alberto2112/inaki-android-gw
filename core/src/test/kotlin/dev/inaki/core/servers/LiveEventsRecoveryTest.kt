@@ -32,6 +32,7 @@ class LiveEventsRecoveryTest {
                 store.setUnread(serverId, sessionId, unread)
             }
         } else store,
+        FakeMessageCache(),
         resync = {},
     ) { server, last ->
         opened += server.id to last
@@ -116,6 +117,7 @@ class LiveEventsRecoveryTest {
                     store.setUnread(serverId, sessionId, unread)
                 }
             },
+            FakeMessageCache(),
             resync = {},
         ) { server, last ->
             opened += server.id to last

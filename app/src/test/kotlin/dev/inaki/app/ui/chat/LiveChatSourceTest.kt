@@ -98,6 +98,33 @@ class LiveChatSourceTest {
         assertEquals(listOf<ServerEvent>(ServerEvent.TurnStarted("s1")), seen)
     }
 
+    /** Offline history S5: only its own server's (re)connects tell the chat to catch up. */
+    @Test
+    fun `only its own server's connects reach the chat as reconnects`() = runTest {
+        var reconnects = 0
+        backgroundScope.launch { source().reconnected.collect { reconnects++ } }
+        runCurrent()
+
+        updates.emit(LiveUpdate("srv-2", StreamUpdate.Connected))
+        updates.emit(LiveUpdate("srv-1", StreamUpdate.Event(ServerEvent.TurnStarted("s1"))))
+        updates.emit(LiveUpdate("srv-1", StreamUpdate.Connected))
+        runCurrent()
+
+        assertEquals(1, reconnects)
+    }
+
+    /** Offline history S4: the source keeps and reads its session's copy, not another's. */
+    @Test
+    fun `it keeps and reads its own session's copy`() = runTest {
+        repo.insert(Server("srv-1", "Casa", "https://a", null, null))
+        val hola = dev.inaki.core.api.Message(3, "user", "hola")
+
+        source().keep(listOf(hola))
+
+        assertEquals(listOf(hola), source().cached())
+        assertEquals(emptyList(), dev.inaki.app.data.db.RoomMessageCache(db).recent("srv-1", "otra"))
+    }
+
     @Test
     fun `it reads the cached session and the server's last event`() = runTest {
         repo.insert(Server("srv-1", "Casa", "https://a", null, null))

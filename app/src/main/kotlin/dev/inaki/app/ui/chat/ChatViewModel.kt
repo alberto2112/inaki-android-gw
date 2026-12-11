@@ -31,6 +31,9 @@ interface ChatSource {
     val sessionId: String
     val events: Flow<ServerEvent>
 
+    /** Each time this server's live stream (re)connects: the chat brings itself up to date. */
+    val reconnected: Flow<Unit>
+
     /** The session as cached on this device, if it is. */
     suspend fun session(): Session?
 
@@ -169,6 +172,7 @@ class ChatViewModel(
 
     init {
         viewModelScope.launch { source.events.collect(::onEvent) }
+        viewModelScope.launch { source.reconnected.collect { load() } }
         viewModelScope.launch { source.queued.collect { queued -> mutable.update { it.copy(queued = queued) } } }
         viewModelScope.launch {
             val session = source.session()

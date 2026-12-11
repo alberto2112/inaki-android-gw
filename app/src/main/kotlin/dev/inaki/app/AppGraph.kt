@@ -130,9 +130,9 @@ class AppGraph private constructor(
             val manager = ServerManager(servers, DataStoreTokenVault(tokens, cipher), client) { UUID.randomUUID().toString() }
             val store = RoomSessionStore(database)
             val messages = RoomMessageCache(database)
-            val sessions = SessionDirectory(servers, manager, store)
-            val hub = ServerHub(servers, sessions::refresh, scope)
-            val live = LiveEvents(servers, store, resync = { sessions.refresh(it) }) { server, lastEventId ->
+            val sessions = SessionDirectory(servers, manager, store, messages)
+            val hub = ServerHub(servers, sessions::refreshAndSync, scope)
+            val live = LiveEvents(servers, store, messages, resync = { sessions.refreshAndSync(it) }) { server, lastEventId ->
                 manager.events(server)?.updates(lastEventId)
             }
             // The stream knows first when a server drops, comes back, changes key or revokes us.

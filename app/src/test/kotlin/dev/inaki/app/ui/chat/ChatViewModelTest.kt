@@ -48,6 +48,7 @@ class ChatViewModelTest {
         var session: Session? = null
         var lastSeq: Long? = null
         override val events = MutableSharedFlow<ServerEvent>(extraBufferCapacity = 16)
+        override val reconnected = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
         override val queued = MutableStateFlow<List<QueuedMessage>>(emptyList())
         val cancelledQueued = mutableListOf<Long>()
 
@@ -218,6 +219,23 @@ class ChatViewModelTest {
 
         assertEquals(listOf("a", "b", "c"), vm.texts())
         assertEquals(older, source.kept.last())
+    }
+
+    /** Offline history S5: when the stream comes back the open chat reloads its newest page and keeps it. */
+    @Test
+    fun `a reconnect brings the open chat up to date`() {
+        source.cached = listOf(message(1, "user", "hola"))
+        source.pages += ApiResult.NetworkError(IOException("offline"))
+        val vm = vm()
+        val fresh = listOf(message(2, "assistant", "te escribí"), message(1, "user", "hola"))
+        source.pages += ApiResult.Ok(MessagePage(fresh, 1))
+
+        check(source.reconnected.tryEmit(Unit))
+
+        assertEquals(listOf("hola", "te escribí"), vm.texts())
+        assertNull(vm.state.value.problem)
+        assertEquals(1L, vm.state.value.olderCursor)
+        assertEquals(listOf(fresh), source.kept)
     }
 
     /** Offline history: a failed page keeps nothing. */

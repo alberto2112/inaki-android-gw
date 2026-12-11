@@ -30,7 +30,8 @@ class LiveEventsTest {
     private val streams = mutableMapOf<String, Channel<StreamUpdate>>()
     private val opened = mutableListOf<Pair<String, Long?>>()
 
-    private val live = LiveEvents(repo, store, resync = { resynced += it }) { server, lastEventId ->
+    private val messages = FakeMessageCache()
+    private val live = LiveEvents(repo, store, messages, resync = { resynced += it }) { server, lastEventId ->
         opened += server.id to lastEventId
         Channel<StreamUpdate>(Channel.UNLIMITED).also { streams[server.id] = it }.receiveAsFlow()
     }
@@ -71,6 +72,21 @@ class LiveEventsTest {
         send("srv-1", ServerEvent.TurnFinished("s1", 7), ServerEvent.TurnStarted("s1"), ServerEvent.UnreadChanged("s1", 2, 9))
 
         assertEquals(9L, repo.lastEventId("srv-1"))
+    }
+
+    /** Offline history S4, S5: created messages are kept for their session, whether a chat shows it or not. */
+    @Test
+    fun `created messages are kept for their session`() = runTest {
+        paired()
+        running()
+        val hola = Message(5, "assistant", "hola")
+        val otra = Message(6, "assistant", "otra")
+
+        send("srv-1", ServerEvent.MessageCreated("s1", hola, 10), ServerEvent.MessageCreated("s2", otra, 11))
+
+        assertEquals<List<Message>?>(listOf(hola), messages.kept["srv-1" to "s1"])
+        assertEquals<List<Message>?>(listOf(otra), messages.kept["srv-1" to "s2"])
+        assertEquals(11L, repo.lastEventId("srv-1"))
     }
 
     @Test

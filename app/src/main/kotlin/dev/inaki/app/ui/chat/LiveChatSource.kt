@@ -21,6 +21,7 @@ import dev.inaki.core.servers.ServerRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 
 /**
@@ -44,6 +45,10 @@ class LiveChatSource(
     override val events: Flow<ServerEvent> = updates
         .filter { it.serverId == serverId }
         .mapNotNull { (it.update as? StreamUpdate.Event)?.event }
+
+    override val reconnected: Flow<Unit> = updates
+        .filter { it.serverId == serverId && it.update == StreamUpdate.Connected }
+        .map { }
 
     override suspend fun session(): Session? =
         cached.first().firstOrNull { it.serverId == serverId && it.session.id == sessionId }?.session
