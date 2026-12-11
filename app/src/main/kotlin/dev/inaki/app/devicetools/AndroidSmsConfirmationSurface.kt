@@ -48,7 +48,12 @@ class AndroidSmsConfirmationSurface(private val context: Context) : SmsNotificat
                 ),
             )
             .addAction(0, context.getString(R.string.sms_confirm_reject), action(pending.id, SmsConfirmation.REJECTED))
-            .addAction(0, context.getString(R.string.sms_confirm_send), action(pending.id, SmsConfirmation.APPROVED))
+            .addAction(
+                NotificationCompat.Action.Builder(0, context.getString(R.string.sms_confirm_send), action(pending.id, SmsConfirmation.APPROVED))
+                    // From the lock screen the device must be unlocked first: a locked phone cannot approve an SMS.
+                    .setAuthenticationRequired(true)
+                    .build(),
+            )
             .build()
         NotificationManagerCompat.from(context).notify(notificationId(pending.id), notification)
     }

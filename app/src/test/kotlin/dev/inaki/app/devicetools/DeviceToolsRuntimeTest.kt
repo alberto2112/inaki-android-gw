@@ -197,14 +197,16 @@ class DeviceToolsRuntimeTest {
     }
 
     @Test
-    fun `a call that crashes is journaled as failed and not answered`() = runTest {
+    fun `a call that crashes is answered at once with internal_error and journaled as failed`() = runTest {
         start()
-        handler = { error("boom") }
+        handler = { throw IllegalStateException("secret detail") }
 
         emitCall("a", call("c1"))
 
-        assertTrue(api("a").answered.isEmpty())
+        val expected: DeviceToolOutcome = DeviceToolOutcome.Error("internal_error", "IllegalStateException")
+        assertEquals(listOf("c1" to expected), api("a").answered)
         assertEquals(JournalOutcome.FAILED, rows.single().outcome)
         assertEquals("name-of-a", rows.single().server)
+        assertTrue("secret detail" !in rows.single().detail)
     }
 }

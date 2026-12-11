@@ -99,8 +99,8 @@ class DeviceToolsRuntime(
             throw cancelled
         } catch (error: Exception) {
             log("call ${call.callId} (${call.tool}) crashed", error)
-            record(serverId, call, DeviceToolOutcome.Error(INTERNAL_ERROR))
-            return
+            // Answered at once so the server does not wait out its timeout; only the class name leaves the device.
+            DeviceToolOutcome.Error(INTERNAL_ERROR, error::class.java.simpleName)
         }
         record(serverId, call, outcome)
         try {
