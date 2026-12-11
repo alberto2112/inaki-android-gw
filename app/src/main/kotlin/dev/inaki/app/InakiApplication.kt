@@ -5,10 +5,15 @@ import android.os.SystemClock
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.work.Configuration
 import dev.inaki.app.data.lock.AppLock
+import dev.inaki.app.devicetools.AndroidSmsConfirmationSurface
+import dev.inaki.app.devicetools.AppPresence
+import dev.inaki.app.devicetools.SmsConfirmationBroker
+import dev.inaki.app.devicetools.SmsNotificationSync
 import dev.inaki.app.data.lock.LockSettingsStore
 import dev.inaki.app.data.outbox.OutboxHost
 import dev.inaki.app.data.outbox.OutboxWorker
 import dev.inaki.core.outbox.OutboxSender
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -23,8 +28,11 @@ class InakiApplication : Application(), OutboxHost, Configuration.Provider {
 
     /** Opening the encrypted database touches the Keystore and the disk: never on the main thread. */
     val graph: Deferred<AppGraph> = appScope.async(Dispatchers.IO, start = CoroutineStart.LAZY) {
-        AppGraph.create(this@InakiApplication, appScope) { OutboxWorker.schedule(this@InakiApplication, appScope) }
+        AppGraph.create(this@InakiApplication, appScope, { OutboxWorker.schedule(this@InakiApplication, appScope) }, presence, smsBroker)
     }
+
+    /** SMS confirmations waiting for the person (S9); here so a notification action reaches it without the graph. */
+    val smsBroker = SmsConfirmationBroker()
 
     /** The app lock (S13): read apart from the database, so it is known long before that opens. */
     val lockSettings by lazy {
@@ -34,10 +42,28 @@ class InakiApplication : Application(), OutboxHost, Configuration.Provider {
     }
     val lock = AppLock(SystemClock::elapsedRealtime)
 
+    /** Whether the activity is visible; the streams and the confirmation surface follow it. */
+    val presence = AppPresence(lock.locked)
+
+    private val streamsStarted = AtomicBoolean(false)
+
+    /**
+     * Starts following the streams and the device tools runtime, once per process. They belong to
+     * the process, not to an activity, so background mode works with none on screen: called by the
+     * activity and by the background service, the two ways a process starts that need them.
+     */
+    fun startStreams() {
+        if (streamsStarted.compareAndSet(false, true)) appScope.launch { graph.await().streams.run() }
+    }
+
     override fun onCreate() {
         super.onCreate()
         appScope.launch {
             lockSettings.settings.collect(lock::configure)
+        }
+        // Confirmation notifications live with the process, not with an activity.
+        appScope.launch {
+            SmsNotificationSync(smsBroker.pending, presence.onScreen, AndroidSmsConfirmationSurface(this@InakiApplication)).run()
         }
         // A queue left by a process Android killed is sent once the network allows, without
         // waiting out the backoff of earlier tries.

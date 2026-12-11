@@ -27,6 +27,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import dev.inaki.app.data.share.sharedContent
+import dev.inaki.app.devicetools.DeviceToolsService
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import dev.inaki.app.ui.InakiApp
 import dev.inaki.app.ui.Loading
 import dev.inaki.app.ui.lock.AutoPrompt
@@ -71,10 +74,14 @@ class MainActivity : FragmentActivity() {
         lifecycleScope.launch { app.lock.locked.collect { if (!it) autoPrompt.unlocked() } }
         // With the lock on, the recent apps list shows no snapshot of what was on screen.
         lifecycleScope.launch { app.lockSettings.settings.collect { hideFromRecents(it.enabled) } }
-        // Live events only while the app is visible: there is no push in v1 (S14).
+        app.startStreams()
+        // Background mode (S11): the service is started from here, where Android allows it. The
+        // streams themselves are followed by the graph's StreamHost (visible, or background on).
         lifecycleScope.launch {
-            val loaded = graph.await()
-            repeatOnLifecycle(Lifecycle.State.STARTED) { loaded.live.run() }
+            val settings = graph.await().deviceToolSettings.settings.map { it.background }.distinctUntilChanged()
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                settings.collect { if (it) DeviceToolsService.start(this@MainActivity) else DeviceToolsService.stop(this@MainActivity) }
+            }
         }
         setContent {
             InakiTheme {
@@ -108,11 +115,13 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         // Before the screen resumes, so a lock that is due is never one frame late.
         (application as InakiApplication).lock.started()
+        (application as InakiApplication).presence.setStarted(true)
         super.onStart()
     }
 
     override fun onStop() {
         super.onStop()
+        (application as InakiApplication).presence.setStarted(false)
         (application as InakiApplication).lock.stopped()
     }
 
