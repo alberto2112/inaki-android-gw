@@ -36,7 +36,7 @@ Source of truth: this document > mockup in the 2026-12-10 conversation (settings
 | T1 | S1-S6, S8 | delegated (parallel unit A): core protocol, API, SMS policy, dispatcher | done (verified by parent, one correction round) | a3b06b3, 1d8e51e, 3fec300 |
 | T2 | S10 | delegated (parallel unit B): journal domain, Room table, screen | done (verified by parent) | 4f9ab38 |
 | T3 | S7, S11, S12 | delegated (parallel unit C): settings store and page | done (verified by parent, one correction round) | 9c0a2e8, c6f146a |
-| T4 | S5, S9, S11, S12 | delegated in two parallel units T4a (adapters) and T4b (runtime, confirmation, service, navigation) | done (verified by parent; T4b one correction round; T4a test fixes by parent) | 3a3d9b3, 03f1c39, d511c4b, 21da170, 94303d8, wiring commit |
+| T4 | S5, S9, S11, S12 | delegated in two parallel units T4a (adapters) and T4b (runtime, confirmation, service, navigation) | done (verified by parent; T4b one correction round; T4a test fixes by parent) | 3a3d9b3, 03f1c39, d511c4b, 21da170, 94303d8, ee5af44 |
 | T5 | S1-S4 | server session in `python/IA/inaki` | pending | |
 | T6 | all | end-to-end check against the server | pending | |
 
