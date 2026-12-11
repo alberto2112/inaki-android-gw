@@ -41,15 +41,11 @@ import dev.inaki.app.devicetools.DeviceToolsRuntime
 import dev.inaki.app.devicetools.InakiDeviceToolsApi
 import dev.inaki.app.devicetools.SmsConfirmationBroker
 import dev.inaki.app.devicetools.StreamHost
-import dev.inaki.core.devicetools.ContactMatch
-import dev.inaki.core.devicetools.ContactsLookup
-import dev.inaki.core.devicetools.DeviceLocator
-import dev.inaki.core.devicetools.DeviceNotifier
+import dev.inaki.app.data.devicetools.android.AndroidContactsLookup
+import dev.inaki.app.data.devicetools.android.AndroidDeviceLocator
+import dev.inaki.app.data.devicetools.android.AndroidDeviceNotifier
+import dev.inaki.app.data.devicetools.android.AndroidSmsSender
 import dev.inaki.core.devicetools.DeviceToolDispatcher
-import dev.inaki.core.devicetools.LocationResult
-import dev.inaki.core.devicetools.NotifyResult
-import dev.inaki.core.devicetools.SmsSendResult
-import dev.inaki.core.devicetools.SmsSender
 import dev.inaki.core.journal.Journal
 import java.io.File
 import java.time.Clock
@@ -164,14 +160,10 @@ class AppGraph private constructor(
             val journal = Journal(RoomJournalStore(database), Clock.systemUTC())
             val dispatcher = DeviceToolDispatcher(
                 settings = { deviceToolSettings.settings.first() },
-                // T4a: replace with AndroidDeviceNotifier(context)
-                notifier = DeviceNotifier { _, _ -> NotifyResult.PERMISSION_DENIED },
-                // T4a: replace with AndroidDeviceLocator(context)
-                locator = DeviceLocator { LocationResult.PermissionDenied },
-                // T4a: replace with AndroidContactsLookup(context)
-                contacts = ContactsLookup { _ -> ContactMatch.PERMISSION_DENIED },
-                // T4a: replace with AndroidSmsSender(context)
-                smsSender = SmsSender { _, _ -> SmsSendResult.PERMISSION_DENIED },
+                notifier = AndroidDeviceNotifier(context),
+                locator = AndroidDeviceLocator(context),
+                contacts = AndroidContactsLookup(context),
+                smsSender = AndroidSmsSender(context),
                 smsConfirmer = smsBroker,
                 clock = Instant::now,
             )
