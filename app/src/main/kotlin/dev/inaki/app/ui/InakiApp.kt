@@ -32,6 +32,11 @@ import dev.inaki.app.ui.servers.ServerFormViewModel
 import dev.inaki.app.ui.servers.ServersScreen
 import dev.inaki.app.ui.sessions.SessionsScreen
 import dev.inaki.app.ui.sessions.SessionsViewModel
+import dev.inaki.app.ui.devicetools.SmsConfirmationHost
+import dev.inaki.app.ui.journal.JournalScreen
+import dev.inaki.app.ui.journal.JournalViewModel
+import dev.inaki.app.ui.settings.DeviceToolsScreen
+import dev.inaki.app.ui.settings.DeviceToolsViewModel
 import dev.inaki.app.ui.settings.LockControl
 import dev.inaki.app.ui.settings.SettingsScreen
 import dev.inaki.app.ui.share.ShareScreen
@@ -39,6 +44,7 @@ import dev.inaki.app.ui.share.ShareTarget
 import dev.inaki.app.ui.share.ShareViewModel
 import dev.inaki.app.ui.share.SharedContent
 import dev.inaki.app.ui.welcome.WelcomeScreen
+import java.time.Clock
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -61,6 +67,12 @@ private data object ShareRoute
 
 @Serializable
 private data object SettingsRoute
+
+@Serializable
+private data object DeviceToolsRoute
+
+@Serializable
+private data object JournalRoute
 
 /**
  * [share] is what another app shared with this one (S12), until it is sent or dismissed:
@@ -85,6 +97,9 @@ fun InakiApp(
     // A share opens the picker over the sessions, once there is a server to send it to.
     val canShare = share != null && !share.isEmpty && !servers.isNullOrEmpty()
     LaunchedEffect(share, canShare) { if (canShare) nav.navigate(ShareRoute) { launchSingleTop = true } }
+
+    // The SMS confirmation the agent asked for, while the app is on screen (S9).
+    SmsConfirmationHost(graph.smsBroker)
 
     NavHost(nav, startDestination = SessionsRoute) {
         composable<SessionsRoute> {
@@ -117,7 +132,17 @@ fun InakiApp(
             }
         }
         composable<SettingsRoute> {
-            lock?.let { SettingsScreen(lock = it, onBack = { nav.popBackStack() }) }
+            lock?.let {
+                SettingsScreen(lock = it, onBack = { nav.popBackStack() }, onOpenDeviceTools = { nav.navigate(DeviceToolsRoute) })
+            }
+        }
+        composable<DeviceToolsRoute> {
+            val viewModel = viewModel { DeviceToolsViewModel(graph.deviceToolSettings) }
+            DeviceToolsScreen(viewModel, onBack = { nav.popBackStack() }, onOpenJournal = { nav.navigate(JournalRoute) })
+        }
+        composable<JournalRoute> {
+            val viewModel = viewModel { JournalViewModel(graph.journal, Clock.systemDefaultZone()) }
+            JournalScreen(viewModel, onBack = { nav.popBackStack() })
         }
         composable<ServersRoute> {
             ServersScreen(

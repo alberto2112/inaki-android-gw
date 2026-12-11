@@ -31,7 +31,33 @@ import dev.inaki.core.servers.ServerStatus
 import dev.inaki.core.servers.SessionDirectory
 import dev.inaki.core.tls.Fingerprint
 import dev.inaki.core.api.HttpErrors
+import android.util.Log
+import androidx.datastore.preferences.preferencesDataStoreFile
+import dev.inaki.app.data.db.RoomJournalStore
+import dev.inaki.app.data.devicetools.DataStoreDeviceToolSettingsStore
+import dev.inaki.app.data.devicetools.DeviceToolSettingsStore
+import dev.inaki.app.devicetools.AppPresence
+import dev.inaki.app.devicetools.DeviceToolsRuntime
+import dev.inaki.app.devicetools.InakiDeviceToolsApi
+import dev.inaki.app.devicetools.SmsConfirmationBroker
+import dev.inaki.app.devicetools.StreamHost
+import dev.inaki.core.devicetools.ContactMatch
+import dev.inaki.core.devicetools.ContactsLookup
+import dev.inaki.core.devicetools.DeviceLocator
+import dev.inaki.core.devicetools.DeviceNotifier
+import dev.inaki.core.devicetools.DeviceToolDispatcher
+import dev.inaki.core.devicetools.LocationResult
+import dev.inaki.core.devicetools.NotifyResult
+import dev.inaki.core.devicetools.SmsSendResult
+import dev.inaki.core.devicetools.SmsSender
+import dev.inaki.core.journal.Journal
 import java.io.File
+import java.time.Clock
+import java.time.Instant
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -46,7 +72,7 @@ class AppGraph private constructor(
     val manager: ServerManager,
     val sessions: SessionDirectory,
     val hub: ServerHub,
-    /** The servers' live event streams; followed while the app is in the foreground. */
+    /** The servers' live event streams; run by [streams]. */
     val live: LiveEvents,
     val serverActions: ServerActions,
     /** Ephemeral sessions: only on this device (S9). */
@@ -58,6 +84,14 @@ class AppGraph private constructor(
     val scheduleOutbox: () -> Unit,
     /** Whether the device has a network now, and whenever that changes. */
     val online: kotlinx.coroutines.flow.Flow<Boolean>,
+    /** The device tool switches (S7). */
+    val deviceToolSettings: DeviceToolSettingsStore,
+    /** The device tools journal (S10). */
+    val journal: Journal,
+    /** Follows the event streams and the device tools runtime while [StreamPolicy] says so. */
+    val streams: StreamHost,
+    /** The SMS confirmations waiting for the person (S9). */
+    val smsBroker: SmsConfirmationBroker,
     /** The database key could not be unwrapped: the old data was dropped (diseño §13.2). */
     val dataWasLost: Boolean,
 ) {
@@ -73,7 +107,13 @@ class AppGraph private constructor(
     companion object {
         private const val CAMERA_SHOT_GRACE_MILLIS = 24L * 60 * 60 * 1000
 
-        fun create(context: Context, scope: CoroutineScope, scheduleOutbox: () -> Unit): AppGraph {
+        fun create(
+            context: Context,
+            scope: CoroutineScope,
+            scheduleOutbox: () -> Unit,
+            presence: AppPresence,
+            smsBroker: SmsConfirmationBroker,
+        ): AppGraph {
             val cipher = AesGcmCipher { KeystoreKey.getOrCreate() }
             // Not backed up: the key it wraps lives in this device's Keystore only.
             val keyFile = context.noBackupFilesDir.resolve("inaki-db.key")
@@ -118,9 +158,45 @@ class AppGraph private constructor(
             val sender = OutboxSender(outbox) { queued ->
                 servers.get(queued.serverId)?.let(manager::api)?.sendQueued(outbox, queued) ?: HttpErrors.noToken()
             }
+            val deviceToolSettings = DataStoreDeviceToolSettingsStore.create(CoroutineScope(scope.coroutineContext + Dispatchers.IO)) {
+                context.preferencesDataStoreFile("device-tools")
+            }
+            val journal = Journal(RoomJournalStore(database), Clock.systemUTC())
+            val dispatcher = DeviceToolDispatcher(
+                settings = { deviceToolSettings.settings.first() },
+                // T4a: replace with AndroidDeviceNotifier(context)
+                notifier = DeviceNotifier { _, _ -> NotifyResult.PERMISSION_DENIED },
+                // T4a: replace with AndroidDeviceLocator(context)
+                locator = DeviceLocator { LocationResult.PermissionDenied },
+                // T4a: replace with AndroidContactsLookup(context)
+                contacts = ContactsLookup { _ -> ContactMatch.PERMISSION_DENIED },
+                // T4a: replace with AndroidSmsSender(context)
+                smsSender = SmsSender { _, _ -> SmsSendResult.PERMISSION_DENIED },
+                smsConfirmer = smsBroker,
+                clock = Instant::now,
+            )
+            val runtime = DeviceToolsRuntime(
+                updates = live.updates,
+                settings = deviceToolSettings.settings,
+                apiFor = { id -> servers.get(id)?.let(manager::api)?.let(::InakiDeviceToolsApi) },
+                serverName = { id -> servers.get(id)?.alias },
+                dispatch = dispatcher::handle,
+                journal = journal,
+                clock = Instant::now,
+                log = { message, cause -> Log.w("DeviceTools", message, cause) },
+            )
+            // The one place that decides whether the streams (and the runtime reading them) run.
+            val streams = StreamHost(presence.started, deviceToolSettings.settings.map { it.background }) {
+                coroutineScope {
+                    // Subscribed before the streams start, so the first Connected is not missed.
+                    launch(start = CoroutineStart.UNDISPATCHED) { runtime.run() }
+                    live.run()
+                }
+            }
             return AppGraph(
                 servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database),
                 outbox, sender, scheduleOutbox, onlineFlow(context.applicationContext),
+                deviceToolSettings, journal, streams, smsBroker,
                 (key as? DatabaseKey.Loaded.Created)?.previousLost == true,
             )
         }

@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
 
     <application
         android:name=".InakiApplication"
@@ -38,6 +40,17 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+
+        <!-- Background mode (S11): keeps the process, and so the event streams, alive. -->
+        <service
+            android:name=".devicetools.DeviceToolsService"
+            android:exported="false"
+            android:foregroundServiceType="remoteMessaging" />
+
+        <!-- Send / Reject actions of the SMS confirmation notification (S9). -->
+        <receiver
+            android:name=".devicetools.SmsConfirmationReceiver"
+            android:exported="false" />
 
         <!-- Hands the camera app a file to write a photo taken from the composer (S17). -->
         <provider
