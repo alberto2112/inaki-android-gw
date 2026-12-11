@@ -4,6 +4,7 @@ import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.DownloadedFile
 import dev.inaki.core.api.HttpErrors
 import dev.inaki.core.api.InakiApi
+import dev.inaki.core.api.Message
 import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.Session
@@ -14,6 +15,7 @@ import dev.inaki.core.outbox.Outbox
 import dev.inaki.core.outbox.QueuedMessage
 import dev.inaki.core.servers.CachedSession
 import dev.inaki.core.servers.LiveUpdate
+import dev.inaki.core.servers.MessageCache
 import dev.inaki.core.servers.ServerManager
 import dev.inaki.core.servers.ServerRepository
 import kotlinx.coroutines.flow.Flow
@@ -33,6 +35,8 @@ class LiveChatSource(
     private val cached: Flow<List<CachedSession>>,
     updates: Flow<LiveUpdate>,
     private val outbox: Outbox,
+    /** The device copy of the session's newest messages (offline history). */
+    private val messages: MessageCache,
     /** Asks for the offline queue to be sent as soon as the network allows. */
     private val scheduleOutbox: () -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -47,6 +51,10 @@ class LiveChatSource(
     override suspend fun lastSeq(): Long? = servers.lastEventId(serverId)
 
     override suspend fun page(before: Long?): ApiResult<MessagePage> = call { it.messages(sessionId, before) }
+
+    override suspend fun cached(): List<Message> = messages.recent(serverId, sessionId)
+
+    override suspend fun keep(messages: List<Message>) = this.messages.keep(serverId, sessionId, messages)
 
     override suspend fun send(text: String): ApiResult<SendResult> = call { it.sendText(sessionId, text) }
 

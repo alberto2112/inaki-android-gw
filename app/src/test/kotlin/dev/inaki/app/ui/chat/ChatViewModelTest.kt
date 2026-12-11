@@ -71,6 +71,12 @@ class ChatViewModelTest {
 
         override suspend fun session() = session
         override suspend fun lastSeq() = lastSeq
+        var cached: List<Message> = emptyList()
+        val kept = mutableListOf<List<Message>>()
+        override suspend fun cached() = cached
+        override suspend fun keep(messages: List<Message>) {
+            kept += messages
+        }
         override suspend fun page(before: Long?): ApiResult<MessagePage> {
             pageCursors += before
             return pages.removeFirst()
@@ -169,6 +175,59 @@ class ChatViewModelTest {
 
         assertEquals(listOf("a", "b", "c"), vm.texts())
         assertEquals(listOf<Long?>(null, 3), source.pageCursors)
+    }
+
+    /** Offline history S3: without the server the kept copy is still there to read. */
+    @Test
+    fun `without the server the kept messages are shown and the failure is told`() {
+        source.cached = listOf(message(1, "user", "hola"), message(2, "assistant", "qué tal"))
+        source.pages += ApiResult.NetworkError(IOException("offline"))
+
+        val vm = vm()
+
+        assertEquals(listOf("hola", "qué tal"), vm.texts())
+        assertEquals(listOf(1L, 2L), vm.state.value.messages.map { it.id })
+        assertEquals(ChatProblem.LoadFailed, vm.state.value.problem)
+        assertEquals(false, vm.state.value.loading)
+    }
+
+    /** Offline history S3, S4: the server's page replaces the kept copy and is kept in turn. */
+    @Test
+    fun `the server page replaces the kept copy and is kept`() {
+        source.cached = listOf(message(1, "user", "viejo"))
+        val newestFirst = listOf(message(3, "assistant", "b"), message(2, "user", "a"))
+        source.pages += ApiResult.Ok(MessagePage(newestFirst, 2))
+
+        val vm = vm()
+
+        assertEquals(listOf("a", "b"), vm.texts())
+        assertEquals(2L, vm.state.value.olderCursor)
+        assertEquals(listOf(newestFirst), source.kept)
+        assertNull(vm.state.value.problem)
+    }
+
+    /** Offline history S4: older pages loaded by scrolling are kept too. */
+    @Test
+    fun `an older page is kept`() {
+        source.pages += ApiResult.Ok(MessagePage(listOf(message(3, "user", "c")), 3))
+        val older = listOf(message(2, "assistant", "b"), message(1, "user", "a"))
+        source.pages += ApiResult.Ok(MessagePage(older, null))
+        val vm = vm()
+
+        vm.loadOlder()
+
+        assertEquals(listOf("a", "b", "c"), vm.texts())
+        assertEquals(older, source.kept.last())
+    }
+
+    /** Offline history: a failed page keeps nothing. */
+    @Test
+    fun `a page that fails keeps nothing`() {
+        source.pages += ApiResult.NetworkError(IOException("x"))
+
+        vm()
+
+        assertEquals(emptyList(), source.kept)
     }
 
     @Test

@@ -202,6 +202,7 @@ fun InakiApp(
                     cached = graph.sessions.observe(),
                     updates = graph.live.updates,
                     outbox = graph.outbox,
+                    messages = graph.messages,
                     scheduleOutbox = graph.scheduleOutbox,
                 )
                 ChatViewModel(

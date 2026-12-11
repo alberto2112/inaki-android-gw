@@ -31,6 +31,9 @@ class ChatViewModelMergeTest {
         override suspend fun session(): Session? = null
         override suspend fun lastSeq(): Long? = null
         override suspend fun page(before: Long?) = pages.removeFirst().await()
+        var cached: List<Message> = emptyList()
+        override suspend fun cached() = cached
+        override suspend fun keep(messages: List<Message>) = Unit
         override suspend fun send(text: String): ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
         override suspend fun sendFiles(text: String, files: List<dev.inaki.core.api.Upload>): ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
         override suspend fun sendVoice(voice: dev.inaki.core.api.Upload): ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
@@ -44,6 +47,23 @@ class ChatViewModelMergeTest {
     private val src = Src()
     private fun msg(id: Long?, role: String, text: String) = Message(id, role, text, "2026-12-03T10:00:00+00:00", emptyList())
     private fun page(vararg newestFirst: Message) = CompletableDeferred<ApiResult<MessagePage>>(ApiResult.Ok(MessagePage(newestFirst.toList(), null)))
+
+    /** Offline history S3: the kept copy shows at once, while the server's page is on its way. */
+    @Test
+    fun `the kept copy shows while the page loads`() {
+        src.cached = listOf(msg(1, "user", "hola"), msg(2, "assistant", "qué tal"))
+        val pending = CompletableDeferred<ApiResult<MessagePage>>()
+        src.pages += pending
+        val vm = ChatViewModel("t", src)
+
+        assertEquals(listOf("hola", "qué tal"), vm.state.value.messages.map { it.text })
+        assertEquals(true, vm.state.value.loading)
+
+        pending.complete(ApiResult.Ok(MessagePage(listOf(msg(3, "user", "nuevo"), msg(2, "assistant", "qué tal")), 2)))
+
+        assertEquals(listOf("qué tal", "nuevo"), vm.state.value.messages.map { it.text })
+        assertEquals(false, vm.state.value.loading)
+    }
 
     /** S5: resync reloads; a message sent from here whose echo was missed must not appear twice. */
     @Test

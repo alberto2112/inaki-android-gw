@@ -38,6 +38,12 @@ interface ChatSource {
     suspend fun lastSeq(): Long?
 
     suspend fun page(before: Long?): ApiResult<MessagePage>
+
+    /** The session's messages kept on this device (offline history), oldest first. */
+    suspend fun cached(): List<Message>
+
+    /** Keeps messages the server returned on this device, so they can be read offline. */
+    suspend fun keep(messages: List<Message>)
     suspend fun send(text: String): ApiResult<SendResult>
 
     /** Text with files, as one multipart message (S12). */
@@ -182,10 +188,13 @@ class ChatViewModel(
         mutable.update { it.copy(loadingOlder = true) }
         viewModelScope.launch {
             when (val result = source.page(cursor)) {
-                is ApiResult.Ok -> mutable.update { state ->
-                    val known = state.messages.mapNotNull { it.id }.toSet()
-                    val older = result.value.bubbles().filter { it.id == null || it.id !in known }
-                    state.copy(messages = older + state.messages, olderCursor = result.value.next, loadingOlder = false)
+                is ApiResult.Ok -> {
+                    source.keep(result.value.messages)
+                    mutable.update { state ->
+                        val known = state.messages.mapNotNull { it.id }.toSet()
+                        val older = result.value.bubbles().filter { it.id == null || it.id !in known }
+                        state.copy(messages = older + state.messages, olderCursor = result.value.next, loadingOlder = false)
+                    }
                 }
                 else -> mutable.update { it.copy(loadingOlder = false, problem = ChatProblem.LoadFailed) }
             }
@@ -463,10 +472,18 @@ class ChatViewModel(
 
     private suspend fun load() {
         mutable.update { it.copy(loading = true, problem = null) }
+        // The kept copy first (offline history): readable at once, and when the server is out of reach.
+        if (mutable.value.messages.isEmpty()) {
+            val kept = source.cached().mapNotNull { it.toBubble() }
+            mutable.update { if (it.messages.isEmpty()) it.copy(messages = kept) else it }
+        }
         when (val result = source.page(null)) {
-            is ApiResult.Ok -> mutable.update { state ->
-                val page = result.value.bubbles()
-                state.copy(messages = page + state.messages.notIn(page), olderCursor = result.value.next, loading = false)
+            is ApiResult.Ok -> {
+                source.keep(result.value.messages)
+                mutable.update { state ->
+                    val page = result.value.bubbles()
+                    state.copy(messages = page + state.messages.notIn(page), olderCursor = result.value.next, loading = false)
+                }
             }
             else -> mutable.update { it.copy(loading = false, problem = ChatProblem.LoadFailed) }
         }

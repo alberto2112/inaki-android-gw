@@ -14,6 +14,7 @@ import dev.inaki.app.data.db.RoomOutbox
 import dev.inaki.app.data.outbox.AttachmentVault
 import dev.inaki.app.data.net.onlineFlow
 import dev.inaki.app.data.db.RoomServerRepository
+import dev.inaki.app.data.db.RoomMessageCache
 import dev.inaki.app.data.db.RoomSessionStore
 import dev.inaki.app.ui.chat.AttachmentPicker
 import dev.inaki.app.ui.chat.PickedGrants
@@ -47,6 +48,7 @@ import dev.inaki.app.data.devicetools.android.AndroidDeviceNotifier
 import dev.inaki.app.data.devicetools.android.AndroidSmsSender
 import dev.inaki.core.devicetools.DeviceToolDispatcher
 import dev.inaki.core.journal.Journal
+import dev.inaki.core.servers.MessageCache
 import java.io.File
 import java.time.Clock
 import java.time.Instant
@@ -73,6 +75,8 @@ class AppGraph private constructor(
     val serverActions: ServerActions,
     /** Ephemeral sessions: only on this device (S9). */
     val ephemerals: RoomEphemeralStore,
+    /** The device copy of each session's newest messages (offline history). */
+    val messages: MessageCache,
     /** Messages written without network (S10), sent by [outboxSender] when it comes back. */
     val outbox: RoomOutbox,
     val outboxSender: OutboxSender,
@@ -125,6 +129,7 @@ class AppGraph private constructor(
             val servers = RoomServerRepository(database)
             val manager = ServerManager(servers, DataStoreTokenVault(tokens, cipher), client) { UUID.randomUUID().toString() }
             val store = RoomSessionStore(database)
+            val messages = RoomMessageCache(database)
             val sessions = SessionDirectory(servers, manager, store)
             val hub = ServerHub(servers, sessions::refresh, scope)
             val live = LiveEvents(servers, store, resync = { sessions.refresh(it) }) { server, lastEventId ->
@@ -186,7 +191,7 @@ class AppGraph private constructor(
                 }
             }
             return AppGraph(
-                servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database),
+                servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database), messages,
                 outbox, sender, scheduleOutbox, onlineFlow(context.applicationContext),
                 deviceToolSettings, journal, streams, smsBroker,
                 (key as? DatabaseKey.Loaded.Created)?.previousLost == true,

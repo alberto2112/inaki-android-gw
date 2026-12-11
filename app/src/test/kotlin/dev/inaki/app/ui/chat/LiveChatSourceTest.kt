@@ -65,6 +65,7 @@ class LiveChatSourceTest {
         cached = store.observe(),
         updates = updates,
         outbox = RoomOutbox(db, dev.inaki.app.data.outbox.AttachmentVault(java.io.File(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "vault"))),
+        messages = dev.inaki.app.data.db.RoomMessageCache(db),
         scheduleOutbox = { scheduled++ },
         clock = { 5 },
     )
