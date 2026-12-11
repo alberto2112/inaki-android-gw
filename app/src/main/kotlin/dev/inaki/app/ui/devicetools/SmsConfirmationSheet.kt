@@ -1,0 +1,64 @@
+package dev.inaki.app.ui.devicetools
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.inaki.app.R
+import dev.inaki.app.devicetools.PendingSms
+import dev.inaki.app.devicetools.SmsConfirmationBroker
+import dev.inaki.core.devicetools.SmsConfirmation
+
+/** Asks about the oldest pending SMS while the app is on screen (S9); the notification asks otherwise. */
+@Composable
+fun SmsConfirmationHost(broker: SmsConfirmationBroker) {
+    val pending by broker.pending.collectAsStateWithLifecycle()
+    pending.firstOrNull()?.let { item ->
+        SmsConfirmationSheet(
+            item,
+            onSend = { broker.answer(item.id, SmsConfirmation.APPROVED) },
+            onReject = { broker.answer(item.id, SmsConfirmation.REJECTED) },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SmsConfirmationSheet(item: PendingSms, onSend: () -> Unit, onReject: () -> Unit) {
+    // Dismissing without choosing is a rejection.
+    ModalBottomSheet(onDismissRequest = onReject) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.sms_confirm_title), style = MaterialTheme.typography.titleLarge)
+            Section(stringResource(R.string.sms_confirm_to), item.request.recipients)
+            if (item.request.refused.isNotEmpty()) {
+                Section(stringResource(R.string.sms_confirm_refused), item.request.refused)
+            }
+            Section(stringResource(R.string.sms_confirm_message), listOf(item.request.text))
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = onReject, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.sms_confirm_reject)) }
+                Button(onClick = onSend, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.sms_confirm_send)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Section(label: String, lines: List<String>) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        lines.forEach { Text(it, style = MaterialTheme.typography.bodyLarge) }
+    }
+}

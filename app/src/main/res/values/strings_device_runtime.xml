@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- SMS confirmation (S9) and background service (S11) -->
+    <string name="sms_confirm_title">Inaki wants to send an SMS</string>
+    <string name="sms_confirm_to">To</string>
+    <string name="sms_confirm_refused">Will not be sent (not in your contacts)</string>
+    <string name="sms_confirm_message">Message</string>
+    <string name="sms_confirm_reject">Reject</string>
+    <string name="sms_confirm_send">Send</string>
+    <string name="sms_confirm_channel">SMS confirmations</string>
+    <string name="sms_confirm_public_text">Confirmation needed</string>
+    <string name="sms_confirm_notification_text">To %1$s: %2$s</string>
+    <string name="device_service_channel">Background mode</string>
+    <string name="device_service_title">Inaki is reachable</string>
+    <string name="device_service_text">Your agent can use the device tools you enabled.</string>
+</resources>
