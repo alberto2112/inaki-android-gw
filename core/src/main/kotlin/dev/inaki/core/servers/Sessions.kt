@@ -4,6 +4,7 @@ import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Session
 import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.tls.Tls
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 
@@ -76,7 +77,7 @@ class SessionDirectory(
     /**
      * [refresh], then the newest page of every session of that server with unread messages is
      * kept on the device (offline history), so what arrived while away can be read offline.
-     * A page that cannot be fetched is left for the next time.
+     * A page that cannot be fetched or kept is left for the next time.
      */
     suspend fun refreshAndSync(serverId: String): ServerStatus {
         val status = refresh(serverId)
@@ -86,7 +87,14 @@ class SessionDirectory(
             .filter { it.serverId == serverId && it.session.unread > 0 }
             .forEach { cached ->
                 val page = api.messages(cached.session.id)
-                if (page is ApiResult.Ok) messages.keep(serverId, cached.session.id, page.value.messages)
+                if (page !is ApiResult.Ok) return@forEach
+                try {
+                    messages.keep(serverId, cached.session.id, page.value.messages)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // The copy could not be written: the refresh still stands, the next one retries.
+                }
             }
         return status
     }

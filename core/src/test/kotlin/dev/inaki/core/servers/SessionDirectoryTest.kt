@@ -110,6 +110,23 @@ class SessionDirectoryTest {
     }
 
     @Test
+    fun `a copy that cannot be written does not fail the refresh`() = runTest {
+        paired()
+        val broken = object : MessageCache by messages {
+            override suspend fun keep(serverId: String, sessionId: String, messages: List<dev.inaki.core.api.Message>) =
+                error("disk full")
+        }
+        val manager = ServerManager(repo, vault, TlsFixtures.baseClient()) { "x" }
+        val directory = SessionDirectory(repo, manager, store, broken)
+        json(200, me)
+        json(200, """{"sesiones":[${sessionWith("nuevo", 1)}]}""")
+        json(200, """{"mensajes":[{"id":8,"role":"assistant","content":"hola"}],"siguiente":null}""")
+
+        assertEquals(ServerStatus.ONLINE, directory.refreshAndSync("srv-1"))
+        assertEquals(listOf("nuevo"), directory.observe().first().map { it.session.id })
+    }
+
+    @Test
     fun `an unreachable server is not synced`() = runTest {
         paired()
         store.replace("srv-1", listOf(Session("s1", "inaki", "persistente", null, "a", "a", unread = 3)))
