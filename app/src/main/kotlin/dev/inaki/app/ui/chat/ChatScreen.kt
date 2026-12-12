@@ -33,6 +33,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MailOutline
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -253,6 +259,7 @@ private fun ChatMenu(
             onRename?.let { rename ->
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.chat_rename)) },
+                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
                     onClick = {
                         open = false
                         rename()
@@ -261,6 +268,7 @@ private fun ChatMenu(
             }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.chat_instructions)) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
                 onClick = {
                     open = false
                     onInstructions()
@@ -268,13 +276,20 @@ private fun ChatMenu(
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.chat_mark_unread)) },
+                leadingIcon = { Icon(Icons.Filled.MailOutline, contentDescription = null) },
                 onClick = {
                     open = false
                     onMarkUnread()
                 },
             )
+            HorizontalDivider()
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.chat_delete)) },
+                leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                colors = MenuDefaults.itemColors(
+                    textColor = MaterialTheme.colorScheme.error,
+                    leadingIconColor = MaterialTheme.colorScheme.error,
+                ),
                 onClick = {
                     open = false
                     onDelete()
