@@ -236,8 +236,8 @@ class ChatViewModel(
 
     private var localKeys = 0
 
-    /** Counts the rewinds seen: a page asked for before one of them may hold erased messages. */
-    private var truncations = 0
+    /** Where each rewind seen started: a page asked for before one of them may hold erased messages. */
+    private val truncatedFrom = mutableListOf<Long>()
 
     init {
         // A deleted session forgets its draft.
@@ -317,7 +317,7 @@ class ChatViewModel(
             withContext(NonCancellable) {
                 when (val result = source.sendRewind(text, rewind.fromId)) {
                     is ApiResult.Ok -> {
-                        truncations++
+                        noteTruncation(rewind.fromId)
                         source.dropFrom(rewind.fromId)
                         val key = "local-${localKeys++}"
                         mutable.update { state ->
@@ -333,8 +333,8 @@ class ChatViewModel(
                         }
                     }
                     is ApiResult.HttpError ->
-                        if (result.error == INVALID_REWIND) rewoundElsewhere(rewind, result) else rewindRefused(rewind, result)
-                    is ApiResult.NetworkError -> checkRewind(rewind, result)
+                        if (result.error == INVALID_REWIND) reconcileRewind(rewind, text, result) else rewindRefused(rewind, result)
+                    is ApiResult.NetworkError -> reconcileRewind(rewind, text, result)
                 }
             }
         }
@@ -351,41 +351,50 @@ class ChatViewModel(
     }
 
     /**
-     * The server says the message is no longer there (another device rewound, or a lost answer
-     * that did go through): the screen follows, the rewind closes and what was typed stays.
+     * What happened to a rewind the server's answer does not settle: a lost answer (the server
+     * may have erased already) or a `rebobinado_invalido` (the message may be gone). Nothing is
+     * erased here until the server's newest page shows the message gone:
+     * - still there: nothing happened. A lost answer keeps the rewind; a refusal closes it.
+     * - gone, the page reaching back to it: the erase stands; the page finishes the screen. What
+     *   was typed stays in the composer unless the page already holds it as the new message.
+     * - unknown (no page, or one that does not reach back): a lost answer says so and keeps the
+     *   rewind; a refusal closes it.
+     * A refusal always keeps what was typed and shows why.
      */
-    private suspend fun rewoundElsewhere(rewind: Rewind, error: ApiResult<Nothing>) {
-        truncations++
-        source.dropFrom(rewind.fromId)
-        mutable.update {
-            it.copy(messages = it.messages.before(rewind), rewind = null, problem = ChatProblem.RewindFailed(error))
+    private suspend fun reconcileRewind(rewind: Rewind, text: String, error: ApiResult<Nothing>) {
+        val refused = error is ApiResult.HttpError
+        fun undecided(problem: ChatProblem) = mutable.update {
+            if (refused) it.copy(rewind = null, problem = problem) else it.copy(rewind = rewind.copy(sending = false), problem = problem)
         }
-        viewModelScope.launch { refresh() }
-    }
-
-    /**
-     * The rewind's answer was lost: the server may have erased already. Its newest page tells:
-     * the message still there means nothing happened; gone (with the page reaching back to it)
-     * means it did, and the server's copy finishes the job. Unknown says so.
-     */
-    private suspend fun checkRewind(rewind: Rewind, error: ApiResult<Nothing>) {
         val check = source.page(null)
         if (check !is ApiResult.Ok) {
-            mutable.update { it.copy(rewind = rewind.copy(sending = false), problem = ChatProblem.RewindUnconfirmed) }
-            return
+            return undecided(if (refused) ChatProblem.RewindFailed(error) else ChatProblem.RewindUnconfirmed)
         }
         val ids = check.value.messages.mapNotNull { it.id }
         val reaches = check.value.next == null || (ids.minOrNull() ?: Long.MAX_VALUE) <= rewind.fromId
         when {
-            rewind.fromId in ids -> rewindRefused(rewind, error)
-            !reaches -> mutable.update { it.copy(rewind = rewind.copy(sending = false), problem = ChatProblem.RewindUnconfirmed) }
+            rewind.fromId in ids -> undecided(ChatProblem.RewindFailed(error))
+            !reaches -> undecided(if (refused) ChatProblem.RewindFailed(error) else ChatProblem.RewindUnconfirmed)
             else -> {
-                truncations++
+                noteTruncation(rewind.fromId)
                 source.dropFrom(rewind.fromId)
-                mutable.update { it.copy(messages = it.messages.before(rewind), rewind = null, draft = "") }
+                val saved = check.value.bubbles().any { it.role == ChatRole.USER && it.text == text && (it.id ?: 0) > rewind.fromId }
+                mutable.update {
+                    it.copy(
+                        messages = it.messages.before(rewind),
+                        rewind = null,
+                        draft = if (saved) "" else it.draft,
+                        problem = if (refused) ChatProblem.RewindFailed(error) else null,
+                    )
+                }
                 mergeRefreshed(check.value)
             }
         }
+    }
+
+    /** A rewind erased the session from [fromId] on: pages asked for before it are stale. */
+    private fun noteTruncation(fromId: Long) {
+        truncatedFrom += fromId
     }
 
     private fun sendText(text: String) {
@@ -703,22 +712,29 @@ class ChatViewModel(
      * without id gets its id, so it can be rewound to. A failure leaves the screen as it is.
      */
     private suspend fun refresh() {
-        val seen = truncations
+        val seen = truncatedFrom.size
         val result = source.page(null)
         // A rewind landed meanwhile: this page may still hold what it erased.
-        if (result is ApiResult.Ok && seen == truncations) mergeRefreshed(result.value)
+        if (result is ApiResult.Ok && seen == truncatedFrom.size) mergeRefreshed(result.value)
     }
 
     /**
-     * Like [mergeNewestPage], but older history already paged in stays in front, with its cursor:
-     * the refresh only brings the newest page up to date.
+     * Like [mergeNewestPage], but older history already paged in stays in front, with its cursor,
+     * while the page still meets it: the refresh only brings the newest page up to date. A page
+     * that no longer meets it (more came than one page holds) starts over, like [load].
+     * A rewind landing while the page is kept wins: the page is dropped and so is what it re-kept.
      */
     private suspend fun mergeRefreshed(newest: MessagePage) {
+        val seen = truncatedFrom.size
         source.keep(newest.messages)
+        val since = truncatedFrom.drop(seen)
+        if (since.isNotEmpty()) return source.dropFrom(since.min())
         mutable.update { state ->
             val page = newest.bubbles()
             val oldest = page.mapNotNull { it.id }.minOrNull()
-            val older = if (oldest == null) emptyList() else state.messages.filter { it.id != null && it.id < oldest }
+            val known = state.messages.mapNotNull { it.id }.toSet()
+            val meets = page.any { it.id != null && it.id in known }
+            val older = if (oldest == null || !meets) emptyList() else state.messages.filter { it.id != null && it.id < oldest }
             state.copy(
                 messages = older + page + state.messages.notIn(page),
                 olderCursor = if (older.isEmpty()) newest.next else state.olderCursor,
@@ -737,7 +753,7 @@ class ChatViewModel(
             }
             // The device copy is dropped by the live events for every session; here only the screen.
             is ServerEvent.MessagesTruncated -> if (event.sessionId == source.sessionId) {
-                truncations++
+                noteTruncation(event.fromId)
                 mutable.update { it.withoutMessagesFrom(event.fromId) }
             }
             else -> if (event.sessionIdOrNull() == source.sessionId) onSessionEvent(event)
