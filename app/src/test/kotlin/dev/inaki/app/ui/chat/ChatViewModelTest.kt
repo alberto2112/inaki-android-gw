@@ -28,6 +28,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -1301,6 +1302,8 @@ class ChatViewModelTest {
         vm.startRewind("m3")
         vm.setDraft("c editado")
         source.rewindAnswer = ApiResult.NetworkError(IOException("offline"))
+        // The check that follows finds the message still there: the server did not take it.
+        source.pages += page(message(4, "assistant", "d"), message(3, "user", "c"), message(2, "assistant", "b"), message(1, "user", "a"))
 
         vm.send()
 
@@ -1439,6 +1442,110 @@ class ChatViewModelTest {
 
         assertNull(vm.state.value.problem)
         assertEquals(listOf("a", "b", "c", "d"), vm.texts())
+    }
+
+    @Test
+    fun `a quiet refresh keeps the older history already paged in and its cursor`() {
+        source.pages += page(message(4, "assistant", "d"), message(3, "user", "c"), next = 3)
+        source.pages += page(message(2, "assistant", "b"), message(1, "user", "a"))
+        val vm = vm()
+        vm.loadOlder()
+        assertNull(vm.state.value.olderCursor)
+        emit(ServerEvent.TurnStarted("s1"))
+        source.pages += page(message(5, "assistant", "e"), message(4, "assistant", "d"), message(3, "user", "c"), next = 3)
+
+        emit(ServerEvent.TurnFinished("s1", 7))
+
+        assertEquals(listOf("a", "b", "c", "d", "e"), vm.texts())
+        assertNull(vm.state.value.olderCursor)
+    }
+
+    @Test
+    fun `a quiet refresh that answers after a truncation is dropped`() {
+        conversation()
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        source.pages += page(message(4, "assistant", "d"), message(3, "user", "c"), message(2, "assistant", "b"), message(1, "user", "a"))
+        val gate = CompletableDeferred<Unit>()
+        source.pageGate = gate
+        emit(ServerEvent.TurnFinished("s1", 7))
+        val keptBefore = source.kept.size
+
+        emit(ServerEvent.MessagesTruncated("s1", 3, 30))
+        gate.complete(Unit)
+
+        assertEquals(listOf("a", "b"), vm.texts())
+        assertEquals(keptBefore, source.kept.size)
+    }
+
+    @Test
+    fun `a quiet refresh on its way does not hold back the next events`() {
+        conversation()
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        source.pages += page(message(4, "assistant", "d"))
+        source.pageGate = CompletableDeferred()
+
+        emit(ServerEvent.TurnFinished("s1", 7))
+        emit(ServerEvent.TurnStarted("s1"))
+
+        assertNotNull(vm.state.value.turn)
+    }
+
+    @Test
+    fun `a rewind cut off after the server took it is finished from the server's copy`() {
+        conversation()
+        val vm = vm()
+        vm.startRewind("m3")
+        vm.setDraft("nuevo")
+        source.rewindAnswer = ApiResult.NetworkError(IOException("timeout"))
+        source.pages += page(message(5, "user", "nuevo"), message(2, "assistant", "b"), message(1, "user", "a"))
+
+        vm.send()
+
+        val state = vm.state.value
+        assertEquals(listOf("a", "b", "nuevo"), vm.texts())
+        assertEquals(listOf(3L), source.droppedFrom)
+        assertNull(state.rewind)
+        assertEquals("", state.draft)
+        assertNull(state.problem)
+    }
+
+    @Test
+    fun `a rewind cut off that cannot be checked says so and keeps the rewind`() {
+        conversation()
+        val vm = vm()
+        vm.startRewind("m3")
+        vm.setDraft("nuevo")
+        source.rewindAnswer = ApiResult.NetworkError(IOException("timeout"))
+        source.pages += ApiResult.NetworkError(IOException("offline"))
+
+        vm.send()
+
+        val state = vm.state.value
+        assertEquals(listOf("a", "b", "c", "d"), vm.texts())
+        assertTrue(source.droppedFrom.isEmpty())
+        assertEquals(Rewind("m3", 3, "", sending = false), state.rewind)
+        assertEquals("nuevo", state.draft)
+        assertEquals(ChatProblem.RewindUnconfirmed, state.problem)
+    }
+
+    @Test
+    fun `a rewind to a message that is gone closes the rewind and keeps what was typed`() {
+        conversation()
+        val vm = vm()
+        vm.startRewind("m3")
+        vm.setDraft("c editado")
+        source.rewindAnswer = ApiResult.HttpError(422, "rebobinado_invalido", "")
+        source.pages += page(message(2, "assistant", "b"), message(1, "user", "a"))
+
+        vm.send()
+
+        val state = vm.state.value
+        assertNull(state.rewind)
+        assertEquals("c editado", state.draft)
+        assertEquals("rebobinado_invalido", ((state.problem as ChatProblem.RewindFailed).error as ApiResult.HttpError).error)
+        assertEquals(listOf("a", "b"), vm.texts())
     }
 
     @Test

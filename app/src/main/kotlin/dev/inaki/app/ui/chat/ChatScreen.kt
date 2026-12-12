@@ -382,7 +382,8 @@ internal fun UserMessage(
     onRewind: (() -> Unit)? = null,
 ) {
     // Tapping the bubble toggles the discreet icon under it; gone as soon as a rewind is not offered.
-    var showRewind by remember { mutableStateOf(false) }
+    // Keyed on whether it is offered: when it comes back, the icon waits for a new tap.
+    var showRewind by remember(onRewind != null) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Surface(
             shape = UserBubble,
@@ -763,6 +764,7 @@ internal fun problemMessage(problem: ChatProblem, agentName: String): String = w
         (problem.error as? ApiResult.HttpError)?.error == "rebobinado_invalido" -> stringResource(R.string.chat_rewind_invalid)
         else -> stringResource(R.string.chat_rewind_failed)
     }
+    ChatProblem.RewindUnconfirmed -> stringResource(R.string.chat_rewind_unconfirmed)
     ChatProblem.RenameFailed -> stringResource(R.string.chat_rename_failed)
     ChatProblem.MarkUnreadFailed -> stringResource(R.string.unread_failed)
 }

@@ -179,6 +179,7 @@
     <string name="chat_rewind_busy">Hay un turno en curso en esta sesión. Inténtalo de nuevo cuando termine.</string>
     <string name="chat_rewind_invalid">Ya no se puede rebobinar hasta ese mensaje.</string>
     <string name="chat_rewind_failed">No se pudo rebobinar. No se borró nada.</string>
+    <string name="chat_rewind_unconfirmed">Se cortó la conexión y no se sabe si el rebobinado se hizo. Revisa la conversación antes de volver a intentarlo.</string>
 
     <!-- Eliminar sesión (S4) -->
     <string name="delete_title">¿Eliminar la sesión?</string>

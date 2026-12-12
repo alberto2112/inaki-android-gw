@@ -188,6 +188,7 @@
     <string name="chat_rewind_busy">A turn is running in this session. Try again when it finishes.</string>
     <string name="chat_rewind_invalid">That message can no longer be rewound to.</string>
     <string name="chat_rewind_failed">The rewind did not happen. Nothing was erased.</string>
+    <string name="chat_rewind_unconfirmed">The connection dropped and it is not known whether the rewind happened. Check the conversation before trying again.</string>
 
     <!-- Delete session (S4) -->
     <string name="delete_title">Delete the session?</string>

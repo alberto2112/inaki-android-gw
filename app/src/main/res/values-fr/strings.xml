@@ -186,6 +186,7 @@
     <string name="chat_rewind_busy">Un tour est en cours dans cette session. Réessayez à la fin.</string>
     <string name="chat_rewind_invalid">Il n’est plus possible de revenir à ce message.</string>
     <string name="chat_rewind_failed">Le retour en arrière n’a pas eu lieu. Rien n’a été effacé.</string>
+    <string name="chat_rewind_unconfirmed">La connexion a été coupée et on ne sait pas si le retour en arrière a eu lieu. Vérifiez la conversation avant de réessayer.</string>
 
     <!-- Delete session (S4) -->
     <string name="delete_title">Supprimer la session ?</string>

@@ -127,6 +127,9 @@ sealed interface ChatProblem {
     /** A rewind that did not happen (no network, a turn running, an invalid message): nothing was erased. */
     data class RewindFailed(val error: ApiResult<Nothing>) : ChatProblem
 
+    /** The rewind's answer was lost and the server could not be asked whether it took it. */
+    data object RewindUnconfirmed : ChatProblem
+
     /** A voice note the server could not turn into text (`voz_deshabilitada`, ...). */
     data class VoiceNotTranscribed(val warning: String) : ChatProblem
     data class TurnFailed(val errorClass: String?) : ChatProblem
@@ -233,6 +236,9 @@ class ChatViewModel(
 
     private var localKeys = 0
 
+    /** Counts the rewinds seen: a page asked for before one of them may hold erased messages. */
+    private var truncations = 0
+
     init {
         // A deleted session forgets its draft.
         viewModelScope.keepDraft(draft, state.map { if (it.deleted) "" else it.draft }) { saved ->
@@ -301,7 +307,8 @@ class ChatViewModel(
     /**
      * S3: ONE request. On success the rewound bubble and all after it go (also the ones without
      * id), the device copy is dropped and the new message waits as pending. It needs the network:
-     * no network, or a refusal, leaves everything as it was, with the problem shown.
+     * no network, or a refusal, leaves everything as it was, with the problem shown. A lost answer
+     * is checked against the server's copy, since the server may have erased already.
      */
     private fun sendRewind(rewind: Rewind, text: String) {
         if (rewind.sending) return
@@ -310,6 +317,7 @@ class ChatViewModel(
             withContext(NonCancellable) {
                 when (val result = source.sendRewind(text, rewind.fromId)) {
                     is ApiResult.Ok -> {
+                        truncations++
                         source.dropFrom(rewind.fromId)
                         val key = "local-${localKeys++}"
                         mutable.update { state ->
@@ -324,8 +332,9 @@ class ChatViewModel(
                             )
                         }
                     }
-                    is ApiResult.HttpError -> rewindRefused(rewind, result)
-                    is ApiResult.NetworkError -> rewindRefused(rewind, result)
+                    is ApiResult.HttpError ->
+                        if (result.error == INVALID_REWIND) rewoundElsewhere(rewind, result) else rewindRefused(rewind, result)
+                    is ApiResult.NetworkError -> checkRewind(rewind, result)
                 }
             }
         }
@@ -333,6 +342,50 @@ class ChatViewModel(
 
     private fun rewindRefused(rewind: Rewind, error: ApiResult<Nothing>) = mutable.update {
         it.copy(rewind = rewind.copy(sending = false), problem = ChatProblem.RewindFailed(error))
+    }
+
+    /** The bubble [rewind] starts at and every one after it, gone from the screen. */
+    private fun List<ChatBubble>.before(rewind: Rewind): List<ChatBubble> {
+        val first = indexOfFirst { it.key == rewind.key }
+        return if (first < 0) this else take(first)
+    }
+
+    /**
+     * The server says the message is no longer there (another device rewound, or a lost answer
+     * that did go through): the screen follows, the rewind closes and what was typed stays.
+     */
+    private suspend fun rewoundElsewhere(rewind: Rewind, error: ApiResult<Nothing>) {
+        truncations++
+        source.dropFrom(rewind.fromId)
+        mutable.update {
+            it.copy(messages = it.messages.before(rewind), rewind = null, problem = ChatProblem.RewindFailed(error))
+        }
+        viewModelScope.launch { refresh() }
+    }
+
+    /**
+     * The rewind's answer was lost: the server may have erased already. Its newest page tells:
+     * the message still there means nothing happened; gone (with the page reaching back to it)
+     * means it did, and the server's copy finishes the job. Unknown says so.
+     */
+    private suspend fun checkRewind(rewind: Rewind, error: ApiResult<Nothing>) {
+        val check = source.page(null)
+        if (check !is ApiResult.Ok) {
+            mutable.update { it.copy(rewind = rewind.copy(sending = false), problem = ChatProblem.RewindUnconfirmed) }
+            return
+        }
+        val ids = check.value.messages.mapNotNull { it.id }
+        val reaches = check.value.next == null || (ids.minOrNull() ?: Long.MAX_VALUE) <= rewind.fromId
+        when {
+            rewind.fromId in ids -> rewindRefused(rewind, error)
+            !reaches -> mutable.update { it.copy(rewind = rewind.copy(sending = false), problem = ChatProblem.RewindUnconfirmed) }
+            else -> {
+                truncations++
+                source.dropFrom(rewind.fromId)
+                mutable.update { it.copy(messages = it.messages.before(rewind), rewind = null, draft = "") }
+                mergeRefreshed(check.value)
+            }
+        }
     }
 
     private fun sendText(text: String) {
@@ -636,7 +689,7 @@ class ChatViewModel(
         }
     }
 
-    /** The server's newest page joins what the screen holds: [load] and the quiet [refresh] both use it. */
+    /** The server's newest page replaces what [load] shows, keeping what is newer or on its way. */
     private suspend fun mergeNewestPage(newest: MessagePage) {
         source.keep(newest.messages)
         mutable.update { state ->
@@ -650,8 +703,27 @@ class ChatViewModel(
      * without id gets its id, so it can be rewound to. A failure leaves the screen as it is.
      */
     private suspend fun refresh() {
+        val seen = truncations
         val result = source.page(null)
-        if (result is ApiResult.Ok) mergeNewestPage(result.value)
+        // A rewind landed meanwhile: this page may still hold what it erased.
+        if (result is ApiResult.Ok && seen == truncations) mergeRefreshed(result.value)
+    }
+
+    /**
+     * Like [mergeNewestPage], but older history already paged in stays in front, with its cursor:
+     * the refresh only brings the newest page up to date.
+     */
+    private suspend fun mergeRefreshed(newest: MessagePage) {
+        source.keep(newest.messages)
+        mutable.update { state ->
+            val page = newest.bubbles()
+            val oldest = page.mapNotNull { it.id }.minOrNull()
+            val older = if (oldest == null) emptyList() else state.messages.filter { it.id != null && it.id < oldest }
+            state.copy(
+                messages = older + page + state.messages.notIn(page),
+                olderCursor = if (older.isEmpty()) newest.next else state.olderCursor,
+            )
+        }
     }
 
     private suspend fun onEvent(event: ServerEvent) {
@@ -665,6 +737,7 @@ class ChatViewModel(
             }
             // The device copy is dropped by the live events for every session; here only the screen.
             is ServerEvent.MessagesTruncated -> if (event.sessionId == source.sessionId) {
+                truncations++
                 mutable.update { it.withoutMessagesFrom(event.fromId) }
             }
             else -> if (event.sessionIdOrNull() == source.sessionId) onSessionEvent(event)
@@ -688,7 +761,8 @@ class ChatViewModel(
             }
             is ServerEvent.TurnFinished -> {
                 mutable.update { it.copy(turn = null) }
-                refresh()
+                // Not awaited: a slow page must not hold back the events behind this one.
+                viewModelScope.launch { refresh() }
             }
             is ServerEvent.TurnFailed -> mutable.update { it.copy(turn = null, problem = ChatProblem.TurnFailed(event.errorClass)) }
             is ServerEvent.InflightAck -> mutable.update { state ->
@@ -752,6 +826,7 @@ class ChatViewModel(
     private companion object {
         const val UNLEARNED = "sin_consolidar"
         const val GONE = "sesion_no_encontrada"
+        const val INVALID_REWIND = "rebobinado_invalido"
         const val FILE_CACHE_SIZE = 8
     }
 }
