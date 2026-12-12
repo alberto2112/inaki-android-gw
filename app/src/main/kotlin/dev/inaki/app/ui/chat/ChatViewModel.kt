@@ -81,6 +81,9 @@ interface ChatSource {
 
     /** Marks the session unread (kept to send later without network); false if the server refused. */
     suspend fun markUnread(): Boolean
+
+    /** The session was opened: if it reads as unread (confirmed or waiting for network), mark it read. */
+    suspend fun markOpened()
 }
 
 enum class ChatRole { USER, AGENT }
@@ -200,7 +203,7 @@ class ChatViewModel(
             val session = source.session()
             if (session?.working == true) mutable.update { it.copy(turn = TurnActivity(clock())) }
             load()
-            if ((session?.unread ?: 0) > 0) source.lastSeq()?.let { source.markRead(it) }
+            source.markOpened()
         }
     }
 

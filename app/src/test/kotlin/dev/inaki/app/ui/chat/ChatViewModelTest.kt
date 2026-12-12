@@ -50,6 +50,10 @@ class ChatViewModelTest {
         var unreadMarks = 0
         var markUnreadAnswer = true
         var markUnreadGate: CompletableDeferred<Unit>? = null
+        var opened = 0
+        override suspend fun markOpened() {
+            opened++
+        }
         override suspend fun markUnread(): Boolean {
             unreadMarks++
             markUnreadGate?.await()
@@ -276,25 +280,12 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `opening a session with unread messages marks them read up to the last event seen`() {
-        source.session = session(unread = 3)
-        source.lastSeq = 42
+    fun `opening a session marks it read once its messages are loaded`() {
         source.pages += page()
 
         vm()
 
-        assertEquals(listOf(42L), source.reads)
-    }
-
-    @Test
-    fun `opening a session already read sends nothing`() {
-        source.session = session(unread = 0)
-        source.lastSeq = 42
-        source.pages += page()
-
-        vm()
-
-        assertEquals(emptyList(), source.reads)
+        assertEquals(1, source.opened)
     }
 
     @Test

@@ -73,11 +73,13 @@ class LiveChatSourceTest {
         scheduleOutbox = { scheduled++ },
         renameSession = { serverId, sessionId, title -> renamed += Triple(serverId, sessionId, title); renameAnswer },
         setUnread = { serverId, sessionId, unread -> unreadSent += Triple(serverId, sessionId, unread); unreadAnswer },
+        pendingUnreads = pendingUnreads,
         clock = { 5 },
     )
 
     private val renamed = mutableListOf<Triple<String, String, String>>()
     private val unreadSent = mutableListOf<Triple<String, String, Boolean>>()
+    private val pendingUnreads = kotlinx.coroutines.flow.MutableStateFlow<List<dev.inaki.core.servers.PendingUnread>>(emptyList())
     private var unreadAnswer: ServerResult<Unit> = ServerResult.Ok(Unit)
     private var renameAnswer: ServerResult<CachedSession> = ServerResult.Err(ServerError.NotPaired)
 
@@ -178,5 +180,48 @@ class LiveChatSourceTest {
 
         unreadAnswer = ServerResult.Err(ServerError.NotFound)
         assertEquals(false, source().markUnread())
+    }
+
+    private suspend fun cachedWith(unread: Int) {
+        repo.insert(Server("srv-1", "Casa", "https://a", null, null))
+        store.upsert("srv-1", Session("s1", "inaki", Session.KIND_PERSISTENT, "T", "a", "a", unread = unread))
+    }
+
+    @Test
+    fun `opening a session with unread messages marks it read, to send later without network`() = runTest {
+        cachedWith(unread = 3)
+
+        source().markOpened()
+
+        assertEquals(listOf(Triple("srv-1", "s1", false)), unreadSent)
+    }
+
+    @Test
+    fun `opening a session already read sends nothing`() = runTest {
+        cachedWith(unread = 0)
+
+        source().markOpened()
+
+        assertEquals(emptyList(), unreadSent)
+    }
+
+    @Test
+    fun `opening a session marked unread while offline replaces that mark with read`() = runTest {
+        cachedWith(unread = 0)
+        pendingUnreads.value = listOf(dev.inaki.core.servers.PendingUnread("srv-1", "s1", true))
+
+        source().markOpened()
+
+        assertEquals(listOf(Triple("srv-1", "s1", false)), unreadSent)
+    }
+
+    @Test
+    fun `opening a session already waiting to be marked read sends nothing more`() = runTest {
+        cachedWith(unread = 3)
+        pendingUnreads.value = listOf(dev.inaki.core.servers.PendingUnread("srv-1", "s1", false))
+
+        source().markOpened()
+
+        assertEquals(emptyList(), unreadSent)
     }
 }

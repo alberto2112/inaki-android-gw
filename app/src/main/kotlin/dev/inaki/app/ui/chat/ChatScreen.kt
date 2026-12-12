@@ -43,8 +43,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import dev.inaki.app.ui.common.DismissibleSnackbarHost
+import dev.inaki.app.ui.common.showTimed
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -126,7 +127,7 @@ fun ChatScreen(
     LaunchedEffect(problem) {
         if (problem == null || problemText == null) return@LaunchedEffect
         val action = if (problem == ChatProblem.LoadFailed) retryLabel else null
-        val result = snackbar.showSnackbar(problemText, actionLabel = action)
+        val result = snackbar.showTimed(problemText, action)
         if (result == SnackbarResult.ActionPerformed) viewModel.retry() else viewModel.problemShown()
     }
 
@@ -170,7 +171,7 @@ fun ChatScreen(
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { DismissibleSnackbarHost(snackbar) },
         bottomBar = {
             Composer(
                 draft = state.draft,

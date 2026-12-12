@@ -18,10 +18,12 @@ import dev.inaki.core.servers.LiveUpdate
 import dev.inaki.core.servers.MessageCache
 import dev.inaki.core.servers.ServerManager
 import dev.inaki.core.servers.ServerRepository
+import dev.inaki.core.servers.PendingUnread
 import dev.inaki.core.servers.ServerResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 
@@ -45,6 +47,8 @@ class LiveChatSource(
     private val renameSession: suspend (serverId: String, sessionId: String, title: String) -> ServerResult<CachedSession>,
     /** Marks a session read or unread and updates the cached list (`SessionDirectory.setUnread`). */
     private val setUnread: suspend (serverId: String, sessionId: String, unread: Boolean) -> ServerResult<Unit>,
+    /** Unread marks waiting for network (`SessionDirectory.observePendingUnreads`). */
+    private val pendingUnreads: Flow<List<PendingUnread>> = flowOf(emptyList()),
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ChatSource {
     override val events: Flow<ServerEvent> = updates
@@ -99,6 +103,17 @@ class LiveChatSource(
         (renameSession(serverId, sessionId, title) as? ServerResult.Ok)?.value?.session
 
     override suspend fun markUnread(): Boolean = setUnread(serverId, sessionId, true) is ServerResult.Ok
+
+    /**
+     * Opening reads the session: a mark waiting for network decides over the cached count, so
+     * one marked unread offline is marked read again. Read is sent as a state, so without
+     * network it waits too and replaces the unread mark instead of being lost.
+     */
+    override suspend fun markOpened() {
+        val waiting = pendingUnreads.first().firstOrNull { it.serverId == serverId && it.sessionId == sessionId }?.unread
+        val unread = waiting ?: ((session()?.unread ?: 0) > 0)
+        if (unread) setUnread(serverId, sessionId, false)
+    }
 
     /** A server no longer paired (or removed) has no device token to call with. */
     private suspend fun <T> call(block: suspend (InakiApi) -> ApiResult<T>): ApiResult<T> {

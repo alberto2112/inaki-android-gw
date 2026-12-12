@@ -209,6 +209,7 @@ fun InakiApp(
                     scheduleOutbox = graph.scheduleOutbox,
                     renameSession = graph.sessions::rename,
                     setUnread = graph.sessions::setUnread,
+                    pendingUnreads = graph.sessions.observePendingUnreads(),
                 )
                 ChatViewModel(
                     route.title,
