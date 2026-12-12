@@ -31,6 +31,7 @@ class SessionDirectoryTest {
     private val messages = FakeMessageCache()
     private val renames = FakePendingRenames()
     private val unreads = FakePendingUnreads()
+    private val instructions = FakeSessionInstructionsStore()
     private lateinit var directory: SessionDirectory
     private val marta = ServerPairing("dev1", User("marta", "Marta", "usuario"))
 
@@ -39,7 +40,7 @@ class SessionDirectoryTest {
         web.serve(TlsFixtures.caSigned)
         web.start()
         val manager = ServerManager(repo, vault, TlsFixtures.baseClient()) { "x" }
-        directory = SessionDirectory(repo, manager, store, messages, renames, unreads)
+        directory = SessionDirectory(repo, manager, store, messages, renames, unreads, instructions)
     }
 
     @After
@@ -119,7 +120,7 @@ class SessionDirectoryTest {
                 error("disk full")
         }
         val manager = ServerManager(repo, vault, TlsFixtures.baseClient()) { "x" }
-        val directory = SessionDirectory(repo, manager, store, broken, renames, unreads)
+        val directory = SessionDirectory(repo, manager, store, broken, renames, unreads, instructions)
         json(200, me)
         json(200, """{"sesiones":[${sessionWith("nuevo", 1)}]}""")
         json(200, """{"mensajes":[{"id":8,"role":"assistant","content":"hola"}],"siguiente":null}""")
@@ -399,6 +400,133 @@ class SessionDirectoryTest {
 
     private suspend fun cachedCount() = directory.observe().first().single().session.unread
 
+    // --- session instructions -------------------------------------------------------------
+
+    private fun instructionsBody(id: String, text: String) = """{"session_id":"$id","instrucciones":"$text"}"""
+
+    private fun putBody(index: Int = 0): String {
+        repeat(index) { web.takeRequest() }
+        val put = web.takeRequest()
+        assertEquals("PUT", put.method)
+        assertEquals("/v1/sessions/s1/instructions", put.url.encodedPath)
+        return Json.parseToJsonElement(put.body!!.utf8()).jsonObject["instrucciones"]!!.jsonPrimitive.content
+    }
+
+    @Test
+    fun `reading the instructions asks the server and keeps a copy on the device`() = runTest {
+        paired()
+        json(200, instructionsBody("s1", "Sé breve."))
+
+        val read = assertIs<ServerResult.Ok<SessionInstructions>>(directory.instructions("srv-1", "s1")).value
+
+        assertEquals(SessionInstructions("srv-1", "s1", "Sé breve."), read)
+        assertEquals(read, instructions.get("srv-1", "s1"))
+        assertEquals("/v1/sessions/s1/instructions", web.takeRequest().url.encodedPath)
+    }
+
+    @Test
+    fun `without network the device copy is read, and with none the read fails`() = runTest {
+        paired()
+        instructions.put(SessionInstructions("srv-1", "s1", "Sé breve."))
+        web.close()
+
+        val read = assertIs<ServerResult.Ok<SessionInstructions>>(directory.instructions("srv-1", "s1")).value
+
+        assertEquals("Sé breve.", read.text)
+        assertIs<ServerResult.Err>(directory.instructions("srv-1", "s2"))
+    }
+
+    @Test
+    fun `instructions waiting to be sent are read from the device, not over them from the server`() = runTest {
+        paired()
+        instructions.put(SessionInstructions("srv-1", "s1", "Nuevas", pending = true))
+
+        val read = assertIs<ServerResult.Ok<SessionInstructions>>(directory.instructions("srv-1", "s1")).value
+
+        assertEquals(SessionInstructions("srv-1", "s1", "Nuevas", pending = true), read)
+        assertEquals(0, web.requestCount)
+    }
+
+    @Test
+    fun `saving the instructions sends them trimmed and keeps what the server kept`() = runTest {
+        paired()
+        json(200, instructionsBody("s1", "Sé breve."))
+
+        val saved = assertIs<ServerResult.Ok<SessionInstructions>>(
+            directory.setInstructions("srv-1", "s1", "  Sé breve.\n"),
+        ).value
+
+        assertEquals(SessionInstructions("srv-1", "s1", "Sé breve."), saved)
+        assertEquals(saved, instructions.get("srv-1", "s1"))
+        assertEquals("Sé breve.", putBody())
+    }
+
+    @Test
+    fun `saving without network keeps them on the device to send later`() = runTest {
+        paired()
+        cachedOld()
+        web.close()
+
+        val saved = assertIs<ServerResult.Ok<SessionInstructions>>(directory.setInstructions("srv-1", "s1", "Sé breve.")).value
+
+        assertEquals(SessionInstructions("srv-1", "s1", "Sé breve.", pending = true), saved)
+        assertEquals(listOf(saved), instructions.pending("srv-1"))
+    }
+
+    @Test
+    fun `instructions the server refuses are not kept to send later`() = runTest {
+        paired()
+        cachedOld()
+        json(404, """{"error":"sesion_no_encontrada","detalle":"x"}""")
+
+        assertIs<ServerResult.Err>(directory.setInstructions("srv-1", "s1", "Sé breve."))
+
+        assertEquals(null, instructions.get("srv-1", "s1"))
+    }
+
+    @Test
+    fun `instructions longer than the server takes are refused without a request`() = runTest {
+        paired()
+
+        val result = directory.setInstructions("srv-1", "s1", "x".repeat(SessionDirectory.MAX_INSTRUCTIONS + 1))
+
+        assertEquals(ServerResult.Err(ServerError.InstructionsTooLong), result)
+        assertEquals(0, web.requestCount)
+    }
+
+    @Test
+    fun `refreshing sends the waiting instructions before reading the list`() = runTest {
+        paired()
+        instructions.put(SessionInstructions("srv-1", "s1", "Sé breve.", pending = true))
+        json(200, me)
+        json(200, instructionsBody("s1", "Sé breve."))
+        json(200, """{"sesiones":[${session("s1")}]}""")
+
+        assertEquals(ServerStatus.ONLINE, directory.refresh("srv-1"))
+
+        assertEquals(SessionInstructions("srv-1", "s1", "Sé breve."), instructions.get("srv-1", "s1"))
+        assertEquals("Sé breve.", putBody(index = 1))
+        assertEquals("GET", web.takeRequest().method)
+    }
+
+    @Test
+    fun `waiting instructions the server refuses for good are dropped, ones it cannot take yet stay`() = runTest {
+        paired()
+        instructions.put(SessionInstructions("srv-1", "s1", "Sé breve.", pending = true))
+        json(200, me)
+        json(404, """{"error":"sesion_no_encontrada","detalle":"x"}""")
+        json(200, """{"sesiones":[]}""")
+        directory.refresh("srv-1")
+        assertEquals(null, instructions.get("srv-1", "s1"))
+
+        instructions.put(SessionInstructions("srv-1", "s1", "Otra vez.", pending = true))
+        json(200, me)
+        json(503, """{"error":"no_disponible","detalle":"x"}""")
+        json(200, """{"sesiones":[]}""")
+        directory.refresh("srv-1")
+        assertEquals(SessionInstructions("srv-1", "s1", "Otra vez.", pending = true), instructions.get("srv-1", "s1"))
+    }
+
     @Test
     fun `marking a session unread sends the state and caches the server's count`() = runTest {
         paired()
@@ -599,5 +727,24 @@ class FakePendingUnreads : PendingUnreads {
 
     override suspend fun clear(serverId: String, sessionId: String) {
         all = all.filterNot { it.serverId == serverId && it.sessionId == sessionId }
+    }
+}
+
+
+class FakeSessionInstructionsStore : SessionInstructionsStore {
+    private val all = mutableMapOf<Pair<String, String>, SessionInstructions>()
+
+    override suspend fun get(serverId: String, sessionId: String) = all[serverId to sessionId]
+
+    override suspend fun put(instructions: SessionInstructions) {
+        all[instructions.serverId to instructions.sessionId] = instructions
+    }
+
+    override suspend fun pending(serverId: String) = all.values.filter { it.serverId == serverId && it.pending }
+
+    override suspend fun settle(sent: SessionInstructions, confirmed: String?) {
+        val key = sent.serverId to sent.sessionId
+        if (all[key] != sent) return
+        if (confirmed == null) all.remove(key) else all[key] = sent.copy(text = confirmed, pending = false)
     }
 }

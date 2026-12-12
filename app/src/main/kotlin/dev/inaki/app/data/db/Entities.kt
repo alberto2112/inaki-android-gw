@@ -212,3 +212,23 @@ data class PendingUnreadEntity(
     val sessionId: String,
     val unread: Boolean,
 )
+
+/**
+ * A session's own instructions for the agent, as kept on this device: what the server last
+ * gave, or ([pending]) what was given without network and waits to be sent. One per session;
+ * it references the server, not the session, like [PendingRenameEntity].
+ */
+@Entity(
+    tableName = "session_instructions",
+    primaryKeys = ["serverId", "sessionId"],
+    foreignKeys = [
+        ForeignKey(ServerEntity::class, ["id"], ["serverId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("serverId")],
+)
+data class SessionInstructionsEntity(
+    val serverId: String,
+    val sessionId: String,
+    val text: String,
+    val pending: Boolean,
+)

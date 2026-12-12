@@ -210,6 +210,8 @@ fun InakiApp(
                     renameSession = graph.sessions::rename,
                     setUnread = graph.sessions::setUnread,
                     pendingUnreads = graph.sessions.observePendingUnreads(),
+                    readInstructions = graph.sessions::instructions,
+                    saveInstructions = graph.sessions::setInstructions,
                 )
                 ChatViewModel(
                     route.title,

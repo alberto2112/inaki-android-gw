@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.map
 /** [SessionStore] on the encrypted Room database. */
 class RoomSessionStore(db: InakiDatabase) : SessionStore {
     private val dao = db.sessionDao()
+    private val instructions = db.sessionInstructionsDao()
 
     override fun observe(): Flow<List<CachedSession>> =
         dao.observeAll().map { rows -> rows.map { CachedSession(it.serverId, it.toSession()) } }
@@ -19,7 +20,11 @@ class RoomSessionStore(db: InakiDatabase) : SessionStore {
     override suspend fun upsert(serverId: String, session: Session) =
         dao.upsert(listOf(session.toEntity(serverId)))
 
-    override suspend fun remove(serverId: String, sessionId: String) = dao.remove(serverId, sessionId)
+    /** The session is gone: its instructions kept on the device go with it. */
+    override suspend fun remove(serverId: String, sessionId: String) {
+        dao.remove(serverId, sessionId)
+        instructions.remove(serverId, sessionId)
+    }
 
     override suspend fun setUnread(serverId: String, sessionId: String, unread: Int) =
         dao.setUnread(serverId, sessionId, unread)

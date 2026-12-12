@@ -109,6 +109,15 @@
     <string name="rename_title">Rename session</string>
     <string name="rename_label">Title</string>
     <string name="rename_save">Save</string>
+    <string name="chat_instructions">Session instructions</string>
+    <string name="chat_instructions_load_failed">The session instructions could not be read.</string>
+    <string name="chat_instructions_save_failed">The session instructions could not be saved.</string>
+    <string name="chat_instructions_queued">Instructions saved. They will be sent when there is network.</string>
+    <string name="instructions_title">Session instructions</string>
+    <string name="instructions_label">Instructions</string>
+    <string name="instructions_hint">Only for this session. The agent follows them on every reply. Leave empty to remove them.</string>
+    <string name="instructions_pending">Waiting for network to be sent.</string>
+    <string name="instructions_count" translatable="false">%1$d/%2$d</string>
     <string name="chat_message_hint">Message</string>
     <string name="chat_send">Send</string>
     <string name="chat_attach">Attach</string>

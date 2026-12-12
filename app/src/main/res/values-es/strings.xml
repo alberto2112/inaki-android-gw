@@ -101,6 +101,14 @@
     <string name="rename_title">Renombrar sesión</string>
     <string name="rename_label">Título</string>
     <string name="rename_save">Guardar</string>
+    <string name="chat_instructions">Instrucciones de la sesión</string>
+    <string name="chat_instructions_load_failed">No se han podido leer las instrucciones de la sesión.</string>
+    <string name="chat_instructions_save_failed">No se han podido guardar las instrucciones de la sesión.</string>
+    <string name="chat_instructions_queued">Instrucciones guardadas. Se enviarán cuando haya conexión.</string>
+    <string name="instructions_title">Instrucciones de la sesión</string>
+    <string name="instructions_label">Instrucciones</string>
+    <string name="instructions_hint">Solo para esta sesión. El agente las sigue en cada respuesta. Déjalas vacías para quitarlas.</string>
+    <string name="instructions_pending">Pendientes de enviar cuando haya conexión.</string>
     <string name="chat_message_hint">Mensaje</string>
     <string name="chat_send">Enviar</string>
     <string name="chat_attach">Adjuntar</string>

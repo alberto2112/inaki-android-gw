@@ -66,6 +66,34 @@ interface PendingUnreads {
     suspend fun clear(serverId: String, sessionId: String)
 }
 
+/**
+ * A session's own instructions for the agent, as kept on this device. [pending]: given
+ * without network, not yet on the server.
+ */
+data class SessionInstructions(
+    val serverId: String,
+    val sessionId: String,
+    val text: String,
+    val pending: Boolean = false,
+)
+
+/** The device copy of each session's instructions, kept in the encrypted database. */
+interface SessionInstructionsStore {
+    suspend fun get(serverId: String, sessionId: String): SessionInstructions?
+
+    /** Keeps [instructions], replacing whatever that session had. */
+    suspend fun put(instructions: SessionInstructions)
+
+    /** The instructions still to send to [serverId]. */
+    suspend fun pending(serverId: String): List<SessionInstructions>
+
+    /**
+     * The server answered [sent]: it becomes [confirmed] (null drops it), but only while it is
+     * still the text waiting; a newer one given meanwhile stays.
+     */
+    suspend fun settle(sent: SessionInstructions, confirmed: String?)
+}
+
 /** How a server answered the last time the app asked it. */
 enum class ServerStatus {
     /** Answered with the device token. */
@@ -92,6 +120,7 @@ class SessionDirectory(
     private val messages: MessageCache,
     private val renames: PendingRenames,
     private val unreads: PendingUnreads,
+    private val instructions: SessionInstructionsStore,
 ) {
     fun observe(): Flow<List<CachedSession>> = store.observe()
 
@@ -109,6 +138,7 @@ class SessionDirectory(
         }
         sendRenames(serverId, api)
         sendUnreads(serverId, api)
+        sendInstructions(serverId, api)
         return when (val sessions = api.listSessions()) {
             is ApiResult.Ok -> {
                 // A rename that could not be sent yet keeps its title over the server's. An unread
@@ -238,6 +268,65 @@ class SessionDirectory(
         }
     }
 
+    /**
+     * The session's instructions (`GET /v1/sessions/{id}/instructions`), kept on the device.
+     * Ones waiting to be sent are what the person last gave, so they are read from the device
+     * without asking. Without network the device copy stands in; with none the read fails.
+     */
+    suspend fun instructions(serverId: String, sessionId: String): ServerResult<SessionInstructions> {
+        val kept = instructions.get(serverId, sessionId)
+        if (kept?.pending == true) return ServerResult.Ok(kept)
+        val server = servers.get(serverId) ?: return ServerResult.Err(ServerError.NotFound)
+        val api = manager.api(server) ?: return ServerResult.Err(ServerError.NotPaired)
+        val failure = when (val result = api.sessionInstructions(sessionId)) {
+            is ApiResult.Ok -> {
+                val read = SessionInstructions(serverId, sessionId, result.value)
+                instructions.put(read)
+                return ServerResult.Ok(read)
+            }
+            is ApiResult.HttpError -> result
+            is ApiResult.NetworkError -> result
+        }
+        if (isTransient(failure) && kept != null) return ServerResult.Ok(kept)
+        return ServerResult.Err(ServerError.Api(failure))
+    }
+
+    /**
+     * Sets the session's instructions, trimmed (`PUT /v1/sessions/{id}/instructions`); an empty
+     * text clears them. Without network (or a server that cannot answer right now) they are
+     * kept on the device as [SessionInstructions.pending] and sent with the next [refresh].
+     */
+    suspend fun setInstructions(serverId: String, sessionId: String, text: String): ServerResult<SessionInstructions> {
+        val trimmed = text.trim()
+        if (trimmed.length > MAX_INSTRUCTIONS) return ServerResult.Err(ServerError.InstructionsTooLong)
+        val server = servers.get(serverId) ?: return ServerResult.Err(ServerError.NotFound)
+        val api = manager.api(server) ?: return ServerResult.Err(ServerError.NotPaired)
+        val failure = when (val result = api.setSessionInstructions(sessionId, trimmed)) {
+            is ApiResult.Ok -> {
+                val saved = SessionInstructions(serverId, sessionId, result.value)
+                instructions.put(saved)
+                return ServerResult.Ok(saved)
+            }
+            is ApiResult.HttpError -> result
+            is ApiResult.NetworkError -> result
+        }
+        if (!isTransient(failure) || cachedSession(serverId, sessionId) == null) {
+            return ServerResult.Err(ServerError.Api(failure))
+        }
+        val waiting = SessionInstructions(serverId, sessionId, trimmed, pending = true)
+        instructions.put(waiting)
+        return ServerResult.Ok(waiting)
+    }
+
+    /** Sends the instructions given without network, as [sendRenames] does for titles. */
+    private suspend fun sendInstructions(serverId: String, api: InakiApi) {
+        for (waiting in instructions.pending(serverId)) {
+            val result = api.setSessionInstructions(waiting.sessionId, waiting.text)
+            if (isTransient(result) || result is ApiResult.NetworkError) continue
+            instructions.settle(waiting, (result as? ApiResult.Ok)?.value)
+        }
+    }
+
     private suspend fun cachedSession(serverId: String, sessionId: String): Session? =
         store.observe().first().firstOrNull { it.serverId == serverId && it.session.id == sessionId }?.session
 
@@ -261,6 +350,9 @@ class SessionDirectory(
 
         /** The longest title the server takes (`PATCH /v1/sessions/{id}`). */
         const val MAX_TITLE = 200
+
+        /** The longest instructions the server takes (`PUT /v1/sessions/{id}/instructions`). */
+        const val MAX_INSTRUCTIONS = 4000
 
         /** What a failed call says about the server, for the status shown next to it. */
         fun statusOf(error: ApiResult<Nothing>): ServerStatus = when (error) {

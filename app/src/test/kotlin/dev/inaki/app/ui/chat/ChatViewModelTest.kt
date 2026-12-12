@@ -10,6 +10,7 @@ import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.SendState
 import dev.inaki.core.api.Session
+import dev.inaki.core.servers.SessionInstructions
 import dev.inaki.core.api.Upload
 import okhttp3.RequestBody.Companion.toRequestBody
 import dev.inaki.core.events.ServerEvent
@@ -62,6 +63,18 @@ class ChatViewModelTest {
         override suspend fun rename(title: String): Session? {
             renames += title
             return renameAnswer
+        }
+        var instructionsAnswer: SessionInstructions? = null
+        var instructionsGate: CompletableDeferred<Unit>? = null
+        val savedInstructions = mutableListOf<String>()
+        var saveInstructionsAnswer: SessionInstructions? = null
+        override suspend fun instructions(): SessionInstructions? {
+            instructionsGate?.await()
+            return instructionsAnswer
+        }
+        override suspend fun setInstructions(text: String): SessionInstructions? {
+            savedInstructions += text
+            return saveInstructionsAnswer
         }
         var session: Session? = null
         var lastSeq: Long? = null
@@ -939,6 +952,97 @@ class ChatViewModelTest {
 
         assertNull(vm.state.value.rename)
         assertTrue(source.renames.isEmpty())
+    }
+
+    // --- session instructions ----------------------------------------------------------
+
+    private fun instructions(text: String, pending: Boolean = false) = SessionInstructions("srv-1", "s1", text, pending)
+
+    @Test
+    fun `opening the instructions reads them, then shows them to edit`() {
+        source.pages += page()
+        val gate = CompletableDeferred<Unit>()
+        source.instructionsGate = gate
+        source.instructionsAnswer = instructions("Sé breve.")
+        val vm = vm()
+
+        vm.askInstructions()
+        assertEquals(InstructionsDialog(current = null, busy = false), vm.state.value.instructions)
+
+        gate.complete(Unit)
+        assertEquals(InstructionsDialog(current = instructions("Sé breve."), busy = false), vm.state.value.instructions)
+    }
+
+    @Test
+    fun `instructions that cannot be read close the editor and say so`() {
+        source.pages += page()
+        source.instructionsAnswer = null
+        val vm = vm()
+
+        vm.askInstructions()
+
+        assertNull(vm.state.value.instructions)
+        assertEquals(ChatProblem.InstructionsLoadFailed, vm.state.value.problem)
+    }
+
+    @Test
+    fun `saving the instructions sends the text and closes the editor`() {
+        source.pages += page()
+        source.instructionsAnswer = instructions("")
+        source.saveInstructionsAnswer = instructions("Sé breve.")
+        val vm = vm()
+
+        vm.askInstructions()
+        vm.confirmInstructions("Sé breve.")
+
+        assertEquals(listOf("Sé breve."), source.savedInstructions)
+        assertNull(vm.state.value.instructions)
+        assertNull(vm.state.value.problem)
+    }
+
+    @Test
+    fun `instructions saved without network say they will be sent later`() {
+        source.pages += page()
+        source.instructionsAnswer = instructions("")
+        source.saveInstructionsAnswer = instructions("Sé breve.", pending = true)
+        val vm = vm()
+
+        vm.askInstructions()
+        vm.confirmInstructions("Sé breve.")
+
+        assertNull(vm.state.value.instructions)
+        assertEquals(ChatProblem.InstructionsQueued, vm.state.value.problem)
+    }
+
+    @Test
+    fun `instructions the server refuses close the editor and say so`() {
+        source.pages += page()
+        source.instructionsAnswer = instructions("")
+        source.saveInstructionsAnswer = null
+        val vm = vm()
+
+        vm.askInstructions()
+        vm.confirmInstructions("Sé breve.")
+
+        assertNull(vm.state.value.instructions)
+        assertEquals(ChatProblem.InstructionsSaveFailed, vm.state.value.problem)
+    }
+
+    @Test
+    fun `nothing is saved before the instructions are read, nor after dismissing`() {
+        source.pages += page()
+        val gate = CompletableDeferred<Unit>()
+        source.instructionsGate = gate
+        source.instructionsAnswer = instructions("Sé breve.")
+        val vm = vm()
+
+        vm.askInstructions()
+        vm.confirmInstructions("Otra")
+        vm.dismissInstructions()
+        gate.complete(Unit)
+
+        assertTrue(source.savedInstructions.isEmpty())
+        assertNull(vm.state.value.instructions)
     }
 
     // --- deleting (S4) -------------------------------------------------------------------

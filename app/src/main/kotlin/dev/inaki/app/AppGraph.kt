@@ -17,6 +17,7 @@ import dev.inaki.app.data.db.RoomServerRepository
 import dev.inaki.app.data.db.RoomMessageCache
 import dev.inaki.app.data.db.RoomPendingRenames
 import dev.inaki.app.data.db.RoomPendingUnreads
+import dev.inaki.app.data.db.RoomSessionInstructions
 import dev.inaki.app.data.db.RoomSessionStore
 import dev.inaki.app.ui.chat.AttachmentPicker
 import dev.inaki.app.ui.chat.PickedGrants
@@ -134,7 +135,10 @@ class AppGraph private constructor(
             val manager = ServerManager(servers, DataStoreTokenVault(tokens, cipher), client) { UUID.randomUUID().toString() }
             val store = RoomSessionStore(database)
             val messages = RoomMessageCache(database)
-            val sessions = SessionDirectory(servers, manager, store, messages, RoomPendingRenames(database), RoomPendingUnreads(database))
+            val sessions = SessionDirectory(
+                servers, manager, store, messages,
+                RoomPendingRenames(database), RoomPendingUnreads(database), RoomSessionInstructions(database),
+            )
             val hub = ServerHub(servers, sessions::refreshAndSync, scope)
             val live = LiveEvents(servers, store, messages, resync = { sessions.refreshAndSync(it) }) { server, lastEventId ->
                 manager.events(server)?.updates(lastEventId)

@@ -107,6 +107,14 @@
     <string name="rename_title">Renommer la session</string>
     <string name="rename_label">Titre</string>
     <string name="rename_save">Enregistrer</string>
+    <string name="chat_instructions">Instructions de la session</string>
+    <string name="chat_instructions_load_failed">Les instructions de la session n’ont pas pu être lues.</string>
+    <string name="chat_instructions_save_failed">Les instructions de la session n’ont pas pu être enregistrées.</string>
+    <string name="chat_instructions_queued">Instructions enregistrées. Elles seront envoyées dès que le réseau sera disponible.</string>
+    <string name="instructions_title">Instructions de la session</string>
+    <string name="instructions_label">Instructions</string>
+    <string name="instructions_hint">Uniquement pour cette session. L’agent les suit à chaque réponse. Laissez vide pour les supprimer.</string>
+    <string name="instructions_pending">En attente du réseau pour être envoyées.</string>
     <string name="chat_message_hint">Message</string>
     <string name="chat_send">Envoyer</string>
     <string name="chat_attach">Joindre</string>

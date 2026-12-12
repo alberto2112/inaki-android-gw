@@ -8,6 +8,7 @@ import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.SendState
 import dev.inaki.core.api.Session
+import dev.inaki.core.servers.SessionInstructions
 import dev.inaki.core.events.ServerEvent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -45,6 +46,8 @@ class ChatViewModelMergeTest {
         override suspend fun delete(consolidate: Boolean?): ApiResult<Boolean> = deleteResult
         override suspend fun rename(title: String): Session? = null
         override suspend fun markUnread(): Boolean = false
+        override suspend fun instructions(): SessionInstructions? = null
+        override suspend fun setInstructions(text: String): SessionInstructions? = null
         override suspend fun markOpened() = Unit
     }
 

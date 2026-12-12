@@ -51,6 +51,18 @@ class InakiApi(
         ).map { it.session }
     }
 
+    /** The session's own instructions for the agent; empty if it has none. */
+    suspend fun sessionInstructions(sessionId: String): ApiResult<String> = withIds(sessionId) {
+        call<InstructionsBody>(request(url("v1", "sessions", sessionId, "instructions")).get()).map { it.text }
+    }
+
+    /** Sets the session's instructions (empty clears them); returns what the server kept. */
+    suspend fun setSessionInstructions(sessionId: String, text: String): ApiResult<String> = withIds(sessionId) {
+        call<InstructionsBody>(
+            request(url("v1", "sessions", sessionId, "instructions")).put(jsonBody(InstructionsBody(text))),
+        ).map { it.text }
+    }
+
     suspend fun messages(sessionId: String, before: Long? = null, limit: Int? = null): ApiResult<MessagePage> =
         withIds(sessionId) {
             val url = url("v1", "sessions", sessionId, "messages").newBuilder().apply {
@@ -224,6 +236,9 @@ class InakiApi(
 
     @Serializable
     private data class RenameBody(@SerialName("titulo") val title: String)
+
+    @Serializable
+    private data class InstructionsBody(@SerialName("instrucciones") val text: String)
 
     @Serializable
     private data class TextBody(@SerialName("texto") val text: String)

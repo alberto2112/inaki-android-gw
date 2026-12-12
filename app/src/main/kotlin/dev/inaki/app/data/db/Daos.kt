@@ -279,3 +279,30 @@ interface PendingUnreadDao {
     @Query("DELETE FROM pending_unreads WHERE serverId = :serverId AND sessionId = :sessionId")
     suspend fun clear(serverId: String, sessionId: String)
 }
+
+@Dao
+interface SessionInstructionsDao {
+    @Query("SELECT * FROM session_instructions WHERE serverId = :serverId AND sessionId = :sessionId")
+    suspend fun get(serverId: String, sessionId: String): SessionInstructionsEntity?
+
+    @Upsert
+    suspend fun upsert(instructions: SessionInstructionsEntity)
+
+    @Query("SELECT * FROM session_instructions WHERE serverId = :serverId AND pending = 1")
+    suspend fun pending(serverId: String): List<SessionInstructionsEntity>
+
+    @Query(
+        "UPDATE session_instructions SET text = :confirmed, pending = 0 " +
+            "WHERE serverId = :serverId AND sessionId = :sessionId AND pending = 1 AND text = :sent",
+    )
+    suspend fun confirm(serverId: String, sessionId: String, sent: String, confirmed: String)
+
+    @Query(
+        "DELETE FROM session_instructions " +
+            "WHERE serverId = :serverId AND sessionId = :sessionId AND pending = 1 AND text = :sent",
+    )
+    suspend fun dropWaiting(serverId: String, sessionId: String, sent: String)
+
+    @Query("DELETE FROM session_instructions WHERE serverId = :serverId AND sessionId = :sessionId")
+    suspend fun remove(serverId: String, sessionId: String)
+}

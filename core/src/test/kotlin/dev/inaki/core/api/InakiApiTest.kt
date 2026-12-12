@@ -186,6 +186,32 @@ class InakiApiTest {
     }
 
     @Test
+    fun `sessionInstructions gets the session's own instructions`() = runTest {
+        respond(200, """{"session_id":"01J3","instrucciones":"Sé breve."}""")
+
+        assertEquals("Sé breve.", api.sessionInstructions("01J3").ok())
+
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/v1/sessions/01J3/instructions", request.url.encodedPath)
+    }
+
+    @Test
+    fun `setSessionInstructions puts the text and returns what the server kept`() = runTest {
+        respond(200, """{"session_id":"01J3","instrucciones":"Sé breve."}""")
+        respond(404, """{"error":"sesion_no_encontrada","detalle":"La sesión no existe."}""")
+
+        assertEquals("Sé breve.", api.setSessionInstructions("01J3", " Sé breve. ").ok())
+        val gone = assertIs<ApiResult.HttpError>(api.setSessionInstructions("nope", "x"))
+
+        val request = server.takeRequest()
+        assertEquals("PUT", request.method)
+        assertEquals("/v1/sessions/01J3/instructions", request.url.encodedPath)
+        assertEquals(" Sé breve. ", request.json()["instrucciones"]!!.jsonPrimitive.content)
+        assertEquals("sesion_no_encontrada", gone.error)
+    }
+
+    @Test
     fun `messages pages with before and limit and parses attachments and tool calls`() = runTest {
         respond(
             200,

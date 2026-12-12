@@ -1,12 +1,12 @@
 package dev.inaki.app.ui.chat
 
-import dev.inaki.app.ui.share.SharedFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.inaki.app.ui.share.SharedFile
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
-import dev.inaki.core.api.Message
 import dev.inaki.core.api.DownloadedFile
+import dev.inaki.core.api.Message
 import dev.inaki.core.api.MessageBody
 import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.SendResult
@@ -15,6 +15,10 @@ import dev.inaki.core.api.Session
 import dev.inaki.core.api.Upload
 import dev.inaki.core.events.ServerEvent
 import dev.inaki.core.outbox.QueuedMessage
+import dev.inaki.core.servers.SessionInstructions
+import java.io.IOException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,9 +27,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import java.io.IOException
 
 /** What one open persistent session needs from its server; [events] are that server's live events. */
 interface ChatSource {
@@ -82,6 +83,15 @@ interface ChatSource {
     /** Marks the session unread (kept to send later without network); false if the server refused. */
     suspend fun markUnread(): Boolean
 
+    /** The session's own instructions for the agent, or null if they cannot be read now. */
+    suspend fun instructions(): SessionInstructions?
+
+    /**
+     * Sets the session's instructions (an empty text clears them). Without network they are
+     * kept to send later, marked pending; null if the server refused them.
+     */
+    suspend fun setInstructions(text: String): SessionInstructions?
+
     /** The session was opened: if it reads as unread (confirmed or waiting for network), mark it read. */
     suspend fun markOpened()
 }
@@ -127,6 +137,11 @@ sealed interface ChatProblem {
     data class DeleteFailed(val errorClass: String?) : ChatProblem
     data object RenameFailed : ChatProblem
     data object MarkUnreadFailed : ChatProblem
+    data object InstructionsLoadFailed : ChatProblem
+    data object InstructionsSaveFailed : ChatProblem
+
+    /** Instructions given without network: kept to send. Not a problem: the snackbar says it. */
+    data object InstructionsQueued : ChatProblem
 
     /** A voice note that could not be fetched to play. */
     data object VoicePlaybackFailed : ChatProblem
@@ -151,6 +166,9 @@ data class DeleteDialog(val pending: Int?, val busy: Boolean)
 /** The rename dialog; [busy] while the server is asked. */
 data class RenameDialog(val busy: Boolean)
 
+/** The instructions editor: [current] is null while they are read; [busy] while saving. */
+data class InstructionsDialog(val current: SessionInstructions? = null, val busy: Boolean = false)
+
 data class ChatState(
     val title: String?,
     val messages: List<ChatBubble> = emptyList(),
@@ -162,6 +180,7 @@ data class ChatState(
     val problem: ChatProblem? = null,
     val delete: DeleteDialog? = null,
     val rename: RenameDialog? = null,
+    val instructions: InstructionsDialog? = null,
     /** The session was marked unread: leave it, or reading on would mark it read again. */
     val markedUnread: Boolean = false,
     /** Waiting for the server to take the unread mark. */
@@ -497,6 +516,40 @@ class ChatViewModel(
             mutable.update {
                 if (renamed == null) it.copy(rename = null, problem = ChatProblem.RenameFailed)
                 else it.copy(rename = null, title = renamed.title ?: it.title)
+            }
+        }
+    }
+
+    fun askInstructions() {
+        if (mutable.value.instructions != null) return
+        val dialog = InstructionsDialog()
+        mutable.update { it.copy(instructions = dialog) }
+        viewModelScope.launch {
+            val read = source.instructions()
+            mutable.update {
+                when {
+                    it.instructions !== dialog -> it // dismissed (or reopened) meanwhile
+                    read == null -> it.copy(instructions = null, problem = ChatProblem.InstructionsLoadFailed)
+                    else -> it.copy(instructions = InstructionsDialog(current = read))
+                }
+            }
+        }
+    }
+
+    fun dismissInstructions() = mutable.update { it.copy(instructions = null) }
+
+    fun confirmInstructions(text: String) {
+        val dialog = mutable.value.instructions ?: return
+        if (dialog.current == null || dialog.busy) return
+        mutable.update { it.copy(instructions = dialog.copy(busy = true)) }
+        viewModelScope.launch {
+            val saved = source.setInstructions(text)
+            mutable.update {
+                when {
+                    saved == null -> it.copy(instructions = null, problem = ChatProblem.InstructionsSaveFailed)
+                    saved.pending -> it.copy(instructions = null, problem = ChatProblem.InstructionsQueued)
+                    else -> it.copy(instructions = null)
+                }
             }
         }
     }

@@ -1,6 +1,7 @@
 package dev.inaki.app.ui.chat
 
 import dev.inaki.app.ui.sessions.RenameSessionDialog
+import dev.inaki.app.ui.sessions.SessionInstructionsDialog
 import androidx.compose.foundation.combinedClickable
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -165,6 +166,7 @@ fun ChatScreen(
                         CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
                     } else ChatMenu(
                         onRename = viewModel::askRename.takeIf { renamable },
+                        onInstructions = viewModel::askInstructions,
                         onMarkUnread = viewModel::markUnread,
                         onDelete = viewModel::askDelete,
                     )
@@ -218,6 +220,15 @@ fun ChatScreen(
         )
     }
 
+    state.instructions?.let { dialog ->
+        SessionInstructionsDialog(
+            current = dialog.current,
+            busy = dialog.busy,
+            onConfirm = viewModel::confirmInstructions,
+            onDismiss = viewModel::dismissInstructions,
+        )
+    }
+
     LaunchedEffect(state.markedUnread) {
         if (state.markedUnread) onBack()
     }
@@ -235,7 +246,12 @@ fun ChatScreen(
 }
 
 @Composable
-private fun ChatMenu(onRename: (() -> Unit)?, onMarkUnread: () -> Unit, onDelete: () -> Unit) {
+private fun ChatMenu(
+    onRename: (() -> Unit)?,
+    onInstructions: () -> Unit,
+    onMarkUnread: () -> Unit,
+    onDelete: () -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) {
@@ -251,6 +267,13 @@ private fun ChatMenu(onRename: (() -> Unit)?, onMarkUnread: () -> Unit, onDelete
                     },
                 )
             }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.chat_instructions)) },
+                onClick = {
+                    open = false
+                    onInstructions()
+                },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.chat_mark_unread)) },
                 onClick = {
@@ -675,6 +698,9 @@ internal fun problemMessage(problem: ChatProblem, agentName: String): String = w
     }
     ChatProblem.RenameFailed -> stringResource(R.string.chat_rename_failed)
     ChatProblem.MarkUnreadFailed -> stringResource(R.string.unread_failed)
+    ChatProblem.InstructionsLoadFailed -> stringResource(R.string.chat_instructions_load_failed)
+    ChatProblem.InstructionsSaveFailed -> stringResource(R.string.chat_instructions_save_failed)
+    ChatProblem.InstructionsQueued -> stringResource(R.string.chat_instructions_queued)
 }
 
 /** A plain square: material-icons-core has no stop icon. */
