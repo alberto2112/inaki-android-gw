@@ -229,6 +229,13 @@
     <string name="device_tools_background">Funcionar en segundo plano</string>
     <string name="device_tools_background_detail">Mantiene a Inaki disponible con la app cerrada. Muestra una notificación permanente.</string>
     <string name="device_tools_location_note">La ubicación solo funciona con la app abierta.</string>
+    <string name="device_tools_share">Compartir con operadores</string>
+    <string name="device_tools_share_detail">Los demás operadores del servidor pueden usar las herramientas activadas aquí. Los invitados nunca.</string>
+    <string name="device_tools_share_notice_title">¿Compartir tu teléfono con los operadores?</string>
+    <string name="device_tools_share_notice">Los demás operadores del servidor podrán pedirle a Inaki que use todas las herramientas activadas en este teléfono: ver dónde estás, mostrar notificaciones, buscar en tus contactos y enviar SMS desde tu número.\n\nSi “Enviar sin preguntar” está activado, podrán enviar SMS desde tu número sin que confirmes nada.\n\nCada llamada queda en el Diario con quién la pidió.</string>
+    <string name="device_tools_share_accept">Compartir</string>
+    <string name="device_tools_share_prompt">Confirma que eres tú para compartir tu teléfono</string>
+    <string name="device_tools_requested_by">Pedido por %1$s</string>
     <string name="lock_title">Inaki está bloqueada</string>
     <string name="lock_unlock">Desbloquear</string>
     <string name="lock_prompt_title">Desbloquear Inaki</string>

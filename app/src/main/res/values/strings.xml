@@ -238,6 +238,13 @@
     <string name="device_tools_background">Work in background</string>
     <string name="device_tools_background_detail">Keep Inaki reachable when the app is closed. Shows a permanent notification.</string>
     <string name="device_tools_location_note">Location works only while the app is open.</string>
+    <string name="device_tools_share">Share with operators</string>
+    <string name="device_tools_share_detail">Other operators of the server can use the tools enabled here. Guests never can.</string>
+    <string name="device_tools_share_notice_title">Share your phone with operators?</string>
+    <string name="device_tools_share_notice">Other operators of the server will be able to ask Inaki to use every tool enabled on this phone: see where you are, show notifications, look up your contacts and send SMS from your number.\n\nIf “Send without asking” is on, they can send SMS from your number without you confirming anything.\n\nEvery call is recorded in the Journal with who asked for it.</string>
+    <string name="device_tools_share_accept">Share</string>
+    <string name="device_tools_share_prompt">Confirm it is you to share your phone</string>
+    <string name="device_tools_requested_by">Requested by %1$s</string>
     <string name="lock_title">Inaki is locked</string>
     <string name="lock_unlock">Unlock</string>
     <string name="lock_prompt_title">Unlock Inaki</string>

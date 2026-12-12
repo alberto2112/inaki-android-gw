@@ -51,14 +51,16 @@ class DeviceToolsRuntimeTest {
 
     private class FakeApi : DeviceToolsApi {
         val announced = mutableListOf<Set<DeviceTool>>()
+        val shared = mutableListOf<Boolean>()
         val answered = mutableListOf<Pair<String, DeviceToolOutcome>>()
         var announceResult: ApiResult<Set<String>> = ApiResult.Ok(emptySet())
         var answerResult: ApiResult<Unit> = ApiResult.Ok(Unit)
         var announceThrows = false
 
-        override suspend fun announce(tools: Set<DeviceTool>): ApiResult<Set<String>> {
+        override suspend fun announce(tools: Set<DeviceTool>, sharedWithOperators: Boolean): ApiResult<Set<String>> {
             if (announceThrows) error("boom")
             announced += tools
+            shared += sharedWithOperators
             return announceResult
         }
 
@@ -116,6 +118,18 @@ class DeviceToolsRuntimeTest {
         val both = setOf(DeviceTool.NOTIFY, DeviceTool.GET_LOCATION)
         assertEquals(listOf(setOf(DeviceTool.NOTIFY), both), api("a").announced)
         assertEquals(listOf(setOf(DeviceTool.NOTIFY)), api("b").announced)
+    }
+
+    @Test
+    fun `turning sharing on and off re-announces the flag with the same tools`() = runTest {
+        start()
+        emit("a", StreamUpdate.Connected)
+
+        settings.value = settings.value.copy(shareWithOperators = true)
+        settings.value = settings.value.copy(shareWithOperators = false)
+
+        assertEquals(listOf(false, true, false), api("a").shared)
+        assertEquals(1, api("a").announced.toSet().size)
     }
 
     @Test

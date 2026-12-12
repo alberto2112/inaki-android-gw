@@ -144,10 +144,16 @@ class InakiApi(
         }
     }
 
-    /** Announces the full set of enabled device tools (S1); returns the names the server accepted. */
-    suspend fun announceDeviceTools(tools: Set<DeviceTool>): ApiResult<Set<String>> =
+    /**
+     * Announces the full set of enabled device tools (S1) and whether operators may use them
+     * (operator-sharing S4); returns the names the server accepted. The sharing flag travels only
+     * when on: an older server rejects unknown fields, and an absent flag means off.
+     */
+    suspend fun announceDeviceTools(tools: Set<DeviceTool>, sharedWithOperators: Boolean = false): ApiResult<Set<String>> =
         call<DeviceToolsBody>(
-            request(url("v1", "device", "tools")).put(jsonBody(DeviceToolsBody(tools.map { it.wire }))),
+            request(url("v1", "device", "tools")).put(
+                jsonBody(DeviceToolsBody(tools.map { it.wire }, sharedWithOperators.takeIf { it })),
+            ),
         ).map { it.tools.toSet() }
 
     /** Answers a `device.tool_call` (S3). `404 llamada_desconocida` / `409 llamada_resuelta` come back typed. */
@@ -244,7 +250,10 @@ class InakiApi(
     private data class TextBody(@SerialName("texto") val text: String)
 
     @Serializable
-    private data class DeviceToolsBody(val tools: List<String>)
+    private data class DeviceToolsBody(
+        val tools: List<String>,
+        @SerialName("shared_with_operators") val sharedWithOperators: Boolean? = null,
+    )
 
     @Serializable
     private data class ToolAnswerBody(

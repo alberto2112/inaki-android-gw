@@ -52,6 +52,8 @@ data class SmsConfirmationRequest(
     val refused: List<String>,
     val text: String,
     val expiresAt: Instant?,
+    /** Another operator who asked for this SMS (operator-sharing S8); null for the owner's own. */
+    val requestedBy: Requester? = null,
 )
 
 enum class SmsConfirmation { APPROVED, REJECTED }

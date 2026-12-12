@@ -32,6 +32,7 @@ class DataStoreDeviceToolSettingsStore(private val store: DataStore<Preferences>
             prefs[SMS_CONTACTS_ONLY] = next.smsContactsOnly
             prefs[BACKGROUND] = next.background
             prefs[FIND_CONTACT] = next.findContact
+            prefs[SHARE_WITH_OPERATORS] = next.shareWithOperators
         }
     }
 
@@ -45,6 +46,7 @@ class DataStoreDeviceToolSettingsStore(private val store: DataStore<Preferences>
             smsContactsOnly = this[SMS_CONTACTS_ONLY] ?: defaults.smsContactsOnly,
             background = this[BACKGROUND] ?: defaults.background,
             findContact = this[FIND_CONTACT] ?: defaults.findContact,
+            shareWithOperators = this[SHARE_WITH_OPERATORS] ?: defaults.shareWithOperators,
         )
     }
 
@@ -59,5 +61,6 @@ class DataStoreDeviceToolSettingsStore(private val store: DataStore<Preferences>
         private val SMS_CONTACTS_ONLY = booleanPreferencesKey("sms_contacts_only")
         private val BACKGROUND = booleanPreferencesKey("background")
         private val FIND_CONTACT = booleanPreferencesKey("tool_find_contact")
+        private val SHARE_WITH_OPERATORS = booleanPreferencesKey("share_with_operators")
     }
 }

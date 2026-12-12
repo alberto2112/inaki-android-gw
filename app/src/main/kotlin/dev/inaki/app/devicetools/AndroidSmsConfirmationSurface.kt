@@ -31,11 +31,16 @@ class AndroidSmsConfirmationSurface(private val context: Context) : SmsNotificat
             .setContentTitle(title)
             .setContentText(context.getString(R.string.sms_confirm_public_text))
             .build()
+        // Another operator's SMS says who asked first (operator-sharing S8).
+        val body = listOfNotNull(
+            request.requestedBy?.let { context.getString(R.string.device_tools_requested_by, it.name) },
+            context.getString(R.string.sms_confirm_notification_text, request.recipients.joinToString(", "), request.text),
+        ).joinToString("\n")
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_email)
             .setContentTitle(title)
-            .setContentText(context.getString(R.string.sms_confirm_notification_text, request.recipients.joinToString(", "), request.text))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(context.getString(R.string.sms_confirm_notification_text, request.recipients.joinToString(", "), request.text)))
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
             .setPriority(NotificationCompat.PRIORITY_HIGH)

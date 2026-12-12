@@ -28,6 +28,44 @@ class DeviceToolsViewModelTest {
     private val notif = "android.permission.POST_NOTIFICATIONS"
     private val bg = "android.permission.ACCESS_BACKGROUND_LOCATION"
 
+    @Test fun `turning sharing on shows the risk notice and changes nothing yet`() {
+        vm.toggleSharing(true)
+        assertTrue(vm.shareNotice.value)
+        assertFalse(store.state.value.shareWithOperators)
+    }
+
+    @Test fun `cancelling the notice leaves sharing off`() {
+        vm.toggleSharing(true)
+        vm.dismissShareNotice()
+        assertFalse(vm.shareNotice.value)
+        assertFalse(store.state.value.shareWithOperators)
+    }
+
+    @Test fun `accepting the notice hides it and waits for the device lock`() {
+        vm.toggleSharing(true)
+        vm.acceptShareNotice()
+        assertFalse(vm.shareNotice.value)
+        assertFalse(store.state.value.shareWithOperators)
+        vm.shareConfirmed()
+        assertTrue(store.state.value.shareWithOperators)
+    }
+
+    @Test fun `the notice shows every time sharing is turned on`() {
+        vm.toggleSharing(true)
+        vm.acceptShareNotice()
+        vm.shareConfirmed()
+        vm.toggleSharing(false)
+        vm.toggleSharing(true)
+        assertTrue(vm.shareNotice.value)
+    }
+
+    @Test fun `turning sharing off needs no notice and applies at once`() {
+        store.state.value = DeviceToolSettings(shareWithOperators = true)
+        vm.toggleSharing(false)
+        assertFalse(vm.shareNotice.value)
+        assertFalse(store.state.value.shareWithOperators)
+    }
+
     @Test fun `turning a tool on returns its permission steps and changes nothing yet`() {
         val steps = vm.toggle(DeviceToolSwitch.SEND_SMS, true)
         assertEquals(listOf(listOf("android.permission.SEND_SMS", "android.permission.READ_CONTACTS")), steps)

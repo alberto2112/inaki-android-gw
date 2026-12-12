@@ -27,6 +27,8 @@ data class DeviceToolSettings(
     val smsContactsOnly: Boolean = true,
     val background: Boolean = false,
     val findContact: Boolean = false,
+    /** Lets other operators call the enabled tools of this phone (odd/tasks/operator-sharing.md, S1). */
+    val shareWithOperators: Boolean = false,
 ) {
     fun isEnabled(tool: DeviceTool): Boolean = when (tool) {
         DeviceTool.NOTIFY -> notify
@@ -39,12 +41,19 @@ data class DeviceToolSettings(
     fun enabledTools(): Set<DeviceTool> = DeviceTool.entries.filterTo(mutableSetOf()) { isEnabled(it) }
 }
 
-/** One `device.tool_call` from a server (S2). [tool] is kept raw so an unknown name can be refused. */
+/** The user of the server who asked for a call on this phone, when it is not its owner (operator-sharing S7, S8). */
+data class Requester(val id: String, val name: String)
+
+/**
+ * One `device.tool_call` from a server (S2). [tool] is kept raw so an unknown name can be refused.
+ * [requestedBy] is null for the owner's own calls.
+ */
 data class DeviceToolCall(
     val callId: String,
     val tool: String,
     val args: JsonObject,
     val expiresAt: Instant?,
+    val requestedBy: Requester? = null,
 )
 
 /** What the device answers to a call (S3). */

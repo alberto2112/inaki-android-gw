@@ -146,7 +146,12 @@ fun InakiApp(
         }
         composable<DeviceToolsRoute> {
             val viewModel = viewModel { DeviceToolsViewModel(graph.deviceToolSettings) }
-            DeviceToolsScreen(viewModel, onBack = { nav.popBackStack() }, onOpenJournal = { nav.navigate(JournalRoute) })
+            DeviceToolsScreen(
+                viewModel,
+                onBack = { nav.popBackStack() },
+                onOpenJournal = { nav.navigate(JournalRoute) },
+                confirmSharing = { onNoDeviceLock -> lock?.confirmSharing(onNoDeviceLock) ?: onNoDeviceLock() },
+            )
         }
         composable<JournalRoute> {
             val viewModel = viewModel { JournalViewModel(graph.journal, Clock.systemDefaultZone()) }

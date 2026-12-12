@@ -42,6 +42,13 @@ fun SmsConfirmationSheet(item: PendingSms, onSend: () -> Unit, onReject: () -> U
     ModalBottomSheet(onDismissRequest = onReject) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.sms_confirm_title), style = MaterialTheme.typography.titleLarge)
+            item.request.requestedBy?.let {
+                Text(
+                    stringResource(R.string.device_tools_requested_by, it.name),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             Section(stringResource(R.string.sms_confirm_to), item.request.recipients)
             if (item.request.refused.isNotEmpty()) {
                 Section(stringResource(R.string.sms_confirm_refused), item.request.refused)

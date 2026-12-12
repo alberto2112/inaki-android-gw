@@ -45,6 +45,28 @@ class DeviceToolsViewModel(
         apply(switch, true)
     }
 
+    private val _shareNotice = MutableStateFlow(false)
+
+    /** The risk notice shown each time "Share with operators" is turned on (operator-sharing S2). */
+    val shareNotice: StateFlow<Boolean> = _shareNotice
+
+    /** Off applies at once; on only shows the notice. */
+    fun toggleSharing(on: Boolean) {
+        if (on) _shareNotice.value = true else update { it.copy(shareWithOperators = false) }
+    }
+
+    fun dismissShareNotice() {
+        _shareNotice.value = false
+    }
+
+    /** The notice was accepted: the screen now asks the device lock (S3), then calls [shareConfirmed]. */
+    fun acceptShareNotice() {
+        _shareNotice.value = false
+    }
+
+    /** The device lock was passed, or the device has none. */
+    fun shareConfirmed() = update { it.copy(shareWithOperators = true) }
+
     fun setSmsSilent(value: Boolean) = update { it.copy(smsSilent = value) }
 
     fun setSmsContactsOnly(value: Boolean) = update { it.copy(smsContactsOnly = value) }

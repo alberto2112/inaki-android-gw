@@ -4,6 +4,7 @@ import dev.inaki.core.api.InakiApi
 import dev.inaki.core.api.Message
 import dev.inaki.core.api.Session
 import dev.inaki.core.devicetools.DeviceToolCall
+import dev.inaki.core.devicetools.Requester
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -42,7 +43,15 @@ object ServerEvents {
                 }
                 "inflight.ack" -> ServerEvent.InflightAck(read(SessionRef.serializer(), data).sessionId)
                 "device.tool_call" -> read(ToolCall.serializer(), data).let {
-                    ServerEvent.DeviceToolCallRequested(DeviceToolCall(it.callId, it.tool, it.args, parseInstant(it.expires)))
+                    ServerEvent.DeviceToolCallRequested(
+                        DeviceToolCall(
+                            it.callId,
+                            it.tool,
+                            it.args,
+                            parseInstant(it.expires),
+                            it.requestedBy?.let { r -> Requester(r.id, r.name) },
+                        ),
+                    )
                 }
                 "resync" -> ServerEvent.Resync
                 "server.restarting" -> ServerEvent.ServerRestarting
@@ -93,5 +102,9 @@ object ServerEvents {
         val tool: String,
         val args: JsonObject = JsonObject(emptyMap()),
         @SerialName("expira") val expires: String? = null,
+        @SerialName("requested_by") val requestedBy: RequestedBy? = null,
     )
+
+    @Serializable
+    private data class RequestedBy(val id: String, val name: String)
 }

@@ -125,15 +125,16 @@ fun Activity.hideFromRecents(hide: Boolean) {
     }
 }
 
-enum class PromptOutcome { UNLOCK, ENABLE, NONE }
+enum class PromptOutcome { UNLOCK, ENABLE, SHARE, NONE }
 
 /**
  * What a successful prompt does. Turning the lock on needs Ajustes to have asked for it: a prompt
  * left over from the lock screen must never turn it on by itself.
  */
-fun promptSucceeded(locked: Boolean, enableRequested: Boolean): PromptOutcome = when {
+fun promptSucceeded(locked: Boolean, enableRequested: Boolean, shareRequested: Boolean = false): PromptOutcome = when {
     locked -> PromptOutcome.UNLOCK
     enableRequested -> PromptOutcome.ENABLE
+    shareRequested -> PromptOutcome.SHARE
     else -> PromptOutcome.NONE
 }
 
@@ -151,26 +152,39 @@ class PromptRequests(
     private val isLocked: () -> Boolean,
     private val unlock: () -> Unit,
     private val enable: () -> Unit,
+    shareRequested: Boolean = false,
+    private val share: () -> Unit = {},
 ) {
     var enableRequested = enableRequested
+        private set
+
+    /** Device tools asked to turn "Share with operators" on (operator-sharing S3). Same rules as [enableRequested]. */
+    var shareRequested = shareRequested
         private set
 
     fun requestEnable() {
         enableRequested = true
     }
 
+    fun requestShare() {
+        shareRequested = true
+    }
+
     fun succeeded() {
-        val outcome = promptSucceeded(isLocked(), enableRequested)
+        val outcome = promptSucceeded(isLocked(), enableRequested, shareRequested)
         enableRequested = false
+        shareRequested = false
         when (outcome) {
             PromptOutcome.UNLOCK -> unlock()
             PromptOutcome.ENABLE -> enable()
+            PromptOutcome.SHARE -> share()
             PromptOutcome.NONE -> Unit
         }
     }
 
     fun failed() {
         enableRequested = false
+        shareRequested = false
     }
 }
 

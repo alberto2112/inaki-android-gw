@@ -70,6 +70,8 @@ class MainActivity : FragmentActivity() {
             isLocked = { app.lock.locked.value },
             unlock = app.lock::unlocked,
             enable = { app.appScope.launch { app.lockSettings.setEnabled(true) } },
+            shareRequested = savedInstanceState?.getBoolean(SHARE_REQUESTED) == true,
+            share = { app.appScope.launch { graph.await().deviceToolSettings.update { it.copy(shareWithOperators = true) } } },
         )
         lifecycleScope.launch { app.lock.locked.collect { if (!it) autoPrompt.unlocked() } }
         // With the lock on, the recent apps list shows no snapshot of what was on screen.
@@ -140,6 +142,16 @@ class MainActivity : FragmentActivity() {
             }
         }
 
+        override fun confirmSharing(onNoDeviceLock: () -> Unit) {
+            when (val route = unlockRoute()) {
+                UnlockRoute.LetIn -> onNoDeviceLock()
+                is UnlockRoute.Ask -> {
+                    requests.requestShare()
+                    authenticate(route.authenticators, R.string.device_tools_share_prompt)
+                }
+            }
+        }
+
         override fun disable() {
             app.appScope.launch { app.lockSettings.setEnabled(false) }
         }
@@ -178,10 +190,10 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun authenticate(authenticators: Int) {
+    private fun authenticate(authenticators: Int, title: Int = R.string.lock_prompt_title) {
         prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
-                .setTitle(getString(R.string.lock_prompt_title))
+                .setTitle(getString(title))
                 .setAllowedAuthenticators(authenticators)
                 .build(),
         )
@@ -196,6 +208,7 @@ class MainActivity : FragmentActivity() {
         super.onSaveInstanceState(outState)
         outState.putBoolean(SHARE_HANDLED, share == null)
         outState.putBoolean(ENABLE_REQUESTED, requests.enableRequested)
+        outState.putBoolean(SHARE_REQUESTED, requests.shareRequested)
     }
 
     /** Giving up a share goes back to the app it came from. */
@@ -207,6 +220,7 @@ class MainActivity : FragmentActivity() {
     private companion object {
         const val SHARE_HANDLED = "share_handled"
         const val ENABLE_REQUESTED = "lock_enable_requested"
+        const val SHARE_REQUESTED = "share_tools_requested"
 
         /** D-22. Android 10 cannot combine a strong biometric with the device credential. */
         val AUTHENTICATORS = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

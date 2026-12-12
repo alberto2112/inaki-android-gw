@@ -269,6 +269,16 @@ class DeviceToolDispatcherTest {
     }
 
     @Test
+    fun `the confirmation says which operator asked for the sms`() = runTest {
+        settings = settings.copy(smsSilent = false, smsContactsOnly = false)
+
+        dispatcher.handle(sms("611").copy(requestedBy = Requester("marta", "Marta")))
+        dispatcher.handle(sms("611"))
+
+        assertEquals(listOf(Requester("marta", "Marta"), null), confirmations.map { it.requestedBy })
+    }
+
+    @Test
     fun `not silent asks once for the whole batch listing who gets it and who is refused`() = runTest {
         settings = settings.copy(smsSilent = false, smsContactsOnly = true)
         contacts["611"] = ContactMatch.IN_CONTACTS

@@ -46,6 +46,12 @@ interface LockControl {
     fun disable()
 
     fun setTimeout(minutes: Int)
+
+    /**
+     * Asks the device lock and turns "Share with operators" on once it passes (operator-sharing S3);
+     * [onNoDeviceLock] when the device has no screen lock to ask.
+     */
+    fun confirmSharing(onNoDeviceLock: () -> Unit) = onNoDeviceLock()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

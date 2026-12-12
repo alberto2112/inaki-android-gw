@@ -33,6 +33,20 @@ class DeviceToolJournalTest {
         DeviceToolJournal.entry(call, outcome, serverName = "Home", at = at)
 
     @Test
+    fun `the journal says who asked for the call`() {
+        val location = DeviceToolCall("c1", "get_location", JsonObject(emptyMap()), null)
+        val ok = DeviceToolOutcome.Ok(buildJsonObject { put("lat", 1.0) })
+
+        val byOther = entry(location.copy(requestedBy = Requester("marta", "Marta")), ok)
+        val own = entry(location, ok)
+
+        assertEquals("Location (by Marta)", byOther.summary)
+        assertTrue(byOther.detail.startsWith("Requested by: Marta"))
+        assertEquals("Location", own.summary)
+        assertTrue(own.detail.startsWith("Requested by: you"))
+    }
+
+    @Test
     fun `an sms keeps the full text and every recipient with its status`() {
         val entry = entry(smsCall("Mamá", "+34600", "611"), smsResult("Mamá" to "sent", "+34600" to "not_in_contacts", "611" to "failed"))
 
@@ -115,11 +129,11 @@ class DeviceToolJournalTest {
         val ok = entry(call, found)
         assertEquals(JournalOutcome.DONE, ok.outcome)
         assertEquals("Contacts \"isabelle\"", ok.summary)
-        assertEquals("Query: isabelle\nResult: {\"contacts\":[]}", ok.detail)
+        assertEquals("Requested by: you\nQuery: isabelle\nResult: {\"contacts\":[]}", ok.detail)
 
         val denied = entry(call, DeviceToolOutcome.Error(DeviceToolErrors.PERMISSION_DENIED))
         assertEquals(JournalOutcome.REFUSED, denied.outcome)
         assertEquals("Contacts \"isabelle\": permission_denied", denied.summary)
-        assertEquals("Query: isabelle\nError: permission_denied", denied.detail)
+        assertEquals("Requested by: you\nQuery: isabelle\nError: permission_denied", denied.detail)
     }
 }

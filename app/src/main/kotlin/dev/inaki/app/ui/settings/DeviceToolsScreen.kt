@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Card
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -44,8 +45,32 @@ private class PendingRequest(val switch: DeviceToolSwitch, val steps: List<List<
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DeviceToolsScreen(viewModel: DeviceToolsViewModel, onBack: () -> Unit, onOpenJournal: () -> Unit) {
+fun DeviceToolsScreen(
+    viewModel: DeviceToolsViewModel,
+    onBack: () -> Unit,
+    onOpenJournal: () -> Unit,
+    // Asks the device lock and turns sharing on when it passes; [onNoDeviceLock] when there is none (S3).
+    confirmSharing: (onNoDeviceLock: () -> Unit) -> Unit = { it() },
+) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val shareNotice by viewModel.shareNotice.collectAsStateWithLifecycle()
+
+    if (shareNotice) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissShareNotice,
+            title = { Text(stringResource(R.string.device_tools_share_notice_title)) },
+            text = { Text(stringResource(R.string.device_tools_share_notice)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.acceptShareNotice()
+                    confirmSharing(viewModel::shareConfirmed)
+                }) { Text(stringResource(R.string.device_tools_share_accept)) }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissShareNotice) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
     val locationNote by viewModel.locationNote.collectAsStateWithLifecycle()
     var pending by remember { mutableStateOf<PendingRequest?>(null) }
 
@@ -127,6 +152,14 @@ fun DeviceToolsScreen(viewModel: DeviceToolsViewModel, onBack: () -> Unit, onOpe
                 ToolRow("find_contact", stringResource(R.string.device_tools_find_contact_detail), settings.findContact) {
                     flip(DeviceToolSwitch.FIND_CONTACT, it)
                 }
+            }
+            ToolCard {
+                ToolRow(
+                    stringResource(R.string.device_tools_share),
+                    stringResource(R.string.device_tools_share_detail),
+                    settings.shareWithOperators,
+                    onChange = viewModel::toggleSharing,
+                )
             }
             ToolCard {
                 ToolRow(

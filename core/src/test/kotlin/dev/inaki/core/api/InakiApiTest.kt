@@ -408,6 +408,19 @@ class InakiApiTest {
     }
 
     @Test
+    fun `announceDeviceTools sends shared_with_operators only when sharing is on`() = runTest {
+        respond(200, """{"tools":["notify"],"shared_with_operators":true}""")
+        respond(200, """{"tools":["notify"]}""")
+
+        api.announceDeviceTools(setOf(DeviceTool.NOTIFY), sharedWithOperators = true).ok()
+        api.announceDeviceTools(setOf(DeviceTool.NOTIFY), sharedWithOperators = false).ok()
+
+        assertEquals("true", server.takeRequest().json()["shared_with_operators"]!!.jsonPrimitive.content)
+        // Absent, not false: an older server rejects unknown fields, and absent means off.
+        assertEquals(null, server.takeRequest().json()["shared_with_operators"])
+    }
+
+    @Test
     fun `announceDeviceTools with nothing enabled sends an empty list`() = runTest {
         respond(200, """{"tools":[]}""")
 

@@ -81,6 +81,22 @@ class ServerEventsTest {
     }
 
     @Test
+    fun `device tool call carries who asked when another user requested it`() {
+        val other = ServerEvents.parse(
+            "device.tool_call",
+            """{"call_id":"c","tool":"get_location","args":{},"requested_by":{"id":"marta","name":"Marta"}}""",
+            null,
+        )
+        val own = ServerEvents.parse("device.tool_call", """{"call_id":"c","tool":"get_location","args":{}}""", null)
+
+        assertEquals(
+            dev.inaki.core.devicetools.Requester("marta", "Marta"),
+            assertIs<ServerEvent.DeviceToolCallRequested>(other).call.requestedBy,
+        )
+        assertNull(assertIs<ServerEvent.DeviceToolCallRequested>(own).call.requestedBy)
+    }
+
+    @Test
     fun `device tool call is a transient event with the call and its expiry`() {
         val event = ServerEvents.parse(
             "device.tool_call",

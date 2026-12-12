@@ -103,7 +103,7 @@ class DeviceToolDispatcher(
         if (split.allowed.isEmpty()) return DeviceToolOutcome.Ok(SmsPolicy.result(request.to, split.refused, emptyMap()))
 
         if (!settings.smsSilent) {
-            val asked = SmsConfirmationRequest(split.allowed, split.refused, request.text, call.expiresAt)
+            val asked = SmsConfirmationRequest(split.allowed, split.refused, request.text, call.expiresAt, call.requestedBy)
             when (confirm(asked)) {
                 SmsConfirmationOutcome.APPROVED -> Unit
                 SmsConfirmationOutcome.REJECTED -> return DeviceToolOutcome.Error(

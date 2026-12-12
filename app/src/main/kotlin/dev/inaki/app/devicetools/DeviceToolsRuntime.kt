@@ -25,13 +25,14 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** The two calls of one server the device tools use (S1, S3). */
 interface DeviceToolsApi {
-    suspend fun announce(tools: Set<DeviceTool>): ApiResult<Set<String>>
+    suspend fun announce(tools: Set<DeviceTool>, sharedWithOperators: Boolean): ApiResult<Set<String>>
 
     suspend fun answer(callId: String, outcome: DeviceToolOutcome): ApiResult<Unit>
 }
 
 class InakiDeviceToolsApi(private val api: InakiApi) : DeviceToolsApi {
-    override suspend fun announce(tools: Set<DeviceTool>) = api.announceDeviceTools(tools)
+    override suspend fun announce(tools: Set<DeviceTool>, sharedWithOperators: Boolean) =
+        api.announceDeviceTools(tools, sharedWithOperators)
 
     override suspend fun answer(callId: String, outcome: DeviceToolOutcome) = api.answerDeviceToolCall(callId, outcome)
 }
@@ -59,7 +60,7 @@ class DeviceToolsRuntime(
 
     suspend fun run() = coroutineScope {
         launch {
-            settings.map { it.enabledTools() }.distinctUntilChanged().collect {
+            settings.map { it.enabledTools() to it.shareWithOperators }.distinctUntilChanged().collect {
                 connected.toList().forEach { id -> launch { announce(id) } }
             }
         }
@@ -82,7 +83,8 @@ class DeviceToolsRuntime(
         announcing.getOrPut(serverId) { Mutex() }.withLock {
             try {
                 val api = apiFor(serverId) ?: return
-                val result = api.announce(settings.first().enabledTools())
+                val current = settings.first()
+                val result = api.announce(current.enabledTools(), current.shareWithOperators)
                 if (result !is ApiResult.Ok) log("announce to $serverId failed: $result", null)
             } catch (cancelled: CancellationException) {
                 throw cancelled

@@ -22,7 +22,8 @@ object DeviceToolJournal {
         val sms = call.tool == DeviceTool.SEND_SMS.wire
         val recipients = if (sms) recipientsOf(call.args) else emptyList()
         val statuses = if (sms && outcome is DeviceToolOutcome.Ok) statusesOf(outcome.result) else emptyList()
-        val subject = subject(call, if (statuses.isNotEmpty()) statuses.map { it.first } else recipients)
+        val subject = subject(call, if (statuses.isNotEmpty()) statuses.map { it.first } else recipients) +
+            (call.requestedBy?.let { " (by ${it.name})" } ?: "")
         return JournalEntry(
             at = at,
             server = serverName,
@@ -60,6 +61,7 @@ object DeviceToolJournal {
         recipients: List<String>,
         statuses: List<Pair<String, String>>,
     ): String = buildList {
+        add("Requested by: ${call.requestedBy?.name ?: "you"}")
         when {
             sms -> {
                 add("Text: ${text(call.args, "text").orEmpty()}")

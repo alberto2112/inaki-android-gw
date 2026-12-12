@@ -34,6 +34,7 @@ class DeviceToolSettingsStoreTest {
         val changed = DeviceToolSettings(
             notify = true, getLocation = true, sendSms = true,
             smsSilent = true, smsContactsOnly = false, background = true, findContact = true,
+            shareWithOperators = true,
         )
         store.update { changed }
         assertEquals(changed, store.settings.first())
