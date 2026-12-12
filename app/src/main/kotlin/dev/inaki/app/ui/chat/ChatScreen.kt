@@ -258,7 +258,7 @@ private fun ChatMenu(
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             onRename?.let { rename ->
                 DropdownMenuItem(
-                    text = { Text(stringResource(R.string.chat_rename)) },
+                    text = { Text(stringResource(R.string.chat_rename), style = MaterialTheme.typography.bodyLarge) },
                     leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
                     onClick = {
                         open = false
@@ -267,7 +267,7 @@ private fun ChatMenu(
                 )
             }
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.chat_instructions)) },
+                text = { Text(stringResource(R.string.chat_instructions), style = MaterialTheme.typography.bodyLarge) },
                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
                 onClick = {
                     open = false
@@ -275,7 +275,7 @@ private fun ChatMenu(
                 },
             )
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.chat_mark_unread)) },
+                text = { Text(stringResource(R.string.chat_mark_unread), style = MaterialTheme.typography.bodyLarge) },
                 leadingIcon = { Icon(Icons.Filled.MailOutline, contentDescription = null) },
                 onClick = {
                     open = false
@@ -284,7 +284,7 @@ private fun ChatMenu(
             )
             HorizontalDivider()
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.chat_delete)) },
+                text = { Text(stringResource(R.string.chat_delete), style = MaterialTheme.typography.bodyLarge) },
                 leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
                 colors = MenuDefaults.itemColors(
                     textColor = MaterialTheme.colorScheme.error,
