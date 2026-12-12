@@ -10,6 +10,10 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,7 +67,11 @@ fun SettingsScreen(
     /** "Servers in tabs" (server-tabs S1); no row when null. */
     serversInTabs: Boolean? = null,
     onServersInTabs: (Boolean) -> Unit = {},
+    /** App language (tag, null = system); no row when [onLanguage] is null. */
+    language: String? = null,
+    onLanguage: ((String?) -> Unit)? = null,
 ) {
+    var pickingLanguage by remember { mutableStateOf(false) }
     val settings by lock.settings.collectAsStateWithLifecycle(LockSettings())
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -82,7 +90,50 @@ fun SettingsScreen(
             )
         },
     ) { padding ->
+        if (pickingLanguage && onLanguage != null) {
+            AlertDialog(
+                onDismissRequest = { pickingLanguage = false },
+                title = { Text(stringResource(R.string.settings_language)) },
+                text = {
+                    Column {
+                        val options = listOf<Pair<String?, String>>(null to stringResource(R.string.settings_language_system)) +
+                            AppLanguage.CHOICES
+                        options.forEach { (tag, name) ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .selectable(language == tag, role = Role.RadioButton) {
+                                        pickingLanguage = false
+                                        if (tag != language) onLanguage(tag)
+                                    }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = language == tag, onClick = null)
+                                Text(name, modifier = Modifier.padding(start = 16.dp))
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { pickingLanguage = false }) { Text(stringResource(R.string.cancel)) }
+                },
+            )
+        }
         Column(Modifier.padding(padding).fillMaxSize()) {
+            if (onLanguage != null) {
+                Column(
+                    Modifier.fillMaxWidth().clickable { pickingLanguage = true }.padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        AppLanguage.CHOICES.firstOrNull { it.first == language }?.second
+                            ?: stringResource(R.string.settings_language_system),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             if (onOpenDeviceTools != null) {
                 Column(
                     Modifier.fillMaxWidth().clickable(onClick = onOpenDeviceTools).padding(horizontal = 16.dp, vertical = 12.dp),

@@ -205,6 +205,8 @@
     <string name="share_kind_file">Fichero</string>
     <string name="share_too_large">Demasiado grande para enviar (máx. 50 MB): %1$s</string>
     <string name="share_create_failed">No se pudo crear la sesión. Prueba de nuevo.</string>
+    <string name="settings_language">Idioma</string>
+    <string name="settings_language_system">Predeterminado del sistema</string>
     <string name="settings_title">Ajustes</string>
     <string name="settings_servers_tabs">Servidores en pestañas</string>
     <string name="settings_servers_tabs_detail">Muestra las sesiones de cada servidor en su propia pestaña</string>

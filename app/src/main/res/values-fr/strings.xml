@@ -212,6 +212,8 @@
     <string name="share_kind_file">Fichier</string>
     <string name="share_too_large">Trop volumineux pour être envoyé (50 Mo max) : %1$s</string>
     <string name="share_create_failed">La session n’a pas pu être créée. Réessayez.</string>
+    <string name="settings_language">Langue</string>
+    <string name="settings_language_system">Par défaut du système</string>
     <string name="settings_title">Réglages</string>
     <string name="settings_servers_tabs">Serveurs en onglets</string>
     <string name="settings_servers_tabs_detail">Afficher les sessions de chaque serveur dans son propre onglet</string>

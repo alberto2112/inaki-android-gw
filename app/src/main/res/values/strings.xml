@@ -214,6 +214,8 @@
     <string name="share_kind_file">File</string>
     <string name="share_too_large">Too large to send (50 MB max): %1$s</string>
     <string name="share_create_failed">The session could not be created. Try again.</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_language_system">System default</string>
     <string name="settings_title">Settings</string>
     <string name="settings_servers_tabs">Servers in tabs</string>
     <string name="settings_servers_tabs_detail">Show each server\'s sessions in its own tab</string>

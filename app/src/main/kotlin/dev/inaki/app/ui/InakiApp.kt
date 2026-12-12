@@ -39,6 +39,8 @@ import dev.inaki.app.ui.sessions.SessionsViewModel
 import dev.inaki.app.ui.devicetools.SmsConfirmationHost
 import dev.inaki.app.ui.journal.JournalScreen
 import dev.inaki.app.ui.journal.JournalViewModel
+import android.app.Activity
+import dev.inaki.app.ui.settings.AppLanguage
 import dev.inaki.app.ui.settings.DeviceToolsScreen
 import dev.inaki.app.ui.settings.DeviceToolsViewModel
 import dev.inaki.app.ui.settings.LockControl
@@ -152,6 +154,8 @@ fun InakiApp(
                     onOpenDeviceTools = { nav.navigate(DeviceToolsRoute) },
                     serversInTabs = inTabs,
                     onServersInTabs = { on -> scope.launch { graph.viewSettings.setServersInTabs(on) } },
+                    language = AppLanguage.current(context),
+                    onLanguage = { tag -> (context as? Activity)?.let { act -> AppLanguage.set(act, tag) } },
                 )
             }
         }

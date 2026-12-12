@@ -53,6 +53,15 @@ class SettingsScreenTest {
         }
     }
 
+    @Test fun `picking a language in the dialog reports its tag`() {
+        var picked: String? = "unset"
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, language = null, onLanguage = { picked = it }) }
+        compose.onNodeWithText("System default").assertExists()
+        compose.onNodeWithText("Language").performClick()
+        compose.onNodeWithText("Español").performClick()
+        assertEquals("es", picked)
+    }
+
     @Test fun `the lock row still toggles the lock exactly as before`() {
         val lock = FakeLock()
         compose.setContent { SettingsScreen(lock = lock, onBack = {}) }

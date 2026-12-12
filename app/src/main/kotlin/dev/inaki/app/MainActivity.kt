@@ -56,6 +56,10 @@ class MainActivity : FragmentActivity() {
     private lateinit var autoPrompt: AutoPrompt
     private lateinit var requests: PromptRequests
 
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(dev.inaki.app.ui.settings.AppLanguage.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
