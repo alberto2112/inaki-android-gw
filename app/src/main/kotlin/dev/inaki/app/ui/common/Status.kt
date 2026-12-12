@@ -62,13 +62,17 @@ fun OverallStatus.tone(): Tone = when (this) {
     else -> Tone.NEUTRAL
 }
 
+/** The text and border color of a status with this tone. */
+@Composable
+fun Tone.color(): Color = when (this) {
+    Tone.GOOD -> ConnectionColors.connected
+    Tone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
+    Tone.BAD -> MaterialTheme.colorScheme.error
+}
+
 @Composable
 fun StatusChip(@StringRes label: Int, tone: Tone) {
-    val color = when (tone) {
-        Tone.GOOD -> Color(0xFF2E7D32)
-        Tone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
-        Tone.BAD -> MaterialTheme.colorScheme.error
-    }
+    val color = tone.color()
     AssistChip(
         onClick = {},
         label = { Text(stringResource(label)) },

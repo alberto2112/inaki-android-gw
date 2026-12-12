@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import dev.inaki.app.ui.servers.LocalServerAvatars
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -110,6 +113,10 @@ fun InakiApp(
     // The SMS confirmation the agent asked for, while the app is on screen (S9).
     SmsConfirmationHost(graph.smsBroker)
 
+    val avatarsFlow = remember(graph) { graph.avatars.observe() }
+    val avatars by avatarsFlow.collectAsStateWithLifecycle(emptyMap())
+
+    CompositionLocalProvider(LocalServerAvatars provides avatars) {
     NavHost(nav, startDestination = SessionsRoute) {
         composable<SessionsRoute> {
             when {
@@ -304,6 +311,7 @@ fun InakiApp(
                 onClosed = { nav.popBackStack(SessionsRoute, inclusive = false) },
             )
         }
+    }
     }
 }
 

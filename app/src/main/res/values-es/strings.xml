@@ -64,6 +64,13 @@
     <string name="form_save_and_pair">Guardar y emparejar</string>
     <string name="form_test">Probar conexión</string>
     <string name="form_remove">Quitar servidor</string>
+    <string name="avatar_change">Cambiar avatar</string>
+    <string name="avatar_pick_photo">Elegir una foto</string>
+    <string name="avatar_remove_photo">Quitar foto</string>
+    <string name="avatar_color">Color</string>
+    <string name="avatar_color_n">Color %1$d</string>
+    <string name="avatar_unreadable">No se pudo leer esa imagen.</string>
+    <string name="form_testing">Probando…</string>
     <string name="form_remove_title">¿Quitar %1$s?</string>
     <string name="form_remove_body">Este dispositivo olvida el servidor: su token, sus sesiones guardadas y sus sesiones efímeras. Las sesiones siguen en el servidor.</string>
     <string name="form_remove_confirm">Quitar</string>

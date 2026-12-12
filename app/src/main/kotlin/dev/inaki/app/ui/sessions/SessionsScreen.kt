@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -68,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
+import dev.inaki.app.ui.servers.ServerAvatarOf
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -277,7 +279,17 @@ private fun ServerTabs(tabs: List<ServerTab>, selected: String?, onSelect: (Stri
                 modifier = Modifier.semantics { contentDescription = description },
                 text = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.size(8.dp).background(tab.status.toneColor(), CircleShape))
+                        // The avatar, with the status as a dot on its corner, like a presence mark.
+                        Box {
+                            ServerAvatarOf(tab.serverId, tab.alias, 22.dp)
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .size(9.dp)
+                                    .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                                    .background(tab.status.toneColor(), CircleShape),
+                            )
+                        }
                         Text(
                             tab.alias,
                             maxLines = 1,

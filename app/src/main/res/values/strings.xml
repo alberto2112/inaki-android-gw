@@ -72,6 +72,13 @@
     <string name="form_save_and_pair">Save and pair</string>
     <string name="form_test">Test connection</string>
     <string name="form_remove">Remove server</string>
+    <string name="avatar_change">Change avatar</string>
+    <string name="avatar_pick_photo">Choose a photo</string>
+    <string name="avatar_remove_photo">Remove photo</string>
+    <string name="avatar_color">Color</string>
+    <string name="avatar_color_n">Color %1$d</string>
+    <string name="avatar_unreadable">Couldn\'t read that image.</string>
+    <string name="form_testing">Testing…</string>
     <string name="form_remove_title">Remove %1$s?</string>
     <string name="form_remove_body">This device forgets the server: its token, its cached sessions and its ephemeral sessions. The sessions stay on the server.</string>
     <string name="form_remove_confirm">Remove</string>

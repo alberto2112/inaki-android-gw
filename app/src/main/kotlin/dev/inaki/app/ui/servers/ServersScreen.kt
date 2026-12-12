@@ -80,7 +80,8 @@ fun ServersScreen(
 private fun ServerCard(view: ServerView, onEdit: () -> Unit, onPair: () -> Unit) {
     ElevatedCard(onClick = onEdit, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ServerAvatarOf(view.server.id, view.server.alias, 40.dp)
                 Column(Modifier.weight(1f)) {
                     Text(view.server.alias, style = MaterialTheme.typography.titleMedium)
                     Text(

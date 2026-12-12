@@ -232,3 +232,19 @@ data class SessionInstructionsEntity(
     val text: String,
     val pending: Boolean,
 )
+
+/**
+ * How a server looks on this device only: a photo picked by the person, or a color for its
+ * initial (null = the one derived from its id). The harness never sees it.
+ */
+@Entity(
+    tableName = "server_avatars",
+    foreignKeys = [
+        ForeignKey(ServerEntity::class, ["id"], ["serverId"], onDelete = ForeignKey.CASCADE),
+    ],
+)
+data class ServerAvatarEntity(
+    @PrimaryKey val serverId: String,
+    val color: Int?,
+    @androidx.room.ColumnInfo(typeAffinity = androidx.room.ColumnInfo.BLOB) val photo: ByteArray?,
+)

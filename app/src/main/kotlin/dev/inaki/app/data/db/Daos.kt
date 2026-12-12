@@ -306,3 +306,18 @@ interface SessionInstructionsDao {
     @Query("DELETE FROM session_instructions WHERE serverId = :serverId AND sessionId = :sessionId")
     suspend fun remove(serverId: String, sessionId: String)
 }
+
+@Dao
+interface ServerAvatarDao {
+    @Query("SELECT * FROM server_avatars")
+    fun observeAll(): Flow<List<ServerAvatarEntity>>
+
+    @Query("SELECT * FROM server_avatars WHERE serverId = :serverId")
+    suspend fun get(serverId: String): ServerAvatarEntity?
+
+    @Upsert
+    suspend fun upsert(avatar: ServerAvatarEntity)
+
+    @Query("DELETE FROM server_avatars WHERE serverId = :serverId")
+    suspend fun clear(serverId: String)
+}

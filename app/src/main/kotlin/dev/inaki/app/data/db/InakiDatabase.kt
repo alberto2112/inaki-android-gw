@@ -24,8 +24,9 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         PendingRenameEntity::class,
         PendingUnreadEntity::class,
         SessionInstructionsEntity::class,
+        ServerAvatarEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 abstract class InakiDatabase : RoomDatabase() {
@@ -40,6 +41,7 @@ abstract class InakiDatabase : RoomDatabase() {
     abstract fun pendingRenameDao(): PendingRenameDao
     abstract fun pendingUnreadDao(): PendingUnreadDao
     abstract fun sessionInstructionsDao(): SessionInstructionsDao
+    abstract fun serverAvatarDao(): ServerAvatarDao
 
     companion object {
         const val FILE_NAME = "inaki.db"
@@ -158,8 +160,19 @@ abstract class InakiDatabase : RoomDatabase() {
             }
         }
 
+        /** 10 → 11: each server's avatar, only on this device. Only adds a table. */
+        private val ADD_SERVER_AVATARS = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `server_avatars` (`serverId` TEXT NOT NULL, `color` INTEGER, `photo` BLOB, " +
+                        "PRIMARY KEY(`serverId`), " +
+                        "FOREIGN KEY(`serverId`) REFERENCES `servers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+            }
+        }
+
         /** Every schema step, oldest first: an installed database is migrated, never dropped. */
-        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS)
+        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS)
 
         /** The [DatabaseKey] for this database: a new passphrase drops the old file first. */
         fun key(context: Context, keyFile: java.io.File, cipher: AesGcmCipher): DatabaseKey =

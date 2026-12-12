@@ -70,6 +70,13 @@
     <string name="form_save_and_pair">Enregistrer et associer</string>
     <string name="form_test">Tester la connexion</string>
     <string name="form_remove">Supprimer le serveur</string>
+    <string name="avatar_change">Changer l\'avatar</string>
+    <string name="avatar_pick_photo">Choisir une photo</string>
+    <string name="avatar_remove_photo">Retirer la photo</string>
+    <string name="avatar_color">Couleur</string>
+    <string name="avatar_color_n">Couleur %1$d</string>
+    <string name="avatar_unreadable">Impossible de lire cette image.</string>
+    <string name="form_testing">Test en cours…</string>
     <string name="form_remove_title">Supprimer %1$s ?</string>
     <string name="form_remove_body">Cet appareil oublie le serveur : son jeton, ses sessions en cache et ses sessions éphémères. Les sessions restent sur le serveur.</string>
     <string name="form_remove_confirm">Supprimer</string>
