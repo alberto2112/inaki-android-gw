@@ -1,34 +1,40 @@
 package dev.inaki.app.ui.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import dev.inaki.app.ui.common.DismissibleSnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -37,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
 import dev.inaki.app.data.lock.LockSettings
+import dev.inaki.app.ui.common.DismissibleSnackbarHost
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
@@ -99,19 +106,10 @@ fun SettingsScreen(
                         val options = listOf<Pair<String?, String>>(null to stringResource(R.string.settings_language_system)) +
                             AppLanguage.CHOICES
                         options.forEach { (tag, name) ->
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .selectable(language == tag, role = Role.RadioButton) {
-                                        pickingLanguage = false
-                                        if (tag != language) onLanguage(tag)
-                                    }
-                                    .padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(selected = language == tag, onClick = null)
-                                Text(name, modifier = Modifier.padding(start = 16.dp))
-                            }
+                            RadioRow(name, selected = language == tag, onSelect = {
+                                pickingLanguage = false
+                                if (tag != language) onLanguage(tag)
+                            })
                         }
                     }
                 },
@@ -120,95 +118,92 @@ fun SettingsScreen(
                 },
             )
         }
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
             if (onLanguage != null) {
-                Column(
-                    Modifier.fillMaxWidth().clickable { pickingLanguage = true }.padding(horizontal = 16.dp, vertical = 12.dp),
-                ) {
-                    Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        AppLanguage.CHOICES.firstOrNull { it.first == language }?.second
-                            ?: stringResource(R.string.settings_language_system),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                SettingRow(
+                    title = stringResource(R.string.settings_language),
+                    detail = AppLanguage.CHOICES.firstOrNull { it.first == language }?.second
+                        ?: stringResource(R.string.settings_language_system),
+                    modifier = Modifier.clickable { pickingLanguage = true },
+                )
             }
             if (onOpenDeviceTools != null) {
-                Column(
-                    Modifier.fillMaxWidth().clickable(onClick = onOpenDeviceTools).padding(horizontal = 16.dp, vertical = 12.dp),
-                ) {
-                    Text(stringResource(R.string.settings_device_tools), style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        stringResource(R.string.settings_device_tools_detail),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                SettingRow(
+                    title = stringResource(R.string.settings_device_tools),
+                    detail = stringResource(R.string.settings_device_tools_detail),
+                    modifier = Modifier.clickable(onClick = onOpenDeviceTools),
+                )
             }
             if (serversInTabs != null) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .toggleable(serversInTabs, role = Role.Switch, onValueChange = onServersInTabs)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.settings_servers_tabs), style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            stringResource(R.string.settings_servers_tabs_detail),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = serversInTabs, onCheckedChange = null)
-                }
+                SettingRow(
+                    title = stringResource(R.string.settings_servers_tabs),
+                    detail = stringResource(R.string.settings_servers_tabs_detail),
+                    modifier = Modifier.toggleable(serversInTabs, role = Role.Switch, onValueChange = onServersInTabs),
+                ) { Switch(checked = serversInTabs, onCheckedChange = null) }
             }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .toggleable(settings.enabled, role = Role.Switch) { on ->
-                        if (on) lock.enable(onNoDeviceLock) else lock.disable()
-                    }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.settings_lock), style = MaterialTheme.typography.bodyLarge)
+            SettingRow(
+                title = stringResource(R.string.settings_lock),
+                detail = stringResource(R.string.settings_lock_detail),
+                modifier = Modifier.toggleable(settings.enabled, role = Role.Switch) { on ->
+                    if (on) lock.enable(onNoDeviceLock) else lock.disable()
+                },
+            ) { Switch(checked = settings.enabled, onCheckedChange = null) }
+            // The timeouts unfold under the switch that brings them, as the search panel does.
+            AnimatedVisibility(visible = settings.enabled, enter = expandVertically(), exit = shrinkVertically()) {
+                Column {
                     Text(
-                        stringResource(R.string.settings_lock_detail),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        stringResource(R.string.settings_lock_after),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
                     )
-                }
-                Switch(checked = settings.enabled, onCheckedChange = null)
-            }
-            if (settings.enabled) {
-                Text(
-                    stringResource(R.string.settings_lock_after),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-                )
-                LockSettings.TIMEOUT_CHOICES.forEach { minutes ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .selectable(settings.timeoutMinutes == minutes, role = Role.RadioButton) {
-                                lock.setTimeout(minutes)
-                            }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = settings.timeoutMinutes == minutes, onClick = null)
-                        Text(
-                            stringResource(R.string.settings_lock_minutes, minutes),
-                            modifier = Modifier.padding(start = 16.dp),
+                    LockSettings.TIMEOUT_CHOICES.forEach { minutes ->
+                        RadioRow(
+                            label = stringResource(R.string.settings_lock_minutes, minutes),
+                            selected = settings.timeoutMinutes == minutes,
+                            onSelect = { lock.setTimeout(minutes) },
+                            modifier = Modifier.padding(horizontal = 16.dp),
                         )
                     }
                 }
             }
         }
+    }
+}
+
+/** One setting: its name, what it does or its current value, and an optional control at the end. */
+@Composable
+private fun SettingRow(
+    title: String,
+    detail: String,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        trailing?.invoke()
+    }
+}
+
+/** A choice among several, the whole row tappable and at least a touch target tall. */
+@Composable
+private fun RadioRow(label: String, selected: Boolean, onSelect: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .selectable(selected, role = Role.RadioButton, onClick = onSelect)
+            .then(modifier),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 16.dp))
     }
 }
