@@ -242,6 +242,7 @@ class SessionsViewModelTest {
 
         assertEquals(emptyList(), state.tabs)
         assertNull(state.selectedServer)
+        assertTrue(state.serverAvatars)
         assertEquals(listOf("s1", "s3"), state.sections.persistent.map { it.sessionId })
         assertEquals(listOf("Casa", "Oficina"), state.sections.persistent.map { it.serverAlias })
     }
@@ -257,6 +258,7 @@ class SessionsViewModelTest {
         assertEquals(listOf(false, true), state.tabs.map { it.unread })
         assertEquals("srv-1", state.selectedServer)
         assertEquals(listOf("s1"), state.sections.persistent.map { it.sessionId })
+        assertFalse(state.serverAvatars)
         assertEquals(listOf<String?>(null), state.sections.persistent.map { it.serverAlias })
         assertEquals(listOf("bbbbbbbb"), state.sections.ephemeral.map { it.ephId })
 

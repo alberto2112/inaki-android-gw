@@ -44,9 +44,7 @@ class SessionListTest {
         val rows = sessionSections(listOf(cached("srv-1", "a", agent = "cocina"), cached("srv-1", "b", agent = "gone")), listOf(casa), SessionFilter.ALL, "").persistent
 
         assertEquals("Cocina", rows[0].agentName)
-        assertEquals('C', rows[0].agentInitial)
         assertEquals("gone", rows[1].agentName)
-        assertEquals('G', rows[1].agentInitial)
     }
 
     @Test

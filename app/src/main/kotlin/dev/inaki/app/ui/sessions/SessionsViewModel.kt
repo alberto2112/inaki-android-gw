@@ -44,6 +44,8 @@ data class SessionsUiState(
     val selectedServer: String? = null,
     /** The search field and the filters are unfolded (S3, S4). */
     val searching: Boolean = false,
+    /** Rows carry their server's avatar: only with the tabs switch off, where servers mix. */
+    val serverAvatars: Boolean = true,
 )
 
 /** The sessions screen: every server's cached sessions, filtered and searched. */
@@ -88,6 +90,7 @@ class SessionsViewModel(
         val targets = loaded.filter { it.server.pairing != null && it.agents.isNotEmpty() }
         controls.copy(
             tabs = tabs,
+            serverAvatars = !inTabs,
             selectedServer = selected,
             sections = sections.copy(
                 inbox = sections.inbox.map { it.withMarks() },

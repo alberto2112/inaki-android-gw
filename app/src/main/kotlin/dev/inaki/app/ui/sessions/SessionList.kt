@@ -15,7 +15,6 @@ data class SessionRow(
     val sessionId: String,
     val title: String?,
     val agentName: String,
-    val agentInitial: Char,
     val serverAlias: String?,
     val updatedAt: String,
     /** Unread messages the server confirmed: the badge. */
@@ -97,7 +96,6 @@ fun sessionSections(
             sessionId = session.id,
             title = session.title,
             agentName = agentName,
-            agentInitial = agentName.firstOrNull()?.uppercaseChar() ?: '?',
             serverAlias = if (showAlias) view.server.alias else null,
             updatedAt = session.updatedAt,
             unread = session.unread,

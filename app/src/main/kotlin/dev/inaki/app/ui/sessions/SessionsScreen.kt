@@ -63,6 +63,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -362,7 +363,7 @@ private fun SessionList(
             item { SectionHeader(R.string.section_inbox) }
             items(sections.inbox, key = { "inbox/${it.serverId}/${it.sessionId}" }) { row ->
                 SwipeToToggleUnread(row, onToggleUnread) {
-                    SessionRowItem(row, title = row.title ?: stringResource(R.string.inbox_title), onClick = { onOpen(row) })
+                    SessionRowItem(row, state.serverAvatars, title = row.title ?: stringResource(R.string.inbox_title), onClick = { onOpen(row) })
                 }
             }
         }
@@ -372,6 +373,7 @@ private fun SessionList(
                 SwipeToToggleUnread(row, onToggleUnread) {
                     SessionRowItem(
                         row,
+                        state.serverAvatars,
                         title = row.title ?: stringResource(R.string.session_untitled),
                         onClick = { onOpen(row) },
                         onLongClick = { onRename(row) },
@@ -382,7 +384,7 @@ private fun SessionList(
         if (sections.ephemeral.isNotEmpty()) {
             item { SectionHeader(R.string.section_ephemeral) }
             items(sections.ephemeral, key = { "eph/${it.serverId}/${it.ephId}" }) { row ->
-                EphemeralRowItem(row, onClick = { onOpenEphemeral(row) })
+                EphemeralRowItem(row, state.serverAvatars, onClick = { onOpenEphemeral(row) })
             }
         }
         item { Box(Modifier.size(88.dp)) } // room for the FAB
@@ -464,7 +466,7 @@ private fun SectionHeader(text: Int) {
 }
 
 @Composable
-private fun SessionRowItem(row: SessionRow, title: String, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
+private fun SessionRowItem(row: SessionRow, avatar: Boolean, title: String, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
     Row(
         modifier = Modifier.fillMaxWidth()
             .combinedClickable(
@@ -476,12 +478,7 @@ private fun SessionRowItem(row: SessionRow, title: String, onClick: () -> Unit, 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(
-            Modifier.size(40.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(row.agentInitial.toString(), color = MaterialTheme.colorScheme.onPrimaryContainer)
-        }
+        if (avatar) ServerAvatarOf(row.serverId, row.serverAlias.orEmpty(), 40.dp)
         Column(Modifier.weight(1f)) {
             // Bold follows what the person asked for at once; the badge waits for the server.
             Text(
@@ -515,16 +512,28 @@ private fun SessionRowItem(row: SessionRow, title: String, onClick: () -> Unit, 
     }
 }
 
-/** Mockup Main: amber lock avatar, "agent · not kept on the server". */
+/** Mockup Main: amber lock on the server avatar, "agent · not kept on the server". */
 @Composable
-private fun EphemeralRowItem(row: EphemeralRow, onClick: () -> Unit) {
+private fun EphemeralRowItem(row: EphemeralRow, avatar: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(40.dp).background(EphemeralAvatar, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Lock, contentDescription = null, tint = EphemeralAvatarContent, modifier = Modifier.size(20.dp))
+        // The server's avatar with a lock on its corner: kept on this device only.
+        if (avatar) Box {
+            ServerAvatarOf(row.serverId, row.serverAlias.orEmpty(), 40.dp)
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(EphemeralAvatar)
+                    .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Lock, contentDescription = null, tint = EphemeralAvatarContent, modifier = Modifier.size(11.dp))
+            }
         }
         Column(Modifier.weight(1f)) {
             Text(
