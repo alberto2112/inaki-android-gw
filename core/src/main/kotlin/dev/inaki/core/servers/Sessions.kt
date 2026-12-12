@@ -1,6 +1,7 @@
 package dev.inaki.core.servers
 
 import dev.inaki.core.api.ApiResult
+import dev.inaki.core.api.InakiApi
 import dev.inaki.core.api.Session
 import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.tls.Tls
@@ -28,6 +29,23 @@ interface SessionStore {
     suspend fun setWorking(serverId: String, sessionId: String, working: Boolean)
 }
 
+/** A new title given without network, waiting on this device to reach the server. */
+data class PendingRename(val serverId: String, val sessionId: String, val title: String)
+
+/** The renames still to send, one per session (the last one given), kept in the encrypted database. */
+interface PendingRenames {
+    /** Keeps [rename], replacing any other still waiting for the same session. */
+    suspend fun put(rename: PendingRename)
+
+    suspend fun of(serverId: String): List<PendingRename>
+
+    /** Sent or refused: dropped only if it is still that title (a newer one given meanwhile stays). */
+    suspend fun remove(rename: PendingRename)
+
+    /** A rename that reached the server: anything older for that session is moot. */
+    suspend fun clear(serverId: String, sessionId: String)
+}
+
 /** How a server answered the last time the app asked it. */
 enum class ServerStatus {
     /** Answered with the device token. */
@@ -52,6 +70,7 @@ class SessionDirectory(
     private val manager: ServerManager,
     private val store: SessionStore,
     private val messages: MessageCache,
+    private val renames: PendingRenames,
 ) {
     fun observe(): Flow<List<CachedSession>> = store.observe()
 
@@ -64,9 +83,12 @@ class SessionDirectory(
             is ApiResult.HttpError -> return statusOf(me)
             is ApiResult.NetworkError -> return statusOf(me)
         }
+        sendRenames(serverId, api)
         return when (val sessions = api.listSessions()) {
             is ApiResult.Ok -> {
-                store.replace(serverId, sessions.value)
+                // A rename that could not be sent yet keeps its title over the server's.
+                val waiting = renames.of(serverId).associate { it.sessionId to it.title }
+                store.replace(serverId, sessions.value.map { s -> waiting[s.id]?.let { s.copy(title = it) } ?: s })
                 ServerStatus.ONLINE
             }
             is ApiResult.HttpError -> statusOf(sessions)
@@ -119,28 +141,64 @@ class SessionDirectory(
 
     /**
      * `PATCH /v1/sessions/{id}` with the trimmed [title], cached at once. A blank title is
-     * refused here; the inbox answers `409 bandeja_no_renombrable`.
+     * refused here; the inbox answers `409 bandeja_no_renombrable`. Without network (or a
+     * server that cannot answer right now) the new title is shown at once and kept to send
+     * with the next [refresh].
      */
     suspend fun rename(serverId: String, sessionId: String, title: String): ServerResult<CachedSession> {
         val trimmed = title.trim()
         if (trimmed.isEmpty()) return ServerResult.Err(ServerError.BlankTitle)
         val server = servers.get(serverId) ?: return ServerResult.Err(ServerError.NotFound)
         val api = manager.api(server) ?: return ServerResult.Err(ServerError.NotPaired)
-        return when (val result = api.renameSession(sessionId, trimmed)) {
+        val failure = when (val result = api.renameSession(sessionId, trimmed)) {
             is ApiResult.Ok -> {
-                // The answer does not say whether a turn is running: the cached row does.
-                val working = store.observe().first()
-                    .firstOrNull { it.serverId == serverId && it.session.id == sessionId }?.session?.working ?: false
-                val session = result.value.copy(working = working)
-                store.upsert(serverId, session)
-                ServerResult.Ok(CachedSession(serverId, session))
+                renames.clear(serverId, sessionId)
+                return ServerResult.Ok(cacheRenamed(serverId, result.value))
             }
-            is ApiResult.HttpError -> ServerResult.Err(ServerError.Api(result))
-            is ApiResult.NetworkError -> ServerResult.Err(ServerError.Api(result))
+            is ApiResult.HttpError -> result
+            is ApiResult.NetworkError -> result
+        }
+        val cached = cachedSession(serverId, sessionId)
+        if (!isTransient(failure) || cached == null) return ServerResult.Err(ServerError.Api(failure))
+        renames.put(PendingRename(serverId, sessionId, trimmed))
+        return ServerResult.Ok(cacheRenamed(serverId, cached.copy(title = trimmed)))
+    }
+
+    /**
+     * Sends the renames given without network. One the server cannot take yet waits for the
+     * next refresh; one it refuses for good (session gone, inbox) is dropped.
+     */
+    private suspend fun sendRenames(serverId: String, api: InakiApi) {
+        for (rename in renames.of(serverId)) {
+            val result = api.renameSession(rename.sessionId, rename.title)
+            // Any network failure, a changed key included, waits: only the server's own answer drops it.
+            if (isTransient(result) || result is ApiResult.NetworkError) continue
+            renames.remove(rename)
+            if (result is ApiResult.Ok) cacheRenamed(serverId, result.value)
         }
     }
 
+    private suspend fun cachedSession(serverId: String, sessionId: String): Session? =
+        store.observe().first().firstOrNull { it.serverId == serverId && it.session.id == sessionId }?.session
+
+    /** Caches a renamed [session]; the rename's answer does not say whether a turn is running, the cached row does. */
+    private suspend fun cacheRenamed(serverId: String, session: Session): CachedSession {
+        val renamed = session.copy(working = cachedSession(serverId, session.id)?.working ?: false)
+        store.upsert(serverId, renamed)
+        return CachedSession(serverId, renamed)
+    }
+
     companion object {
+        /** No network, rate limited or a server error: worth sending again later. */
+        private fun isTransient(result: ApiResult<*>): Boolean = when (result) {
+            is ApiResult.NetworkError -> !Tls.isKeyMismatch(result.cause)
+            is ApiResult.HttpError -> result.status == TOO_MANY_REQUESTS || result.status >= SERVER_ERROR
+            is ApiResult.Ok -> false
+        }
+
+        private const val TOO_MANY_REQUESTS = 429
+        private const val SERVER_ERROR = 500
+
         /** The longest title the server takes (`PATCH /v1/sessions/{id}`). */
         const val MAX_TITLE = 200
 

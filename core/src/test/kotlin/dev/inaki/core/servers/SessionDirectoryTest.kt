@@ -29,6 +29,7 @@ class SessionDirectoryTest {
     private val vault = FakeTokenVault()
     private val store = FakeSessionStore()
     private val messages = FakeMessageCache()
+    private val renames = FakePendingRenames()
     private lateinit var directory: SessionDirectory
     private val marta = ServerPairing("dev1", User("marta", "Marta", "usuario"))
 
@@ -37,7 +38,7 @@ class SessionDirectoryTest {
         web.serve(TlsFixtures.caSigned)
         web.start()
         val manager = ServerManager(repo, vault, TlsFixtures.baseClient()) { "x" }
-        directory = SessionDirectory(repo, manager, store, messages)
+        directory = SessionDirectory(repo, manager, store, messages, renames)
     }
 
     @After
@@ -117,7 +118,7 @@ class SessionDirectoryTest {
                 error("disk full")
         }
         val manager = ServerManager(repo, vault, TlsFixtures.baseClient()) { "x" }
-        val directory = SessionDirectory(repo, manager, store, broken)
+        val directory = SessionDirectory(repo, manager, store, broken, renames)
         json(200, me)
         json(200, """{"sesiones":[${sessionWith("nuevo", 1)}]}""")
         json(200, """{"mensajes":[{"id":8,"role":"assistant","content":"hola"}],"siguiente":null}""")
@@ -234,6 +235,118 @@ class SessionDirectoryTest {
         assertEquals("Old", directory.observe().first().single().session.title)
     }
 
+    private suspend fun cachedOld() =
+        store.upsert("srv-1", Session("s1", "inaki", "persistente", "Old", "2026-12-02T10:00:00+00:00", "2026-12-02T10:00:00+00:00"))
+
+    private fun titled(id: String, title: String) = session(id).replace("T $id", title)
+
+    @Test
+    fun `renaming without network shows the new title at once and keeps it to send later`() = runTest {
+        paired()
+        cachedOld()
+        web.close()
+
+        val renamed = assertIs<ServerResult.Ok<CachedSession>>(directory.rename("srv-1", "s1", " Viaje ")).value
+
+        assertEquals("Viaje", renamed.session.title)
+        assertEquals("Viaje", directory.observe().first().single().session.title)
+        assertEquals(listOf(PendingRename("srv-1", "s1", "Viaje")), renames.of("srv-1"))
+    }
+
+    @Test
+    fun `a server that cannot answer right now keeps the rename to send later too`() = runTest {
+        paired()
+        cachedOld()
+        json(503, """{"error":"no_disponible","detalle":"x"}""")
+
+        assertIs<ServerResult.Ok<CachedSession>>(directory.rename("srv-1", "s1", "Viaje"))
+
+        assertEquals(listOf(PendingRename("srv-1", "s1", "Viaje")), renames.of("srv-1"))
+    }
+
+    @Test
+    fun `a refused rename is not kept to send later`() = runTest {
+        paired()
+        cachedOld()
+        json(409, """{"error":"bandeja_no_renombrable","detalle":"x"}""")
+
+        assertIs<ServerResult.Err>(directory.rename("srv-1", "s1", "Viaje"))
+
+        assertEquals(emptyList(), renames.of("srv-1"))
+    }
+
+    @Test
+    fun `renaming again offline keeps only the last title`() = runTest {
+        paired()
+        cachedOld()
+        web.close()
+
+        directory.rename("srv-1", "s1", "Viaje")
+        directory.rename("srv-1", "s1", "Viaje a Asturias")
+
+        assertEquals(listOf(PendingRename("srv-1", "s1", "Viaje a Asturias")), renames.of("srv-1"))
+    }
+
+    @Test
+    fun `a rename that reaches the server drops an older one still waiting`() = runTest {
+        paired()
+        cachedOld()
+        renames.put(PendingRename("srv-1", "s1", "Viaje"))
+        json(200, """{"sesion":${titled("s1", "Otro")}}""")
+
+        directory.rename("srv-1", "s1", "Otro")
+
+        assertEquals(emptyList(), renames.of("srv-1"))
+    }
+
+    @Test
+    fun `refreshing sends the waiting renames before reading the list`() = runTest {
+        paired()
+        renames.put(PendingRename("srv-1", "s1", "Viaje"))
+        json(200, me)
+        json(200, """{"sesion":${titled("s1", "Viaje")}}""")
+        json(200, """{"sesiones":[${titled("s1", "Viaje")}]}""")
+
+        assertEquals(ServerStatus.ONLINE, directory.refresh("srv-1"))
+
+        assertEquals(emptyList(), renames.of("srv-1"))
+        assertEquals("Viaje", directory.observe().first().single().session.title)
+        web.takeRequest()
+        val patch = web.takeRequest()
+        assertEquals("PATCH", patch.method)
+        assertEquals("/v1/sessions/s1", patch.url.encodedPath)
+        assertEquals("Viaje", Json.parseToJsonElement(patch.body!!.utf8()).jsonObject["titulo"]!!.jsonPrimitive.content)
+        assertEquals("GET", web.takeRequest().method)
+    }
+
+    @Test
+    fun `a waiting rename the server refuses for good is dropped and its title comes back`() = runTest {
+        paired()
+        renames.put(PendingRename("srv-1", "s1", "Viaje"))
+        json(200, me)
+        json(404, """{"error":"sesion_no_encontrada","detalle":"x"}""")
+        json(200, """{"sesiones":[${titled("s1", "Old")}]}""")
+
+        directory.refresh("srv-1")
+
+        assertEquals(emptyList(), renames.of("srv-1"))
+        assertEquals("Old", directory.observe().first().single().session.title)
+    }
+
+    @Test
+    fun `a waiting rename the server cannot take yet stays and keeps its title over the list`() = runTest {
+        paired()
+        renames.put(PendingRename("srv-1", "s1", "Viaje"))
+        json(200, me)
+        json(503, """{"error":"no_disponible","detalle":"x"}""")
+        json(200, """{"sesiones":[${titled("s1", "Old")}]}""")
+
+        assertEquals(ServerStatus.ONLINE, directory.refresh("srv-1"))
+
+        assertEquals(listOf(PendingRename("srv-1", "s1", "Viaje")), renames.of("srv-1"))
+        assertEquals("Viaje", directory.observe().first().single().session.title)
+    }
+
     @Test
     fun `creating on a revoked device reports the api error`() = runTest {
         paired()
@@ -318,5 +431,24 @@ class FakeSessionStore : SessionStore {
         all.value = all.value.map {
             if (it.serverId == serverId && it.session.id == sessionId) it.copy(session = change(it.session)) else it
         }
+    }
+}
+
+class FakePendingRenames : PendingRenames {
+    private val all = mutableListOf<PendingRename>()
+
+    override suspend fun put(rename: PendingRename) {
+        all.removeAll { it.serverId == rename.serverId && it.sessionId == rename.sessionId }
+        all += rename
+    }
+
+    override suspend fun of(serverId: String) = all.filter { it.serverId == serverId }
+
+    override suspend fun remove(rename: PendingRename) {
+        all.remove(rename)
+    }
+
+    override suspend fun clear(serverId: String, sessionId: String) {
+        all.removeAll { it.serverId == serverId && it.sessionId == sessionId }
     }
 }

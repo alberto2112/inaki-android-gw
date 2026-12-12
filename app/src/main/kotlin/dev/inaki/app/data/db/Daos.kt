@@ -246,3 +246,18 @@ interface DraftDao {
     @Query("DELETE FROM drafts WHERE chatKey = :chatKey")
     suspend fun delete(chatKey: String)
 }
+
+@Dao
+interface PendingRenameDao {
+    @Upsert
+    suspend fun upsert(rename: PendingRenameEntity)
+
+    @Query("SELECT * FROM pending_renames WHERE serverId = :serverId")
+    suspend fun forServer(serverId: String): List<PendingRenameEntity>
+
+    @Query("DELETE FROM pending_renames WHERE serverId = :serverId AND sessionId = :sessionId AND title = :title")
+    suspend fun delete(serverId: String, sessionId: String, title: String)
+
+    @Query("DELETE FROM pending_renames WHERE serverId = :serverId AND sessionId = :sessionId")
+    suspend fun clear(serverId: String, sessionId: String)
+}

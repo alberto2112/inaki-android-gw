@@ -178,3 +178,22 @@ data class DraftEntity(
     @PrimaryKey val chatKey: String,
     val text: String,
 )
+
+/**
+ * A session title given without network, waiting to reach the server: one per session, the
+ * last one given. It references the server, not the session, like [SessionMessageEntity]: a
+ * refreshed session list rewrites every session row.
+ */
+@Entity(
+    tableName = "pending_renames",
+    primaryKeys = ["serverId", "sessionId"],
+    foreignKeys = [
+        ForeignKey(ServerEntity::class, ["id"], ["serverId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("serverId")],
+)
+data class PendingRenameEntity(
+    val serverId: String,
+    val sessionId: String,
+    val title: String,
+)
