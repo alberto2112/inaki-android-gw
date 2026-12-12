@@ -171,3 +171,10 @@ data class JournalEntity(
     val summary: String,
     val detail: String,
 )
+
+/** What the person started writing in a chat and has not sent: only on this device, encrypted. */
+@Entity(tableName = "drafts")
+data class DraftEntity(
+    @PrimaryKey val chatKey: String,
+    val text: String,
+)

@@ -20,8 +20,9 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         OutboxFileEntity::class,
         JournalEntity::class,
         SessionMessageEntity::class,
+        DraftEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class InakiDatabase : RoomDatabase() {
@@ -32,6 +33,7 @@ abstract class InakiDatabase : RoomDatabase() {
     abstract fun outboxDao(): OutboxDao
     abstract fun journalDao(): JournalDao
     abstract fun sessionMessageDao(): SessionMessageDao
+    abstract fun draftDao(): DraftDao
 
     companion object {
         const val FILE_NAME = "inaki.db"
@@ -107,8 +109,15 @@ abstract class InakiDatabase : RoomDatabase() {
             }
         }
 
+        /** 6 → 7: unsent composer text per chat. Only adds a table. */
+        private val ADD_DRAFTS = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `drafts` (`chatKey` TEXT NOT NULL, `text` TEXT NOT NULL, PRIMARY KEY(`chatKey`))")
+            }
+        }
+
         /** Every schema step, oldest first: an installed database is migrated, never dropped. */
-        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES)
+        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS)
 
         /** The [DatabaseKey] for this database: a new passphrase drops the old file first. */
         fun key(context: Context, keyFile: java.io.File, cipher: AesGcmCipher): DatabaseKey =

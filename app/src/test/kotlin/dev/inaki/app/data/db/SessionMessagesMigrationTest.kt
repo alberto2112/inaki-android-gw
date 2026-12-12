@@ -68,6 +68,10 @@ class SessionMessagesMigrationTest {
             val cache = RoomMessageCache(db)
             cache.keep("srv-1", "s1", listOf(Message(1, "user", "hola")))
             assertEquals(listOf("hola"), cache.recent("srv-1", "s1").map { it.content })
+
+            val draft = RoomDraftStore(db).session("srv-1", "s1")
+            draft.write("sin enviar")
+            assertEquals("sin enviar", draft.read())
         } finally {
             db.close()
         }

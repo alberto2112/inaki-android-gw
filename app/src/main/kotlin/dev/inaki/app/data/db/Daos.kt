@@ -234,3 +234,15 @@ interface JournalDao {
     @Query("DELETE FROM journal WHERE at < :cutoff")
     suspend fun deleteBefore(cutoff: Long)
 }
+
+@Dao
+interface DraftDao {
+    @Query("SELECT text FROM drafts WHERE chatKey = :chatKey")
+    suspend fun text(chatKey: String): String?
+
+    @Upsert
+    suspend fun upsert(draft: DraftEntity)
+
+    @Query("DELETE FROM drafts WHERE chatKey = :chatKey")
+    suspend fun delete(chatKey: String)
+}

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -172,6 +173,7 @@ class ChatViewModel(
     private val player: VoicePlayer? = null,
     private val saver: FileSaver? = null,
     private val picked: PickedFiles? = null,
+    draft: ChatDraft? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatState(title))
     val state: StateFlow<ChatState> = mutable.asStateFlow()
@@ -179,6 +181,10 @@ class ChatViewModel(
     private var localKeys = 0
 
     init {
+        // A deleted session forgets its draft.
+        viewModelScope.keepDraft(draft, state.map { if (it.deleted) "" else it.draft }) { saved ->
+            mutable.update { if (it.draft.isEmpty()) it.copy(draft = saved) else it }
+        }
         viewModelScope.launch { source.events.collect(::onEvent) }
         viewModelScope.launch { source.reconnected.collect { load() } }
         viewModelScope.launch { source.queued.collect { queued -> mutable.update { it.copy(queued = queued) } } }

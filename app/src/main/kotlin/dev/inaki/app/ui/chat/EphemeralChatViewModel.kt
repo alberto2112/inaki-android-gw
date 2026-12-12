@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -69,6 +70,7 @@ class EphemeralChatViewModel(
     private val source: EphemeralChatSource,
     private val clock: () -> Long = System::currentTimeMillis,
     private val picked: PickedFiles? = null,
+    draft: ChatDraft? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(EphemeralChatState())
     val state: StateFlow<EphemeralChatState> = mutable.asStateFlow()
@@ -97,6 +99,10 @@ class EphemeralChatViewModel(
     )
 
     init {
+        // A closed ephemeral forgets its draft.
+        viewModelScope.keepDraft(draft, state.map { if (it.closed) "" else it.draft }) { saved ->
+            mutable.update { if (it.draft.isEmpty()) it.copy(draft = saved) else it }
+        }
         viewModelScope.launch {
             val stored = source.ephemeral()
             ephemeral = stored

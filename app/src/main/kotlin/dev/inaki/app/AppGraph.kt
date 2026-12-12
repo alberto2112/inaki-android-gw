@@ -92,6 +92,8 @@ class AppGraph private constructor(
     val streams: StreamHost,
     /** The SMS confirmations waiting for the person (S9). */
     val smsBroker: SmsConfirmationBroker,
+    /** Unsent composer text per chat: only on this device. */
+    val drafts: dev.inaki.app.data.db.RoomDraftStore,
     /** The database key could not be unwrapped: the old data was dropped (diseño §13.2). */
     val dataWasLost: Boolean,
 ) {
@@ -195,7 +197,7 @@ class AppGraph private constructor(
             return AppGraph(
                 servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database), messages,
                 outbox, sender, scheduleOutbox, onlineFlow(context.applicationContext),
-                deviceToolSettings, journal, streams, smsBroker,
+                deviceToolSettings, journal, streams, smsBroker, dev.inaki.app.data.db.RoomDraftStore(database),
                 (key as? DatabaseKey.Loaded.Created)?.previousLost == true,
             )
         }

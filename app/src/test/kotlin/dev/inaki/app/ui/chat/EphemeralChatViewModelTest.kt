@@ -440,4 +440,34 @@ class EphemeralChatViewModelTest {
 
         assertTrue(vm.state.value.closed)
     }
+
+    /** Drafts: an unsent text survives leaving the chat and comes back when it is reopened. */
+    @Test
+    fun `an unsent text is kept and comes back when the chat reopens`() {
+        val draft = FakeChatDraft()
+        EphemeralChatViewModel(src, draft = draft).setDraft("a medio escribir")
+
+        assertEquals("a medio escribir", draft.saved)
+        assertEquals("a medio escribir", EphemeralChatViewModel(src, draft = draft).state.value.draft)
+    }
+
+    @Test
+    fun `sending forgets the draft`() {
+        val draft = FakeChatDraft("hola")
+        val vm = EphemeralChatViewModel(src, draft = draft)
+
+        vm.send()
+
+        assertEquals("", draft.saved)
+    }
+
+    @Test
+    fun `closing the ephemeral forgets its draft`() {
+        val draft = FakeChatDraft("pendiente")
+        val vm = EphemeralChatViewModel(src, draft = draft)
+
+        vm.confirmClose()
+
+        assertEquals("", draft.saved)
+    }
 }

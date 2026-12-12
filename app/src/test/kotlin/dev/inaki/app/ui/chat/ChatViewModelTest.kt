@@ -1059,4 +1059,27 @@ class ChatViewModelTest {
         assertEquals(emptyList(), saver.written)
         assertEquals(ChatProblem.SaveFailed("menu.pdf"), vm.state.value.problem)
     }
+
+    /** Drafts: an unsent text survives leaving the session and comes back when it is reopened. */
+    @Test
+    fun `an unsent text is kept and comes back when the session reopens`() {
+        source.pages += page()
+        source.pages += page()
+        val draft = FakeChatDraft()
+        ChatViewModel("Asturias", source, clock = { now }, draft = draft).setDraft("a medio escribir")
+
+        assertEquals("a medio escribir", draft.saved)
+        assertEquals("a medio escribir", ChatViewModel("Asturias", source, clock = { now }, draft = draft).state.value.draft)
+    }
+
+    @Test
+    fun `sending forgets the session draft`() {
+        source.pages += page()
+        val draft = FakeChatDraft("hola")
+        val vm = ChatViewModel("Asturias", source, clock = { now }, draft = draft)
+
+        vm.send()
+
+        assertEquals("", draft.saved)
+    }
 }

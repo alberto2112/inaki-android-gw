@@ -213,6 +213,7 @@ fun InakiApp(
                     player = MediaVoicePlayer(),
                     saver = ContentFileSaver(resolver),
                     picked = ContentPickedFiles(context),
+                    draft = graph.drafts.session(route.serverId, route.sessionId),
                 )
             }
             LaunchedEffect(route) {
@@ -241,6 +242,7 @@ fun InakiApp(
                 EphemeralChatViewModel(
                     LiveEphemeralSource(route.serverId, route.ephId, graph.servers, graph.manager, graph.ephemerals, graph.online),
                     picked = ContentPickedFiles(context),
+                    draft = graph.drafts.ephemeral(route.serverId, route.ephId),
                 )
             }
             LaunchedEffect(route) {
