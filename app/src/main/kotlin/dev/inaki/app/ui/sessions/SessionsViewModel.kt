@@ -32,6 +32,8 @@ data class SessionsUiState(
     val renaming: SessionRow? = null,
     val renameBusy: Boolean = false,
     val renameFailed: Boolean = false,
+    /** Marking a session read or unread was refused by the server. */
+    val unreadFailed: Boolean = false,
 )
 
 /** The sessions screen: every server's cached sessions, filtered and searched. */
@@ -43,6 +45,7 @@ class SessionsViewModel(
     ephemerals: Flow<List<Ephemeral>>,
     private val newEphemeral: suspend (serverId: String, agentId: String) -> Ephemeral,
     private val renameSession: suspend (serverId: String, sessionId: String, title: String) -> ServerResult<CachedSession>,
+    private val setUnread: suspend (serverId: String, sessionId: String, unread: Boolean) -> ServerResult<Unit>,
 ) : ViewModel() {
     private val controls = MutableStateFlow(SessionsUiState())
 
@@ -100,6 +103,16 @@ class SessionsViewModel(
         viewModelScope.launch {
             val failed = renameSession(row.serverId, row.sessionId, title) !is ServerResult.Ok
             controls.update { it.copy(renaming = null, renameBusy = false, renameFailed = failed) }
+        }
+    }
+
+    /** The swipe: an unread session becomes read, a read one unread. The state sent is the one wanted, not a toggle. */
+    fun toggleUnread(row: SessionRow) {
+        controls.update { it.copy(unreadFailed = false) }
+        viewModelScope.launch {
+            if (setUnread(row.serverId, row.sessionId, row.unread == 0) !is ServerResult.Ok) {
+                controls.update { it.copy(unreadFailed = true) }
+            }
         }
     }
 

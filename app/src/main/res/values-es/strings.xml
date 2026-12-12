@@ -94,6 +94,10 @@
     <string name="chat_delete">Eliminar sesión</string>
     <string name="chat_rename">Renombrar sesión</string>
     <string name="chat_rename_failed">No se pudo renombrar la sesión.</string>
+    <string name="chat_mark_unread">Marcar como no leída</string>
+    <string name="mark_unread">Marcar como no leída</string>
+    <string name="mark_read">Marcar como leída</string>
+    <string name="unread_failed">No se ha podido cambiar el estado de lectura de la sesión.</string>
     <string name="rename_title">Renombrar sesión</string>
     <string name="rename_label">Título</string>
     <string name="rename_save">Guardar</string>

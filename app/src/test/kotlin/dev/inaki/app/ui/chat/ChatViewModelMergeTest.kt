@@ -44,6 +44,7 @@ class ChatViewModelMergeTest {
         var deleteResult: ApiResult<Boolean> = ApiResult.Ok(true)
         override suspend fun delete(consolidate: Boolean?): ApiResult<Boolean> = deleteResult
         override suspend fun rename(title: String): Session? = null
+        override suspend fun markUnread(): Boolean = false
     }
 
     private val src = Src()

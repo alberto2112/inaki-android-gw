@@ -43,6 +43,8 @@ class LiveChatSource(
     private val scheduleOutbox: () -> Unit,
     /** Renames a session and updates the cached list (`SessionDirectory.rename`). */
     private val renameSession: suspend (serverId: String, sessionId: String, title: String) -> ServerResult<CachedSession>,
+    /** Marks a session read or unread and updates the cached list (`SessionDirectory.setUnread`). */
+    private val setUnread: suspend (serverId: String, sessionId: String, unread: Boolean) -> ServerResult<Unit>,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ChatSource {
     override val events: Flow<ServerEvent> = updates
@@ -95,6 +97,8 @@ class LiveChatSource(
 
     override suspend fun rename(title: String): Session? =
         (renameSession(serverId, sessionId, title) as? ServerResult.Ok)?.value?.session
+
+    override suspend fun markUnread(): Boolean = setUnread(serverId, sessionId, true) is ServerResult.Ok
 
     /** A server no longer paired (or removed) has no device token to call with. */
     private suspend fun <T> call(block: suspend (InakiApi) -> ApiResult<T>): ApiResult<T> {

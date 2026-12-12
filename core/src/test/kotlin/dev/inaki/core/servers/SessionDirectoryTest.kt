@@ -30,6 +30,7 @@ class SessionDirectoryTest {
     private val store = FakeSessionStore()
     private val messages = FakeMessageCache()
     private val renames = FakePendingRenames()
+    private val unreads = FakePendingUnreads()
     private lateinit var directory: SessionDirectory
     private val marta = ServerPairing("dev1", User("marta", "Marta", "usuario"))
 
@@ -38,7 +39,7 @@ class SessionDirectoryTest {
         web.serve(TlsFixtures.caSigned)
         web.start()
         val manager = ServerManager(repo, vault, TlsFixtures.baseClient()) { "x" }
-        directory = SessionDirectory(repo, manager, store, messages, renames)
+        directory = SessionDirectory(repo, manager, store, messages, renames, unreads)
     }
 
     @After
@@ -118,7 +119,7 @@ class SessionDirectoryTest {
                 error("disk full")
         }
         val manager = ServerManager(repo, vault, TlsFixtures.baseClient()) { "x" }
-        val directory = SessionDirectory(repo, manager, store, broken, renames)
+        val directory = SessionDirectory(repo, manager, store, broken, renames, unreads)
         json(200, me)
         json(200, """{"sesiones":[${sessionWith("nuevo", 1)}]}""")
         json(200, """{"mensajes":[{"id":8,"role":"assistant","content":"hola"}],"siguiente":null}""")
@@ -388,6 +389,130 @@ class SessionDirectoryTest {
         assertEquals(ServerStatus.OFFLINE, SessionDirectory.statusOf(http(502, "x")))
         assertEquals(ServerStatus.OFFLINE, SessionDirectory.statusOf(ApiResult.NetworkError(java.io.IOException("x"))))
     }
+
+    // --- marking a session unread ---------------------------------------------------
+
+    private suspend fun cachedUnread(unread: Int) =
+        store.replace("srv-1", listOf(Session("s1", "inaki", "persistente", "T", "a", "a", unread = unread)))
+
+    private fun unreadAnswer(n: Int) = json(200, """{"session_id":"s1","no_leidos":$n}""")
+
+    private suspend fun cachedCount() = directory.observe().first().single().session.unread
+
+    @Test
+    fun `marking a session unread sends the state and caches the server's count`() = runTest {
+        paired()
+        cachedUnread(0)
+        unreadAnswer(1)
+
+        assertIs<ServerResult.Ok<Unit>>(directory.setUnread("srv-1", "s1", true))
+
+        val put = web.takeRequest()
+        assertEquals("PUT", put.method)
+        assertEquals("/v1/sessions/s1/unread", put.url.encodedPath)
+        assertEquals("true", Json.parseToJsonElement(put.body!!.utf8()).jsonObject["no_leida"]!!.jsonPrimitive.content)
+        assertEquals(1, cachedCount())
+        assertEquals(emptyList(), unreads.of("srv-1"))
+    }
+
+    @Test
+    fun `marking a session read sends false and clears its count`() = runTest {
+        paired()
+        cachedUnread(3)
+        unreadAnswer(0)
+
+        directory.setUnread("srv-1", "s1", false)
+
+        assertEquals("false", Json.parseToJsonElement(web.takeRequest().body!!.utf8()).jsonObject["no_leida"]!!.jsonPrimitive.content)
+        assertEquals(0, cachedCount())
+    }
+
+    @Test
+    fun `marking unread without network shows it at once and keeps the state to send later`() = runTest {
+        paired()
+        cachedUnread(0)
+        web.close()
+
+        assertIs<ServerResult.Ok<Unit>>(directory.setUnread("srv-1", "s1", true))
+
+        assertEquals(1, cachedCount())
+        assertEquals(listOf(PendingUnread("srv-1", "s1", true)), unreads.of("srv-1"))
+    }
+
+    @Test
+    fun `marking read offline clears the count and the last state given wins`() = runTest {
+        paired()
+        cachedUnread(4)
+        web.close()
+
+        directory.setUnread("srv-1", "s1", true)
+        directory.setUnread("srv-1", "s1", false)
+
+        assertEquals(0, cachedCount())
+        assertEquals(listOf(PendingUnread("srv-1", "s1", false)), unreads.of("srv-1"))
+    }
+
+    @Test
+    fun `a refused mark is reported and not kept`() = runTest {
+        paired()
+        cachedUnread(0)
+        json(404, """{"error":"sesion_no_encontrada","detalle":"x"}""")
+
+        assertIs<ServerResult.Err>(directory.setUnread("srv-1", "s1", true))
+
+        assertEquals(0, cachedCount())
+        assertEquals(emptyList(), unreads.of("srv-1"))
+    }
+
+    @Test
+    fun `refreshing sends the waiting marks before reading the list`() = runTest {
+        paired()
+        unreads.put(PendingUnread("srv-1", "s1", true))
+        json(200, me)
+        unreadAnswer(1)
+        json(200, """{"sesiones":[${sessionWith("s1", 1)}]}""")
+
+        assertEquals(ServerStatus.ONLINE, directory.refresh("srv-1"))
+
+        assertEquals(emptyList(), unreads.of("srv-1"))
+        web.takeRequest()
+        val put = web.takeRequest()
+        assertEquals("PUT", put.method)
+        assertEquals("/v1/sessions/s1/unread", put.url.encodedPath)
+        assertEquals("GET", web.takeRequest().method)
+    }
+
+    @Test
+    fun `a waiting mark the server cannot take yet stays and keeps its state over the list`() = runTest {
+        paired()
+        unreads.put(PendingUnread("srv-1", "s1", true))
+        unreads.put(PendingUnread("srv-1", "s2", false))
+        json(200, me)
+        json(503, """{"error":"no_disponible","detalle":"x"}""")
+        json(503, """{"error":"no_disponible","detalle":"x"}""")
+        json(200, """{"sesiones":[${sessionWith("s1", 0)},${sessionWith("s2", 5)}]}""")
+
+        directory.refresh("srv-1")
+
+        assertEquals(2, unreads.of("srv-1").size)
+        val counts = directory.observe().first().associate { it.session.id to it.session.unread }
+        assertEquals(mapOf("s1" to 1, "s2" to 0), counts)
+    }
+
+    @Test
+    fun `a waiting mark the server refuses for good is dropped`() = runTest {
+        paired()
+        unreads.put(PendingUnread("srv-1", "s1", true))
+        json(200, me)
+        json(404, """{"error":"sesion_no_encontrada","detalle":"x"}""")
+        json(200, """{"sesiones":[${sessionWith("s1", 0)}]}""")
+
+        directory.refresh("srv-1")
+
+        assertEquals(emptyList(), unreads.of("srv-1"))
+        assertEquals(0, cachedCount())
+    }
+
 }
 
 /** Keeps what it is given per (server, session), in arrival order. */
@@ -446,6 +571,25 @@ class FakePendingRenames : PendingRenames {
 
     override suspend fun remove(rename: PendingRename) {
         all.remove(rename)
+    }
+
+    override suspend fun clear(serverId: String, sessionId: String) {
+        all.removeAll { it.serverId == serverId && it.sessionId == sessionId }
+    }
+}
+
+class FakePendingUnreads : PendingUnreads {
+    private val all = mutableListOf<PendingUnread>()
+
+    override suspend fun put(mark: PendingUnread) {
+        all.removeAll { it.serverId == mark.serverId && it.sessionId == mark.sessionId }
+        all += mark
+    }
+
+    override suspend fun of(serverId: String) = all.filter { it.serverId == serverId }
+
+    override suspend fun remove(mark: PendingUnread) {
+        all.remove(mark)
     }
 
     override suspend fun clear(serverId: String, sessionId: String) {

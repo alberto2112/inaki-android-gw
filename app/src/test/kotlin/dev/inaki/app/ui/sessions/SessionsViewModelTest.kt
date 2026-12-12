@@ -43,7 +43,8 @@ class SessionsViewModelTest {
         create: suspend (String, String) -> ServerResult<CachedSession> = { s, _ -> ServerResult.Ok(CachedSession(s, session)) },
         createEphemeral: suspend (String, String) -> Ephemeral = { s, a -> Ephemeral(s, "aaaaaaaa", a, null, null, 1, 1) },
         rename: suspend (String, String, String) -> ServerResult<CachedSession> = { s, _, t -> ServerResult.Ok(CachedSession(s, session.copy(title = t))) },
-    ) = SessionsViewModel(servers, sessions, refreshAll, create, ephemerals, createEphemeral, rename)
+        setUnread: suspend (String, String, Boolean) -> ServerResult<Unit> = { _, _, _ -> ServerResult.Ok(Unit) },
+    ) = SessionsViewModel(servers, sessions, refreshAll, create, ephemerals, createEphemeral, rename, setUnread)
 
     private val ephemerals = MutableStateFlow(listOf(Ephemeral("srv-1", "bbbbbbbb", "inaki", "Analítica", null, 1, 1)))
 
@@ -151,5 +152,27 @@ class SessionsViewModelTest {
 
         assertNull(vm.state.value.renaming)
         assertFalse(asked)
+    }
+
+    @Test
+    fun `swiping a read session marks it unread and an unread one read`() {
+        val sent = mutableListOf<Triple<String, String, Boolean>>()
+        val vm = vm(setUnread = { s, id, u -> sent += Triple(s, id, u); ServerResult.Ok(Unit) })
+
+        vm.toggleUnread(vm.state.value.sections.persistent.single())
+        sessions.value = listOf(CachedSession("srv-1", session.copy(unread = 2)))
+        vm.toggleUnread(vm.state.value.sections.persistent.single())
+
+        assertEquals(listOf(Triple("srv-1", "s1", true), Triple("srv-1", "s1", false)), sent)
+        assertFalse(vm.state.value.unreadFailed)
+    }
+
+    @Test
+    fun `a refused mark says so`() {
+        val vm = vm(setUnread = { _, _, _ -> ServerResult.Err(ServerError.NotFound) })
+
+        vm.toggleUnread(vm.state.value.sections.persistent.single())
+
+        assertTrue(vm.state.value.unreadFailed)
     }
 }

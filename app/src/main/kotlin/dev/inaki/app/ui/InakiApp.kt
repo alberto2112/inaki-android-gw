@@ -120,6 +120,7 @@ fun InakiApp(
                             graph.ephemerals.observe(),
                             graph::newEphemeral,
                             graph.sessions::rename,
+                            graph.sessions::setUnread,
                         )
                     }
                     SessionsScreen(
@@ -206,6 +207,7 @@ fun InakiApp(
                     messages = graph.messages,
                     scheduleOutbox = graph.scheduleOutbox,
                     renameSession = graph.sessions::rename,
+                    setUnread = graph.sessions::setUnread,
                 )
                 ChatViewModel(
                     route.title,

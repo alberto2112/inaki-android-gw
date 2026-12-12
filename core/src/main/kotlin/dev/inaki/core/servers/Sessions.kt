@@ -46,6 +46,23 @@ interface PendingRenames {
     suspend fun clear(serverId: String, sessionId: String)
 }
 
+/** Whether a session should read as unread, set without network and waiting to reach the server. */
+data class PendingUnread(val serverId: String, val sessionId: String, val unread: Boolean)
+
+/** The unread marks still to send, one per session (the last state given), kept in the encrypted database. */
+interface PendingUnreads {
+    /** Keeps [mark], replacing any other still waiting for the same session. */
+    suspend fun put(mark: PendingUnread)
+
+    suspend fun of(serverId: String): List<PendingUnread>
+
+    /** Sent or refused: dropped only if it is still that state (a newer one given meanwhile stays). */
+    suspend fun remove(mark: PendingUnread)
+
+    /** A mark that reached the server: anything older for that session is moot. */
+    suspend fun clear(serverId: String, sessionId: String)
+}
+
 /** How a server answered the last time the app asked it. */
 enum class ServerStatus {
     /** Answered with the device token. */
@@ -71,6 +88,7 @@ class SessionDirectory(
     private val store: SessionStore,
     private val messages: MessageCache,
     private val renames: PendingRenames,
+    private val unreads: PendingUnreads,
 ) {
     fun observe(): Flow<List<CachedSession>> = store.observe()
 
@@ -84,11 +102,19 @@ class SessionDirectory(
             is ApiResult.NetworkError -> return statusOf(me)
         }
         sendRenames(serverId, api)
+        sendUnreads(serverId, api)
         return when (val sessions = api.listSessions()) {
             is ApiResult.Ok -> {
-                // A rename that could not be sent yet keeps its title over the server's.
+                // A rename or unread mark that could not be sent yet wins over the server's.
                 val waiting = renames.of(serverId).associate { it.sessionId to it.title }
-                store.replace(serverId, sessions.value.map { s -> waiting[s.id]?.let { s.copy(title = it) } ?: s })
+                val marks = unreads.of(serverId).associate { it.sessionId to it.unread }
+                store.replace(
+                    serverId,
+                    sessions.value.map { s ->
+                        val titled = waiting[s.id]?.let { s.copy(title = it) } ?: s
+                        marks[s.id]?.let { titled.copy(unread = shownUnread(titled.unread, it)) } ?: titled
+                    },
+                )
                 ServerStatus.ONLINE
             }
             is ApiResult.HttpError -> statusOf(sessions)
@@ -178,6 +204,39 @@ class SessionDirectory(
         }
     }
 
+    /**
+     * Marks the session as unread or read (`PUT /v1/sessions/{id}/unread`). The count changes
+     * at once; without network (or a server that cannot answer right now) the state is kept
+     * to send with the next [refresh]. Sending a state, not a toggle, makes that safe to repeat.
+     */
+    suspend fun setUnread(serverId: String, sessionId: String, unread: Boolean): ServerResult<Unit> {
+        val server = servers.get(serverId) ?: return ServerResult.Err(ServerError.NotFound)
+        val api = manager.api(server) ?: return ServerResult.Err(ServerError.NotPaired)
+        val failure = when (val result = api.setUnread(sessionId, unread)) {
+            is ApiResult.Ok -> {
+                unreads.clear(serverId, sessionId)
+                store.setUnread(serverId, sessionId, result.value)
+                return ServerResult.Ok(Unit)
+            }
+            is ApiResult.HttpError -> result
+            is ApiResult.NetworkError -> result
+        }
+        val cached = cachedSession(serverId, sessionId)
+        if (!isTransient(failure) || cached == null) return ServerResult.Err(ServerError.Api(failure))
+        unreads.put(PendingUnread(serverId, sessionId, unread))
+        store.setUnread(serverId, sessionId, shownUnread(cached.unread, unread))
+        return ServerResult.Ok(Unit)
+    }
+
+    /** Sends the unread marks given without network, as [sendRenames] does for titles. */
+    private suspend fun sendUnreads(serverId: String, api: InakiApi) {
+        for (mark in unreads.of(serverId)) {
+            val result = api.setUnread(mark.sessionId, mark.unread)
+            if (isTransient(result) || result is ApiResult.NetworkError) continue
+            unreads.remove(mark)
+        }
+    }
+
     private suspend fun cachedSession(serverId: String, sessionId: String): Session? =
         store.observe().first().firstOrNull { it.serverId == serverId && it.session.id == sessionId }?.session
 
@@ -189,6 +248,9 @@ class SessionDirectory(
     }
 
     companion object {
+        /** The count to show for a mark not yet confirmed: the server's rule, at least one or none. */
+        private fun shownUnread(count: Int, unread: Boolean): Int = if (unread) maxOf(count, 1) else 0
+
         /** No network, rate limited or a server error: worth sending again later. */
         private fun isTransient(result: ApiResult<*>): Boolean = when (result) {
             is ApiResult.NetworkError -> !Tls.isKeyMismatch(result.cause)

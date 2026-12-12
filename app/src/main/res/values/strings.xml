@@ -102,6 +102,10 @@
     <string name="chat_delete">Delete session</string>
     <string name="chat_rename">Rename session</string>
     <string name="chat_rename_failed">The session could not be renamed.</string>
+    <string name="chat_mark_unread">Mark as unread</string>
+    <string name="mark_unread">Mark as unread</string>
+    <string name="mark_read">Mark as read</string>
+    <string name="unread_failed">Could not change whether the session is read.</string>
     <string name="rename_title">Rename session</string>
     <string name="rename_label">Title</string>
     <string name="rename_save">Save</string>

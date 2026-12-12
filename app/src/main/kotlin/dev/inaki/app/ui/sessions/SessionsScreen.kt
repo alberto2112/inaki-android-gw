@@ -1,5 +1,14 @@
 package dev.inaki.app.ui.sessions
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -90,6 +99,10 @@ fun SessionsScreen(
     LaunchedEffect(state.createFailed) {
         if (state.createFailed) snackbar.showSnackbar(failed)
     }
+    val unreadFailed = stringResource(R.string.unread_failed)
+    LaunchedEffect(state.unreadFailed) {
+        if (state.unreadFailed) snackbar.showSnackbar(unreadFailed)
+    }
     val renameFailed = stringResource(R.string.chat_rename_failed)
     LaunchedEffect(state.renameFailed) {
         if (state.renameFailed) snackbar.showSnackbar(renameFailed)
@@ -157,6 +170,7 @@ fun SessionsScreen(
                     onOpen = { row -> onOpen(row.serverId, row.sessionId, row.title) },
                     onOpenEphemeral = { row -> onOpenEphemeral(row.serverId, row.ephId) },
                     onRename = viewModel::askRename,
+                    onToggleUnread = viewModel::toggleUnread,
                 )
             }
         }
@@ -179,6 +193,7 @@ private fun SessionList(
     onOpen: (SessionRow) -> Unit,
     onOpenEphemeral: (EphemeralRow) -> Unit,
     onRename: (SessionRow) -> Unit,
+    onToggleUnread: (SessionRow) -> Unit,
 ) {
     val sections = state.sections
     LazyColumn(Modifier.fillMaxSize()) {
@@ -201,18 +216,22 @@ private fun SessionList(
         if (sections.inbox.isNotEmpty()) {
             item { SectionHeader(R.string.section_inbox) }
             items(sections.inbox, key = { "inbox/${it.serverId}/${it.sessionId}" }) { row ->
-                SessionRowItem(row, title = row.title ?: stringResource(R.string.inbox_title), onClick = { onOpen(row) })
+                SwipeToToggleUnread(row, onToggleUnread) {
+                    SessionRowItem(row, title = row.title ?: stringResource(R.string.inbox_title), onClick = { onOpen(row) })
+                }
             }
         }
         if (sections.persistent.isNotEmpty()) {
             item { SectionHeader(R.string.section_persistent) }
             items(sections.persistent, key = { "${it.serverId}/${it.sessionId}" }) { row ->
-                SessionRowItem(
-                    row,
-                    title = row.title ?: stringResource(R.string.session_untitled),
-                    onClick = { onOpen(row) },
-                    onLongClick = { onRename(row) },
-                )
+                SwipeToToggleUnread(row, onToggleUnread) {
+                    SessionRowItem(
+                        row,
+                        title = row.title ?: stringResource(R.string.session_untitled),
+                        onClick = { onOpen(row) },
+                        onLongClick = { onRename(row) },
+                    )
+                }
             }
         }
         if (sections.ephemeral.isNotEmpty()) {
@@ -222,6 +241,40 @@ private fun SessionList(
             }
         }
         item { Box(Modifier.size(88.dp)) } // room for the FAB
+    }
+}
+
+/**
+ * Swiping a session from right to left flips it between read and unread. The row springs
+ * back: the swipe is an action, not a dismissal.
+ */
+@Composable
+private fun SwipeToToggleUnread(row: SessionRow, onToggle: (SessionRow) -> Unit, content: @Composable () -> Unit) {
+    val current by rememberUpdatedState(row)
+    val swipe = rememberSwipeToDismissBoxState()
+    val scope = rememberCoroutineScope()
+    val label = stringResource(if (row.unread > 0) R.string.mark_read else R.string.mark_unread)
+    SwipeToDismissBox(
+        state = swipe,
+        enableDismissFromStartToEnd = false,
+        onDismiss = { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart) onToggle(current)
+            scope.launch { swipe.reset() }
+        },
+        modifier = Modifier.semantics {
+            customActions = listOf(CustomAccessibilityAction(label) { onToggle(current); true })
+        },
+        backgroundContent = {
+            Row(
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
+            ) {
+                Text(label, color = MaterialTheme.colorScheme.onSecondaryContainer, style = MaterialTheme.typography.labelLarge)
+            }
+        },
+    ) {
+        Box(Modifier.background(MaterialTheme.colorScheme.surface)) { content() }
     }
 }
 

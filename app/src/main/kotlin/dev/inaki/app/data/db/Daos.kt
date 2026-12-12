@@ -261,3 +261,18 @@ interface PendingRenameDao {
     @Query("DELETE FROM pending_renames WHERE serverId = :serverId AND sessionId = :sessionId")
     suspend fun clear(serverId: String, sessionId: String)
 }
+
+@Dao
+interface PendingUnreadDao {
+    @Upsert
+    suspend fun upsert(mark: PendingUnreadEntity)
+
+    @Query("SELECT * FROM pending_unreads WHERE serverId = :serverId")
+    suspend fun forServer(serverId: String): List<PendingUnreadEntity>
+
+    @Query("DELETE FROM pending_unreads WHERE serverId = :serverId AND sessionId = :sessionId AND unread = :unread")
+    suspend fun delete(serverId: String, sessionId: String, unread: Boolean)
+
+    @Query("DELETE FROM pending_unreads WHERE serverId = :serverId AND sessionId = :sessionId")
+    suspend fun clear(serverId: String, sessionId: String)
+}

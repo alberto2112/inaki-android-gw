@@ -22,8 +22,9 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         SessionMessageEntity::class,
         DraftEntity::class,
         PendingRenameEntity::class,
+        PendingUnreadEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class InakiDatabase : RoomDatabase() {
@@ -36,6 +37,7 @@ abstract class InakiDatabase : RoomDatabase() {
     abstract fun sessionMessageDao(): SessionMessageDao
     abstract fun draftDao(): DraftDao
     abstract fun pendingRenameDao(): PendingRenameDao
+    abstract fun pendingUnreadDao(): PendingUnreadDao
 
     companion object {
         const val FILE_NAME = "inaki.db"
@@ -130,8 +132,20 @@ abstract class InakiDatabase : RoomDatabase() {
             }
         }
 
+        /** 8 → 9: unread marks set without network, waiting to be sent. Only adds a table. */
+        private val ADD_PENDING_UNREADS = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `pending_unreads` (`serverId` TEXT NOT NULL, `sessionId` TEXT NOT NULL, " +
+                        "`unread` INTEGER NOT NULL, PRIMARY KEY(`serverId`, `sessionId`), " +
+                        "FOREIGN KEY(`serverId`) REFERENCES `servers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_pending_unreads_serverId` ON `pending_unreads` (`serverId`)")
+            }
+        }
+
         /** Every schema step, oldest first: an installed database is migrated, never dropped. */
-        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES)
+        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS)
 
         /** The [DatabaseKey] for this database: a new passphrase drops the old file first. */
         fun key(context: Context, keyFile: java.io.File, cipher: AesGcmCipher): DatabaseKey =

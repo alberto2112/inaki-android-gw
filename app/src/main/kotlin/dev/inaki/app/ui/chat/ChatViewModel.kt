@@ -78,6 +78,9 @@ interface ChatSource {
 
     /** Gives the session a new title; the session as the server kept it, or null if it failed. */
     suspend fun rename(title: String): Session?
+
+    /** Marks the session unread (kept to send later without network); false if the server refused. */
+    suspend fun markUnread(): Boolean
 }
 
 enum class ChatRole { USER, AGENT }
@@ -120,6 +123,7 @@ sealed interface ChatProblem {
     data object TurnInterrupted : ChatProblem
     data class DeleteFailed(val errorClass: String?) : ChatProblem
     data object RenameFailed : ChatProblem
+    data object MarkUnreadFailed : ChatProblem
 
     /** A voice note that could not be fetched to play. */
     data object VoicePlaybackFailed : ChatProblem
@@ -155,6 +159,8 @@ data class ChatState(
     val problem: ChatProblem? = null,
     val delete: DeleteDialog? = null,
     val rename: RenameDialog? = null,
+    /** The session was marked unread: leave it, or reading on would mark it read again. */
+    val markedUnread: Boolean = false,
     /** The session is gone (here or on another device): close the chat. */
     val deleted: Boolean = false,
     /** The bubble whose voice note is playing, or being fetched to play. */
@@ -461,6 +467,13 @@ class ChatViewModel(
     }
 
     fun problemShown() = mutable.update { it.copy(problem = null) }
+
+    fun markUnread() {
+        viewModelScope.launch {
+            val marked = source.markUnread()
+            mutable.update { if (marked) it.copy(markedUnread = true) else it.copy(problem = ChatProblem.MarkUnreadFailed) }
+        }
+    }
 
     fun askRename() = mutable.update { it.copy(rename = RenameDialog(busy = false)) }
 

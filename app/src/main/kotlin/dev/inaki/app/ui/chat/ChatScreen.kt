@@ -159,7 +159,13 @@ fun ChatScreen(
                         )
                     }
                 },
-                actions = { ChatMenu(onRename = viewModel::askRename.takeIf { renamable }, onDelete = viewModel::askDelete) },
+                actions = {
+                    ChatMenu(
+                        onRename = viewModel::askRename.takeIf { renamable },
+                        onMarkUnread = viewModel::markUnread,
+                        onDelete = viewModel::askDelete,
+                    )
+                },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -209,6 +215,10 @@ fun ChatScreen(
         )
     }
 
+    LaunchedEffect(state.markedUnread) {
+        if (state.markedUnread) onBack()
+    }
+
     state.delete?.let { dialog ->
         DeleteSessionDialog(
             title = title,
@@ -222,7 +232,7 @@ fun ChatScreen(
 }
 
 @Composable
-private fun ChatMenu(onRename: (() -> Unit)?, onDelete: () -> Unit) {
+private fun ChatMenu(onRename: (() -> Unit)?, onMarkUnread: () -> Unit, onDelete: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) {
@@ -238,6 +248,13 @@ private fun ChatMenu(onRename: (() -> Unit)?, onDelete: () -> Unit) {
                     },
                 )
             }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.chat_mark_unread)) },
+                onClick = {
+                    open = false
+                    onMarkUnread()
+                },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.chat_delete)) },
                 onClick = {
@@ -654,6 +671,7 @@ internal fun problemMessage(problem: ChatProblem, agentName: String): String = w
         else -> stringResource(R.string.chat_delete_failed)
     }
     ChatProblem.RenameFailed -> stringResource(R.string.chat_rename_failed)
+    ChatProblem.MarkUnreadFailed -> stringResource(R.string.unread_failed)
 }
 
 /** A plain square: material-icons-core has no stop icon. */

@@ -47,6 +47,12 @@ class ChatViewModelTest {
         val deleteAnswers = ArrayDeque<ApiResult<Boolean>>()
         val renames = mutableListOf<String>()
         var renameAnswer: Session? = null
+        var unreadMarks = 0
+        var markUnreadAnswer = true
+        override suspend fun markUnread(): Boolean {
+            unreadMarks++
+            return markUnreadAnswer
+        }
         override suspend fun rename(title: String): Session? {
             renames += title
             return renameAnswer
@@ -854,6 +860,31 @@ class ChatViewModelTest {
         emit(ServerEvent.SessionUpdated(session().copy(title = "Viaje a Asturias"), 4))
 
         assertEquals("Viaje a Asturias", vm.state.value.title)
+    }
+
+    // --- marking unread ------------------------------------------------------------------
+
+    @Test
+    fun `marking unread from the chat asks for it once and leaves the chat`() {
+        source.pages += page()
+        val vm = vm()
+
+        vm.markUnread()
+
+        assertEquals(1, source.unreadMarks)
+        assertTrue(vm.state.value.markedUnread)
+    }
+
+    @Test
+    fun `a refused mark stays in the chat and says so`() {
+        source.pages += page()
+        source.markUnreadAnswer = false
+        val vm = vm()
+
+        vm.markUnread()
+
+        assertFalse(vm.state.value.markedUnread)
+        assertEquals(ChatProblem.MarkUnreadFailed, vm.state.value.problem)
     }
 
     // --- renaming ------------------------------------------------------------------------

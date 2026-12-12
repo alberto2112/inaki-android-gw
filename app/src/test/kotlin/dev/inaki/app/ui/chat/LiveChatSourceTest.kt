@@ -72,10 +72,13 @@ class LiveChatSourceTest {
         messages = dev.inaki.app.data.db.RoomMessageCache(db),
         scheduleOutbox = { scheduled++ },
         renameSession = { serverId, sessionId, title -> renamed += Triple(serverId, sessionId, title); renameAnswer },
+        setUnread = { serverId, sessionId, unread -> unreadSent += Triple(serverId, sessionId, unread); unreadAnswer },
         clock = { 5 },
     )
 
     private val renamed = mutableListOf<Triple<String, String, String>>()
+    private val unreadSent = mutableListOf<Triple<String, String, Boolean>>()
+    private var unreadAnswer: ServerResult<Unit> = ServerResult.Ok(Unit)
     private var renameAnswer: ServerResult<CachedSession> = ServerResult.Err(ServerError.NotPaired)
 
     @Test
@@ -166,5 +169,14 @@ class LiveChatSourceTest {
         assertIs<ApiResult.HttpError>(source().sendVoice(note))
         repo.delete("srv-1")
         assertIs<ApiResult.HttpError>(source().page(null))
+    }
+
+    @Test
+    fun `marking unread asks the directory for this session and reports a refusal`() = runTest {
+        assertEquals(true, source().markUnread())
+        assertEquals(listOf(Triple("srv-1", "s1", true)), unreadSent)
+
+        unreadAnswer = ServerResult.Err(ServerError.NotFound)
+        assertEquals(false, source().markUnread())
     }
 }

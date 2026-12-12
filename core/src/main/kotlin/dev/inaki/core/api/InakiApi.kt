@@ -93,6 +93,14 @@ class InakiApi(
         call<CancelBody>(request(url("v1", "sessions", sessionId, "cancel")).post(EMPTY_JSON)).map { it.cancelled }
     }
 
+    /**
+     * Sets whether the session reads as unread (`PUT .../unread`): a state, not a toggle, so
+     * sending it again is harmless. Returns the session's unread count.
+     */
+    suspend fun setUnread(sessionId: String, unread: Boolean): ApiResult<Int> = withIds(sessionId) {
+        call<ReadBody>(request(url("v1", "sessions", sessionId, "unread")).put(jsonBody(UnreadRequest(unread)))).map { it.unread }
+    }
+
     /** Moves the read cursor; returns the session's unread count. */
     suspend fun markRead(sessionId: String, seq: Long): ApiResult<Int> = withIds(sessionId) {
         call<ReadBody>(post(url("v1", "sessions", sessionId, "read"), ReadRequest(seq))).map { it.unread }
@@ -233,6 +241,9 @@ class InakiApi(
 
     @Serializable
     private data class ReadRequest(val seq: Long)
+
+    @Serializable
+    private data class UnreadRequest(@SerialName("no_leida") val unread: Boolean)
 
     @Serializable
     private data class SessionsBody(@SerialName("sesiones") val sessions: List<Session>)

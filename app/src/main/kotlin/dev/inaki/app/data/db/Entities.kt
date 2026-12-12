@@ -197,3 +197,18 @@ data class PendingRenameEntity(
     val sessionId: String,
     val title: String,
 )
+
+/** An unread mark set without network, waiting to reach the server: one per session, the last state given. */
+@Entity(
+    tableName = "pending_unreads",
+    primaryKeys = ["serverId", "sessionId"],
+    foreignKeys = [
+        ForeignKey(ServerEntity::class, ["id"], ["serverId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("serverId")],
+)
+data class PendingUnreadEntity(
+    val serverId: String,
+    val sessionId: String,
+    val unread: Boolean,
+)
