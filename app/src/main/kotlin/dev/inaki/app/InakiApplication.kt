@@ -9,6 +9,8 @@ import dev.inaki.app.devicetools.AndroidSmsConfirmationSurface
 import dev.inaki.app.devicetools.AppPresence
 import dev.inaki.app.devicetools.SmsConfirmationBroker
 import dev.inaki.app.devicetools.SmsNotificationSync
+import dev.inaki.app.notifications.AndroidMessageNotificationSurface
+import dev.inaki.app.notifications.MessageNotifications
 import dev.inaki.app.data.lock.LockSettingsStore
 import dev.inaki.app.data.outbox.OutboxHost
 import dev.inaki.app.data.outbox.OutboxWorker
@@ -20,6 +22,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class InakiApplication : Application(), OutboxHost, Configuration.Provider {
@@ -53,7 +56,20 @@ class InakiApplication : Application(), OutboxHost, Configuration.Provider {
      * activity and by the background service, the two ways a process starts that need them.
      */
     fun startStreams() {
-        if (streamsStarted.compareAndSet(false, true)) appScope.launch { graph.await().streams.run() }
+        if (!streamsStarted.compareAndSet(false, true)) return
+        appScope.launch { graph.await().streams.run() }
+        // Agent messages received while the app is out of sight (only while the streams run).
+        appScope.launch {
+            val graph = graph.await()
+            MessageNotifications(
+                graph.live.updates,
+                presence.onScreen,
+                titleOf = { serverId, sessionId ->
+                    graph.sessions.observe().first().find { it.serverId == serverId && it.session.id == sessionId }?.session?.title
+                },
+                surface = AndroidMessageNotificationSurface(this@InakiApplication),
+            ).run()
+        }
     }
 
     override fun onCreate() {

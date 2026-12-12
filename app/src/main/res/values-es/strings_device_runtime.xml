@@ -13,4 +13,7 @@
     <string name="device_service_channel">Modo en segundo plano</string>
     <string name="device_service_title">Inaki está disponible</string>
     <string name="device_service_text">Tu agente puede usar las herramientas del dispositivo que has activado.</string>
+    <string name="message_notification_channel">Mensajes</string>
+    <string name="message_notification_public">Mensaje nuevo</string>
+    <string name="message_notification_untitled">Conversación</string>
 </resources>

@@ -28,6 +28,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import dev.inaki.app.data.share.sharedContent
 import dev.inaki.app.devicetools.DeviceToolsService
+import dev.inaki.app.notifications.ChatToOpen
+import dev.inaki.app.notifications.chatToOpen
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import dev.inaki.app.ui.InakiApp
@@ -49,6 +51,9 @@ class MainActivity : FragmentActivity() {
     /** What another app shared with this one (S12), until it is handed to a chat or dismissed. */
     private var share by mutableStateOf<SharedContent?>(null)
 
+    /** The chat a tapped message notification asks to open, until it is opened. */
+    private var chatToOpen by mutableStateOf<ChatToOpen?>(null)
+
     /** Built in onCreate, so a prompt that outlives a rotation still reaches this screen. */
     private lateinit var prompt: BiometricPrompt
 
@@ -65,6 +70,7 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         // Recreated (rotation): the share is read again unless it was already handled.
         if (savedInstanceState?.getBoolean(SHARE_HANDLED) != true) share = sharedContent(intent, contentResolver)
+        if (savedInstanceState == null) chatToOpen = chatToOpen(intent)
         val app = application as InakiApplication
         val graph = app.graph
         prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), promptCallback)
@@ -110,6 +116,9 @@ class MainActivity : FragmentActivity() {
                                 share = share.takeUnless { locked },
                                 onShareHandled = { share = null },
                                 onShareClosed = ::closeShare,
+                                // Not while locked either: the chat opens once the person is in.
+                                openChat = chatToOpen.takeUnless { locked },
+                                onOpenChatHandled = { chatToOpen = null },
                             )
                         } ?: Loading()
                     }
@@ -206,6 +215,7 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         sharedContent(intent, contentResolver)?.let { share = it }
+        chatToOpen(intent)?.let { chatToOpen = it }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

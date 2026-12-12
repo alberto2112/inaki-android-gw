@@ -52,6 +52,7 @@ import dev.inaki.app.ui.share.ShareScreen
 import dev.inaki.app.ui.share.ShareTarget
 import dev.inaki.app.ui.share.ShareViewModel
 import dev.inaki.app.ui.share.SharedContent
+import dev.inaki.app.notifications.ChatToOpen
 import dev.inaki.app.ui.welcome.WelcomeScreen
 import java.time.Clock
 import kotlinx.serialization.Serializable
@@ -97,6 +98,8 @@ fun InakiApp(
     share: SharedContent? = null,
     onShareHandled: () -> Unit = {},
     onShareClosed: () -> Unit = {},
+    openChat: ChatToOpen? = null,
+    onOpenChatHandled: () -> Unit = {},
 ) {
     val nav = rememberNavController()
     val servers by graph.hub.servers.collectAsStateWithLifecycle()
@@ -109,6 +112,14 @@ fun InakiApp(
     // A share opens the picker over the sessions, once there is a server to send it to.
     val canShare = share != null && !share.isEmpty && !servers.isNullOrEmpty()
     LaunchedEffect(share, canShare) { if (canShare) nav.navigate(ShareRoute) { launchSingleTop = true } }
+
+    // A tapped message notification opens its chat over the sessions.
+    LaunchedEffect(openChat) {
+        openChat?.let {
+            nav.navigate(ChatRoute(it.serverId, it.sessionId, it.title)) { popUpTo(SessionsRoute) }
+            onOpenChatHandled()
+        }
+    }
 
     // The SMS confirmation the agent asked for, while the app is on screen (S9).
     SmsConfirmationHost(graph.smsBroker)

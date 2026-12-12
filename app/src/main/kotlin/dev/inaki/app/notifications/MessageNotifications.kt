@@ -1,0 +1,69 @@
+package dev.inaki.app.notifications
+
+import dev.inaki.core.events.ServerEvent
+import dev.inaki.core.events.StreamUpdate
+import dev.inaki.core.servers.LiveUpdate
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.stateIn
+
+/** One agent message to show while the app is out of sight. */
+data class IncomingMessage(
+    val serverId: String,
+    val sessionId: String,
+    val messageId: Long?,
+    val title: String?,
+    /** Already truncated to [MessageNotifications.PREVIEW_CHARS]. */
+    val text: String,
+)
+
+/** Where a received message shows up while the app is not on screen. */
+interface MessageNotificationSurface {
+    fun show(message: IncomingMessage)
+
+    /** Removes every notification of that session. */
+    fun clear(serverId: String, sessionId: String)
+}
+
+/**
+ * One notification per agent message received while the app is not on screen. A session
+ * read (unread back to 0, here or on another device) or deleted takes its notifications away.
+ * Only works while the streams run, so out of sight only in background mode.
+ */
+class MessageNotifications(
+    private val updates: Flow<LiveUpdate>,
+    private val onScreen: Flow<Boolean>,
+    private val titleOf: suspend (serverId: String, sessionId: String) -> String?,
+    private val surface: MessageNotificationSurface,
+) {
+    suspend fun run() = coroutineScope {
+        val visible = onScreen.stateIn(this)
+        updates.collect { live ->
+            when (val event = (live.update as? StreamUpdate.Event)?.event) {
+                is ServerEvent.MessageCreated -> {
+                    val message = event.message
+                    if (visible.value || message.role != AGENT_ROLE) return@collect
+                    val text = preview(message.content)
+                    if (text.isEmpty()) return@collect
+                    surface.show(IncomingMessage(live.serverId, event.sessionId, message.id, titleOf(live.serverId, event.sessionId), text))
+                }
+                is ServerEvent.UnreadChanged -> if (event.unread == 0) surface.clear(live.serverId, event.sessionId)
+                is ServerEvent.SessionDeleted -> surface.clear(live.serverId, event.sessionId)
+                else -> Unit
+            }
+        }
+    }
+
+    companion object {
+        const val PREVIEW_CHARS = 200
+        private const val AGENT_ROLE = "assistant"
+        private val MARKUP = Regex("""(^|\s)#{1,6}\s|\*\*|__|`+""")
+        private val SPACES = Regex("""\s+""")
+
+        /** Markdown markers dropped, whitespace on one line, cut at [PREVIEW_CHARS]. */
+        fun preview(content: String): String {
+            val flat = content.replace(MARKUP, " ").replace(SPACES, " ").trim()
+            return if (flat.length <= PREVIEW_CHARS) flat else flat.take(PREVIEW_CHARS).trimEnd() + "…"
+        }
+    }
+}

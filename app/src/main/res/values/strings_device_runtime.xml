@@ -13,4 +13,7 @@
     <string name="device_service_channel">Background mode</string>
     <string name="device_service_title">Inaki is reachable</string>
     <string name="device_service_text">Your agent can use the device tools you enabled.</string>
+    <string name="message_notification_channel">Messages</string>
+    <string name="message_notification_public">New message</string>
+    <string name="message_notification_untitled">Conversation</string>
 </resources>
