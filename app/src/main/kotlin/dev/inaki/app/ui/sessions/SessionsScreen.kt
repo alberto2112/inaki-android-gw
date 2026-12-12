@@ -44,7 +44,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -58,7 +57,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -84,9 +82,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
 import dev.inaki.app.ui.common.ConnectionColors
-import dev.inaki.app.ui.common.ConnectionIcon
 import dev.inaki.app.ui.common.DismissibleSnackbarHost
-import dev.inaki.app.ui.common.ServerIcon
+import dev.inaki.app.ui.common.ServersStatusButton
 import dev.inaki.app.ui.common.Tone
 import dev.inaki.app.ui.common.color
 import dev.inaki.app.ui.common.detail
@@ -101,7 +98,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
 
 /** Mockup "Main (Sesiones)": every server's sessions in one list. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -153,9 +149,6 @@ fun SessionsScreen(
     }
 
     var explaining by rememberSaveable { mutableStateOf(false) }
-    val statusWord = stringResource(state.overall.label())
-    val serversWord = stringResource(R.string.open_servers)
-    val scope = rememberCoroutineScope()
     if (explaining) {
         StatusDetailDialog(
             status = state.overall,
@@ -171,26 +164,14 @@ fun SessionsScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
                 actions = {
-                    ConnectionIcon(
-                        status = state.overall,
-                        onClick = {
-                            val fixable = state.overall.needsServers
-                            scope.launch {
-                                val result = snackbar.showSnackbar(statusWord, actionLabel = serversWord.takeIf { fixable })
-                                if (result == SnackbarResult.ActionPerformed) onServers()
-                            }
-                        },
-                        onLongClick = { explaining = true },
-                    )
                     IconButton(onClick = { if (state.searching) viewModel.closeSearch() else viewModel.openSearch() }) {
                         Icon(
                             if (state.searching) Icons.Default.Close else Icons.Default.Search,
                             contentDescription = stringResource(if (state.searching) R.string.search_close else R.string.search_open),
                         )
                     }
-                    IconButton(onClick = onServers) {
-                        Icon(ServerIcon, contentDescription = stringResource(R.string.open_servers))
-                    }
+                    // One button for the servers and how they answer: the dot is the state (S5, S6).
+                    ServersStatusButton(status = state.overall, onClick = onServers, onLongClick = { explaining = true })
                     onSettings?.let {
                         IconButton(onClick = it) {
                             Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.settings_title))
