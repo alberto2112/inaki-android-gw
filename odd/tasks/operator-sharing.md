@@ -1,7 +1,7 @@
 # operator-sharing
 
 Objective: let other operators use the device tools enabled on a user's phone, behind one owner-controlled switch. Spans the app (this repo) and the server (`inaki`, gateway channel).
-Status: implemented, uncommitted, pending independent verification and commit approval. Branches: app `feat/operator-sharing`; server `feature/operator-sharing` (worktree `../python/IA/inaki-operator-sharing`). Test runner: `./gradlew :core:test :app:testDebugUnitTest` (app), pytest (server).
+Status: implemented and committed (app c1df964, server 7593065), not merged, deployed or tested end to end. Branches: app `feat/operator-sharing`; server `feature/operator-sharing` (worktree `../python/IA/inaki-operator-sharing`). Test runner: `./gradlew :core:test :app:testDebugUnitTest` (app), pytest (server).
 
 ## Specs
 
@@ -31,3 +31,4 @@ Status: implemented, uncommitted, pending independent verification and commit ap
 - L6 (2026-12-12) User: "Sí, implementar". Server branch name approved: "sí, feature/operator-sharing". Server repo rule: commit messages need the user's approval. Server main had unrelated uncommitted scheduler edits, so the server work lives in a worktree.
 - L7 (2026-12-12) Implementation notes. Server: `CentralDeDispositivos.anunciar(..., compartido)`, `llamar(..., solicitante)` routes another user's call only to a sharing device and adds `requested_by {id, name}` to the event; `not_shared` when the owner has the tool only on non-sharing devices. Tools resolve `owner` through a `DirectorioDeUsuarios` port fed with `identity.store`; the caller's role comes from the directory (active operator), not from the turn. App: the flag is sent only when on (older servers forbid unknown fields; absent means off). Device auth reuses `PromptRequests` with a separate share request, saved across rotation; a plain unlock never turns sharing on. The journal detail now starts with "Requested by: <name|you>" (one existing find_contact test updated for it). Risk: item 2 (access boundary) → independent verifier.
 - L8 (2026-12-12) Independent verifier: PASS on S1–S8, no way found to reach another user's phone. One finding fixed: a non-operator could enumerate users because `unknown_owner`/`ambiguous_owner` were answered before the role check; now any `owner` that is not the caller gives a guest `not_operator` with no details. Regression tests added (guest by shared name, unknown name and id; revoked operator; no-user turn with owner; re-announce without the flag stops sharing). Gateway tests 63 passed.
+- L9 (2026-12-12) User approved the server commit message ("Sí, commitea"). Server 7593065 on feature/operator-sharing; pre-commit mypy and lint-imports passed.
