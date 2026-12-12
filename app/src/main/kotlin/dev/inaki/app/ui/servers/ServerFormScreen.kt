@@ -21,6 +21,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -263,19 +264,20 @@ fun ServerFormScreen(
 private fun AvatarHeader(state: ServerFormState, onChange: () -> Unit) {
     val description = stringResource(R.string.avatar_change)
     Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier
-                .clip(CircleShape)
-                .clickable(onClickLabel = description, role = Role.Button, onClick = onChange)
-                .semantics { contentDescription = description },
-        ) {
-            ServerAvatarImage(state.id.orEmpty(), state.alias, state.avatarColor, state.avatarPhoto, 88.dp)
+        // Not clipped as a whole: the pencil sits on the corner, outside the circle. One node for TalkBack.
+        Box(Modifier.clearAndSetSemantics { contentDescription = description; role = Role.Button; onClick(description) { onChange(); true } }) {
+            ServerAvatarImage(
+                state.id.orEmpty(), state.alias, state.avatarColor, state.avatarPhoto, 88.dp,
+                Modifier.clip(CircleShape).clickable(onClick = onChange),
+            )
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
                     .size(30.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
                     .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
-                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+                    .clickable(onClick = onChange),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
