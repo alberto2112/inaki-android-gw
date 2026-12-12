@@ -86,7 +86,13 @@ interface ChatSource {
     suspend fun markOpened()
 }
 
-enum class ChatRole { USER, AGENT }
+enum class ChatRole {
+    USER,
+    AGENT,
+
+    /** A group of tool calls the agent made in a row (its [ChatBubble.tools]). */
+    TOOLS,
+}
 
 data class ChatBubble(
     val key: String,
@@ -102,6 +108,8 @@ data class ChatBubble(
     val voice: Boolean = false,
     /** What the voice note said, once the server transcribed it. */
     val transcription: String? = null,
+    /** The calls of a [ChatRole.TOOLS] group, in order. */
+    val tools: List<ToolRun> = emptyList(),
 )
 
 data class ToolRun(val name: String, val ok: Boolean?)
@@ -110,8 +118,8 @@ data class ToolRun(val name: String, val ok: Boolean?)
 data class TurnActivity(
     val startedAt: Long,
     val thinking: Boolean = false,
-    val intermediate: String? = null,
-    val tools: List<ToolRun> = emptyList(),
+    /** What the agent said along the way and the tool groups between, oldest first. */
+    val items: List<ChatBubble> = emptyList(),
 )
 
 sealed interface ChatProblem {
@@ -531,7 +539,7 @@ class ChatViewModel(
         mutable.update { it.copy(loading = true, problem = null) }
         // The kept copy first (offline history): readable at once, and when the server is out of reach.
         if (mutable.value.messages.isEmpty()) {
-            val kept = source.cached().mapNotNull { it.toBubble() }
+            val kept = source.cached().toTrail { it.toBubble() }
             mutable.update { if (it.messages.isEmpty()) it.copy(messages = kept) else it }
         }
         when (val result = source.page(null)) {
@@ -562,25 +570,38 @@ class ChatViewModel(
     private suspend fun onSessionEvent(event: ServerEvent) {
         when (event) {
             is ServerEvent.MessageCreated -> {
-                mutable.update { it.copy(messages = it.messages.withServerMessage(event.message)) }
+                // The answer goes after what the agent said and called on the way to it.
+                mutable.update { state ->
+                    // A message the trail already shows live is not shown twice.
+                    val shown = if (event.message.role == "assistant") event.message.content else null
+                    val trail = state.turn?.let { turn -> turn.copy(items = turn.items.filterNot { it.role == ChatRole.AGENT && it.text == shown }) }
+                    state.copy(turn = trail).foldTrail().let { it.copy(messages = it.messages.withServerMessage(event.message)) }
+                }
                 event.seq?.let { source.markRead(it) }
             }
             is ServerEvent.TurnStarted -> mutable.update { it.copy(turn = it.turn ?: TurnActivity(clock())) }
             is ServerEvent.TurnThinking -> updateTurn { it.copy(thinking = true) }
-            is ServerEvent.TurnIntermediate -> updateTurn { it.copy(intermediate = event.text) }
-            is ServerEvent.ToolStarted -> updateTurn { it.copy(tools = it.tools + ToolRun(event.name, null)) }
-            is ServerEvent.ToolFinished -> updateTurn { turn ->
-                val index = turn.tools.indexOfFirst { it.name == event.name && it.ok == null }
-                if (index < 0) turn else turn.copy(tools = turn.tools.toMutableList().also { it[index] = ToolRun(event.name, event.ok) })
-            }
-            is ServerEvent.TurnFinished -> mutable.update { it.copy(turn = null) }
-            is ServerEvent.TurnFailed -> mutable.update { it.copy(turn = null, problem = ChatProblem.TurnFailed(event.errorClass)) }
+            is ServerEvent.TurnIntermediate -> updateTurn { it.withIntermediate(event.text) }
+            is ServerEvent.ToolStarted -> updateTurn { it.withToolStarted(event.name) }
+            is ServerEvent.ToolFinished -> updateTurn { it.withToolFinished(event.name, event.ok) }
+            is ServerEvent.TurnFinished -> mutable.update { it.foldTrail().copy(turn = null) }
+            is ServerEvent.TurnFailed -> mutable.update { it.foldTrail().copy(turn = null, problem = ChatProblem.TurnFailed(event.errorClass)) }
             is ServerEvent.InflightAck -> mutable.update { state ->
                 val last = state.messages.indexOfLast { it.role == ChatRole.USER }
                 if (last < 0) state else state.copy(messages = state.messages.toMutableList().also { it[last] = it[last].copy(acknowledged = true) })
             }
             else -> Unit
         }
+    }
+
+    /**
+     * Moves the live turn's trail into the conversation, where it stays until a reload brings
+     * the server's copy of it.
+     */
+    private fun ChatState.foldTrail(): ChatState {
+        val trail = turn?.items.orEmpty()
+        if (trail.isEmpty()) return this
+        return copy(messages = messages + trail, turn = turn?.copy(items = emptyList()))
     }
 
     private fun updateTurn(change: (TurnActivity) -> TurnActivity) =
@@ -636,7 +657,7 @@ private fun ChatBubble.sentAs() = text to voice
 private fun ChatBubble.sameAs(other: ChatBubble) = sentAs() == other.sentAs()
 
 /** Oldest first, only what a person reads: their messages and the agent's answers. */
-private fun MessagePage.bubbles(): List<ChatBubble> = messages.asReversed().mapNotNull { it.toBubble() }
+private fun MessagePage.bubbles(): List<ChatBubble> = messages.asReversed().toTrail { it.toBubble() }
 
 private fun Message.toBubble(): ChatBubble? {
     val role = when (role) {

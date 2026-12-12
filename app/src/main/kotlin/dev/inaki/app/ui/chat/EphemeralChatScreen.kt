@@ -199,11 +199,12 @@ private fun EphemeralConversation(state: EphemeralChatState, agentName: String, 
         items(state.queued.asReversed(), key = { it.key }) { queued ->
             QueuedMessageItem(queued.text, failure = null, onCancel = { onCancelQueued(queued.key) })
         }
-        state.turn?.let { turn -> item(key = "turn") { TurnCard(turn) } }
+        state.turn?.let { turnTrail(it) }
         items(newestFirst, key = { it.key }) { bubble ->
             when (bubble.role) {
                 ChatRole.USER -> UserMessage(bubble, agentName)
                 ChatRole.AGENT -> AgentMessage(bubble)
+                ChatRole.TOOLS -> ToolGroup(bubble, running = false)
             }
         }
     }

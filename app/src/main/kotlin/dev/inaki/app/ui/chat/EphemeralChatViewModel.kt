@@ -240,12 +240,9 @@ class EphemeralChatViewModel(
         when (event) {
             EphemeralEvent.Started -> mutable.update { it.copy(turn = it.turn ?: TurnActivity(clock())) }
             EphemeralEvent.Thinking -> updateTurn { it.copy(thinking = true) }
-            is EphemeralEvent.Intermediate -> updateTurn { it.copy(intermediate = event.text) }
-            is EphemeralEvent.ToolStarted -> updateTurn { it.copy(tools = it.tools + ToolRun(event.name, null)) }
-            is EphemeralEvent.ToolFinished -> updateTurn { turn ->
-                val index = turn.tools.indexOfFirst { it.name == event.name && it.ok == null }
-                if (index < 0) turn else turn.copy(tools = turn.tools.toMutableList().also { it[index] = ToolRun(event.name, event.ok) })
-            }
+            is EphemeralEvent.Intermediate -> updateTurn { it.withIntermediate(event.text) }
+            is EphemeralEvent.ToolStarted -> updateTurn { it.withToolStarted(event.name) }
+            is EphemeralEvent.ToolFinished -> updateTurn { it.withToolFinished(event.name, event.ok) }
             EphemeralEvent.Queued -> {
                 sent[key]?.joined = true
                 mutable.update { state ->

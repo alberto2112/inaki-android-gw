@@ -144,6 +144,10 @@
     <string name="chat_tool_running">running</string>
     <string name="chat_tool_done">done</string>
     <string name="chat_tool_failed">failed</string>
+    <plurals name="chat_tool_calls">
+        <item quantity="one">%1$d tool call</item>
+        <item quantity="other">%1$d tool calls</item>
+    </plurals>
     <string name="chat_empty">Write to start the conversation.</string>
     <string name="chat_load_failed">The conversation could not be loaded.</string>
     <string name="chat_retry">Retry</string>
