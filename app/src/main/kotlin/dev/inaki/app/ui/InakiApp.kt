@@ -27,6 +27,8 @@ import dev.inaki.app.ui.chat.EphemeralChatScreen
 import dev.inaki.app.ui.chat.EphemeralChatViewModel
 import dev.inaki.app.ui.chat.LiveEphemeralSource
 import dev.inaki.app.ui.chat.LiveChatSource
+import dev.inaki.app.ui.instructions.SessionInstructionsScreen
+import dev.inaki.app.ui.instructions.SessionInstructionsViewModel
 import dev.inaki.app.ui.servers.ServerFormScreen
 import dev.inaki.app.ui.servers.ServerFormViewModel
 import dev.inaki.app.ui.servers.ServersScreen
@@ -58,6 +60,9 @@ private data class ServerFormRoute(val serverId: String? = null, val scan: Boole
 
 @Serializable
 private data class ChatRoute(val serverId: String, val sessionId: String, val title: String? = null)
+
+@Serializable
+private data class InstructionsRoute(val serverId: String, val sessionId: String, val title: String)
 
 @Serializable
 private data class EphemeralRoute(val serverId: String, val ephId: String)
@@ -210,8 +215,6 @@ fun InakiApp(
                     renameSession = graph.sessions::rename,
                     setUnread = graph.sessions::setUnread,
                     pendingUnreads = graph.sessions.observePendingUnreads(),
-                    readInstructions = graph.sessions::instructions,
-                    saveInstructions = graph.sessions::setInstructions,
                 )
                 ChatViewModel(
                     route.title,
@@ -232,15 +235,29 @@ fun InakiApp(
             val view = servers.orEmpty().firstOrNull { it.server.id == route.serverId }
             val agentId = session?.agentId
             val agentName = view?.agents?.firstOrNull { it.id == agentId }?.name ?: agentId ?: stringResource(R.string.app_name)
+            val untitled = stringResource(if (session?.isInbox == true) R.string.inbox_title else R.string.session_untitled)
             ChatScreen(
                 viewModel = viewModel,
                 agentName = agentName,
                 kindLabel = stringResource(if (session?.isInbox == true) R.string.chat_kind_inbox else R.string.chat_kind_persistent),
                 renamable = session?.isInbox == false,
-                untitled = stringResource(if (session?.isInbox == true) R.string.inbox_title else R.string.session_untitled),
+                untitled = untitled,
+                onOpenInstructions = {
+                    nav.navigate(InstructionsRoute(route.serverId, route.sessionId, session?.title ?: untitled))
+                },
                 onBack = { nav.popBackStack() },
                 onDeleted = { nav.popBackStack(SessionsRoute, inclusive = false) },
             )
+        }
+        composable<InstructionsRoute> { entry ->
+            val route = entry.toRoute<InstructionsRoute>()
+            val viewModel = viewModel {
+                SessionInstructionsViewModel(
+                    read = { graph.sessions.instructions(route.serverId, route.sessionId) },
+                    save = { text -> graph.sessions.setInstructions(route.serverId, route.sessionId, text) },
+                )
+            }
+            SessionInstructionsScreen(viewModel, sessionTitle = route.title, onLeave = { nav.popBackStack() })
         }
         composable<EphemeralRoute> { entry ->
             val route = entry.toRoute<EphemeralRoute>()

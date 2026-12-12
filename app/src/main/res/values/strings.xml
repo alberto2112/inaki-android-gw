@@ -114,9 +114,18 @@
     <string name="chat_instructions_save_failed">The session instructions could not be saved.</string>
     <string name="chat_instructions_queued">Instructions saved. They will be sent when there is network.</string>
     <string name="instructions_title">Session instructions</string>
-    <string name="instructions_label">Instructions</string>
-    <string name="instructions_hint">Only for this session. The agent follows them on every reply. Leave empty to remove them.</string>
+    <string name="instructions_hint">Only for this session. The agent follows them on every reply.</string>
     <string name="instructions_pending">Waiting for network to be sent.</string>
+    <string name="instructions_retry">Try again</string>
+    <string name="instructions_keep_editing">Keep editing</string>
+    <string name="instructions_discard">Discard</string>
+    <string name="instructions_discard_body">The changes to the instructions have not been saved.</string>
+    <string name="instructions_discard_title">Discard changes?</string>
+    <string name="instructions_saved">Instructions saved.</string>
+    <string name="instructions_preview_empty">No instructions yet.</string>
+    <string name="instructions_preview">Preview</string>
+    <string name="instructions_edit">Edit</string>
+    <string name="instructions_placeholder">Write the instructions in Markdown.\nLeave it empty to remove them.</string>
     <string name="instructions_count" translatable="false">%1$d/%2$d</string>
     <string name="chat_message_hint">Message</string>
     <string name="chat_send">Send</string>

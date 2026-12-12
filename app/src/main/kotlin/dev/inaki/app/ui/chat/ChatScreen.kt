@@ -1,7 +1,6 @@
 package dev.inaki.app.ui.chat
 
 import dev.inaki.app.ui.sessions.RenameSessionDialog
-import dev.inaki.app.ui.sessions.SessionInstructionsDialog
 import androidx.compose.foundation.combinedClickable
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -89,6 +88,8 @@ fun ChatScreen(
     untitled: String,
     /** The inbox keeps its title: no rename for it. */
     renamable: Boolean,
+    /** Opens the session's instructions in their own screen. */
+    onOpenInstructions: () -> Unit,
     onBack: () -> Unit,
     onDeleted: () -> Unit,
 ) {
@@ -166,7 +167,7 @@ fun ChatScreen(
                         CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
                     } else ChatMenu(
                         onRename = viewModel::askRename.takeIf { renamable },
-                        onInstructions = viewModel::askInstructions,
+                        onInstructions = onOpenInstructions,
                         onMarkUnread = viewModel::markUnread,
                         onDelete = viewModel::askDelete,
                     )
@@ -217,15 +218,6 @@ fun ChatScreen(
             busy = dialog.busy,
             onConfirm = viewModel::confirmRename,
             onDismiss = viewModel::dismissRename,
-        )
-    }
-
-    state.instructions?.let { dialog ->
-        SessionInstructionsDialog(
-            current = dialog.current,
-            busy = dialog.busy,
-            onConfirm = viewModel::confirmInstructions,
-            onDismiss = viewModel::dismissInstructions,
         )
     }
 
@@ -698,9 +690,6 @@ internal fun problemMessage(problem: ChatProblem, agentName: String): String = w
     }
     ChatProblem.RenameFailed -> stringResource(R.string.chat_rename_failed)
     ChatProblem.MarkUnreadFailed -> stringResource(R.string.unread_failed)
-    ChatProblem.InstructionsLoadFailed -> stringResource(R.string.chat_instructions_load_failed)
-    ChatProblem.InstructionsSaveFailed -> stringResource(R.string.chat_instructions_save_failed)
-    ChatProblem.InstructionsQueued -> stringResource(R.string.chat_instructions_queued)
 }
 
 /** A plain square: material-icons-core has no stop icon. */

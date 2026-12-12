@@ -4,7 +4,6 @@ import kotlin.test.assertNull
 import dev.inaki.core.servers.CachedSession
 import dev.inaki.core.servers.ServerError
 import dev.inaki.core.servers.ServerResult
-import dev.inaki.core.servers.SessionInstructions
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import dev.inaki.app.data.db.InakiDatabase
@@ -75,30 +74,10 @@ class LiveChatSourceTest {
         renameSession = { serverId, sessionId, title -> renamed += Triple(serverId, sessionId, title); renameAnswer },
         setUnread = { serverId, sessionId, unread -> unreadSent += Triple(serverId, sessionId, unread); unreadAnswer },
         pendingUnreads = pendingUnreads,
-        readInstructions = { serverId, sessionId -> instructionReads += serverId to sessionId; instructionsAnswer },
-        saveInstructions = { serverId, sessionId, text -> instructionSaves += Triple(serverId, sessionId, text); instructionsAnswer },
         clock = { 5 },
     )
 
     private val renamed = mutableListOf<Triple<String, String, String>>()
-    private val instructionReads = mutableListOf<Pair<String, String>>()
-    private val instructionSaves = mutableListOf<Triple<String, String, String>>()
-    private var instructionsAnswer: ServerResult<SessionInstructions> = ServerResult.Err(ServerError.NotPaired)
-
-    @Test
-    fun `instructions are read and set for its own session`() = runTest {
-        val kept = SessionInstructions("srv-1", "s1", "Sé breve.", pending = true)
-        instructionsAnswer = ServerResult.Ok(kept)
-
-        assertEquals(kept, source().instructions())
-        assertEquals(kept, source().setInstructions("Sé breve."))
-        assertEquals(listOf("srv-1" to "s1"), instructionReads)
-        assertEquals(listOf(Triple("srv-1", "s1", "Sé breve.")), instructionSaves)
-
-        instructionsAnswer = ServerResult.Err(ServerError.NotPaired)
-        assertNull(source().instructions())
-        assertNull(source().setInstructions("Otra"))
-    }
     private val unreadSent = mutableListOf<Triple<String, String, Boolean>>()
     private val pendingUnreads = kotlinx.coroutines.flow.MutableStateFlow<List<dev.inaki.core.servers.PendingUnread>>(emptyList())
     private var unreadAnswer: ServerResult<Unit> = ServerResult.Ok(Unit)
