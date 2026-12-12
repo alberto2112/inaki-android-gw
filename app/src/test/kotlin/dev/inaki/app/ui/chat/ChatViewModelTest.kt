@@ -49,8 +49,10 @@ class ChatViewModelTest {
         var renameAnswer: Session? = null
         var unreadMarks = 0
         var markUnreadAnswer = true
+        var markUnreadGate: CompletableDeferred<Unit>? = null
         override suspend fun markUnread(): Boolean {
             unreadMarks++
+            markUnreadGate?.await()
             return markUnreadAnswer
         }
         override suspend fun rename(title: String): Session? {
@@ -876,6 +878,22 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `while marking unread the chat shows it is working and asks only once`() {
+        source.pages += page()
+        val gate = CompletableDeferred<Unit>()
+        source.markUnreadGate = gate
+        val vm = vm()
+
+        vm.markUnread()
+        assertTrue(vm.state.value.markingUnread)
+        vm.markUnread()
+        assertEquals(1, source.unreadMarks)
+
+        gate.complete(Unit)
+        assertTrue(vm.state.value.markedUnread)
+    }
+
+    @Test
     fun `a refused mark stays in the chat and says so`() {
         source.pages += page()
         source.markUnreadAnswer = false
@@ -884,6 +902,7 @@ class ChatViewModelTest {
         vm.markUnread()
 
         assertFalse(vm.state.value.markedUnread)
+        assertFalse(vm.state.value.markingUnread)
         assertEquals(ChatProblem.MarkUnreadFailed, vm.state.value.problem)
     }
 

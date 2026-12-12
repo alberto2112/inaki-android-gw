@@ -34,6 +34,8 @@ data class SessionsUiState(
     val renameFailed: Boolean = false,
     /** Marking a session read or unread was refused by the server. */
     val unreadFailed: Boolean = false,
+    /** Sessions (server, session) whose read state the server has not confirmed yet: shown as working, not as changed. */
+    val marking: Set<Pair<String, String>> = emptySet(),
 )
 
 /** The sessions screen: every server's cached sessions, filtered and searched. */
@@ -108,11 +110,16 @@ class SessionsViewModel(
 
     /** The swipe: an unread session becomes read, a read one unread. The state sent is the one wanted, not a toggle. */
     fun toggleUnread(row: SessionRow) {
-        controls.update { it.copy(unreadFailed = false) }
+        val key = row.serverId to row.sessionId
+        if (key in controls.value.marking) return
+        controls.update { it.copy(unreadFailed = false, marking = it.marking + key) }
         viewModelScope.launch {
-            if (setUnread(row.serverId, row.sessionId, row.unread == 0) !is ServerResult.Ok) {
-                controls.update { it.copy(unreadFailed = true) }
+            val failed = try {
+                setUnread(row.serverId, row.sessionId, row.unread == 0) !is ServerResult.Ok
+            } finally {
+                controls.update { it.copy(marking = it.marking - key) }
             }
+            if (failed) controls.update { it.copy(unreadFailed = true) }
         }
     }
 

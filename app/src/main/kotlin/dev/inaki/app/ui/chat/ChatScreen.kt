@@ -160,7 +160,9 @@ fun ChatScreen(
                     }
                 },
                 actions = {
-                    ChatMenu(
+                    if (state.markingUnread) {
+                        CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
+                    } else ChatMenu(
                         onRename = viewModel::askRename.takeIf { renamable },
                         onMarkUnread = viewModel::markUnread,
                         onDelete = viewModel::askDelete,

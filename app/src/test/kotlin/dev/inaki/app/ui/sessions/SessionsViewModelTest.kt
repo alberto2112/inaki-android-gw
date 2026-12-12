@@ -175,4 +175,20 @@ class SessionsViewModelTest {
 
         assertTrue(vm.state.value.unreadFailed)
     }
+
+    @Test
+    fun `while the server has not answered the row is marked in progress and a second swipe is ignored`() {
+        val answer = CompletableDeferred<ServerResult<Unit>>()
+        var asked = 0
+        val vm = vm(setUnread = { _, _, _ -> asked++; answer.await() })
+        val row = vm.state.value.sections.persistent.single()
+
+        vm.toggleUnread(row)
+        assertEquals(setOf("srv-1" to "s1"), vm.state.value.marking)
+        vm.toggleUnread(row)
+        assertEquals(1, asked)
+
+        answer.complete(ServerResult.Ok(Unit))
+        assertEquals(emptySet(), vm.state.value.marking)
+    }
 }

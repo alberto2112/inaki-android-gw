@@ -161,6 +161,8 @@ data class ChatState(
     val rename: RenameDialog? = null,
     /** The session was marked unread: leave it, or reading on would mark it read again. */
     val markedUnread: Boolean = false,
+    /** Waiting for the server to take the unread mark. */
+    val markingUnread: Boolean = false,
     /** The session is gone (here or on another device): close the chat. */
     val deleted: Boolean = false,
     /** The bubble whose voice note is playing, or being fetched to play. */
@@ -469,9 +471,14 @@ class ChatViewModel(
     fun problemShown() = mutable.update { it.copy(problem = null) }
 
     fun markUnread() {
+        if (mutable.value.markingUnread) return
+        mutable.update { it.copy(markingUnread = true) }
         viewModelScope.launch {
             val marked = source.markUnread()
-            mutable.update { if (marked) it.copy(markedUnread = true) else it.copy(problem = ChatProblem.MarkUnreadFailed) }
+            mutable.update {
+                if (marked) it.copy(markedUnread = true)
+                else it.copy(markingUnread = false, problem = ChatProblem.MarkUnreadFailed)
+            }
         }
     }
 

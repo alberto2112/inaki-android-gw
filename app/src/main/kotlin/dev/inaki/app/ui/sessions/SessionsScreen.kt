@@ -1,13 +1,22 @@
 package dev.inaki.app.ui.sessions
 
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.animation.core.animate
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -216,18 +225,21 @@ private fun SessionList(
         if (sections.inbox.isNotEmpty()) {
             item { SectionHeader(R.string.section_inbox) }
             items(sections.inbox, key = { "inbox/${it.serverId}/${it.sessionId}" }) { row ->
-                SwipeToToggleUnread(row, onToggleUnread) {
-                    SessionRowItem(row, title = row.title ?: stringResource(R.string.inbox_title), onClick = { onOpen(row) })
+                val busy = (row.serverId to row.sessionId) in state.marking
+                SwipeToToggleUnread(row, busy, onToggleUnread) {
+                    SessionRowItem(row, title = row.title ?: stringResource(R.string.inbox_title), busy = busy, onClick = { onOpen(row) })
                 }
             }
         }
         if (sections.persistent.isNotEmpty()) {
             item { SectionHeader(R.string.section_persistent) }
             items(sections.persistent, key = { "${it.serverId}/${it.sessionId}" }) { row ->
-                SwipeToToggleUnread(row, onToggleUnread) {
+                val busy = (row.serverId to row.sessionId) in state.marking
+                SwipeToToggleUnread(row, busy, onToggleUnread) {
                     SessionRowItem(
                         row,
                         title = row.title ?: stringResource(R.string.session_untitled),
+                        busy = busy,
                         onClick = { onOpen(row) },
                         onLongClick = { onRename(row) },
                     )
@@ -245,38 +257,68 @@ private fun SessionList(
 }
 
 /**
- * Swiping a session from right to left flips it between read and unread. The row springs
- * back: the swipe is an action, not a dismissal.
+ * Swiping a session from right to left flips it between read and unread, as mail apps do:
+ * a quarter of the row's width is enough (a tick says so), and on release the row springs back.
  */
 @Composable
-private fun SwipeToToggleUnread(row: SessionRow, onToggle: (SessionRow) -> Unit, content: @Composable () -> Unit) {
+private fun SwipeToToggleUnread(row: SessionRow, busy: Boolean, onToggle: (SessionRow) -> Unit, content: @Composable () -> Unit) {
     val current by rememberUpdatedState(row)
-    val swipe = rememberSwipeToDismissBoxState()
-    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    var width by remember { mutableIntStateOf(0) }
+    var drag by remember { mutableFloatStateOf(0f) }
+    var armed by remember { mutableStateOf(false) }
+    val threshold = width * SWIPE_THRESHOLD
     val label = stringResource(if (row.unread > 0) R.string.mark_read else R.string.mark_unread)
-    SwipeToDismissBox(
-        state = swipe,
-        enableDismissFromStartToEnd = false,
-        onDismiss = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart) onToggle(current)
-            scope.launch { swipe.reset() }
-        },
-        modifier = Modifier.semantics {
-            customActions = listOf(CustomAccessibilityAction(label) { onToggle(current); true })
-        },
-        backgroundContent = {
+    val dragState = rememberDraggableState { delta ->
+        // Past the threshold the row follows more slowly, up to half the width.
+        val resisted = if (drag <= -threshold) delta * 0.4f else delta
+        drag = (drag + resisted).coerceIn(-width * 0.5f, 0f)
+        val past = width > 0 && drag <= -threshold
+        if (past != armed) {
+            armed = past
+            if (past) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+        }
+    }
+    Box(
+        Modifier
+            .onSizeChanged { width = it.width }
+            .semantics { customActions = listOf(CustomAccessibilityAction(label) { onToggle(current); true }) },
+    ) {
+        if (drag < 0f) {
             Row(
-                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 24.dp),
+                Modifier.matchParentSize()
+                    .background(if (armed) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(horizontal = 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.End,
             ) {
-                Text(label, color = MaterialTheme.colorScheme.onSecondaryContainer, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    label,
+                    color = if (armed) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelLarge,
+                )
             }
-        },
-    ) {
-        Box(Modifier.background(MaterialTheme.colorScheme.surface)) { content() }
+        }
+        Box(
+            Modifier
+                .offset { IntOffset(drag.roundToInt(), 0) }
+                .background(MaterialTheme.colorScheme.surface)
+                .draggable(
+                    state = dragState,
+                    orientation = Orientation.Horizontal,
+                    enabled = !busy,
+                    onDragStopped = {
+                        if (armed) onToggle(current)
+                        armed = false
+                        animate(drag, 0f) { value, _ -> drag = value }
+                    },
+                ),
+        ) { content() }
     }
 }
+
+/** How far, as a share of the row's width, a swipe must go to count. */
+private const val SWIPE_THRESHOLD = 0.25f
 
 @Composable
 private fun SectionHeader(text: Int) {
@@ -289,7 +331,7 @@ private fun SectionHeader(text: Int) {
 }
 
 @Composable
-private fun SessionRowItem(row: SessionRow, title: String, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
+private fun SessionRowItem(row: SessionRow, title: String, busy: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
     Row(
         modifier = Modifier.fillMaxWidth()
             .combinedClickable(
@@ -324,7 +366,11 @@ private fun SessionRowItem(row: SessionRow, title: String, onClick: () -> Unit, 
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(shortTime(row.updatedAt), style = MaterialTheme.typography.labelSmall)
-            if (row.unread > 0) Badge { Text(row.unread.toString()) }
+            when {
+                // The server has not confirmed the new read state yet: say so, do not guess it.
+                busy -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                row.unread > 0 -> Badge { Text(row.unread.toString()) }
+            }
         }
     }
 }
