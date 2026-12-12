@@ -264,6 +264,9 @@ interface PendingRenameDao {
 
 @Dao
 interface PendingUnreadDao {
+    @Query("SELECT * FROM pending_unreads")
+    fun observeAll(): kotlinx.coroutines.flow.Flow<List<PendingUnreadEntity>>
+
     @Upsert
     suspend fun upsert(mark: PendingUnreadEntity)
 

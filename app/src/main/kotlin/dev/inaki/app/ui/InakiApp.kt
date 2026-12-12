@@ -121,6 +121,7 @@ fun InakiApp(
                             graph::newEphemeral,
                             graph.sessions::rename,
                             graph.sessions::setUnread,
+                            graph.sessions.observePendingUnreads(),
                         )
                     }
                     SessionsScreen(

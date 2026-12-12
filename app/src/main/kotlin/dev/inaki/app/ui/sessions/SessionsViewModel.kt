@@ -5,12 +5,14 @@ import androidx.lifecycle.viewModelScope
 import dev.inaki.app.ui.servers.ServerView
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.servers.CachedSession
+import dev.inaki.core.servers.PendingUnread
 import dev.inaki.core.servers.ServerResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -34,8 +36,8 @@ data class SessionsUiState(
     val renameFailed: Boolean = false,
     /** Marking a session read or unread was refused by the server. */
     val unreadFailed: Boolean = false,
-    /** Sessions (server, session) whose read state the server has not confirmed yet: shown as working, not as changed. */
-    val marking: Set<Pair<String, String>> = emptySet(),
+    /** Read states being sent right now, by (server, session): the state asked for. */
+    val marking: Map<Pair<String, String>, Boolean> = emptyMap(),
 )
 
 /** The sessions screen: every server's cached sessions, filtered and searched. */
@@ -48,13 +50,24 @@ class SessionsViewModel(
     private val newEphemeral: suspend (serverId: String, agentId: String) -> Ephemeral,
     private val renameSession: suspend (serverId: String, sessionId: String, title: String) -> ServerResult<CachedSession>,
     private val setUnread: suspend (serverId: String, sessionId: String, unread: Boolean) -> ServerResult<Unit>,
+    pendingUnreads: Flow<List<PendingUnread>> = flowOf(emptyList()),
 ) : ViewModel() {
     private val controls = MutableStateFlow(SessionsUiState())
 
-    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, controls) { servers, sessions, ephemerals, controls ->
+    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, controls, pendingUnreads) { servers, sessions, ephemerals, controls, pending ->
         val loaded = servers.orEmpty()
+        val waiting = pending.associate { (it.serverId to it.sessionId) to it.unread }
+        fun SessionRow.withMarks(): SessionRow {
+            val key = serverId to sessionId
+            val sending = controls.marking[key]
+            return copy(wanted = sending ?: waiting[key], sending = sending != null)
+        }
+        val sections = sessionSections(sessions, loaded, controls.filter, controls.query, ephemerals)
         controls.copy(
-            sections = sessionSections(sessions, loaded, controls.filter, controls.query, ephemerals),
+            sections = sections.copy(
+                inbox = sections.inbox.map { it.withMarks() },
+                persistent = sections.persistent.map { it.withMarks() },
+            ),
             overall = if (servers == null) OverallStatus.CHECKING else overallStatus(loaded),
             targets = loaded.filter { it.server.pairing != null && it.agents.isNotEmpty() },
         )
@@ -108,14 +121,18 @@ class SessionsViewModel(
         }
     }
 
-    /** The swipe: an unread session becomes read, a read one unread. The state sent is the one wanted, not a toggle. */
+    /**
+     * The swipe: a session shown unread becomes read, one shown read unread (what is shown,
+     * so a mark still waiting for network can be undone). The state sent is the one wanted.
+     */
     fun toggleUnread(row: SessionRow) {
         val key = row.serverId to row.sessionId
         if (key in controls.value.marking) return
-        controls.update { it.copy(unreadFailed = false, marking = it.marking + key) }
+        val wanted = !row.shownUnread
+        controls.update { it.copy(unreadFailed = false, marking = it.marking + (key to wanted)) }
         viewModelScope.launch {
             val failed = try {
-                setUnread(row.serverId, row.sessionId, row.unread == 0) !is ServerResult.Ok
+                setUnread(row.serverId, row.sessionId, wanted) !is ServerResult.Ok
             } finally {
                 controls.update { it.copy(marking = it.marking - key) }
             }

@@ -428,19 +428,20 @@ class SessionDirectoryTest {
     }
 
     @Test
-    fun `marking unread without network shows it at once and keeps the state to send later`() = runTest {
+    fun `marking unread without network keeps the state to send later and leaves the server's count`() = runTest {
         paired()
         cachedUnread(0)
         web.close()
 
         assertIs<ServerResult.Ok<Unit>>(directory.setUnread("srv-1", "s1", true))
 
-        assertEquals(1, cachedCount())
+        assertEquals(0, cachedCount())
+        assertEquals(listOf(PendingUnread("srv-1", "s1", true)), directory.observePendingUnreads().first())
         assertEquals(listOf(PendingUnread("srv-1", "s1", true)), unreads.of("srv-1"))
     }
 
     @Test
-    fun `marking read offline clears the count and the last state given wins`() = runTest {
+    fun `marking read offline keeps the count and the last state given wins`() = runTest {
         paired()
         cachedUnread(4)
         web.close()
@@ -448,7 +449,7 @@ class SessionDirectoryTest {
         directory.setUnread("srv-1", "s1", true)
         directory.setUnread("srv-1", "s1", false)
 
-        assertEquals(0, cachedCount())
+        assertEquals(4, cachedCount())
         assertEquals(listOf(PendingUnread("srv-1", "s1", false)), unreads.of("srv-1"))
     }
 
@@ -483,7 +484,7 @@ class SessionDirectoryTest {
     }
 
     @Test
-    fun `a waiting mark the server cannot take yet stays and keeps its state over the list`() = runTest {
+    fun `a waiting mark the server cannot take yet stays and the list keeps the server's counts`() = runTest {
         paired()
         unreads.put(PendingUnread("srv-1", "s1", true))
         unreads.put(PendingUnread("srv-1", "s2", false))
@@ -496,7 +497,7 @@ class SessionDirectoryTest {
 
         assertEquals(2, unreads.of("srv-1").size)
         val counts = directory.observe().first().associate { it.session.id to it.session.unread }
-        assertEquals(mapOf("s1" to 1, "s2" to 0), counts)
+        assertEquals(mapOf("s1" to 0, "s2" to 5), counts)
     }
 
     @Test
@@ -579,20 +580,24 @@ class FakePendingRenames : PendingRenames {
 }
 
 class FakePendingUnreads : PendingUnreads {
-    private val all = mutableListOf<PendingUnread>()
+    private val flow = MutableStateFlow<List<PendingUnread>>(emptyList())
+    private var all: List<PendingUnread>
+        get() = flow.value
+        set(value) { flow.value = value }
+
+    override fun observe(): Flow<List<PendingUnread>> = flow
 
     override suspend fun put(mark: PendingUnread) {
-        all.removeAll { it.serverId == mark.serverId && it.sessionId == mark.sessionId }
-        all += mark
+        all = all.filterNot { it.serverId == mark.serverId && it.sessionId == mark.sessionId } + mark
     }
 
     override suspend fun of(serverId: String) = all.filter { it.serverId == serverId }
 
     override suspend fun remove(mark: PendingUnread) {
-        all.remove(mark)
+        all = all - mark
     }
 
     override suspend fun clear(serverId: String, sessionId: String) {
-        all.removeAll { it.serverId == serverId && it.sessionId == sessionId }
+        all = all.filterNot { it.serverId == serverId && it.sessionId == sessionId }
     }
 }

@@ -8,6 +8,7 @@ import dev.inaki.core.api.Session
 import dev.inaki.core.api.User
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.servers.CachedSession
+import dev.inaki.core.servers.PendingUnread
 import dev.inaki.core.servers.Server
 import dev.inaki.core.servers.ServerError
 import dev.inaki.core.servers.ServerPairing
@@ -44,7 +45,9 @@ class SessionsViewModelTest {
         createEphemeral: suspend (String, String) -> Ephemeral = { s, a -> Ephemeral(s, "aaaaaaaa", a, null, null, 1, 1) },
         rename: suspend (String, String, String) -> ServerResult<CachedSession> = { s, _, t -> ServerResult.Ok(CachedSession(s, session.copy(title = t))) },
         setUnread: suspend (String, String, Boolean) -> ServerResult<Unit> = { _, _, _ -> ServerResult.Ok(Unit) },
-    ) = SessionsViewModel(servers, sessions, refreshAll, create, ephemerals, createEphemeral, rename, setUnread)
+    ) = SessionsViewModel(servers, sessions, refreshAll, create, ephemerals, createEphemeral, rename, setUnread, pendingUnreads)
+
+    private val pendingUnreads = MutableStateFlow<List<PendingUnread>>(emptyList())
 
     private val ephemerals = MutableStateFlow(listOf(Ephemeral("srv-1", "bbbbbbbb", "inaki", "Analítica", null, 1, 1)))
 
@@ -184,11 +187,31 @@ class SessionsViewModelTest {
         val row = vm.state.value.sections.persistent.single()
 
         vm.toggleUnread(row)
-        assertEquals(setOf("srv-1" to "s1"), vm.state.value.marking)
-        vm.toggleUnread(row)
+        val sending = vm.state.value.sections.persistent.single()
+        assertTrue(sending.shownUnread)
+        assertTrue(sending.confirming)
+        assertTrue(sending.sending)
+        assertEquals(0, sending.unread)
+        vm.toggleUnread(sending)
         assertEquals(1, asked)
 
         answer.complete(ServerResult.Ok(Unit))
-        assertEquals(emptySet(), vm.state.value.marking)
+        assertFalse(vm.state.value.sections.persistent.single().confirming)
+    }
+
+    @Test
+    fun `a mark waiting for network shows bold and a spinner over the server's count, and can be undone`() {
+        val sent = mutableListOf<Boolean>()
+        val vm = vm(setUnread = { _, _, u -> sent += u; ServerResult.Ok(Unit) })
+        pendingUnreads.value = listOf(PendingUnread("srv-1", "s1", true))
+
+        val row = vm.state.value.sections.persistent.single()
+        assertTrue(row.shownUnread)
+        assertTrue(row.confirming)
+        assertFalse(row.sending)
+        assertEquals(0, row.unread)
+
+        vm.toggleUnread(row)
+        assertEquals(listOf(false), sent)
     }
 }

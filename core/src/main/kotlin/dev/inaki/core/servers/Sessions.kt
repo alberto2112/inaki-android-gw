@@ -51,6 +51,9 @@ data class PendingUnread(val serverId: String, val sessionId: String, val unread
 
 /** The unread marks still to send, one per session (the last state given), kept in the encrypted database. */
 interface PendingUnreads {
+    /** Every mark still waiting, on every server: the list shows them as not confirmed yet. */
+    fun observe(): Flow<List<PendingUnread>>
+
     /** Keeps [mark], replacing any other still waiting for the same session. */
     suspend fun put(mark: PendingUnread)
 
@@ -92,6 +95,9 @@ class SessionDirectory(
 ) {
     fun observe(): Flow<List<CachedSession>> = store.observe()
 
+    /** Unread marks given without network, not yet taken by the server. */
+    fun observePendingUnreads(): Flow<List<PendingUnread>> = unreads.observe()
+
     /** Reloads the agents and the sessions of one server; the cache keeps its last list on failure. */
     suspend fun refresh(serverId: String): ServerStatus {
         val server = servers.get(serverId) ?: return ServerStatus.UNPAIRED
@@ -105,16 +111,10 @@ class SessionDirectory(
         sendUnreads(serverId, api)
         return when (val sessions = api.listSessions()) {
             is ApiResult.Ok -> {
-                // A rename or unread mark that could not be sent yet wins over the server's.
+                // A rename that could not be sent yet keeps its title over the server's. An unread
+                // mark does not touch the count: the count is only what the server confirmed.
                 val waiting = renames.of(serverId).associate { it.sessionId to it.title }
-                val marks = unreads.of(serverId).associate { it.sessionId to it.unread }
-                store.replace(
-                    serverId,
-                    sessions.value.map { s ->
-                        val titled = waiting[s.id]?.let { s.copy(title = it) } ?: s
-                        marks[s.id]?.let { titled.copy(unread = shownUnread(titled.unread, it)) } ?: titled
-                    },
-                )
+                store.replace(serverId, sessions.value.map { s -> waiting[s.id]?.let { s.copy(title = it) } ?: s })
                 ServerStatus.ONLINE
             }
             is ApiResult.HttpError -> statusOf(sessions)
@@ -205,9 +205,10 @@ class SessionDirectory(
     }
 
     /**
-     * Marks the session as unread or read (`PUT /v1/sessions/{id}/unread`). The count changes
-     * at once; without network (or a server that cannot answer right now) the state is kept
-     * to send with the next [refresh]. Sending a state, not a toggle, makes that safe to repeat.
+     * Marks the session as unread or read (`PUT /v1/sessions/{id}/unread`). The cached count
+     * only ever takes the server's answer; without network (or a server that cannot answer
+     * right now) the state is kept to send with the next [refresh] and shows in
+     * [observePendingUnreads] until then. Sending a state, not a toggle, makes that safe to repeat.
      */
     suspend fun setUnread(serverId: String, sessionId: String, unread: Boolean): ServerResult<Unit> {
         val server = servers.get(serverId) ?: return ServerResult.Err(ServerError.NotFound)
@@ -224,7 +225,6 @@ class SessionDirectory(
         val cached = cachedSession(serverId, sessionId)
         if (!isTransient(failure) || cached == null) return ServerResult.Err(ServerError.Api(failure))
         unreads.put(PendingUnread(serverId, sessionId, unread))
-        store.setUnread(serverId, sessionId, shownUnread(cached.unread, unread))
         return ServerResult.Ok(Unit)
     }
 
@@ -234,6 +234,7 @@ class SessionDirectory(
             val result = api.setUnread(mark.sessionId, mark.unread)
             if (isTransient(result) || result is ApiResult.NetworkError) continue
             unreads.remove(mark)
+            if (result is ApiResult.Ok) store.setUnread(serverId, mark.sessionId, result.value)
         }
     }
 
@@ -248,9 +249,6 @@ class SessionDirectory(
     }
 
     companion object {
-        /** The count to show for a mark not yet confirmed: the server's rule, at least one or none. */
-        private fun shownUnread(count: Int, unread: Boolean): Int = if (unread) maxOf(count, 1) else 0
-
         /** No network, rate limited or a server error: worth sending again later. */
         private fun isTransient(result: ApiResult<*>): Boolean = when (result) {
             is ApiResult.NetworkError -> !Tls.isKeyMismatch(result.cause)

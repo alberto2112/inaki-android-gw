@@ -18,9 +18,20 @@ data class SessionRow(
     val agentInitial: Char,
     val serverAlias: String?,
     val updatedAt: String,
+    /** Unread messages the server confirmed: the badge. */
     val unread: Int,
     val working: Boolean,
-)
+    /** A read state asked for and not confirmed by the server yet (sending, or waiting for network). */
+    val wanted: Boolean? = null,
+    /** The request is on its way right now: another swipe waits for it. */
+    val sending: Boolean = false,
+) {
+    /** What the person asked for, shown at once as a bold title; the server's word otherwise. */
+    val shownUnread: Boolean get() = wanted ?: (unread > 0)
+
+    /** A spinner instead of the badge until the server confirms. */
+    val confirming: Boolean get() = wanted != null
+}
 
 /** An ephemeral of this device (S9). */
 data class EphemeralRow(

@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import dev.inaki.core.servers.PendingUnread
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -69,6 +70,7 @@ class RoomPendingUnreadsTest {
             val unreads = RoomPendingUnreads(db)
             unreads.put(PendingUnread("srv-1", "s1", true))
             assertEquals(listOf(PendingUnread("srv-1", "s1", true)), unreads.of("srv-1"))
+            assertEquals(listOf(PendingUnread("srv-1", "s1", true)), unreads.observe().first())
         } finally {
             db.close()
         }

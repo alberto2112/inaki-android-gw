@@ -1,5 +1,6 @@
 package dev.inaki.app.ui.sessions
 
+import androidx.compose.ui.text.font.FontWeight
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -225,21 +226,18 @@ private fun SessionList(
         if (sections.inbox.isNotEmpty()) {
             item { SectionHeader(R.string.section_inbox) }
             items(sections.inbox, key = { "inbox/${it.serverId}/${it.sessionId}" }) { row ->
-                val busy = (row.serverId to row.sessionId) in state.marking
-                SwipeToToggleUnread(row, busy, onToggleUnread) {
-                    SessionRowItem(row, title = row.title ?: stringResource(R.string.inbox_title), busy = busy, onClick = { onOpen(row) })
+                SwipeToToggleUnread(row, onToggleUnread) {
+                    SessionRowItem(row, title = row.title ?: stringResource(R.string.inbox_title), onClick = { onOpen(row) })
                 }
             }
         }
         if (sections.persistent.isNotEmpty()) {
             item { SectionHeader(R.string.section_persistent) }
             items(sections.persistent, key = { "${it.serverId}/${it.sessionId}" }) { row ->
-                val busy = (row.serverId to row.sessionId) in state.marking
-                SwipeToToggleUnread(row, busy, onToggleUnread) {
+                SwipeToToggleUnread(row, onToggleUnread) {
                     SessionRowItem(
                         row,
                         title = row.title ?: stringResource(R.string.session_untitled),
-                        busy = busy,
                         onClick = { onOpen(row) },
                         onLongClick = { onRename(row) },
                     )
@@ -261,14 +259,14 @@ private fun SessionList(
  * a quarter of the row's width is enough (a tick says so), and on release the row springs back.
  */
 @Composable
-private fun SwipeToToggleUnread(row: SessionRow, busy: Boolean, onToggle: (SessionRow) -> Unit, content: @Composable () -> Unit) {
+private fun SwipeToToggleUnread(row: SessionRow, onToggle: (SessionRow) -> Unit, content: @Composable () -> Unit) {
     val current by rememberUpdatedState(row)
     val haptics = LocalHapticFeedback.current
     var width by remember { mutableIntStateOf(0) }
     var drag by remember { mutableFloatStateOf(0f) }
     var armed by remember { mutableStateOf(false) }
     val threshold = width * SWIPE_THRESHOLD
-    val label = stringResource(if (row.unread > 0) R.string.mark_read else R.string.mark_unread)
+    val label = stringResource(if (row.shownUnread) R.string.mark_read else R.string.mark_unread)
     val dragState = rememberDraggableState { delta ->
         // Past the threshold the row follows more slowly, up to half the width.
         val resisted = if (drag <= -threshold) delta * 0.4f else delta
@@ -306,7 +304,7 @@ private fun SwipeToToggleUnread(row: SessionRow, busy: Boolean, onToggle: (Sessi
                 .draggable(
                     state = dragState,
                     orientation = Orientation.Horizontal,
-                    enabled = !busy,
+                    enabled = !row.sending,
                     onDragStopped = {
                         if (armed) onToggle(current)
                         armed = false
@@ -331,7 +329,7 @@ private fun SectionHeader(text: Int) {
 }
 
 @Composable
-private fun SessionRowItem(row: SessionRow, title: String, busy: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
+private fun SessionRowItem(row: SessionRow, title: String, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
     Row(
         modifier = Modifier.fillMaxWidth()
             .combinedClickable(
@@ -350,7 +348,14 @@ private fun SessionRowItem(row: SessionRow, title: String, busy: Boolean, onClic
             Text(row.agentInitial.toString(), color = MaterialTheme.colorScheme.onPrimaryContainer)
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Bold follows what the person asked for at once; the badge waits for the server.
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (row.shownUnread) FontWeight.Bold else null,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             val detail = buildList {
                 add(row.agentName)
                 row.serverAlias?.let(::add)
@@ -368,7 +373,7 @@ private fun SessionRowItem(row: SessionRow, title: String, busy: Boolean, onClic
             Text(shortTime(row.updatedAt), style = MaterialTheme.typography.labelSmall)
             when {
                 // The server has not confirmed the new read state yet: say so, do not guess it.
-                busy -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                row.confirming -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 row.unread > 0 -> Badge { Text(row.unread.toString()) }
             }
         }
