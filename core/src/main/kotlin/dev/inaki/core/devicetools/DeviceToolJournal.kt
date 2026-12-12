@@ -15,6 +15,7 @@ object DeviceToolJournal {
         DeviceToolErrors.INVALID_ARGS,
         DeviceToolErrors.PERMISSION_DENIED,
         DeviceToolErrors.REJECTED_BY_USER,
+        DeviceToolErrors.CONFIRMATION_TIMEOUT,
     )
 
     fun entry(call: DeviceToolCall, outcome: DeviceToolOutcome, serverName: String, at: Instant): JournalEntry {

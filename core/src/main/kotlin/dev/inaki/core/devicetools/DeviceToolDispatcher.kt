@@ -104,7 +104,17 @@ class DeviceToolDispatcher(
 
         if (!settings.smsSilent) {
             val asked = SmsConfirmationRequest(split.allowed, split.refused, request.text, call.expiresAt)
-            if (confirm(asked) != SmsConfirmation.APPROVED) return DeviceToolOutcome.Error(DeviceToolErrors.REJECTED_BY_USER)
+            when (confirm(asked)) {
+                SmsConfirmationOutcome.APPROVED -> Unit
+                SmsConfirmationOutcome.REJECTED -> return DeviceToolOutcome.Error(
+                    DeviceToolErrors.REJECTED_BY_USER,
+                    "The user saw the confirmation and rejected it. Nothing was sent.",
+                )
+                SmsConfirmationOutcome.TIMED_OUT -> return DeviceToolOutcome.Error(
+                    DeviceToolErrors.CONFIRMATION_TIMEOUT,
+                    "The user did not answer the confirmation in time. Nothing was sent; the user did not reject it.",
+                )
+            }
         }
 
         val sent = mutableMapOf<String, SmsStatus>()
@@ -120,17 +130,25 @@ class DeviceToolDispatcher(
         return DeviceToolOutcome.Ok(SmsPolicy.result(request.to, split.refused, sent))
     }
 
-    /** No answer before the call expires counts as a rejection. */
-    private suspend fun confirm(request: SmsConfirmationRequest): SmsConfirmation {
-        val expiresAt = request.expiresAt ?: return smsConfirmer.confirm(request)
-        val remaining = Duration.between(clock(), expiresAt)
-        if (remaining.isZero || remaining.isNegative) return SmsConfirmation.REJECTED
-        return withTimeoutOrNull(remaining.toMillis()) { smsConfirmer.confirm(request) } ?: SmsConfirmation.REJECTED
+    /** No answer before the call expires is a timeout, not a rejection. */
+    private suspend fun confirm(request: SmsConfirmationRequest): SmsConfirmationOutcome {
+        val expiresAt = request.expiresAt
+        val answer = if (expiresAt == null) {
+            smsConfirmer.confirm(request)
+        } else {
+            val remaining = Duration.between(clock(), expiresAt)
+            if (remaining.isZero || remaining.isNegative) return SmsConfirmationOutcome.TIMED_OUT
+            withTimeoutOrNull(remaining.toMillis()) { smsConfirmer.confirm(request) } ?: return SmsConfirmationOutcome.TIMED_OUT
+        }
+        return if (answer == SmsConfirmation.APPROVED) SmsConfirmationOutcome.APPROVED else SmsConfirmationOutcome.REJECTED
     }
 
     private fun invalid(detail: String) = DeviceToolOutcome.Error(DeviceToolErrors.INVALID_ARGS, detail)
 
-    private fun denied() = DeviceToolOutcome.Error(DeviceToolErrors.PERMISSION_DENIED)
+    private fun denied() = DeviceToolOutcome.Error(
+        DeviceToolErrors.PERMISSION_DENIED,
+        "The Android permission this tool needs is not granted on the phone. The user must grant it in the app settings.",
+    )
 
     companion object {
         /** Most contacts one find_contact call answers (find-contact S1). */

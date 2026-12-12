@@ -56,6 +56,9 @@ data class SmsConfirmationRequest(
 
 enum class SmsConfirmation { APPROVED, REJECTED }
 
+/** How a confirmation ended: answered by the user, or not answered before the call expired. */
+internal enum class SmsConfirmationOutcome { APPROVED, REJECTED, TIMED_OUT }
+
 fun interface SmsConfirmer {
     suspend fun confirm(request: SmsConfirmationRequest): SmsConfirmation
 }

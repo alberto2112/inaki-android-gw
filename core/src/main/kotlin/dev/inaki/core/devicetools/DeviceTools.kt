@@ -60,6 +60,7 @@ object DeviceToolErrors {
     const val INVALID_ARGS = "invalid_args"
     const val LOCATION_UNAVAILABLE = "location_unavailable"
     const val REJECTED_BY_USER = "rejected_by_user"
+    const val CONFIRMATION_TIMEOUT = "confirmation_timeout"
 }
 
 /** Per-recipient status of `send_sms` (S5, S8). */

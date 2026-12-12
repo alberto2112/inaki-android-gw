@@ -16,6 +16,7 @@ import org.junit.Test
 import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DeviceToolDispatcherTest {
@@ -293,24 +294,25 @@ class DeviceToolDispatcherTest {
     }
 
     @Test
-    fun `no answer before expira is rejected_by_user`() = runTest {
+    fun `no answer before expira is confirmation_timeout, not a rejection`() = runTest {
         settings = settings.copy(smsSilent = false, smsContactsOnly = false)
         confirmGate = CompletableDeferred()
 
         val outcome = dispatcher.handle(sms("600").copy(expiresAt = now.plusSeconds(30)))
 
-        assertEquals(DeviceToolErrors.REJECTED_BY_USER, outcome.error())
+        assertEquals(DeviceToolErrors.CONFIRMATION_TIMEOUT, outcome.error())
+        assertTrue("did not reject" in (outcome as DeviceToolOutcome.Error).detail.orEmpty())
         assertEquals(30_000L, currentTime)
         assertEquals(emptyList(), sent)
     }
 
     @Test
-    fun `an already expired call is rejected_by_user without asking`() = runTest {
+    fun `an already expired call is confirmation_timeout without asking`() = runTest {
         settings = settings.copy(smsSilent = false, smsContactsOnly = false)
 
         val outcome = dispatcher.handle(sms("600").copy(expiresAt = now.minusSeconds(1)))
 
-        assertEquals(DeviceToolErrors.REJECTED_BY_USER, outcome.error())
+        assertEquals(DeviceToolErrors.CONFIRMATION_TIMEOUT, outcome.error())
         assertEquals(emptyList(), confirmations)
     }
 

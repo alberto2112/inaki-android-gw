@@ -68,7 +68,7 @@ class DeviceToolJournalTest {
     fun `refusals by policy are REFUSED and device failures are FAILED`() {
         val call = DeviceToolCall("c", "get_location", JsonObject(emptyMap()), null)
 
-        for (error in listOf(DeviceToolErrors.TOOL_DISABLED, DeviceToolErrors.INVALID_ARGS, DeviceToolErrors.PERMISSION_DENIED, DeviceToolErrors.REJECTED_BY_USER)) {
+        for (error in listOf(DeviceToolErrors.TOOL_DISABLED, DeviceToolErrors.INVALID_ARGS, DeviceToolErrors.PERMISSION_DENIED, DeviceToolErrors.REJECTED_BY_USER, DeviceToolErrors.CONFIRMATION_TIMEOUT)) {
             assertEquals(JournalOutcome.REFUSED, entry(call, DeviceToolOutcome.Error(error)).outcome, error)
         }
         assertEquals(JournalOutcome.FAILED, entry(call, DeviceToolOutcome.Error(DeviceToolErrors.LOCATION_UNAVAILABLE)).outcome)
