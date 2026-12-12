@@ -1,5 +1,7 @@
 package dev.inaki.app.ui.chat
 
+import dev.inaki.app.ui.sessions.RenameSessionDialog
+import androidx.compose.foundation.combinedClickable
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.ui.graphics.SolidColor
@@ -83,6 +85,8 @@ fun ChatScreen(
     kindLabel: String,
     /** What to call the session while it has no title ("Inbox", "New session"). */
     untitled: String,
+    /** The inbox keeps its title: no rename for it. */
+    renamable: Boolean,
     onBack: () -> Unit,
     onDeleted: () -> Unit,
 ) {
@@ -135,7 +139,18 @@ fun ChatScreen(
                     }
                 },
                 title = {
-                    Column {
+                    Column(
+                        if (renamable) {
+                            Modifier.combinedClickable(
+                                onClickLabel = null,
+                                onLongClickLabel = stringResource(R.string.chat_rename),
+                                onLongClick = viewModel::askRename,
+                                onClick = {},
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ) {
                         Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                         Text(
                             stringResource(R.string.chat_subtitle, agentName, kindLabel),
@@ -144,7 +159,7 @@ fun ChatScreen(
                         )
                     }
                 },
-                actions = { ChatMenu(onDelete = viewModel::askDelete) },
+                actions = { ChatMenu(onRename = viewModel::askRename.takeIf { renamable }, onDelete = viewModel::askDelete) },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -185,6 +200,15 @@ fun ChatScreen(
         }
     }
 
+    state.rename?.let { dialog ->
+        RenameSessionDialog(
+            current = state.title,
+            busy = dialog.busy,
+            onConfirm = viewModel::confirmRename,
+            onDismiss = viewModel::dismissRename,
+        )
+    }
+
     state.delete?.let { dialog ->
         DeleteSessionDialog(
             title = title,
@@ -198,13 +222,22 @@ fun ChatScreen(
 }
 
 @Composable
-private fun ChatMenu(onDelete: () -> Unit) {
+private fun ChatMenu(onRename: (() -> Unit)?, onDelete: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) {
             Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.chat_more))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            onRename?.let { rename ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.chat_rename)) },
+                    onClick = {
+                        open = false
+                        rename()
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.chat_delete)) },
                 onClick = {
@@ -620,6 +653,7 @@ internal fun problemMessage(problem: ChatProblem, agentName: String): String = w
         "sesion_borrandose" -> stringResource(R.string.chat_delete_in_progress)
         else -> stringResource(R.string.chat_delete_failed)
     }
+    ChatProblem.RenameFailed -> stringResource(R.string.chat_rename_failed)
 }
 
 /** A plain square: material-icons-core has no stop icon. */

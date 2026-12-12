@@ -183,6 +183,58 @@ class SessionDirectoryTest {
     }
 
     @Test
+    fun `renaming a session patches the trimmed title and caches the result`() = runTest {
+        paired()
+        store.upsert("srv-1", Session("s1", "inaki", "persistente", "Old", "2026-12-02T10:00:00+00:00", "2026-12-02T10:00:00+00:00"))
+        json(200, """{"sesion":${session("s1").replace("T s1", "Viaje")}}""")
+
+        val renamed = assertIs<ServerResult.Ok<CachedSession>>(directory.rename("srv-1", "s1", "  Viaje ")).value
+
+        assertEquals("Viaje", renamed.session.title)
+        assertEquals("Viaje", directory.observe().first().single().session.title)
+        val request = web.takeRequest()
+        assertEquals("PATCH", request.method)
+        assertEquals("Viaje", Json.parseToJsonElement(request.body!!.utf8()).jsonObject["titulo"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `renaming while the agent answers keeps the session working`() = runTest {
+        paired()
+        store.upsert("srv-1", Session("s1", "inaki", "persistente", "Old", "2026-12-02T10:00:00+00:00", "2026-12-02T10:00:00+00:00", working = true))
+        json(200, """{"sesion":{"session_id":"s1","agent_id":"inaki","tipo":"persistente","titulo":"Viaje",
+           "creada":"2026-12-02T10:00:00+00:00","actualizada":"2026-12-02T10:00:00+00:00","no_leidos":0}}""")
+
+        directory.rename("srv-1", "s1", "Viaje")
+
+        val cached = directory.observe().first().single().session
+        assertEquals("Viaje", cached.title)
+        assertEquals(true, cached.working)
+    }
+
+    @Test
+    fun `a blank title is refused without asking the server and keeps the cache`() = runTest {
+        paired()
+        store.upsert("srv-1", Session("s1", "inaki", "persistente", "Old", "2026-12-02T10:00:00+00:00", "2026-12-02T10:00:00+00:00"))
+
+        assertIs<ServerResult.Err>(directory.rename("srv-1", "s1", "   "))
+
+        assertEquals(0, web.requestCount)
+        assertEquals("Old", directory.observe().first().single().session.title)
+    }
+
+    @Test
+    fun `a refused rename reports the api error and keeps the cached title`() = runTest {
+        paired()
+        store.upsert("srv-1", Session("s1", "inaki", "persistente", "Old", "2026-12-02T10:00:00+00:00", "2026-12-02T10:00:00+00:00"))
+        json(409, """{"error":"bandeja_no_renombrable","detalle":"x"}""")
+
+        val error = assertIs<ServerError.Api>(assertIs<ServerResult.Err>(directory.rename("srv-1", "s1", "X")).error)
+
+        assertEquals("bandeja_no_renombrable", assertIs<ApiResult.HttpError>(error.cause).error)
+        assertEquals("Old", directory.observe().first().single().session.title)
+    }
+
+    @Test
     fun `creating on a revoked device reports the api error`() = runTest {
         paired()
         json(401, """{"error":"no_autenticado","detalle":"x"}""")

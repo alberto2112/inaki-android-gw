@@ -100,6 +100,11 @@
     <string name="chat_kind_inbox">inbox</string>
     <string name="chat_more">More options</string>
     <string name="chat_delete">Delete session</string>
+    <string name="chat_rename">Rename session</string>
+    <string name="chat_rename_failed">The session could not be renamed.</string>
+    <string name="rename_title">Rename session</string>
+    <string name="rename_label">Title</string>
+    <string name="rename_save">Save</string>
     <string name="chat_message_hint">Message</string>
     <string name="chat_send">Send</string>
     <string name="chat_attach">Attach</string>

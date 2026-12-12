@@ -28,6 +28,10 @@ data class SessionsUiState(
     /** An ephemeral just created, for the screen to open once. */
     val openedEphemeral: Ephemeral? = null,
     val createFailed: Boolean = false,
+    /** The session whose rename dialog is open. */
+    val renaming: SessionRow? = null,
+    val renameBusy: Boolean = false,
+    val renameFailed: Boolean = false,
 )
 
 /** The sessions screen: every server's cached sessions, filtered and searched. */
@@ -38,6 +42,7 @@ class SessionsViewModel(
     private val createSession: suspend (serverId: String, agentId: String) -> ServerResult<CachedSession>,
     ephemerals: Flow<List<Ephemeral>>,
     private val newEphemeral: suspend (serverId: String, agentId: String) -> Ephemeral,
+    private val renameSession: suspend (serverId: String, sessionId: String, title: String) -> ServerResult<CachedSession>,
 ) : ViewModel() {
     private val controls = MutableStateFlow(SessionsUiState())
 
@@ -81,6 +86,20 @@ class SessionsViewModel(
         viewModelScope.launch {
             val created = newEphemeral(serverId, agentId)
             controls.update { it.copy(openedEphemeral = created) }
+        }
+    }
+
+    fun askRename(row: SessionRow) = controls.update { it.copy(renaming = row, renameBusy = false, renameFailed = false) }
+
+    fun dismissRename() = controls.update { it.copy(renaming = null, renameBusy = false) }
+
+    fun confirmRename(title: String) {
+        val row = controls.value.renaming ?: return
+        if (controls.value.renameBusy) return
+        controls.update { it.copy(renameBusy = true) }
+        viewModelScope.launch {
+            val failed = renameSession(row.serverId, row.sessionId, title) !is ServerResult.Ok
+            controls.update { it.copy(renaming = null, renameBusy = false, renameFailed = failed) }
         }
     }
 

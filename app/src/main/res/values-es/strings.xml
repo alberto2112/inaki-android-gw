@@ -92,6 +92,11 @@
     <string name="chat_kind_inbox">bandeja</string>
     <string name="chat_more">Más opciones</string>
     <string name="chat_delete">Eliminar sesión</string>
+    <string name="chat_rename">Renombrar sesión</string>
+    <string name="chat_rename_failed">No se pudo renombrar la sesión.</string>
+    <string name="rename_title">Renombrar sesión</string>
+    <string name="rename_label">Título</string>
+    <string name="rename_save">Guardar</string>
     <string name="chat_message_hint">Mensaje</string>
     <string name="chat_send">Enviar</string>
     <string name="chat_attach">Adjuntar</string>

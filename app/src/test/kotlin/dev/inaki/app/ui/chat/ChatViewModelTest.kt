@@ -45,6 +45,12 @@ class ChatViewModelTest {
         val cancels = mutableListOf<Unit>()
         val deletes = mutableListOf<Boolean?>()
         val deleteAnswers = ArrayDeque<ApiResult<Boolean>>()
+        val renames = mutableListOf<String>()
+        var renameAnswer: Session? = null
+        override suspend fun rename(title: String): Session? {
+            renames += title
+            return renameAnswer
+        }
         var session: Session? = null
         var lastSeq: Long? = null
         override val events = MutableSharedFlow<ServerEvent>(extraBufferCapacity = 16)
@@ -848,6 +854,50 @@ class ChatViewModelTest {
         emit(ServerEvent.SessionUpdated(session().copy(title = "Viaje a Asturias"), 4))
 
         assertEquals("Viaje a Asturias", vm.state.value.title)
+    }
+
+    // --- renaming ------------------------------------------------------------------------
+
+    @Test
+    fun `renaming asks for the title and shows the one the server kept`() {
+        source.pages += page()
+        source.renameAnswer = Session("s1", "inaki", Session.KIND_PERSISTENT, "Viaje", "2026-12-01T00:00:00+00:00", "2026-12-01T00:00:00+00:00")
+        val vm = vm()
+
+        vm.askRename()
+        assertEquals(RenameDialog(busy = false), vm.state.value.rename)
+
+        vm.confirmRename(" Viaje ")
+
+        assertEquals(listOf(" Viaje "), source.renames)
+        assertEquals("Viaje", vm.state.value.title)
+        assertNull(vm.state.value.rename)
+    }
+
+    @Test
+    fun `a rename that fails keeps the title and says so`() {
+        source.pages += page()
+        source.renameAnswer = null
+        val vm = vm()
+
+        vm.askRename()
+        vm.confirmRename("Viaje")
+
+        assertEquals("Asturias", vm.state.value.title)
+        assertNull(vm.state.value.rename)
+        assertEquals(ChatProblem.RenameFailed, vm.state.value.problem)
+    }
+
+    @Test
+    fun `dismissing the rename sends nothing`() {
+        source.pages += page()
+        val vm = vm()
+
+        vm.askRename()
+        vm.dismissRename()
+
+        assertNull(vm.state.value.rename)
+        assertTrue(source.renames.isEmpty())
     }
 
     // --- deleting (S4) -------------------------------------------------------------------

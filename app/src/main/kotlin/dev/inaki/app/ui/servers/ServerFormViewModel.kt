@@ -52,6 +52,7 @@ fun ServerError.toProblem(): FormProblem = when (this) {
     is ServerError.ConfirmFingerprint -> FormProblem.FINGERPRINT_REJECTED
     ServerError.NotFound -> FormProblem.NOT_FOUND
     ServerError.NotPaired -> FormProblem.SERVER_ERROR
+    ServerError.BlankTitle -> FormProblem.SERVER_ERROR // session titles never reach this form
     is ServerError.Api -> when (val cause = cause) {
         is ApiResult.NetworkError -> FormProblem.UNREACHABLE
         is ApiResult.HttpError -> when {

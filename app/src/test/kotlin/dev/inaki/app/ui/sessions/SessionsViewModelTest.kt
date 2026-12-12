@@ -42,7 +42,8 @@ class SessionsViewModelTest {
         refreshAll: suspend () -> Unit = {},
         create: suspend (String, String) -> ServerResult<CachedSession> = { s, _ -> ServerResult.Ok(CachedSession(s, session)) },
         createEphemeral: suspend (String, String) -> Ephemeral = { s, a -> Ephemeral(s, "aaaaaaaa", a, null, null, 1, 1) },
-    ) = SessionsViewModel(servers, sessions, refreshAll, create, ephemerals, createEphemeral)
+        rename: suspend (String, String, String) -> ServerResult<CachedSession> = { s, _, t -> ServerResult.Ok(CachedSession(s, session.copy(title = t))) },
+    ) = SessionsViewModel(servers, sessions, refreshAll, create, ephemerals, createEphemeral, rename)
 
     private val ephemerals = MutableStateFlow(listOf(Ephemeral("srv-1", "bbbbbbbb", "inaki", "Analítica", null, 1, 1)))
 
@@ -111,5 +112,44 @@ class SessionsViewModelTest {
         vm.create("srv-1", "inaki")
         assertNull(vm.state.value.opened)
         assertTrue(vm.state.value.createFailed)
+    }
+
+    @Test
+    fun `renaming a session asks for the title, sends it and closes the dialog`() {
+        val renamed = mutableListOf<Triple<String, String, String>>()
+        val vm = vm(rename = { s, id, t -> renamed += Triple(s, id, t); ServerResult.Ok(CachedSession(s, session.copy(title = t))) })
+        val row = vm.state.value.sections.persistent.single()
+
+        vm.askRename(row)
+        assertEquals(row, vm.state.value.renaming)
+
+        vm.confirmRename("Viaje")
+
+        assertEquals(listOf(Triple("srv-1", "s1", "Viaje")), renamed)
+        assertNull(vm.state.value.renaming)
+        assertFalse(vm.state.value.renameFailed)
+    }
+
+    @Test
+    fun `a rename that fails closes the dialog and says so`() {
+        val vm = vm(rename = { _, _, _ -> ServerResult.Err(ServerError.Api(ApiResult.NetworkError(IOException()))) })
+
+        vm.askRename(vm.state.value.sections.persistent.single())
+        vm.confirmRename("Viaje")
+
+        assertNull(vm.state.value.renaming)
+        assertTrue(vm.state.value.renameFailed)
+    }
+
+    @Test
+    fun `dismissing the rename sends nothing`() {
+        var asked = false
+        val vm = vm(rename = { s, _, _ -> asked = true; ServerResult.Ok(CachedSession(s, session)) })
+
+        vm.askRename(vm.state.value.sections.persistent.single())
+        vm.dismissRename()
+
+        assertNull(vm.state.value.renaming)
+        assertFalse(asked)
     }
 }

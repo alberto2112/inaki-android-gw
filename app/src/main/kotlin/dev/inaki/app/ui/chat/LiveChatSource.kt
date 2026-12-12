@@ -18,6 +18,7 @@ import dev.inaki.core.servers.LiveUpdate
 import dev.inaki.core.servers.MessageCache
 import dev.inaki.core.servers.ServerManager
 import dev.inaki.core.servers.ServerRepository
+import dev.inaki.core.servers.ServerResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -40,6 +41,8 @@ class LiveChatSource(
     private val messages: MessageCache,
     /** Asks for the offline queue to be sent as soon as the network allows. */
     private val scheduleOutbox: () -> Unit,
+    /** Renames a session and updates the cached list (`SessionDirectory.rename`). */
+    private val renameSession: suspend (serverId: String, sessionId: String, title: String) -> ServerResult<CachedSession>,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ChatSource {
     override val events: Flow<ServerEvent> = updates
@@ -89,6 +92,9 @@ class LiveChatSource(
     override suspend fun cancel(): ApiResult<Boolean> = call { it.cancel(sessionId) }
 
     override suspend fun delete(consolidate: Boolean?): ApiResult<Boolean> = call { it.deleteSession(sessionId, consolidate) }
+
+    override suspend fun rename(title: String): Session? =
+        (renameSession(serverId, sessionId, title) as? ServerResult.Ok)?.value?.session
 
     /** A server no longer paired (or removed) has no device token to call with. */
     private suspend fun <T> call(block: suspend (InakiApi) -> ApiResult<T>): ApiResult<T> {

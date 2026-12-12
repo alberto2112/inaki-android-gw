@@ -117,7 +117,33 @@ class SessionDirectory(
         }
     }
 
+    /**
+     * `PATCH /v1/sessions/{id}` with the trimmed [title], cached at once. A blank title is
+     * refused here; the inbox answers `409 bandeja_no_renombrable`.
+     */
+    suspend fun rename(serverId: String, sessionId: String, title: String): ServerResult<CachedSession> {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return ServerResult.Err(ServerError.BlankTitle)
+        val server = servers.get(serverId) ?: return ServerResult.Err(ServerError.NotFound)
+        val api = manager.api(server) ?: return ServerResult.Err(ServerError.NotPaired)
+        return when (val result = api.renameSession(sessionId, trimmed)) {
+            is ApiResult.Ok -> {
+                // The answer does not say whether a turn is running: the cached row does.
+                val working = store.observe().first()
+                    .firstOrNull { it.serverId == serverId && it.session.id == sessionId }?.session?.working ?: false
+                val session = result.value.copy(working = working)
+                store.upsert(serverId, session)
+                ServerResult.Ok(CachedSession(serverId, session))
+            }
+            is ApiResult.HttpError -> ServerResult.Err(ServerError.Api(result))
+            is ApiResult.NetworkError -> ServerResult.Err(ServerError.Api(result))
+        }
+    }
+
     companion object {
+        /** The longest title the server takes (`PATCH /v1/sessions/{id}`). */
+        const val MAX_TITLE = 200
+
         /** What a failed call says about the server, for the status shown next to it. */
         fun statusOf(error: ApiResult<Nothing>): ServerStatus = when (error) {
             is ApiResult.NetworkError ->

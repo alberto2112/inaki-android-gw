@@ -1,0 +1,84 @@
+package dev.inaki.app.ui.sessions
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import dev.inaki.app.R
+import dev.inaki.core.servers.SessionDirectory
+
+/** Whether [draft] can be saved as the new title of a session now called [current]. */
+internal fun canRename(draft: String, current: String?): Boolean {
+    val trimmed = draft.trim()
+    return trimmed.isNotEmpty() && trimmed.length <= SessionDirectory.MAX_TITLE && trimmed != current?.trim()
+}
+
+/**
+ * Asks for a session's new title, from the chat's menu or a long press on its title. The
+ * field starts with the current title selected, so typing replaces it.
+ */
+@Composable
+fun RenameSessionDialog(
+    current: String?,
+    busy: Boolean,
+    onConfirm: (title: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val start = current.orEmpty()
+    var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(start, TextRange(0, start.length)))
+    }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val valid = canRename(draft.text, current)
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(stringResource(R.string.rename_title)) },
+        text = {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { if (it.text.length <= SessionDirectory.MAX_TITLE) draft = it },
+                label = { Text(stringResource(R.string.rename_label)) },
+                singleLine = true,
+                enabled = !busy,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (valid && !busy) onConfirm(draft.text) }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            )
+        },
+        confirmButton = {
+            if (busy) {
+                CircularProgressIndicator(Modifier.size(24.dp))
+            } else {
+                TextButton(onClick = { onConfirm(draft.text) }, enabled = valid) {
+                    Text(stringResource(R.string.rename_save))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) }
+        },
+    )
+}

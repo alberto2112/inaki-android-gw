@@ -74,6 +74,9 @@ interface ChatSource {
     suspend fun markRead(seq: Long): ApiResult<Int>
     suspend fun cancel(): ApiResult<Boolean>
     suspend fun delete(consolidate: Boolean?): ApiResult<Boolean>
+
+    /** Gives the session a new title; the session as the server kept it, or null if it failed. */
+    suspend fun rename(title: String): Session?
 }
 
 enum class ChatRole { USER, AGENT }
@@ -115,6 +118,7 @@ sealed interface ChatProblem {
     /** The answer's stream ended without an outcome (ephemeral turns). */
     data object TurnInterrupted : ChatProblem
     data class DeleteFailed(val errorClass: String?) : ChatProblem
+    data object RenameFailed : ChatProblem
 
     /** A voice note that could not be fetched to play. */
     data object VoicePlaybackFailed : ChatProblem
@@ -136,6 +140,9 @@ data class VoicePlayback(val key: String, val loading: Boolean)
 /** The delete confirmation (S4). [pending] is set once the server said how much is unlearned. */
 data class DeleteDialog(val pending: Int?, val busy: Boolean)
 
+/** The rename dialog; [busy] while the server is asked. */
+data class RenameDialog(val busy: Boolean)
+
 data class ChatState(
     val title: String?,
     val messages: List<ChatBubble> = emptyList(),
@@ -146,6 +153,7 @@ data class ChatState(
     val turn: TurnActivity? = null,
     val problem: ChatProblem? = null,
     val delete: DeleteDialog? = null,
+    val rename: RenameDialog? = null,
     /** The session is gone (here or on another device): close the chat. */
     val deleted: Boolean = false,
     /** The bubble whose voice note is playing, or being fetched to play. */
@@ -447,6 +455,22 @@ class ChatViewModel(
     }
 
     fun problemShown() = mutable.update { it.copy(problem = null) }
+
+    fun askRename() = mutable.update { it.copy(rename = RenameDialog(busy = false)) }
+
+    fun dismissRename() = mutable.update { it.copy(rename = null) }
+
+    fun confirmRename(title: String) {
+        if (mutable.value.rename?.busy != false) return
+        mutable.update { it.copy(rename = RenameDialog(busy = true)) }
+        viewModelScope.launch {
+            val renamed = source.rename(title)
+            mutable.update {
+                if (renamed == null) it.copy(rename = null, problem = ChatProblem.RenameFailed)
+                else it.copy(rename = null, title = renamed.title ?: it.title)
+            }
+        }
+    }
 
     fun askDelete() = mutable.update { it.copy(delete = DeleteDialog(pending = null, busy = false)) }
 

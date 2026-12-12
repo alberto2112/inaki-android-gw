@@ -62,6 +62,9 @@ sealed interface ServerError {
     data object InvalidAddress : ServerError
     data object BlankToken : ServerError
 
+    /** A session title with nothing but spaces: the server refuses it, so it is not sent. */
+    data object BlankTitle : ServerError
+
     /** A scanned or pasted code that looks like a QR but is not a valid one. */
     data object InvalidCode : ServerError
 

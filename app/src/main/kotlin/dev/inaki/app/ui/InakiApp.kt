@@ -119,6 +119,7 @@ fun InakiApp(
                             graph.sessions::create,
                             graph.ephemerals.observe(),
                             graph::newEphemeral,
+                            graph.sessions::rename,
                         )
                     }
                     SessionsScreen(
@@ -204,6 +205,7 @@ fun InakiApp(
                     outbox = graph.outbox,
                     messages = graph.messages,
                     scheduleOutbox = graph.scheduleOutbox,
+                    renameSession = graph.sessions::rename,
                 )
                 ChatViewModel(
                     route.title,
@@ -227,6 +229,7 @@ fun InakiApp(
                 viewModel = viewModel,
                 agentName = agentName,
                 kindLabel = stringResource(if (session?.isInbox == true) R.string.chat_kind_inbox else R.string.chat_kind_persistent),
+                renamable = session?.isInbox == false,
                 untitled = stringResource(if (session?.isInbox == true) R.string.inbox_title else R.string.session_untitled),
                 onBack = { nav.popBackStack() },
                 onDeleted = { nav.popBackStack(SessionsRoute, inclusive = false) },

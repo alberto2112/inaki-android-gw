@@ -2,6 +2,7 @@ package dev.inaki.app.ui.sessions
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,6 +90,18 @@ fun SessionsScreen(
     LaunchedEffect(state.createFailed) {
         if (state.createFailed) snackbar.showSnackbar(failed)
     }
+    val renameFailed = stringResource(R.string.chat_rename_failed)
+    LaunchedEffect(state.renameFailed) {
+        if (state.renameFailed) snackbar.showSnackbar(renameFailed)
+    }
+    state.renaming?.let { row ->
+        RenameSessionDialog(
+            current = row.title,
+            busy = state.renameBusy,
+            onConfirm = viewModel::confirmRename,
+            onDismiss = viewModel::dismissRename,
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -143,6 +156,7 @@ fun SessionsScreen(
                     state,
                     onOpen = { row -> onOpen(row.serverId, row.sessionId, row.title) },
                     onOpenEphemeral = { row -> onOpenEphemeral(row.serverId, row.ephId) },
+                    onRename = viewModel::askRename,
                 )
             }
         }
@@ -160,7 +174,12 @@ fun SessionsScreen(
 }
 
 @Composable
-private fun SessionList(state: SessionsUiState, onOpen: (SessionRow) -> Unit, onOpenEphemeral: (EphemeralRow) -> Unit) {
+private fun SessionList(
+    state: SessionsUiState,
+    onOpen: (SessionRow) -> Unit,
+    onOpenEphemeral: (EphemeralRow) -> Unit,
+    onRename: (SessionRow) -> Unit,
+) {
     val sections = state.sections
     LazyColumn(Modifier.fillMaxSize()) {
         if (sections.inbox.isEmpty() && sections.persistent.isEmpty() && sections.ephemeral.isEmpty()) {
@@ -188,7 +207,12 @@ private fun SessionList(state: SessionsUiState, onOpen: (SessionRow) -> Unit, on
         if (sections.persistent.isNotEmpty()) {
             item { SectionHeader(R.string.section_persistent) }
             items(sections.persistent, key = { "${it.serverId}/${it.sessionId}" }) { row ->
-                SessionRowItem(row, title = row.title ?: stringResource(R.string.session_untitled), onClick = { onOpen(row) })
+                SessionRowItem(
+                    row,
+                    title = row.title ?: stringResource(R.string.session_untitled),
+                    onClick = { onOpen(row) },
+                    onLongClick = { onRename(row) },
+                )
             }
         }
         if (sections.ephemeral.isNotEmpty()) {
@@ -212,9 +236,15 @@ private fun SectionHeader(text: Int) {
 }
 
 @Composable
-private fun SessionRowItem(row: SessionRow, title: String, onClick: () -> Unit) {
+private fun SessionRowItem(row: SessionRow, title: String, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth()
+            .combinedClickable(
+                onLongClickLabel = onLongClick?.let { stringResource(R.string.chat_rename) },
+                onLongClick = onLongClick,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

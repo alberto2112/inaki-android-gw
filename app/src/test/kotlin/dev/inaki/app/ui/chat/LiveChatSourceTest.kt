@@ -1,5 +1,9 @@
 package dev.inaki.app.ui.chat
 
+import kotlin.test.assertNull
+import dev.inaki.core.servers.CachedSession
+import dev.inaki.core.servers.ServerError
+import dev.inaki.core.servers.ServerResult
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import dev.inaki.app.data.db.InakiDatabase
@@ -67,8 +71,24 @@ class LiveChatSourceTest {
         outbox = RoomOutbox(db, dev.inaki.app.data.outbox.AttachmentVault(java.io.File(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "vault"))),
         messages = dev.inaki.app.data.db.RoomMessageCache(db),
         scheduleOutbox = { scheduled++ },
+        renameSession = { serverId, sessionId, title -> renamed += Triple(serverId, sessionId, title); renameAnswer },
         clock = { 5 },
     )
+
+    private val renamed = mutableListOf<Triple<String, String, String>>()
+    private var renameAnswer: ServerResult<CachedSession> = ServerResult.Err(ServerError.NotPaired)
+
+    @Test
+    fun `renaming goes to its own session and gives back the session the server kept`() = runTest {
+        val kept = Session("s1", "inaki", Session.KIND_PERSISTENT, "Viaje", "2026-12-01T00:00:00+00:00", "2026-12-01T00:00:00+00:00")
+        renameAnswer = ServerResult.Ok(CachedSession("srv-1", kept))
+
+        assertEquals(kept, source().rename("Viaje"))
+        assertEquals(listOf(Triple("srv-1", "s1", "Viaje")), renamed)
+
+        renameAnswer = ServerResult.Err(ServerError.NotPaired)
+        assertNull(source().rename("Otro"))
+    }
 
     private var scheduled = 0
 
