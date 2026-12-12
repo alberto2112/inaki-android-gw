@@ -16,6 +16,9 @@ interface MessageCache {
      */
     suspend fun keep(serverId: String, sessionId: String, messages: List<Message>)
 
+    /** Forgets the kept messages of a session whose id is [fromId] or later (a rewind erased them). */
+    suspend fun dropFrom(serverId: String, sessionId: String, fromId: Long)
+
     companion object {
         /** Messages kept per session. */
         const val LIMIT = 256

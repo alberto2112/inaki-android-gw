@@ -77,7 +77,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
 import dev.inaki.core.outbox.QueuedFile
+import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.foundation.clickable
 import dev.inaki.core.api.Upload
 import kotlinx.coroutines.delay
 
@@ -186,12 +189,18 @@ fun ChatScreen(
                 draft = state.draft,
                 working = state.turn != null,
                 onDraft = viewModel::setDraft,
-                onSend = { picker.send(state.draft, viewModel::send, viewModel::sendShared, viewModel::setDraft) },
+                onSend = {
+                    // A rewind is text only: the picked files stay out of it.
+                    if (state.rewind != null) viewModel.send()
+                    else picker.send(state.draft, viewModel::send, viewModel::sendShared, viewModel::setDraft)
+                },
                 onStop = viewModel::stop,
                 onVoice = viewModel::sendVoice,
-                attachments = picker.files,
-                onAttach = picker::pick,
+                attachments = if (state.rewind != null) emptyList() else picker.files,
+                onAttach = picker::pick.takeIf { state.rewind == null },
                 onDetach = picker::remove,
+                rewindCount = state.rewind?.let { state.rewindCount() },
+                onCancelRewind = viewModel::cancelRewind,
             )
         },
     ) { padding ->
@@ -213,6 +222,7 @@ fun ChatScreen(
                     onRetryQueued = viewModel::retryQueued,
                     onVoice = viewModel::toggleVoice,
                     actions = actions,
+                    onRewind = viewModel::startRewind,
                 )
             }
         }
@@ -312,6 +322,7 @@ private fun Conversation(
     onRetryQueued: (Long) -> Unit,
     onVoice: (String) -> Unit,
     actions: AttachmentActions,
+    onRewind: (String) -> Unit,
 ) {
     val list = rememberLazyListState()
     // Newest at the bottom: the list is reversed, so item 0 is the last thing said.
@@ -332,7 +343,15 @@ private fun Conversation(
         state.turn?.let { turn -> item(key = "turn") { TurnCard(turn) } }
         items(newestFirst, key = { it.key }) { bubble ->
             when (bubble.role) {
-                ChatRole.USER -> UserMessage(bubble, agentName, voice = state.voice, onVoice = onVoice, actions = actions)
+                ChatRole.USER -> UserMessage(
+                    bubble,
+                    agentName,
+                    voice = state.voice,
+                    onVoice = onVoice,
+                    actions = actions,
+                    rewound = state.isRewound(bubble),
+                    onRewind = if (state.canRewind(bubble)) ({ onRewind(bubble.key) }) else null,
+                )
                 ChatRole.AGENT -> AgentMessage(bubble, actions)
             }
         }
@@ -357,13 +376,21 @@ internal fun UserMessage(
     voice: VoicePlayback? = null,
     onVoice: ((String) -> Unit)? = null,
     actions: AttachmentActions? = null,
+    /** Part of what an open rewind will erase: grayed out. */
+    rewound: Boolean = false,
+    /** Starts a rewind to this message; null when none is offered (S1). A tap shows its icon. */
+    onRewind: (() -> Unit)? = null,
 ) {
+    // Tapping the bubble toggles the discreet icon under it; gone as soon as a rewind is not offered.
+    var showRewind by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Surface(
             shape = UserBubble,
-            color = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.widthIn(max = 300.dp),
+            color = if (rewound) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer,
+            contentColor = if (rewound) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.widthIn(max = 300.dp).then(
+                if (onRewind != null) Modifier.clickable { showRewind = !showRewind } else Modifier,
+            ),
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (bubble.voice) {
@@ -383,6 +410,16 @@ internal fun UserMessage(
         when {
             bubble.acknowledged -> Note(stringResource(R.string.chat_taken_in, agentName))
             bubble.pending -> Note(stringResource(R.string.chat_sending))
+        }
+        if (onRewind != null && showRewind) {
+            IconButton(onClick = { showRewind = false; onRewind() }) {
+                Icon(
+                    UndoIcon,
+                    contentDescription = stringResource(R.string.chat_rewind),
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -552,12 +589,29 @@ internal fun Composer(
     attachments: List<SharedFile> = emptyList(),
     onAttach: ((AttachSource) -> Unit)? = null,
     onDetach: (SharedFile) -> Unit = {},
+    /** How many messages an open rewind erases (S2); null when none is open. Attach and voice are hidden then. */
+    rewindCount: Int? = null,
+    onCancelRewind: () -> Unit = {},
 ) {
     var recording by remember { mutableStateOf(false) }
     // RF-I8: the server takes up to 50 MB a file; a bigger one is caught before it is sent.
     val tooLarge = attachments.filter { (it.size ?: 0) > ShareViewModel.MAX_UPLOAD_BYTES }.map { it.name }
     val hasContent = draft.isNotBlank() || attachments.isNotEmpty()
     Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
+        if (rewindCount != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    pluralStringResource(R.plurals.chat_rewind_erases, rewindCount, rewindCount),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onClick = onCancelRewind) { Text(stringResource(R.string.cancel)) }
+            }
+        }
         if (attachments.isNotEmpty()) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 8.dp),
@@ -605,11 +659,11 @@ internal fun Composer(
                 FilledIconButton(onClick = onStop, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.chat_stop))
                 }
-            } else if (!hasContent) {
+            } else if (!hasContent && rewindCount == null) {
                 // Nothing written: the button records a voice note instead (mockup Chat.dc.html).
                 VoiceButton(onVoice = onVoice, onRecording = { recording = it })
             } else {
-                FilledIconButton(onClick = onSend, enabled = tooLarge.isEmpty(), modifier = Modifier.size(48.dp)) {
+                FilledIconButton(onClick = onSend, enabled = tooLarge.isEmpty() && hasContent, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.chat_send))
                 }
             }
@@ -703,8 +757,27 @@ internal fun problemMessage(problem: ChatProblem, agentName: String): String = w
         "sesion_borrandose" -> stringResource(R.string.chat_delete_in_progress)
         else -> stringResource(R.string.chat_delete_failed)
     }
+    is ChatProblem.RewindFailed -> when {
+        problem.error is ApiResult.NetworkError -> stringResource(R.string.chat_rewind_offline)
+        (problem.error as? ApiResult.HttpError)?.error == "turno_en_curso" -> stringResource(R.string.chat_rewind_busy)
+        (problem.error as? ApiResult.HttpError)?.error == "rebobinado_invalido" -> stringResource(R.string.chat_rewind_invalid)
+        else -> stringResource(R.string.chat_rewind_failed)
+    }
     ChatProblem.RenameFailed -> stringResource(R.string.chat_rename_failed)
     ChatProblem.MarkUnreadFailed -> stringResource(R.string.unread_failed)
+}
+
+/** Material's "undo" glyph (Apache 2.0); the icon set the app ships does not include it. */
+internal val UndoIcon: ImageVector by lazy {
+    ImageVector.Builder("Undo", 24.dp, 24.dp, 24f, 24f)
+        .addPath(
+            addPathNodes(
+                "M12.5,8c-2.65,0 -5.05,0.99 -6.9,2.6L2,7v9h9l-3.62,-3.62c1.39,-1.16 3.16,-1.88 5.12,-1.88 3.54,0 6.55,2.31 7.6,5.5" +
+                    "l2.37,-0.78C21.08,11.03 17.15,8 12.5,8z",
+            ),
+            fill = SolidColor(Color.Black),
+        )
+        .build()
 }
 
 /** A plain square: material-icons-core has no stop icon. */

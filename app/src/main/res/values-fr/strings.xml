@@ -176,6 +176,16 @@
     <string name="chat_delete_busy">Un tour est encore en train de se terminer. Réessayez dans un instant.</string>
     <string name="chat_delete_learning_failed">L’apprentissage a échoué, donc rien n’a été supprimé. Réessayez, ou supprimez sans apprendre.</string>
     <string name="chat_delete_in_progress">La session est déjà en cours de suppression.</string>
+    <string name="chat_rewind">Revenir ici</string>
+    <plurals name="chat_rewind_erases">
+        <item quantity="one">%d message sera effacé</item>
+        <item quantity="many">%d messages seront effacés</item>
+        <item quantity="other">%d messages seront effacés</item>
+    </plurals>
+    <string name="chat_rewind_offline">Pas de réseau : rien n’a été effacé. Revenir en arrière nécessite une connexion.</string>
+    <string name="chat_rewind_busy">Un tour est en cours dans cette session. Réessayez à la fin.</string>
+    <string name="chat_rewind_invalid">Il n’est plus possible de revenir à ce message.</string>
+    <string name="chat_rewind_failed">Le retour en arrière n’a pas eu lieu. Rien n’a été effacé.</string>
 
     <!-- Delete session (S4) -->
     <string name="delete_title">Supprimer la session ?</string>

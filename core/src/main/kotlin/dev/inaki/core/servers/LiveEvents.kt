@@ -89,6 +89,7 @@ class LiveEvents(
             is ServerEvent.SessionCreated -> store.upsert(serverId, event.session)
             is ServerEvent.SessionUpdated -> store.upsert(serverId, event.session)
             is ServerEvent.SessionDeleted -> store.remove(serverId, event.sessionId)
+            is ServerEvent.MessagesTruncated -> messages.dropFrom(serverId, event.sessionId, event.fromId)
             is ServerEvent.UnreadChanged -> store.setUnread(serverId, event.sessionId, event.unread)
             is ServerEvent.TurnStarted -> store.setWorking(serverId, event.sessionId, true)
             is ServerEvent.TurnFinished -> store.setWorking(serverId, event.sessionId, false)

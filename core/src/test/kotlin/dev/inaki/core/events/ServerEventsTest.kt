@@ -34,6 +34,17 @@ class ServerEventsTest {
     }
 
     @Test
+    fun `messages truncated carries the session and the first erased id`() {
+        val event = assertIs<ServerEvent.MessagesTruncated>(
+            ServerEvents.parse("messages.truncated", """{"session_id":"s1","desde_id":42}""", "9"),
+        )
+
+        assertEquals("s1", event.sessionId)
+        assertEquals(42L, event.fromId)
+        assertEquals(9L, event.seq)
+    }
+
+    @Test
     fun `turn outcome events`() {
         assertEquals("s1", assertIs<ServerEvent.TurnFinished>(ServerEvents.parse("turn.finished", """{"session_id":"s1"}""", "7")).sessionId)
         val failed = assertIs<ServerEvent.TurnFailed>(ServerEvents.parse("turn.failed", """{"session_id":"s1","error_clase":"cancelado"}""", "8"))

@@ -90,6 +90,26 @@ class LiveEventsTest {
     }
 
     @Test
+    fun `a truncation drops the kept messages from its id on, for its session only`() = runTest {
+        paired()
+        running()
+        send(
+            "srv-1",
+            ServerEvent.MessageCreated("s1", Message(4, "user", "a"), 1),
+            ServerEvent.MessageCreated("s1", Message(5, "assistant", "b"), 2),
+            ServerEvent.MessageCreated("s1", Message(6, "user", "c"), 3),
+            ServerEvent.MessageCreated("s2", Message(6, "user", "otra"), 4),
+        )
+
+        send("srv-1", ServerEvent.MessagesTruncated("s1", 5, 5))
+
+        assertEquals(listOf(Triple("srv-1", "s1", 5L)), messages.dropped)
+        assertEquals(listOf(4L), messages.recent("srv-1", "s1").map { it.id })
+        assertEquals(listOf(6L), messages.recent("srv-1", "s2").map { it.id })
+        assertEquals(5L, repo.lastEventId("srv-1"))
+    }
+
+    @Test
     fun `session events keep the cached list current`() = runTest {
         paired()
         store.replace("srv-1", listOf(session("s1"), session("gone")))

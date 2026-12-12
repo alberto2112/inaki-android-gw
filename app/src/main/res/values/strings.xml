@@ -179,6 +179,15 @@
     <string name="chat_delete_busy">A turn is still finishing. Try again in a moment.</string>
     <string name="chat_delete_learning_failed">Learning failed, so nothing was deleted. Try again, or delete without learning.</string>
     <string name="chat_delete_in_progress">The session is already being deleted.</string>
+    <string name="chat_rewind">Rewind to here</string>
+    <plurals name="chat_rewind_erases">
+        <item quantity="one">%d message will be erased</item>
+        <item quantity="other">%d messages will be erased</item>
+    </plurals>
+    <string name="chat_rewind_offline">No network: nothing was erased. A rewind needs a connection.</string>
+    <string name="chat_rewind_busy">A turn is running in this session. Try again when it finishes.</string>
+    <string name="chat_rewind_invalid">That message can no longer be rewound to.</string>
+    <string name="chat_rewind_failed">The rewind did not happen. Nothing was erased.</string>
 
     <!-- Delete session (S4) -->
     <string name="delete_title">Delete the session?</string>

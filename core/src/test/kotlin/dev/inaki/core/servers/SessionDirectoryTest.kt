@@ -653,6 +653,13 @@ class FakeMessageCache : MessageCache {
     override suspend fun keep(serverId: String, sessionId: String, messages: List<dev.inaki.core.api.Message>) {
         kept.getOrPut(serverId to sessionId) { mutableListOf() } += messages
     }
+
+    val dropped = mutableListOf<Triple<String, String, Long>>()
+
+    override suspend fun dropFrom(serverId: String, sessionId: String, fromId: Long) {
+        dropped += Triple(serverId, sessionId, fromId)
+        kept[serverId to sessionId]?.removeAll { (it.id ?: Long.MIN_VALUE) >= fromId }
+    }
 }
 
 class FakeSessionStore : SessionStore {

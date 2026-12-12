@@ -36,6 +36,8 @@ class ChatViewModelMergeTest {
         override suspend fun cached() = cached
         override suspend fun keep(messages: List<Message>) = Unit
         override suspend fun send(text: String): ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
+        override suspend fun sendRewind(text: String, fromId: Long): ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
+        override suspend fun dropFrom(fromId: Long) = Unit
         override suspend fun sendFiles(text: String, files: List<dev.inaki.core.api.Upload>): ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
         override suspend fun sendVoice(voice: dev.inaki.core.api.Upload): ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
         override suspend fun markRead(seq: Long): ApiResult<Int> { reads += seq; return ApiResult.Ok(0) }

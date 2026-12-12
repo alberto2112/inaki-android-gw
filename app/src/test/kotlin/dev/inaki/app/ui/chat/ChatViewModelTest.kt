@@ -96,9 +96,23 @@ class ChatViewModelTest {
         override suspend fun keep(messages: List<Message>) {
             kept += messages
         }
+        /** Set to hold the next page request until it completes. */
+        var pageGate: CompletableDeferred<Unit>? = null
         override suspend fun page(before: Long?): ApiResult<MessagePage> {
             pageCursors += before
+            pageGate?.await()
             return pages.removeFirst()
+        }
+        val rewinds = mutableListOf<Pair<String, Long>>()
+        var rewindAnswer: ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
+        var rewindGate: CompletableDeferred<ApiResult<SendResult>>? = null
+        override suspend fun sendRewind(text: String, fromId: Long): ApiResult<SendResult> {
+            rewinds += text to fromId
+            return rewindGate?.await() ?: rewindAnswer
+        }
+        val droppedFrom = mutableListOf<Long>()
+        override suspend fun dropFrom(fromId: Long) {
+            droppedFrom += fromId
         }
         override suspend fun send(text: String): ApiResult<SendResult> {
             sent += text
@@ -773,6 +787,7 @@ class ChatViewModelTest {
         assertEquals(listOf(ToolRun("process_photo", true), ToolRun("maps", null)), turn.tools)
 
         emit(ServerEvent.MessageCreated("s1", message(2, "assistant", "A 20 minutos"), 11))
+        source.pages += page(message(2, "assistant", "A 20 minutos"), message(1, "user", "¿Queda cerca?"))
         emit(ServerEvent.TurnFinished("s1", 12))
 
         assertNull(vm.state.value.turn)
@@ -1122,5 +1137,334 @@ class ChatViewModelTest {
         vm.send()
 
         assertEquals("", draft.saved)
+    }
+
+    // --- rewind (S1-S4, S6, S7) -----------------------------------------------------------
+
+    /** a(1) b(2) c(3) d(4): user, agent, user, agent. */
+    private fun conversation() {
+        source.pages += page(
+            message(4, "assistant", "d"),
+            message(3, "user", "c"),
+            message(2, "assistant", "b"),
+            message(1, "user", "a"),
+        )
+    }
+
+    private fun ChatViewModel.bubble(id: Long) = state.value.messages.first { it.id == id }
+
+    @Test
+    fun `rewind is offered only for a user message with an id, while nothing else is going on`() {
+        conversation()
+        val vm = vm()
+        val state = vm.state.value
+        assertTrue(state.canRewind(vm.bubble(3)))
+        assertFalse(state.canRewind(vm.bubble(4)))
+        assertFalse(state.canRewind(vm.bubble(3).copy(id = null)))
+        assertFalse(state.canRewind(vm.bubble(3).copy(pending = true)))
+        assertFalse(state.copy(turn = TurnActivity(1)).canRewind(vm.bubble(3)))
+        assertFalse(
+            state.copy(queued = listOf(QueuedMessage(1, "srv", "s1", "x", 0))).canRewind(vm.bubble(3)),
+        )
+        assertFalse(state.copy(rewind = Rewind("m1", 1, "", false)).canRewind(vm.bubble(3)))
+    }
+
+    @Test
+    fun `starting a rewind puts the message in the draft and keeps the one it replaced`() {
+        conversation()
+        val vm = vm()
+        vm.setDraft("a medias")
+
+        vm.startRewind("m3")
+
+        val state = vm.state.value
+        assertEquals("c", state.draft)
+        assertEquals(Rewind("m3", 3, "a medias", sending = false), state.rewind)
+        assertEquals(2, state.rewindCount())
+        assertEquals(listOf("a", "b", "c", "d"), vm.texts())
+        assertTrue(source.rewinds.isEmpty())
+    }
+
+    @Test
+    fun `a voice note rewinds with its transcription, else its caption`() {
+        conversation()
+        val vm = vm()
+        val voice = vm.bubble(3).copy(voice = true, transcription = "lo que dije", text = "pie")
+
+        assertEquals("lo que dije", voice.rewindText())
+        assertEquals("pie", voice.copy(transcription = null).rewindText())
+        assertEquals("c", vm.bubble(3).rewindText())
+    }
+
+    @Test
+    fun `starting a rewind where it is not offered does nothing`() {
+        conversation()
+        val vm = vm()
+
+        vm.startRewind("m4")
+
+        assertNull(vm.state.value.rewind)
+        assertEquals("", vm.state.value.draft)
+    }
+
+    @Test
+    fun `cancelling a rewind restores the previous draft and erases nothing`() {
+        conversation()
+        val vm = vm()
+        vm.setDraft("a medias")
+        vm.startRewind("m3")
+
+        vm.cancelRewind()
+
+        assertNull(vm.state.value.rewind)
+        assertEquals("a medias", vm.state.value.draft)
+        assertEquals(listOf("a", "b", "c", "d"), vm.texts())
+        assertTrue(source.rewinds.isEmpty())
+    }
+
+    @Test
+    fun `sending while rewinding is one rewind request that erases the bubbles and drops the cache`() {
+        conversation()
+        val vm = vm()
+        vm.startRewind("m3")
+        vm.setDraft("c editado")
+
+        vm.send()
+
+        assertEquals(listOf("c editado" to 3L), source.rewinds)
+        assertTrue(source.sent.isEmpty())
+        assertEquals(listOf(3L), source.droppedFrom)
+        val state = vm.state.value
+        assertEquals(listOf("a", "b", "c editado"), vm.texts())
+        assertTrue(state.messages.last().pending)
+        assertNull(state.rewind)
+        assertEquals("", state.draft)
+        assertNull(state.problem)
+    }
+
+    @Test
+    fun `a rewind whose new message echoes before the answer shows it once`() {
+        conversation()
+        val vm = vm()
+        val gate = CompletableDeferred<ApiResult<SendResult>>()
+        source.rewindGate = gate
+        vm.startRewind("m3")
+        vm.setDraft("nuevo")
+        vm.send()
+
+        // The stream outruns the HTTP answer: the truncation, then the echo of the new message.
+        emit(ServerEvent.MessagesTruncated("s1", 3, 21))
+        emit(ServerEvent.MessageCreated("s1", message(null, "user", "nuevo"), 22))
+        gate.complete(ApiResult.Ok(SendResult(SendState.STARTED)))
+
+        assertEquals(listOf("a", "b", "nuevo"), vm.texts())
+        assertNull(vm.state.value.rewind)
+    }
+
+    @Test
+    fun `its own truncation arriving while the rewind is sending keeps it sending`() {
+        conversation()
+        val vm = vm()
+        val gate = CompletableDeferred<ApiResult<SendResult>>()
+        source.rewindGate = gate
+        vm.startRewind("m3")
+        vm.setDraft("nuevo")
+        vm.send()
+
+        emit(ServerEvent.MessagesTruncated("s1", 3, 21))
+
+        assertEquals(Rewind("m3", 3, "", sending = true), vm.state.value.rewind)
+        assertEquals("nuevo", vm.state.value.draft)
+        gate.complete(ApiResult.Ok(SendResult(SendState.STARTED)))
+        assertNull(vm.state.value.rewind)
+        assertEquals("", vm.state.value.draft)
+        assertEquals(listOf("a", "b", "nuevo"), vm.texts())
+    }
+
+    @Test
+    fun `a rewind also erases the later bubbles that have no id yet`() {
+        conversation()
+        val vm = vm()
+        emit(ServerEvent.MessageCreated("s1", message(null, "user", "sin id"), 20))
+        vm.startRewind("m3")
+        vm.setDraft("nuevo")
+
+        vm.send()
+
+        assertEquals(listOf("a", "b", "nuevo"), vm.texts())
+    }
+
+    @Test
+    fun `a rewind without network erases nothing, is not queued and keeps the rewind and the draft`() {
+        conversation()
+        val vm = vm()
+        vm.startRewind("m3")
+        vm.setDraft("c editado")
+        source.rewindAnswer = ApiResult.NetworkError(IOException("offline"))
+
+        vm.send()
+
+        val state = vm.state.value
+        assertEquals(listOf("a", "b", "c", "d"), vm.texts())
+        assertTrue(source.droppedFrom.isEmpty())
+        assertTrue(source.queued.value.isEmpty())
+        assertEquals(Rewind("m3", 3, "", sending = false), state.rewind)
+        assertEquals("c editado", state.draft)
+        assertIs<ChatProblem.RewindFailed>(state.problem)
+        assertIs<ApiResult.NetworkError>((state.problem as ChatProblem.RewindFailed).error)
+    }
+
+    @Test
+    fun `a rewind the server refuses shows why and keeps the rewind`() {
+        conversation()
+        val vm = vm()
+        vm.startRewind("m3")
+        source.rewindAnswer = ApiResult.HttpError(409, "turno_en_curso", "")
+
+        vm.send()
+
+        val state = vm.state.value
+        assertEquals(listOf("a", "b", "c", "d"), vm.texts())
+        assertTrue(source.droppedFrom.isEmpty())
+        assertEquals("turno_en_curso", ((state.problem as ChatProblem.RewindFailed).error as ApiResult.HttpError).error)
+        assertEquals(3L, state.rewind?.fromId)
+        assertFalse(state.rewind!!.sending)
+        assertEquals("c", state.draft)
+    }
+
+    @Test
+    fun `a turn starting cancels an open rewind and restores the draft`() {
+        conversation()
+        val vm = vm()
+        vm.setDraft("a medias")
+        vm.startRewind("m3")
+
+        emit(ServerEvent.TurnStarted("s1"))
+
+        assertNull(vm.state.value.rewind)
+        assertEquals("a medias", vm.state.value.draft)
+        assertEquals(listOf("a", "b", "c", "d"), vm.texts())
+        assertTrue(vm.state.value.turn != null)
+    }
+
+    @Test
+    fun `the turn of our own rewind starting before the answer does not cancel it`() {
+        conversation()
+        val vm = vm()
+        vm.startRewind("m3")
+        vm.setDraft("c editado")
+        val answer = CompletableDeferred<ApiResult<SendResult>>()
+        source.rewindAnswer = ApiResult.Ok(SendResult(SendState.STARTED))
+        // The answer arrives after the stream's turn.started.
+        source.rewindGate = answer
+
+        vm.send()
+        emit(ServerEvent.TurnStarted("s1"))
+        answer.complete(ApiResult.Ok(SendResult(SendState.STARTED)))
+
+        assertEquals(listOf("a", "b", "c editado"), vm.texts())
+        assertNull(vm.state.value.rewind)
+        assertEquals("", vm.state.value.draft)
+    }
+
+    @Test
+    fun `a truncation from another device removes the erased bubbles but not one sent from here`() {
+        conversation()
+        val vm = vm()
+        vm.setDraft("nuevo"); vm.send()
+
+        emit(ServerEvent.MessagesTruncated("s1", 3, 30))
+
+        assertEquals(listOf("a", "b", "nuevo"), vm.texts())
+        assertTrue(vm.state.value.messages.last().pending)
+    }
+
+    @Test
+    fun `a truncation of another session changes nothing`() {
+        conversation()
+        val vm = vm()
+
+        emit(ServerEvent.MessagesTruncated("otra", 1, 30))
+
+        assertEquals(listOf("a", "b", "c", "d"), vm.texts())
+    }
+
+    @Test
+    fun `a truncation while rewinding to an erased message ends the rewind`() {
+        conversation()
+        val vm = vm()
+        vm.setDraft("a medias")
+        vm.startRewind("m3")
+
+        emit(ServerEvent.MessagesTruncated("s1", 2, 30))
+
+        assertNull(vm.state.value.rewind)
+        assertEquals("a medias", vm.state.value.draft)
+        assertEquals(listOf("a"), vm.texts())
+    }
+
+    @Test
+    fun `a finished turn refreshes the newest page quietly so the last user message gets its id`() {
+        source.pages += page(message(1, "assistant", "hola"))
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        emit(ServerEvent.MessageCreated("s1", message(null, "user", "pregunta"), 5))
+        emit(ServerEvent.MessageCreated("s1", message(3, "assistant", "respuesta"), 6))
+        assertNull(vm.state.value.messages.first { it.text == "pregunta" }.id)
+        source.pages += page(message(3, "assistant", "respuesta"), message(2, "user", "pregunta"), message(1, "assistant", "hola"))
+        val gate = CompletableDeferred<Unit>()
+        source.pageGate = gate
+
+        emit(ServerEvent.TurnFinished("s1", 7))
+
+        // Still on the way: no spinner, the conversation stays as it was.
+        assertFalse(vm.state.value.loading)
+        assertNull(vm.state.value.turn)
+        gate.complete(Unit)
+
+        assertFalse(vm.state.value.loading)
+        assertEquals(listOf("hola", "pregunta", "respuesta"), vm.texts())
+        assertEquals(listOf<Long?>(1, 2, 3), vm.state.value.messages.map { it.id })
+        assertTrue(vm.state.value.canRewind(vm.bubble(2)))
+    }
+
+    @Test
+    fun `a failed quiet refresh after a turn says nothing`() {
+        conversation()
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        source.pages += ApiResult.NetworkError(IOException("offline"))
+
+        emit(ServerEvent.TurnFinished("s1", 7))
+
+        assertNull(vm.state.value.problem)
+        assertEquals(listOf("a", "b", "c", "d"), vm.texts())
+    }
+
+    @Test
+    fun `a plain send without a rewind still uses the normal request`() {
+        conversation()
+        val vm = vm()
+        vm.setDraft("hola")
+
+        vm.send()
+
+        assertEquals(listOf("hola"), source.sent)
+        assertTrue(source.rewinds.isEmpty())
+        assertTrue(source.droppedFrom.isEmpty())
+        assertEquals(listOf("a", "b", "c", "d", "hola"), vm.texts())
+    }
+
+    @Test
+    fun `turn finished still clears the turn`() {
+        conversation()
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        assertTrue(vm.state.value.turn != null)
+        source.pages += page(message(4, "assistant", "d"), message(3, "user", "c"), message(2, "assistant", "b"), message(1, "user", "a"))
+
+        emit(ServerEvent.TurnFinished("s1", 9))
+
+        assertNull(vm.state.value.turn)
     }
 }

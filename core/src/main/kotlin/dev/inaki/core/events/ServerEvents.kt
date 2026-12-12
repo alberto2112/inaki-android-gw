@@ -29,6 +29,9 @@ object ServerEvents {
                 "turn.failed" -> read(TurnFailed.serializer(), data).let {
                     ServerEvent.TurnFailed(it.sessionId, it.errorClass, seq)
                 }
+                "messages.truncated" -> read(Truncated.serializer(), data).let {
+                    ServerEvent.MessagesTruncated(it.sessionId, it.fromId, seq)
+                }
                 "unread.changed" -> read(Unread.serializer(), data).let {
                     ServerEvent.UnreadChanged(it.sessionId, it.unread, seq)
                 }
@@ -86,6 +89,9 @@ object ServerEvents {
         @SerialName("session_id") val sessionId: String,
         @SerialName("error_clase") val errorClass: String? = null,
     )
+
+    @Serializable
+    private data class Truncated(@SerialName("session_id") val sessionId: String, @SerialName("desde_id") val fromId: Long)
 
     @Serializable
     private data class Unread(@SerialName("session_id") val sessionId: String, @SerialName("no_leidos") val unread: Int)

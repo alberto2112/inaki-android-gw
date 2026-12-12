@@ -72,9 +72,14 @@ class InakiApi(
             call<MessagesBody>(request(url).get()).map { MessagePage(it.messages, it.next) }
         }
 
-    suspend fun sendText(sessionId: String, text: String): ApiResult<SendResult> = withIds(sessionId) {
-        call<SendBody>(post(url("v1", "sessions", sessionId, "messages"), TextBody(text))).map { it.toResult() }
-    }
+    /**
+     * Sends a text message. With [rewindFrom] (a message id of the session) the server first erases
+     * that message and every later one, then runs the turn: one request, `rebobinar_desde`.
+     */
+    suspend fun sendText(sessionId: String, text: String, rewindFrom: Long? = null): ApiResult<SendResult> =
+        withIds(sessionId) {
+            call<SendBody>(post(url("v1", "sessions", sessionId, "messages"), TextBody(text, rewindFrom))).map { it.toResult() }
+        }
 
     /**
      * Multipart message: optional `texto`, 0..N `files[]` and at most one `voz`. Like the
@@ -85,6 +90,7 @@ class InakiApi(
         text: String? = null,
         files: List<Upload> = emptyList(),
         voice: Upload? = null,
+        rewindFrom: Long? = null,
     ): ApiResult<SendResult> = withIds(sessionId) {
         val usableText = text?.takeIf { it.isNotBlank() }
         if (usableText == null && files.isEmpty() && voice == null) {
@@ -97,6 +103,7 @@ class InakiApi(
             usableText?.let { addFormDataPart("texto", it) }
             files.forEach { addFormDataPart("files[]", it.fileName, it.body) }
             voice?.let { addFormDataPart("voz", it.fileName, it.body) }
+            rewindFrom?.let { addFormDataPart("rebobinar_desde", it.toString()) }
         }.build()
         call<SendBody>(request(url("v1", "sessions", sessionId, "messages")).post(body)).map { it.toResult() }
     }
@@ -247,7 +254,10 @@ class InakiApi(
     private data class InstructionsBody(@SerialName("instrucciones") val text: String)
 
     @Serializable
-    private data class TextBody(@SerialName("texto") val text: String)
+    private data class TextBody(
+        @SerialName("texto") val text: String,
+        @SerialName("rebobinar_desde") val rewindFrom: Long? = null,
+    )
 
     @Serializable
     private data class DeviceToolsBody(

@@ -130,6 +130,9 @@ interface SessionMessageDao {
     )
     suspend fun trim(serverId: String, sessionId: String, limit: Int)
 
+    @Query("DELETE FROM session_messages WHERE serverId = :serverId AND sessionId = :sessionId AND messageId >= :fromId")
+    suspend fun dropFrom(serverId: String, sessionId: String, fromId: Long)
+
     /** Adds the messages and trims the session to its newest [limit], together or not at all. */
     @Transaction
     suspend fun keep(serverId: String, sessionId: String, messages: List<SessionMessageEntity>, limit: Int) {

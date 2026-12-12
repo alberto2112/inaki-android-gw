@@ -50,6 +50,12 @@ interface ChatSource {
     suspend fun keep(messages: List<Message>)
     suspend fun send(text: String): ApiResult<SendResult>
 
+    /** Rewinds to the message [fromId] and sends [text] in its place: one request, never queued. */
+    suspend fun sendRewind(text: String, fromId: Long): ApiResult<SendResult>
+
+    /** Forgets the messages of this session kept on the device from [fromId] on (a rewind erased them). */
+    suspend fun dropFrom(fromId: Long)
+
     /** Text with files, as one multipart message (S12). */
     suspend fun sendFiles(text: String, files: List<Upload>): ApiResult<SendResult>
 
@@ -118,6 +124,9 @@ sealed interface ChatProblem {
     data object LoadFailed : ChatProblem
     data class SendFailed(val error: ApiResult<Nothing>) : ChatProblem
 
+    /** A rewind that did not happen (no network, a turn running, an invalid message): nothing was erased. */
+    data class RewindFailed(val error: ApiResult<Nothing>) : ChatProblem
+
     /** A voice note the server could not turn into text (`voz_deshabilitada`, ...). */
     data class VoiceNotTranscribed(val warning: String) : ChatProblem
     data class TurnFailed(val errorClass: String?) : ChatProblem
@@ -151,6 +160,12 @@ data class DeleteDialog(val pending: Int?, val busy: Boolean)
 /** The rename dialog; [busy] while the server is asked. */
 data class RenameDialog(val busy: Boolean)
 
+/**
+ * A rewind in progress (S2): the bubble [key] (server id [fromId]) and everything after it are
+ * about to be erased; [draft] is what the composer held before its text replaced it.
+ */
+data class Rewind(val key: String, val fromId: Long, val draft: String, val sending: Boolean)
+
 data class ChatState(
     val title: String?,
     val messages: List<ChatBubble> = emptyList(),
@@ -174,7 +189,34 @@ data class ChatState(
     val queued: List<QueuedMessage> = emptyList(),
     /** Picked files a send gave back (the server refused them): they return to the composer. */
     val returnedFiles: List<SharedFile> = emptyList(),
-)
+    /** Rewinding to one of the person's messages: it and the ones after it show grayed out. */
+    val rewind: Rewind? = null,
+) {
+    /**
+     * Whether [bubble] can be rewound to (S1): the person's own message that has a server id and is
+     * not pending, while no turn runs, nothing waits for the network and no rewind is open.
+     */
+    fun canRewind(bubble: ChatBubble): Boolean =
+        bubble.role == ChatRole.USER && bubble.id != null && !bubble.pending &&
+            turn == null && queued.isEmpty() && rewind == null
+
+    /** How many messages the open rewind will erase (the chosen one and all after it). */
+    fun rewindCount(): Int {
+        val key = rewind?.key ?: return 0
+        val first = messages.indexOfFirst { it.key == key }
+        return if (first < 0) 0 else messages.size - first
+    }
+
+    /** Whether [bubble] is part of what the open rewind erases: it shows grayed out. */
+    fun isRewound(bubble: ChatBubble): Boolean {
+        val key = rewind?.key ?: return false
+        val first = messages.indexOfFirst { it.key == key }
+        return first >= 0 && messages.indexOfFirst { it.key == bubble.key } >= first
+    }
+}
+
+/** What a rewind puts back in the composer: a voice note's transcription, else its caption. */
+internal fun ChatBubble.rewindText(): String = (if (voice) transcription else null) ?: text
 
 /** One persistent session (S2, S4, S5): its history, sending, the live turn and deleting it. */
 class ChatViewModel(
@@ -235,8 +277,62 @@ class ChatViewModel(
     fun send() {
         val text = mutable.value.draft.trim()
         if (text.isEmpty()) return
+        mutable.value.rewind?.let { return sendRewind(it, text) }
         mutable.update { it.copy(draft = "") }
         sendText(text)
+    }
+
+    /** Opens a rewind at the bubble [key] if one is offered (S1): its text replaces the draft (S2). */
+    fun startRewind(key: String) {
+        val state = mutable.value
+        val bubble = state.messages.firstOrNull { it.key == key } ?: return
+        if (!state.canRewind(bubble)) return
+        mutable.update {
+            it.copy(rewind = Rewind(key, bubble.id!!, it.draft, sending = false), draft = bubble.rewindText(), problem = null)
+        }
+    }
+
+    /** Leaves the rewind without erasing anything and gives the composer its previous draft back (S2). */
+    fun cancelRewind() = mutable.update { it.endRewind() }
+
+    private fun ChatState.endRewind(): ChatState =
+        rewind?.takeIf { !it.sending }?.let { copy(rewind = null, draft = it.draft) } ?: this
+
+    /**
+     * S3: ONE request. On success the rewound bubble and all after it go (also the ones without
+     * id), the device copy is dropped and the new message waits as pending. It needs the network:
+     * no network, or a refusal, leaves everything as it was, with the problem shown.
+     */
+    private fun sendRewind(rewind: Rewind, text: String) {
+        if (rewind.sending) return
+        mutable.update { it.copy(rewind = rewind.copy(sending = true), problem = null) }
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                when (val result = source.sendRewind(text, rewind.fromId)) {
+                    is ApiResult.Ok -> {
+                        source.dropFrom(rewind.fromId)
+                        val key = "local-${localKeys++}"
+                        mutable.update { state ->
+                            val first = state.messages.indexOfFirst { it.key == rewind.key }
+                            val kept = if (first < 0) state.messages else state.messages.take(first)
+                            // The stream can outrun this answer: the new message may already be here.
+                            val echoed = kept.lastOrNull { it.role == ChatRole.USER }?.let { it.id == null && it.text == text } == true
+                            state.copy(
+                                messages = if (echoed) kept else kept + ChatBubble(key, ChatRole.USER, text, pending = true),
+                                rewind = null,
+                                draft = "",
+                            )
+                        }
+                    }
+                    is ApiResult.HttpError -> rewindRefused(rewind, result)
+                    is ApiResult.NetworkError -> rewindRefused(rewind, result)
+                }
+            }
+        }
+    }
+
+    private fun rewindRefused(rewind: Rewind, error: ApiResult<Nothing>) = mutable.update {
+        it.copy(rewind = rewind.copy(sending = false), problem = ChatProblem.RewindFailed(error))
     }
 
     private fun sendText(text: String) {
@@ -535,15 +631,27 @@ class ChatViewModel(
             mutable.update { if (it.messages.isEmpty()) it.copy(messages = kept) else it }
         }
         when (val result = source.page(null)) {
-            is ApiResult.Ok -> {
-                source.keep(result.value.messages)
-                mutable.update { state ->
-                    val page = result.value.bubbles()
-                    state.copy(messages = page + state.messages.notIn(page), olderCursor = result.value.next, loading = false)
-                }
-            }
+            is ApiResult.Ok -> mergeNewestPage(result.value)
             else -> mutable.update { it.copy(loading = false, problem = ChatProblem.LoadFailed) }
         }
+    }
+
+    /** The server's newest page joins what the screen holds: [load] and the quiet [refresh] both use it. */
+    private suspend fun mergeNewestPage(newest: MessagePage) {
+        source.keep(newest.messages)
+        mutable.update { state ->
+            val page = newest.bubbles()
+            state.copy(messages = page + state.messages.notIn(page), olderCursor = newest.next, loading = false)
+        }
+    }
+
+    /**
+     * S7: the newest page again, with no spinner and no error: the message a text turn echoed
+     * without id gets its id, so it can be rewound to. A failure leaves the screen as it is.
+     */
+    private suspend fun refresh() {
+        val result = source.page(null)
+        if (result is ApiResult.Ok) mergeNewestPage(result.value)
     }
 
     private suspend fun onEvent(event: ServerEvent) {
@@ -555,6 +663,10 @@ class ChatViewModel(
             is ServerEvent.SessionDeleted -> if (event.sessionId == source.sessionId) {
                 mutable.update { it.copy(deleted = true) }
             }
+            // The device copy is dropped by the live events for every session; here only the screen.
+            is ServerEvent.MessagesTruncated -> if (event.sessionId == source.sessionId) {
+                mutable.update { it.withoutMessagesFrom(event.fromId) }
+            }
             else -> if (event.sessionIdOrNull() == source.sessionId) onSessionEvent(event)
         }
     }
@@ -565,7 +677,8 @@ class ChatViewModel(
                 mutable.update { it.copy(messages = it.messages.withServerMessage(event.message)) }
                 event.seq?.let { source.markRead(it) }
             }
-            is ServerEvent.TurnStarted -> mutable.update { it.copy(turn = it.turn ?: TurnActivity(clock())) }
+            // A turn running ends the chance to rewind (S1): an open rewind is cancelled, but not our own sending.
+            is ServerEvent.TurnStarted -> mutable.update { it.endRewind().copy(turn = it.turn ?: TurnActivity(clock())) }
             is ServerEvent.TurnThinking -> updateTurn { it.copy(thinking = true) }
             is ServerEvent.TurnIntermediate -> updateTurn { it.copy(intermediate = event.text) }
             is ServerEvent.ToolStarted -> updateTurn { it.copy(tools = it.tools + ToolRun(event.name, null)) }
@@ -573,7 +686,10 @@ class ChatViewModel(
                 val index = turn.tools.indexOfFirst { it.name == event.name && it.ok == null }
                 if (index < 0) turn else turn.copy(tools = turn.tools.toMutableList().also { it[index] = ToolRun(event.name, event.ok) })
             }
-            is ServerEvent.TurnFinished -> mutable.update { it.copy(turn = null) }
+            is ServerEvent.TurnFinished -> {
+                mutable.update { it.copy(turn = null) }
+                refresh()
+            }
             is ServerEvent.TurnFailed -> mutable.update { it.copy(turn = null, problem = ChatProblem.TurnFailed(event.errorClass)) }
             is ServerEvent.InflightAck -> mutable.update { state ->
                 val last = state.messages.indexOfLast { it.role == ChatRole.USER }
@@ -581,6 +697,20 @@ class ChatViewModel(
             }
             else -> Unit
         }
+    }
+
+    /**
+     * The bubbles a rewind erased (S6): from the first with id [fromId] or later, and the ones
+     * without id after it (the echo of a text turn). Messages still on their way from here stay.
+     * An open rewind whose message went is over.
+     */
+    private fun ChatState.withoutMessagesFrom(fromId: Long): ChatState {
+        val first = messages.indexOfFirst { it.id != null && it.id >= fromId }
+        if (first < 0) return this
+        val kept = messages.take(first) + messages.drop(first).filter { it.pending }
+        // Our own rewind on its way stays open: its answer closes it, or a second tap would resend.
+        val gone = rewind != null && !rewind.sending && kept.none { it.key == rewind.key }
+        return copy(messages = kept, rewind = if (gone) null else rewind, draft = if (gone) rewind!!.draft else draft)
     }
 
     private fun updateTurn(change: (TurnActivity) -> TurnActivity) =

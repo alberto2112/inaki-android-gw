@@ -270,6 +270,56 @@ class InakiApiTest {
     }
 
     @Test
+    fun `sendText with a rewind point sends rebobinar_desde next to texto`() = runTest {
+        respond(202, """{"estado":"iniciado"}""")
+
+        api.sendText("01J2", "otra", rewindFrom = 17).ok()
+
+        val json = server.takeRequest().json()
+        assertEquals("otra", json["texto"]!!.jsonPrimitive.content)
+        assertEquals("17", json["rebobinar_desde"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `sendText without a rewind point sends only texto`() = runTest {
+        respond(202, """{"estado":"iniciado"}""")
+
+        api.sendText("01J2", "hola").ok()
+
+        assertEquals(setOf("texto"), server.takeRequest().json().keys)
+    }
+
+    @Test
+    fun `sendMultipart with a rewind point adds the rebobinar_desde field`() = runTest {
+        respond(202, """{"estado":"iniciado"}""")
+
+        api.sendMultipart("01J2", text = "otra", rewindFrom = 17).ok()
+
+        val body = server.takeRequest().body!!.utf8()
+        assertTrue(body.contains("name=\"rebobinar_desde\""), body)
+        assertTrue(body.contains("17"), body)
+    }
+
+    @Test
+    fun `sendMultipart without a rewind point has no rebobinar_desde field`() = runTest {
+        respond(202, """{"estado":"iniciado"}""")
+
+        api.sendMultipart("01J2", text = "hola").ok()
+
+        assertTrue(!server.takeRequest().body!!.utf8().contains("rebobinar_desde"))
+    }
+
+    @Test
+    fun `a rewind refused by the server comes back typed`() = runTest {
+        respond(409, """{"error":"turno_en_curso"}""")
+
+        val error = assertIs<ApiResult.HttpError>(api.sendText("01J2", "otra", rewindFrom = 3))
+
+        assertEquals(409, error.status)
+        assertEquals("turno_en_curso", error.error)
+    }
+
+    @Test
     fun `sendMultipart uploads texto files and returns stored attachments`() = runTest {
         respond(
             202,

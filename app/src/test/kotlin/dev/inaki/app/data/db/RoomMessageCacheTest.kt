@@ -66,6 +66,19 @@ class RoomMessageCacheTest {
     }
 
     @Test
+    fun `dropFrom forgets the messages from that id on, only in its session`() = runTest {
+        cache.keep("srv-1", "s1", listOf(message(3), message(4), message(5)))
+        cache.keep("srv-1", "s2", listOf(message(4)))
+        cache.keep("srv-2", "s1", listOf(message(4)))
+
+        cache.dropFrom("srv-1", "s1", 4)
+
+        assertEquals(listOf(message(3)), cache.recent("srv-1", "s1"))
+        assertEquals(listOf(message(4)), cache.recent("srv-1", "s2"))
+        assertEquals(listOf(message(4)), cache.recent("srv-2", "s1"))
+    }
+
+    @Test
     fun `a message kept twice is replaced, not duplicated`() = runTest {
         cache.keep("srv-1", "s1", listOf(message(3, "antes")))
         cache.keep("srv-1", "s1", listOf(message(3, "después"), message(4)))

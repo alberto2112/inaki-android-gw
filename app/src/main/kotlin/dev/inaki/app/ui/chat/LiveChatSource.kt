@@ -72,6 +72,11 @@ class LiveChatSource(
 
     override suspend fun send(text: String): ApiResult<SendResult> = call { it.sendText(sessionId, text) }
 
+    override suspend fun sendRewind(text: String, fromId: Long): ApiResult<SendResult> =
+        call { it.sendText(sessionId, text, rewindFrom = fromId) }
+
+    override suspend fun dropFrom(fromId: Long) = messages.dropFrom(serverId, sessionId, fromId)
+
     override suspend fun sendFiles(text: String, files: List<Upload>): ApiResult<SendResult> =
         call { it.sendMultipart(sessionId, text = text, files = files) }
 
