@@ -2,10 +2,10 @@
     <string name="back">Volver</string>
     <string name="cancel">Cancelar</string>
     <string name="loading">Abriendo…</string>
-    <string name="data_lost">Los datos locales no se pudieron descifrar y se reiniciaron. Volvé a emparejar tus servidores.</string>
+    <string name="data_lost">Los datos locales no se pudieron descifrar y se reiniciaron. Vuelve a emparejar tus servidores.</string>
 
     <string name="welcome_title">Bienvenido a Inaki</string>
-    <string name="welcome_body">Conectá este teléfono a tu arnés. Pedile un token de registro a quien lo administra, o crealo en el servidor con:</string>
+    <string name="welcome_body">Conecta este teléfono a tu arnés. Pídele un token de registro a quien lo administra, o créalo en el servidor con:</string>
     <string name="welcome_command">inaki users add &lt;id&gt; --qr</string>
     <string name="welcome_scan">Agregar servidor y escanear el token</string>
     <string name="welcome_paste">Pegar el token a mano</string>
@@ -19,15 +19,15 @@
     <string name="inbox_title">Bandeja</string>
     <string name="session_untitled">Sesión nueva</string>
     <string name="session_working">Trabajando…</string>
-    <string name="sessions_empty">Todavía no hay sesiones. Empezá una con “Nueva sesión”.</string>
-    <string name="sessions_unpaired">Emparejá un servidor para ver sus sesiones: abrí Servidores arriba a la derecha.</string>
+    <string name="sessions_empty">Todavía no hay sesiones. Empieza una con “Nueva sesión”.</string>
+    <string name="sessions_unpaired">Empareja un servidor para ver sus sesiones: abre Servidores arriba a la derecha.</string>
     <string name="sessions_empty_search">Ninguna sesión coincide con la búsqueda.</string>
     <string name="ephemeral_empty">No hay sesiones efímeras en este dispositivo.</string>
     <string name="new_session">Nueva sesión</string>
     <string name="new_session_agent">Agente</string>
     <string name="new_session_create">Crear sesión</string>
-    <string name="new_session_no_targets">Primero emparejá un servidor con al menos un agente.</string>
-    <string name="new_session_failed">No se pudo crear la sesión. Revisá la conexión y probá de nuevo.</string>
+    <string name="new_session_no_targets">Primero empareja un servidor con al menos un agente.</string>
+    <string name="new_session_failed">No se pudo crear la sesión. Revisa la conexión y prueba de nuevo.</string>
     <string name="open_servers">Servidores</string>
 
     <string name="status_connected">Conectado</string>
@@ -44,8 +44,8 @@
     <string name="server_paired_as">Emparejado como %1$s · %2$s</string>
     <string name="server_pair">Emparejar</string>
     <string name="server_pair_again">Volver a emparejar</string>
-    <string name="server_key_changed_help">El servidor respondió con otra clave. Si regeneraste su certificado, volvé a emparejar; si no, alguien podría estar en el medio.</string>
-    <string name="server_revoked_help">El servidor ya no acepta este dispositivo. Volvé a emparejar con un token nuevo.</string>
+    <string name="server_key_changed_help">El servidor respondió con otra clave. Si has regenerado su certificado, vuelve a emparejar; si no, alguien podría estar en el medio.</string>
+    <string name="server_revoked_help">El servidor ya no acepta este dispositivo. Vuelve a emparejar con un token nuevo.</string>
 
     <string name="form_add_title">Agregar servidor</string>
     <string name="form_edit_title">Editar servidor</string>
@@ -58,7 +58,7 @@
     <string name="form_code">Token de registro o texto del QR</string>
     <string name="form_code_hint">ABCD-EFGH</string>
     <string name="form_scan">Escanear QR</string>
-    <string name="form_scan_unavailable">El escáner no está disponible en este dispositivo. Pegá el token.</string>
+    <string name="form_scan_unavailable">El escáner no está disponible en este dispositivo. Pega el token.</string>
     <string name="form_pair_other">Volver a emparejar con otro token</string>
     <string name="form_save">Guardar</string>
     <string name="form_save_and_pair">Guardar y emparejar</string>
@@ -68,20 +68,20 @@
     <string name="form_remove_body">Este dispositivo olvida el servidor: su token, sus sesiones guardadas y sus sesiones efímeras. Las sesiones siguen en el servidor.</string>
     <string name="form_remove_confirm">Quitar</string>
 
-    <string name="fingerprint_title">Comprobá la huella del servidor</string>
-    <string name="fingerprint_body">Este servidor usa su propio certificado. Comprobá que sea la clave que el servidor muestra junto al token (o con “inaki android fingerprint”):</string>
+    <string name="fingerprint_title">Comprueba la huella del servidor</string>
+    <string name="fingerprint_body">Este servidor usa su propio certificado. Comprueba que sea la clave que el servidor muestra junto al token (o con “inaki android fingerprint”):</string>
     <string name="fingerprint_match">Coincide</string>
     <string name="fingerprint_no_match">No coincide</string>
 
     <string name="problem_blank_alias">Ponele un alias al servidor.</string>
-    <string name="problem_invalid_address">Escribí una dirección https://. No se permite http sin cifrar.</string>
+    <string name="problem_invalid_address">Escribe una dirección https://. No se permite http sin cifrar.</string>
     <string name="problem_invalid_port">El puerto tiene que ser un número de 1 a 65535.</string>
-    <string name="problem_blank_token">Escribí el token de registro.</string>
+    <string name="problem_blank_token">Escribe el token de registro.</string>
     <string name="problem_invalid_code">Eso no es un token ni un QR de Inaki válido.</string>
     <string name="problem_certificate_mismatch">La clave del servidor no es la del QR. No se envió nada.</string>
     <string name="problem_fingerprint_rejected">Emparejamiento cancelado: la huella no coincidió. No se envió nada.</string>
     <string name="problem_token_rejected">El servidor rechazó el token: no existe, venció o ya se usó.</string>
-    <string name="problem_too_many_attempts">Demasiados intentos fallidos. Probá más tarde.</string>
+    <string name="problem_too_many_attempts">Demasiados intentos fallidos. Prueba más tarde.</string>
     <string name="problem_unreachable">No se pudo conectar con el servidor.</string>
     <string name="problem_server_error">El servidor no pudo completar el pedido.</string>
     <string name="problem_not_found">Este servidor ya no está en el dispositivo.</string>
@@ -114,7 +114,7 @@
     <string name="chat_tool_running">en curso</string>
     <string name="chat_tool_done">hecho</string>
     <string name="chat_tool_failed">falló</string>
-    <string name="chat_empty">Escribí para empezar la conversación.</string>
+    <string name="chat_empty">Escribe para empezar la conversación.</string>
     <string name="chat_load_failed">No se pudo cargar la conversación.</string>
     <string name="chat_retry">Reintentar</string>
     <string name="chat_load_older">Ver mensajes anteriores</string>
@@ -132,15 +132,15 @@
     <string name="chat_voice_disabled">%1$s no acepta notas de voz.</string>
     <string name="chat_voice_too_long">La nota de voz es demasiado larga para transcribirla.</string>
     <string name="chat_voice_not_transcribed">No se pudo transcribir la nota de voz.</string>
-    <string name="chat_record">Mantené pulsado para grabar una nota de voz</string>
-    <string name="chat_recording">Grabando… soltá para enviar, deslizá a la izquierda para cancelar</string>
+    <string name="chat_record">Mantén pulsado para grabar una nota de voz</string>
+    <string name="chat_recording">Grabando… suelta para enviar, desliza a la izquierda para cancelar</string>
     <string name="chat_mic_needed">Para las notas de voz hace falta el micrófono.</string>
     <string name="chat_turn_failed">%1$s no pudo responder (%2$s).</string>
     <string name="chat_turn_failed_unknown">%1$s no pudo responder.</string>
     <string name="chat_turn_interrupted">Se cortó la conexión antes de que %1$s respondiera. Tu mensaje volvió a la caja.</string>
     <string name="chat_delete_failed">No se pudo eliminar la sesión.</string>
-    <string name="chat_delete_busy">Todavía está terminando un turno. Probá de nuevo en un momento.</string>
-    <string name="chat_delete_learning_failed">No se pudo aprender, así que no se borró nada. Probá de nuevo o borrá sin aprender.</string>
+    <string name="chat_delete_busy">Todavía está terminando un turno. Prueba de nuevo en un momento.</string>
+    <string name="chat_delete_learning_failed">No se pudo aprender, así que no se borró nada. Prueba de nuevo o borra sin aprender.</string>
     <string name="chat_delete_in_progress">La sesión ya se está borrando.</string>
 
     <!-- Eliminar sesión (S4) -->
@@ -183,13 +183,13 @@
     <string name="share_kind_audio">Audio</string>
     <string name="share_kind_file">Fichero</string>
     <string name="share_too_large">Demasiado grande para enviar (máx. 50 MB): %1$s</string>
-    <string name="share_create_failed">No se pudo crear la sesión. Probá de nuevo.</string>
+    <string name="share_create_failed">No se pudo crear la sesión. Prueba de nuevo.</string>
     <string name="settings_title">Ajustes</string>
     <string name="settings_lock">Bloquear con huella o PIN</string>
     <string name="settings_lock_detail">Pide desbloquear al abrir Inaki y tras un rato en segundo plano.</string>
     <string name="settings_lock_after">Volver a pedir tras</string>
     <string name="settings_lock_minutes">%1$d min en segundo plano</string>
-    <string name="settings_lock_unavailable">Configurá primero un bloqueo de pantalla en el dispositivo.</string>
+    <string name="settings_lock_unavailable">Configura primero un bloqueo de pantalla en el dispositivo.</string>
     <string name="settings_device_tools">Herramientas del dispositivo</string>
     <string name="settings_device_tools_detail">Permite que Inaki use funciones de este teléfono.</string>
 

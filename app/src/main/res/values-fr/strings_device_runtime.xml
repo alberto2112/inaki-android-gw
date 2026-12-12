@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- SMS confirmation (S9) and background service (S11) -->
+    <string name="sms_confirm_title">Inaki veut envoyer un SMS</string>
+    <string name="sms_confirm_to">À</string>
+    <string name="sms_confirm_refused">Ne sera pas envoyé (absent de vos contacts)</string>
+    <string name="sms_confirm_message">Message</string>
+    <string name="sms_confirm_reject">Refuser</string>
+    <string name="sms_confirm_send">Envoyer</string>
+    <string name="sms_confirm_channel">Confirmations de SMS</string>
+    <string name="sms_confirm_public_text">Confirmation requise</string>
+    <string name="sms_confirm_notification_text">À %1$s : %2$s</string>
+    <string name="device_service_channel">Mode arrière-plan</string>
+    <string name="device_service_title">Inaki est joignable</string>
+    <string name="device_service_text">Votre agent peut utiliser les outils de l’appareil que vous avez activés.</string>
+</resources>

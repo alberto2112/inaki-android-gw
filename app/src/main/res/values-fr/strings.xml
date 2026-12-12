@@ -1,0 +1,221 @@
+<resources>
+    <!-- Common -->
+    <string name="back">Retour</string>
+    <string name="cancel">Annuler</string>
+    <string name="loading">Ouverture…</string>
+    <string name="data_lost">Les données locales n’ont pas pu être déchiffrées et ont été réinitialisées. Réassociez vos serveurs.</string>
+
+    <!-- Welcome -->
+    <string name="welcome_title">Bienvenue dans Inaki</string>
+    <string name="welcome_body">Connectez ce téléphone à votre harnais. Demandez un jeton d’enregistrement à son administrateur, ou créez-en un sur le serveur avec :</string>
+    <string name="welcome_command">inaki users add &lt;id&gt; --qr</string>
+    <string name="welcome_scan">Ajouter un serveur et scanner le jeton</string>
+    <string name="welcome_paste">Coller le jeton à la main</string>
+
+    <!-- Sessions -->
+    <string name="sessions_search">Rechercher des sessions</string>
+    <string name="filter_all">Toutes</string>
+    <string name="filter_persistent">Persistantes</string>
+    <string name="filter_ephemeral">Éphémères</string>
+    <string name="section_inbox">Boîte de réception</string>
+    <string name="section_persistent">Persistantes</string>
+    <string name="inbox_title">Boîte de réception</string>
+    <string name="session_untitled">Nouvelle session</string>
+    <string name="session_working">En cours…</string>
+    <string name="sessions_empty">Aucune session pour l’instant. Démarrez-en une avec « Nouvelle session ».</string>
+    <string name="sessions_unpaired">Associez un serveur pour voir ses sessions : ouvrez Serveurs en haut à droite.</string>
+    <string name="sessions_empty_search">Aucune session ne correspond à la recherche.</string>
+    <string name="ephemeral_empty">Aucune session éphémère sur cet appareil.</string>
+    <string name="new_session">Nouvelle session</string>
+    <string name="new_session_agent">Agent</string>
+    <string name="new_session_create">Créer la session</string>
+    <string name="new_session_no_targets">Associez d’abord un serveur ayant au moins un agent.</string>
+    <string name="new_session_failed">La session n’a pas pu être créée. Vérifiez la connexion et réessayez.</string>
+    <string name="open_servers">Serveurs</string>
+
+    <!-- Status -->
+    <string name="status_connected">Connecté</string>
+    <string name="status_checking">Vérification…</string>
+    <string name="status_offline">Hors ligne</string>
+    <string name="status_attention">Requiert votre attention</string>
+    <string name="status_unpaired">Non associé</string>
+    <string name="status_key_changed">Clé modifiée</string>
+    <string name="status_revoked">Appareil révoqué</string>
+
+    <!-- Servers -->
+    <string name="servers_title">Serveurs</string>
+    <string name="servers_add">Ajouter un serveur</string>
+    <string name="servers_empty">Aucun serveur pour l’instant.</string>
+    <string name="server_paired_as">Associé en tant que %1$s · %2$s</string>
+    <string name="server_pair">Associer</string>
+    <string name="server_pair_again">Réassocier</string>
+    <string name="server_key_changed_help">Le serveur a répondu avec une autre clé. Si vous avez régénéré son certificat, réassociez-le ; sinon, quelqu’un s’interpose peut-être.</string>
+    <string name="server_revoked_help">Le serveur n’accepte plus cet appareil. Réassociez-le avec un nouveau jeton.</string>
+
+    <!-- Server form -->
+    <string name="form_add_title">Ajouter un serveur</string>
+    <string name="form_edit_title">Modifier le serveur</string>
+    <string name="form_alias">Alias</string>
+    <string name="form_alias_hint">Maison, Bureau…</string>
+    <string name="form_url">URL</string>
+    <string name="form_url_hint">https://inaki.example.com</string>
+    <string name="form_port">Port (facultatif)</string>
+    <string name="form_pairing">Association</string>
+    <string name="form_code">Jeton d’enregistrement ou texte du QR</string>
+    <string name="form_code_hint">ABCD-EFGH</string>
+    <string name="form_scan">Scanner un QR</string>
+    <string name="form_scan_unavailable">Le scanner n’est pas disponible sur cet appareil. Collez le jeton à la place.</string>
+    <string name="form_pair_other">Réassocier avec un autre jeton</string>
+    <string name="form_save">Enregistrer</string>
+    <string name="form_save_and_pair">Enregistrer et associer</string>
+    <string name="form_test">Tester la connexion</string>
+    <string name="form_remove">Supprimer le serveur</string>
+    <string name="form_remove_title">Supprimer %1$s ?</string>
+    <string name="form_remove_body">Cet appareil oublie le serveur : son jeton, ses sessions en cache et ses sessions éphémères. Les sessions restent sur le serveur.</string>
+    <string name="form_remove_confirm">Supprimer</string>
+
+    <string name="fingerprint_title">Vérifiez l’empreinte du serveur</string>
+    <string name="fingerprint_body">Ce serveur utilise son propre certificat. Vérifiez qu’il s’agit bien de la clé que le serveur affiche à côté du jeton (ou avec « inaki android fingerprint ») :</string>
+    <string name="fingerprint_match">Elle correspond</string>
+    <string name="fingerprint_no_match">Elle ne correspond pas</string>
+
+    <string name="problem_blank_alias">Donnez un alias au serveur.</string>
+    <string name="problem_invalid_address">Saisissez une adresse https://. Le http simple n’est pas autorisé.</string>
+    <string name="problem_invalid_port">Le port doit être un nombre de 1 à 65535.</string>
+    <string name="problem_blank_token">Saisissez le jeton d’enregistrement.</string>
+    <string name="problem_invalid_code">Ce n’est ni un jeton valide ni un QR Inaki.</string>
+    <string name="problem_certificate_mismatch">La clé du serveur n’est pas celle du QR. Rien n’a été envoyé.</string>
+    <string name="problem_fingerprint_rejected">Association annulée : l’empreinte ne correspondait pas. Rien n’a été envoyé.</string>
+    <string name="problem_token_rejected">Le serveur a refusé le jeton : il n’existe pas, il a expiré ou il a déjà été utilisé.</string>
+    <string name="problem_too_many_attempts">Trop de tentatives échouées. Réessayez plus tard.</string>
+    <string name="problem_unreachable">Le serveur est injoignable.</string>
+    <string name="problem_server_error">Le serveur n’a pas pu traiter la requête.</string>
+    <string name="problem_not_found">Ce serveur n’est plus sur l’appareil.</string>
+
+    <!-- Chat -->
+    <string name="chat_subtitle">%1$s · %2$s</string>
+    <string name="chat_kind_persistent">persistante</string>
+    <string name="chat_kind_inbox">boîte de réception</string>
+    <string name="chat_more">Plus d’options</string>
+    <string name="chat_delete">Supprimer la session</string>
+    <string name="chat_rename">Renommer la session</string>
+    <string name="chat_rename_failed">La session n’a pas pu être renommée.</string>
+    <string name="rename_title">Renommer la session</string>
+    <string name="rename_label">Titre</string>
+    <string name="rename_save">Enregistrer</string>
+    <string name="chat_message_hint">Message</string>
+    <string name="chat_send">Envoyer</string>
+    <string name="chat_attach">Joindre</string>
+    <string name="chat_attach_photos">Photos</string>
+    <string name="chat_attach_camera">Appareil photo</string>
+    <string name="chat_attach_files">Fichier</string>
+    <string name="chat_attach_remove">Retirer %1$s</string>
+    <string name="chat_stop">Arrêter</string>
+    <string name="chat_queued">En attente · sera envoyé au retour de la connexion</string>
+    <string name="chat_queued_failed">Envoi impossible (%1$s)</string>
+    <string name="chat_sending">Envoi…</string>
+    <string name="chat_taken_in">%1$s : « Je l’intègre à ce que je fais »</string>
+    <string name="chat_working">En cours · %1$s</string>
+    <string name="chat_thinking">Réflexion · %1$s</string>
+    <string name="chat_tool_running">en cours</string>
+    <string name="chat_tool_done">terminé</string>
+    <string name="chat_tool_failed">échec</string>
+    <string name="chat_empty">Écrivez pour démarrer la conversation.</string>
+    <string name="chat_load_failed">La conversation n’a pas pu être chargée.</string>
+    <string name="chat_retry">Réessayer</string>
+    <string name="chat_load_older">Afficher les messages précédents</string>
+    <string name="chat_send_failed">Le message n’a pas été envoyé. Il est revenu dans la zone de saisie.</string>
+    <string name="chat_voice_play_failed">Le message vocal n’a pas pu être lu.</string>
+    <string name="chat_file_saved">%1$s enregistré</string>
+    <string name="chat_file_save_failed">Impossible d’enregistrer %1$s</string>
+    <string name="chat_file_download">Télécharger</string>
+    <string name="chat_media_play">Lire</string>
+    <string name="chat_media_stop">Arrêter</string>
+    <string name="chat_media_unavailable">Impossible de charger %1$s</string>
+    <string name="chat_voice_play">Lire le message vocal</string>
+    <string name="chat_voice_stop">Arrêter le message vocal</string>
+    <string name="chat_voice_note">Message vocal</string>
+    <string name="chat_voice_disabled">%1$s n’accepte pas les messages vocaux.</string>
+    <string name="chat_voice_too_long">Le message vocal est trop long pour être transcrit.</string>
+    <string name="chat_voice_not_transcribed">Le message vocal n’a pas pu être transcrit.</string>
+    <string name="chat_record">Maintenez pour enregistrer un message vocal</string>
+    <string name="chat_recording">Enregistrement… relâchez pour envoyer, glissez vers la gauche pour annuler</string>
+    <string name="chat_mic_needed">Les messages vocaux nécessitent le microphone.</string>
+    <string name="chat_turn_failed">%1$s n’a pas pu répondre (%2$s).</string>
+    <string name="chat_turn_failed_unknown">%1$s n’a pas pu répondre.</string>
+    <string name="chat_turn_interrupted">La connexion a été coupée avant la réponse de %1$s. Votre message est revenu dans la zone de saisie.</string>
+    <string name="chat_delete_failed">La session n’a pas pu être supprimée.</string>
+    <string name="chat_delete_busy">Un tour est encore en train de se terminer. Réessayez dans un instant.</string>
+    <string name="chat_delete_learning_failed">L’apprentissage a échoué, donc rien n’a été supprimé. Réessayez, ou supprimez sans apprendre.</string>
+    <string name="chat_delete_in_progress">La session est déjà en cours de suppression.</string>
+
+    <!-- Delete session (S4) -->
+    <string name="delete_title">Supprimer la session ?</string>
+    <string name="delete_body">« %1$s » est supprimée avec tout son historique et ses pièces jointes, y compris sur vos autres appareils. Cette action est irréversible.</string>
+    <plurals name="delete_unlearned">
+        <item quantity="one">%2$s n’a pas encore appris %1$d message. Il peut l’apprendre avant la suppression : vous le conservez dans Telegram et dans l’application.</item>
+        <item quantity="many">%2$s n’a pas encore appris %1$d messages. Il peut les apprendre avant la suppression : vous les conservez dans Telegram et dans l’application.</item>
+        <item quantity="other">%2$s n’a pas encore appris %1$d messages. Il peut les apprendre avant la suppression : vous les conservez dans Telegram et dans l’application.</item>
+    </plurals>
+    <string name="delete_working">%1$s travaille dans cette session : le tour en cours est annulé avant la suppression.</string>
+    <string name="delete_confirm">Supprimer</string>
+    <string name="delete_learn">Apprendre et supprimer</string>
+    <string name="delete_no_learn">Supprimer sans apprendre</string>
+    <!-- Ephemeral sessions (S6, S9) -->
+    <string name="new_session_kind">Type</string>
+    <string name="new_session_persistent">Persistante</string>
+    <string name="new_session_persistent_body">Conservée sur le serveur, visible depuis tous les appareils, et alimente la mémoire d’Inaki.</string>
+    <string name="new_session_ephemeral">Éphémère</string>
+    <string name="new_session_ephemeral_body">Vit uniquement sur ce téléphone. Inaki consulte sa mémoire mais ne retient rien de ce qui se dit ici. Disparaît à la fermeture.</string>
+    <string name="section_ephemeral">Éphémère · cet appareil uniquement</string>
+    <string name="ephemeral_row_detail">%1$s · non conservée sur le serveur</string>
+    <string name="ephemeral_untitled">Session éphémère</string>
+    <string name="ephemeral_kind">Éphémère · cet appareil uniquement</string>
+    <string name="ephemeral_close">Fermer</string>
+    <string name="ephemeral_notice">%1$s peut consulter ce qu’il sait déjà, mais cette conversation n’est conservée ni sur le serveur ni dans sa mémoire. La fermer la supprime de ce téléphone.</string>
+    <string name="ephemeral_footer">Les sessions éphémères n’ont ni tâches de fond ni rappels : il n’y a nulle part où livrer le résultat.</string>
+    <string name="ephemeral_message_hint">Message éphémère</string>
+    <string name="ephemeral_close_title">Fermer cette session éphémère ?</string>
+    <string name="ephemeral_close_body">La conversation est supprimée de ce téléphone et ne peut pas être récupérée.</string>
+    <string name="ephemeral_close_running">%1$s est en train de répondre : fermer la session l’interrompt.</string>
+    <string name="share_title">Partager avec Inaki</string>
+    <string name="share_comment">Commentaire (facultatif)</string>
+    <string name="share_to">Envoyer à</string>
+    <string name="share_new_persistent">Nouvelle persistante</string>
+    <string name="share_new_ephemeral">Nouvelle éphémère</string>
+    <string name="share_send">Envoyer</string>
+    <string name="share_kind_ephemeral">éphémère</string>
+    <string name="share_kind_photo">Photo</string>
+    <string name="share_kind_video">Vidéo</string>
+    <string name="share_kind_audio">Audio</string>
+    <string name="share_kind_file">Fichier</string>
+    <string name="share_too_large">Trop volumineux pour être envoyé (50 Mo max) : %1$s</string>
+    <string name="share_create_failed">La session n’a pas pu être créée. Réessayez.</string>
+    <string name="settings_title">Réglages</string>
+    <string name="settings_lock">Verrouiller par empreinte digitale ou code PIN</string>
+    <string name="settings_lock_detail">Demande un déverrouillage à l’ouverture d’Inaki et après un certain temps en arrière-plan.</string>
+    <string name="settings_lock_after">Redemander après</string>
+    <string name="settings_lock_minutes">%1$d min en arrière-plan</string>
+    <string name="settings_lock_unavailable">Configurez d’abord un verrouillage d’écran sur cet appareil.</string>
+    <string name="settings_device_tools">Outils de l’appareil</string>
+    <string name="settings_device_tools_detail">Autorisez Inaki à utiliser des fonctions de ce téléphone.</string>
+
+    <!-- Device tools -->
+    <string name="device_tools_title">Outils de l’appareil</string>
+    <string name="device_tools_journal">Journal</string>
+    <string name="device_tools_hint">Autorisez Inaki à utiliser des fonctions de ce téléphone. Chaque outil demande sa propre autorisation à Android.</string>
+    <string name="device_tools_location_detail">Partager la position actuelle</string>
+    <string name="device_tools_notify_detail">Afficher les notifications d’Inaki</string>
+    <string name="device_tools_sms_detail">Envoyer des SMS</string>
+    <string name="device_tools_sms_silent">Envoyer sans demander</string>
+    <string name="device_tools_sms_silent_detail">Désactivé : vous confirmez d’abord le numéro et le texte</string>
+    <string name="device_tools_sms_contacts">Contacts uniquement</string>
+    <string name="device_tools_sms_contacts_detail">Refuser les numéros absents de vos contacts</string>
+    <string name="device_tools_find_contact_detail">Rechercher des contacts par nom. Inaki reçoit les noms et numéros trouvés.</string>
+    <string name="device_tools_background">Travailler en arrière-plan</string>
+    <string name="device_tools_background_detail">Garde Inaki joignable quand l’application est fermée. Affiche une notification permanente.</string>
+    <string name="device_tools_location_note">La localisation ne fonctionne que lorsque l’application est ouverte.</string>
+    <string name="lock_title">Inaki est verrouillé</string>
+    <string name="lock_unlock">Déverrouiller</string>
+    <string name="lock_prompt_title">Déverrouiller Inaki</string>
+</resources>

@@ -32,6 +32,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    androidResources {
+        // The app speaks English (default), Spanish and French. Android picks the closest
+        // one to the system language and falls back to English; the generated locale
+        // config also lists them in the per-app language picker (Android 13+).
+        generateLocaleConfig = true
+        localeFilters += listOf("en", "es", "fr")
+    }
+
     buildFeatures {
         compose = true
     }
