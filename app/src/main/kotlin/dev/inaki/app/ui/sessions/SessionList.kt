@@ -43,6 +43,15 @@ data class EphemeralRow(
     val updatedAt: Long,
 )
 
+/** One tab of the sessions screen when servers are shown in tabs (server-tabs S2). */
+data class ServerTab(
+    val serverId: String,
+    val alias: String,
+    val status: ServerStatus?,
+    /** Some session of this server is shown unread. */
+    val unread: Boolean,
+)
+
 data class SessionSections(
     val inbox: List<SessionRow>,
     val persistent: List<SessionRow>,
@@ -51,7 +60,8 @@ data class SessionSections(
 
 /**
  * The rows of the sessions screen, in the stores' order (newest first). Sessions and
- * ephemerals of a server that is no longer loaded are dropped.
+ * ephemerals of a server that is no longer loaded are dropped. With [onlyServer], only that
+ * server's rows, without the alias that would repeat on every one.
  */
 fun sessionSections(
     sessions: List<CachedSession>,
@@ -59,9 +69,10 @@ fun sessionSections(
     filter: SessionFilter,
     query: String,
     ephemerals: List<Ephemeral> = emptyList(),
+    onlyServer: String? = null,
 ): SessionSections {
-    val byId = servers.associateBy { it.server.id }
-    val showAlias = servers.size > 1
+    val byId = servers.filter { onlyServer == null || it.server.id == onlyServer }.associateBy { it.server.id }
+    val showAlias = servers.size > 1 && onlyServer == null
     val needle = query.trim().lowercase(Locale.ROOT)
     fun agentName(view: ServerView, agentId: String) = view.agents.firstOrNull { it.id == agentId }?.name ?: agentId
     fun matches(title: String?, agentName: String) = needle.isEmpty() ||

@@ -38,6 +38,12 @@ data class SessionsUiState(
     val unreadFailed: Boolean = false,
     /** Read states being sent right now, by (server, session): the state asked for. */
     val marking: Map<Pair<String, String>, Boolean> = emptyMap(),
+    /** One tab per server (server-tabs S2); empty when the list is not split in tabs. */
+    val tabs: List<ServerTab> = emptyList(),
+    /** The server of the tab on screen, the one asked for while it is still loaded. */
+    val selectedServer: String? = null,
+    /** The search field and the filters are unfolded (S3, S4). */
+    val searching: Boolean = false,
 )
 
 /** The sessions screen: every server's cached sessions, filtered and searched. */
@@ -51,10 +57,13 @@ class SessionsViewModel(
     private val renameSession: suspend (serverId: String, sessionId: String, title: String) -> ServerResult<CachedSession>,
     private val setUnread: suspend (serverId: String, sessionId: String, unread: Boolean) -> ServerResult<Unit>,
     pendingUnreads: Flow<List<PendingUnread>> = flowOf(emptyList()),
+    serversInTabs: Flow<Boolean> = flowOf(false),
 ) : ViewModel() {
     private val controls = MutableStateFlow(SessionsUiState())
 
-    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, controls, pendingUnreads) { servers, sessions, ephemerals, controls, pending ->
+    private val layout = combine(controls, serversInTabs, ::Pair)
+
+    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, layout, pendingUnreads) { servers, sessions, ephemerals, (controls, inTabs), pending ->
         val loaded = servers.orEmpty()
         val waiting = pending.associate { (it.serverId to it.sessionId) to it.unread }
         fun SessionRow.withMarks(): SessionRow {
@@ -62,20 +71,44 @@ class SessionsViewModel(
             val sending = controls.marking[key]
             return copy(wanted = sending ?: waiting[key], sending = sending != null)
         }
-        val sections = sessionSections(sessions, loaded, controls.filter, controls.query, ephemerals)
+        // A search spans every server, so the tabs step aside while it is open (S3).
+        val tabbed = inTabs && loaded.size > 1 && !controls.searching
+        val selected = if (!tabbed) null else
+            controls.selectedServer?.takeIf { id -> loaded.any { it.server.id == id } } ?: loaded.first().server.id
+        val tabs = if (!tabbed) emptyList() else loaded.map { view ->
+            val id = view.server.id
+            val unread = sessions.any { cached ->
+                if (cached.serverId != id) return@any false
+                val key = id to cached.session.id
+                controls.marking[key] ?: waiting[key] ?: (cached.session.unread > 0)
+            }
+            ServerTab(id, view.server.alias, view.status, unread)
+        }
+        val sections = sessionSections(sessions, loaded, controls.filter, controls.query, ephemerals, onlyServer = selected)
+        val targets = loaded.filter { it.server.pairing != null && it.agents.isNotEmpty() }
         controls.copy(
+            tabs = tabs,
+            selectedServer = selected,
             sections = sections.copy(
                 inbox = sections.inbox.map { it.withMarks() },
                 persistent = sections.persistent.map { it.withMarks() },
             ),
             overall = if (servers == null) OverallStatus.CHECKING else overallStatus(loaded),
-            targets = loaded.filter { it.server.pairing != null && it.agents.isNotEmpty() },
+            // The sheet starts on its first target: the tab's server when there is one (S2).
+            targets = targets.sortedByDescending { it.server.id == selected },
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, SessionsUiState())
 
     fun setFilter(filter: SessionFilter) = controls.update { it.copy(filter = filter) }
 
     fun setQuery(query: String) = controls.update { it.copy(query = query) }
+
+    fun selectServer(serverId: String) = controls.update { it.copy(selectedServer = serverId) }
+
+    fun openSearch() = controls.update { it.copy(searching = true) }
+
+    /** Folding the search away forgets what it asked: the list is the plain one again (S3, S4). */
+    fun closeSearch() = controls.update { it.copy(searching = false, query = "", filter = SessionFilter.ALL) }
 
     fun refresh() {
         if (controls.value.refreshing) return

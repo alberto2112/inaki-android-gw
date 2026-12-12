@@ -215,6 +215,16 @@
     <string name="share_too_large">Too large to send (50 MB max): %1$s</string>
     <string name="share_create_failed">The session could not be created. Try again.</string>
     <string name="settings_title">Settings</string>
+    <string name="settings_servers_tabs">Servers in tabs</string>
+    <string name="settings_servers_tabs_detail">Show each server\'s sessions in its own tab</string>
+    <string name="search_open">Search</string>
+    <string name="search_close">Close search</string>
+    <string name="tab_unread">%1$s, unread sessions</string>
+    <string name="status_detail_connected">At least one server answers. Sessions and messages are up to date.</string>
+    <string name="status_detail_checking">The app is asking the servers whether they answer. This takes a few seconds.</string>
+    <string name="status_detail_offline">No server answers right now: there is no network or the servers are down. Messages wait and are sent once a server is reachable again.</string>
+    <string name="status_detail_attention">A server changed its key or revoked this device. Open Servers to check it and pair again; until then that server is not used.</string>
+    <string name="status_detail_unpaired">No server is paired with this device yet. Open Servers to add one.</string>
     <string name="settings_lock">Lock with fingerprint or PIN</string>
     <string name="settings_lock_detail">Asks to unlock when Inaki opens and after some time in the background.</string>
     <string name="settings_lock_after">Ask again after</string>

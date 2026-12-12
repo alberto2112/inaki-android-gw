@@ -60,6 +60,19 @@ class SettingsScreenTest {
         assertEquals(1, lock.enabled)
     }
 
+    /** server-tabs S1: the switch shows the stored value and asks for the opposite. */
+    @Test fun `the Servers in tabs switch reports the value it is turned to`() {
+        val asked = mutableListOf<Boolean>()
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, serversInTabs = false, onServersInTabs = { asked += it }) }
+        compose.onNodeWithText("Servers in tabs").assertIsOff().performClick()
+        assertEquals(listOf(true), asked)
+    }
+
+    @Test fun `without a value there is no Servers in tabs row`() {
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}) }
+        compose.onNodeWithText("Servers in tabs").assertDoesNotExist()
+    }
+
     @Test fun `without the callback there is no Device tools row`() {
         compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}) }
         compose.onNodeWithText("Device tools").assertDoesNotExist()

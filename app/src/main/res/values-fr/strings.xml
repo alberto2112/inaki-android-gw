@@ -213,6 +213,16 @@
     <string name="share_too_large">Trop volumineux pour être envoyé (50 Mo max) : %1$s</string>
     <string name="share_create_failed">La session n’a pas pu être créée. Réessayez.</string>
     <string name="settings_title">Réglages</string>
+    <string name="settings_servers_tabs">Serveurs en onglets</string>
+    <string name="settings_servers_tabs_detail">Afficher les sessions de chaque serveur dans son propre onglet</string>
+    <string name="search_open">Rechercher</string>
+    <string name="search_close">Fermer la recherche</string>
+    <string name="tab_unread">%1$s, sessions non lues</string>
+    <string name="status_detail_connected">Au moins un serveur répond. Les sessions et les messages sont à jour.</string>
+    <string name="status_detail_checking">L\'application demande aux serveurs s\'ils répondent. Cela prend quelques secondes.</string>
+    <string name="status_detail_offline">Aucun serveur ne répond pour le moment : pas de réseau ou serveurs indisponibles. Les messages attendent et partent dès qu\'un serveur répond à nouveau.</string>
+    <string name="status_detail_attention">Un serveur a changé de clé ou a révoqué cet appareil. Ouvrez Serveurs pour le vérifier et l\'associer à nouveau ; d\'ici là, ce serveur n\'est pas utilisé.</string>
+    <string name="status_detail_unpaired">Aucun serveur n\'est encore associé à cet appareil. Ouvrez Serveurs pour en ajouter un.</string>
     <string name="settings_lock">Verrouiller par empreinte digitale ou code PIN</string>
     <string name="settings_lock_detail">Demande un déverrouillage à l’ouverture d’Inaki et après un certain temps en arrière-plan.</string>
     <string name="settings_lock_after">Redemander après</string>

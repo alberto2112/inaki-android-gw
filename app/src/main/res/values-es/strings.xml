@@ -206,6 +206,16 @@
     <string name="share_too_large">Demasiado grande para enviar (máx. 50 MB): %1$s</string>
     <string name="share_create_failed">No se pudo crear la sesión. Prueba de nuevo.</string>
     <string name="settings_title">Ajustes</string>
+    <string name="settings_servers_tabs">Servidores en pestañas</string>
+    <string name="settings_servers_tabs_detail">Muestra las sesiones de cada servidor en su propia pestaña</string>
+    <string name="search_open">Buscar</string>
+    <string name="search_close">Cerrar búsqueda</string>
+    <string name="tab_unread">%1$s, sesiones sin leer</string>
+    <string name="status_detail_connected">Al menos un servidor responde. Las sesiones y los mensajes están al día.</string>
+    <string name="status_detail_checking">La app está preguntando a los servidores si responden. Tarda unos segundos.</string>
+    <string name="status_detail_offline">Ningún servidor responde ahora: no hay red o los servidores están caídos. Los mensajes esperan y se envían en cuanto un servidor vuelva a responder.</string>
+    <string name="status_detail_attention">Un servidor cambió su clave o revocó este dispositivo. Abre Servidores para revisarlo y vincularlo de nuevo; hasta entonces ese servidor no se usa.</string>
+    <string name="status_detail_unpaired">Aún no hay ningún servidor vinculado a este dispositivo. Abre Servidores para añadir uno.</string>
     <string name="settings_lock">Bloquear con huella o PIN</string>
     <string name="settings_lock_detail">Pide desbloquear al abrir Inaki y tras un rato en segundo plano.</string>
     <string name="settings_lock_after">Volver a pedir tras</string>

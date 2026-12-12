@@ -56,7 +56,14 @@ interface LockControl {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(lock: LockControl, onBack: () -> Unit, onOpenDeviceTools: (() -> Unit)? = null) {
+fun SettingsScreen(
+    lock: LockControl,
+    onBack: () -> Unit,
+    onOpenDeviceTools: (() -> Unit)? = null,
+    /** "Servers in tabs" (server-tabs S1); no row when null. */
+    serversInTabs: Boolean? = null,
+    onServersInTabs: (Boolean) -> Unit = {},
+) {
     val settings by lock.settings.collectAsStateWithLifecycle(LockSettings())
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -86,6 +93,25 @@ fun SettingsScreen(lock: LockControl, onBack: () -> Unit, onOpenDeviceTools: (()
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+            if (serversInTabs != null) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .toggleable(serversInTabs, role = Role.Switch, onValueChange = onServersInTabs)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.settings_servers_tabs), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.settings_servers_tabs_detail),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = serversInTabs, onCheckedChange = null)
                 }
             }
             Row(

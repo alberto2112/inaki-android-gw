@@ -214,4 +214,98 @@ class SessionsViewModelTest {
         vm.toggleUnread(row)
         assertEquals(listOf(false), sent)
     }
+
+    // server-tabs
+
+    private val oficina = ServerView(
+        Server("srv-3", "Oficina", "https://c", null, ServerPairing("d", User("m", "M", "usuario"))),
+        listOf(Agent("inaki", "Iñaki", null)),
+        ServerStatus.OFFLINE,
+    )
+    private val work = Session("s3", "inaki", Session.KIND_PERSISTENT, "Informe", "2026-12-01T00:00:00+00:00", "2026-12-01T00:00:00+00:00", unread = 2)
+
+    private fun tabbed(inTabs: Boolean = true): SessionsViewModel {
+        servers.value = listOf(casa, oficina)
+        sessions.value = listOf(CachedSession("srv-1", session), CachedSession("srv-3", work))
+        return SessionsViewModel(
+            servers, sessions, {}, { s, _ -> ServerResult.Ok(CachedSession(s, session)) }, ephemerals,
+            { s, a -> Ephemeral(s, "aaaaaaaa", a, null, null, 1, 1) },
+            { s, _, t -> ServerResult.Ok(CachedSession(s, session.copy(title = t))) },
+            { _, _, _ -> ServerResult.Ok(Unit) }, pendingUnreads, MutableStateFlow(inTabs),
+        )
+    }
+
+    /** S1: with the switch off the list is today's one, every server mixed. */
+    @Test
+    fun `with the switch off there are no tabs and every server is listed`() {
+        val state = tabbed(inTabs = false).state.value
+
+        assertEquals(emptyList(), state.tabs)
+        assertNull(state.selectedServer)
+        assertEquals(listOf("s1", "s3"), state.sections.persistent.map { it.sessionId })
+        assertEquals(listOf("Casa", "Oficina"), state.sections.persistent.map { it.serverAlias })
+    }
+
+    /** S2: one tab per server, the first one chosen, its rows only and without the alias. */
+    @Test
+    fun `with the switch on each server gets a tab showing only its sessions`() {
+        val vm = tabbed()
+
+        val state = vm.state.value
+        assertEquals(listOf("Casa", "Oficina"), state.tabs.map { it.alias })
+        assertEquals(listOf(ServerStatus.ONLINE, ServerStatus.OFFLINE), state.tabs.map { it.status })
+        assertEquals(listOf(false, true), state.tabs.map { it.unread })
+        assertEquals("srv-1", state.selectedServer)
+        assertEquals(listOf("s1"), state.sections.persistent.map { it.sessionId })
+        assertEquals(listOf<String?>(null), state.sections.persistent.map { it.serverAlias })
+        assertEquals(listOf("bbbbbbbb"), state.sections.ephemeral.map { it.ephId })
+
+        vm.selectServer("srv-3")
+        assertEquals(listOf("s3"), vm.state.value.sections.persistent.map { it.sessionId })
+        assertEquals(emptyList(), vm.state.value.sections.ephemeral)
+        assertEquals("srv-3", vm.state.value.targets.first().server.id)
+    }
+
+    /** S2: a chosen server that goes away falls back to the first tab. */
+    @Test
+    fun `a removed server's tab falls back to the first one`() {
+        val vm = tabbed()
+        vm.selectServer("srv-3")
+
+        servers.value = listOf(casa, oficina.copy(server = oficina.server.copy(id = "srv-4")))
+
+        assertEquals("srv-1", vm.state.value.selectedServer)
+    }
+
+    /** S2: a single server needs no tab bar. */
+    @Test
+    fun `a single server shows no tabs`() {
+        val vm = tabbed()
+        servers.value = listOf(casa)
+
+        assertEquals(emptyList(), vm.state.value.tabs)
+        assertNull(vm.state.value.selectedServer)
+    }
+
+    /** S3, S4: the search spans every server, and folding it away forgets the query and the filter. */
+    @Test
+    fun `searching hides the tabs and spans every server, closing it resets query and filter`() {
+        val vm = tabbed()
+
+        vm.openSearch()
+        vm.setQuery("inf")
+        vm.setFilter(SessionFilter.PERSISTENT)
+        assertTrue(vm.state.value.searching)
+        assertEquals(emptyList(), vm.state.value.tabs)
+        assertEquals(listOf("s3"), vm.state.value.sections.persistent.map { it.sessionId })
+        assertEquals(listOf<String?>("Oficina"), vm.state.value.sections.persistent.map { it.serverAlias })
+
+        vm.closeSearch()
+        val state = vm.state.value
+        assertFalse(state.searching)
+        assertEquals("", state.query)
+        assertEquals(SessionFilter.ALL, state.filter)
+        assertEquals(listOf("Casa", "Oficina"), state.tabs.map { it.alias })
+        assertEquals(listOf("s1"), state.sections.persistent.map { it.sessionId })
+    }
 }

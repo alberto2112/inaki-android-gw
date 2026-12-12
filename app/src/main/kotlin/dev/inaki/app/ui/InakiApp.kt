@@ -18,6 +18,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import dev.inaki.app.AppGraph
 import dev.inaki.app.R
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import dev.inaki.app.ui.chat.ChatScreen
 import dev.inaki.app.ui.chat.ContentFileSaver
 import dev.inaki.app.ui.chat.ContentPickedFiles
@@ -127,6 +129,7 @@ fun InakiApp(
                             graph.sessions::rename,
                             graph.sessions::setUnread,
                             graph.sessions.observePendingUnreads(),
+                            graph.viewSettings.serversInTabs,
                         )
                     }
                     SessionsScreen(
@@ -141,7 +144,15 @@ fun InakiApp(
         }
         composable<SettingsRoute> {
             lock?.let {
-                SettingsScreen(lock = it, onBack = { nav.popBackStack() }, onOpenDeviceTools = { nav.navigate(DeviceToolsRoute) })
+                val inTabs by graph.viewSettings.serversInTabs.collectAsStateWithLifecycle(null)
+                val scope = rememberCoroutineScope()
+                SettingsScreen(
+                    lock = it,
+                    onBack = { nav.popBackStack() },
+                    onOpenDeviceTools = { nav.navigate(DeviceToolsRoute) },
+                    serversInTabs = inTabs,
+                    onServersInTabs = { on -> scope.launch { graph.viewSettings.setServersInTabs(on) } },
+                )
             }
         }
         composable<DeviceToolsRoute> {

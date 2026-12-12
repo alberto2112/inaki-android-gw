@@ -97,6 +97,8 @@ class AppGraph private constructor(
     val smsBroker: SmsConfirmationBroker,
     /** Unsent composer text per chat: only on this device. */
     val drafts: dev.inaki.app.data.db.RoomDraftStore,
+    /** How screens are laid out (server-tabs S1). */
+    val viewSettings: dev.inaki.app.data.view.ViewSettingsStore,
     /** The database key could not be unwrapped: the old data was dropped (diseño §13.2). */
     val dataWasLost: Boolean,
 ) {
@@ -170,6 +172,9 @@ class AppGraph private constructor(
             val deviceToolSettings = DataStoreDeviceToolSettingsStore.create(CoroutineScope(scope.coroutineContext + Dispatchers.IO)) {
                 context.preferencesDataStoreFile("device-tools")
             }
+            val viewSettings = dev.inaki.app.data.view.DataStoreViewSettingsStore.create(CoroutineScope(scope.coroutineContext + Dispatchers.IO)) {
+                context.preferencesDataStoreFile("view")
+            }
             val journal = Journal(RoomJournalStore(database), Clock.systemUTC())
             val contacts = AndroidContactsLookup(context)
             val dispatcher = DeviceToolDispatcher(
@@ -204,6 +209,7 @@ class AppGraph private constructor(
                 servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database), messages,
                 outbox, sender, scheduleOutbox, onlineFlow(context.applicationContext),
                 deviceToolSettings, journal, streams, smsBroker, dev.inaki.app.data.db.RoomDraftStore(database),
+                viewSettings,
                 (key as? DatabaseKey.Loaded.Created)?.previousLost == true,
             )
         }

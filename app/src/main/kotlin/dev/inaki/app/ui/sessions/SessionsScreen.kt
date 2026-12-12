@@ -68,9 +68,31 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
-import dev.inaki.app.ui.common.StatusChip
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.contentDescription
+import dev.inaki.app.ui.common.ConnectionColors
+import dev.inaki.app.ui.common.ConnectionIcon
+import dev.inaki.app.ui.common.Tone
+import dev.inaki.app.ui.common.color
+import dev.inaki.app.ui.common.detail
 import dev.inaki.app.ui.common.label
+import dev.inaki.app.ui.common.needsServers
 import dev.inaki.app.ui.common.tone
+import dev.inaki.core.servers.ServerStatus
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -126,12 +148,42 @@ fun SessionsScreen(
         )
     }
 
+    var explaining by rememberSaveable { mutableStateOf(false) }
+    val statusWord = stringResource(state.overall.label())
+    val serversWord = stringResource(R.string.open_servers)
+    val scope = rememberCoroutineScope()
+    if (explaining) {
+        StatusDetailDialog(
+            status = state.overall,
+            onServers = { explaining = false; onServers() },
+            onDismiss = { explaining = false },
+        )
+    }
+    // Back folds the search away before it leaves the screen.
+    BackHandler(enabled = state.searching, onBack = viewModel::closeSearch)
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
                 actions = {
-                    StatusChip(state.overall.label(), state.overall.tone())
+                    ConnectionIcon(
+                        status = state.overall,
+                        onClick = {
+                            val fixable = state.overall.needsServers
+                            scope.launch {
+                                val result = snackbar.showSnackbar(statusWord, actionLabel = serversWord.takeIf { fixable })
+                                if (result == SnackbarResult.ActionPerformed) onServers()
+                            }
+                        },
+                        onLongClick = { explaining = true },
+                    )
+                    IconButton(onClick = { if (state.searching) viewModel.closeSearch() else viewModel.openSearch() }) {
+                        Icon(
+                            if (state.searching) Icons.Default.Close else Icons.Default.Search,
+                            contentDescription = stringResource(if (state.searching) R.string.search_close else R.string.search_open),
+                        )
+                    }
                     IconButton(onClick = onServers) {
                         Icon(Icons.Default.AccountCircle, contentDescription = stringResource(R.string.open_servers))
                     }
@@ -153,22 +205,11 @@ fun SessionsScreen(
         snackbarHost = { DismissibleSnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = viewModel::setQuery,
-                placeholder = { Text(stringResource(R.string.sessions_search)) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            )
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SessionFilter.entries.forEach { filter ->
-                    FilterChip(
-                        selected = state.filter == filter,
-                        onClick = { viewModel.setFilter(filter) },
-                        label = { Text(stringResource(filter.label())) },
-                    )
-                }
+            AnimatedVisibility(visible = state.searching, enter = expandVertically(), exit = shrinkVertically()) {
+                SearchPanel(state, onQuery = viewModel::setQuery, onFilter = viewModel::setFilter)
+            }
+            if (state.tabs.isNotEmpty()) {
+                ServerTabs(state.tabs, state.selectedServer, onSelect = viewModel::selectServer)
             }
             PullToRefreshBox(
                 isRefreshing = state.refreshing,
@@ -195,6 +236,88 @@ fun SessionsScreen(
             onDismiss = { sheetOpen = false },
         )
     }
+}
+
+/** The search field and the filters, unfolded together from the top bar (server-tabs S3, S4). */
+@Composable
+private fun SearchPanel(state: SessionsUiState, onQuery: (String) -> Unit, onFilter: (SessionFilter) -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Column {
+        OutlinedTextField(
+            value = state.query,
+            onValueChange = onQuery,
+            placeholder = { Text(stringResource(R.string.sessions_search)) },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).focusRequester(focus),
+        )
+        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SessionFilter.entries.forEach { filter ->
+                FilterChip(
+                    selected = state.filter == filter,
+                    onClick = { onFilter(filter) },
+                    label = { Text(stringResource(filter.label())) },
+                )
+            }
+        }
+    }
+}
+
+/** One tab per server, with its status color and a dot when something is unread (S2). */
+@Composable
+private fun ServerTabs(tabs: List<ServerTab>, selected: String?, onSelect: (String) -> Unit) {
+    val index = tabs.indexOfFirst { it.serverId == selected }.coerceAtLeast(0)
+    ScrollableTabRow(selectedTabIndex = index, edgePadding = 16.dp) {
+        tabs.forEachIndexed { i, tab ->
+            val description = if (tab.unread) stringResource(R.string.tab_unread, tab.alias) else tab.alias
+            Tab(
+                selected = i == index,
+                onClick = { onSelect(tab.serverId) },
+                modifier = Modifier.semantics { contentDescription = description },
+                text = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.size(8.dp).background(tab.status.toneColor(), CircleShape))
+                        Text(
+                            tab.alias,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = if (tab.unread) FontWeight.Bold else null,
+                        )
+                        if (tab.unread) Badge()
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ServerStatus?.toneColor(): Color = when (tone()) {
+    Tone.GOOD -> ConnectionColors.connected
+    Tone.BAD -> MaterialTheme.colorScheme.error
+    Tone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+/** The long press on the status icon: what the state means and what to do (S6). */
+@Composable
+private fun StatusDetailDialog(status: OverallStatus, onServers: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.Info, contentDescription = null, tint = status.color()) },
+        title = { Text(stringResource(status.label())) },
+        text = { Text(stringResource(status.detail())) },
+        confirmButton = {
+            if (status.needsServers) {
+                TextButton(onClick = onServers) { Text(stringResource(R.string.open_servers)) }
+            } else {
+                TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.ok)) }
+            }
+        },
+        dismissButton = if (status.needsServers) {
+            { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } }
+        } else null,
+    )
 }
 
 @Composable
