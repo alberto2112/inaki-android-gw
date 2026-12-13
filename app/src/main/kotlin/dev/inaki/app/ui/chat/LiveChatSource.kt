@@ -1,7 +1,7 @@
 package dev.inaki.app.ui.chat
 
 import dev.inaki.core.api.ApiResult
-import dev.inaki.core.api.DownloadedFile
+import dev.inaki.core.api.DownloadedFileInfo
 import dev.inaki.core.api.HttpErrors
 import dev.inaki.core.api.InakiApi
 import dev.inaki.core.api.Message
@@ -20,6 +20,7 @@ import dev.inaki.core.servers.ServerManager
 import dev.inaki.core.servers.ServerRepository
 import dev.inaki.core.servers.PendingUnread
 import dev.inaki.core.servers.ServerResult
+import java.io.File
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -32,7 +33,7 @@ import kotlinx.coroutines.flow.mapNotNull
  * every call, so an address edited while the chat is open is used at once.
  */
 class LiveChatSource(
-    private val serverId: String,
+    override val serverId: String,
     override val sessionId: String,
     private val servers: ServerRepository,
     private val manager: ServerManager,
@@ -82,7 +83,8 @@ class LiveChatSource(
 
     override suspend fun sendVoice(voice: Upload): ApiResult<SendResult> = call { it.sendMultipart(sessionId, voice = voice) }
 
-    override suspend fun download(fileId: String): ApiResult<DownloadedFile> = call { it.downloadFile(fileId) }
+    override suspend fun downloadTo(fileId: String, target: File): ApiResult<DownloadedFileInfo> =
+        call { it.downloadFileTo(fileId, target) }
 
     override val queued: Flow<List<QueuedMessage>> = outbox.observe(serverId, sessionId)
 

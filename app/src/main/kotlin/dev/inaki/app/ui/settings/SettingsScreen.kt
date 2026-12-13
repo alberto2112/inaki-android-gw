@@ -3,6 +3,7 @@ package dev.inaki.app.ui.settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import android.text.format.Formatter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,12 +38,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
 import dev.inaki.app.data.lock.LockSettings
+import dev.inaki.app.data.media.MediaCacheLimit
 import dev.inaki.app.ui.common.DismissibleSnackbarHost
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
@@ -65,6 +68,16 @@ interface LockControl {
     fun confirmSharing(onNoDeviceLock: () -> Unit) = onNoDeviceLock()
 }
 
+/** The media cache as Settings shows it (agent file delivery S5). */
+data class StorageSettings(
+    val limit: MediaCacheLimit,
+    /** Bytes the cache takes now. */
+    val usageBytes: Long,
+    val onLimit: (MediaCacheLimit) -> Unit,
+    /** Deletes the cached media that is not in use. */
+    val onClear: () -> Unit,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -77,8 +90,13 @@ fun SettingsScreen(
     /** App language (tag, null = system); no row when [onLanguage] is null. */
     language: String? = null,
     onLanguage: ((String?) -> Unit)? = null,
+    /** The media cache's limit, usage and "Clear cache"; no section when null. */
+    storage: StorageSettings? = null,
 ) {
     var pickingLanguage by remember { mutableStateOf(false) }
+    var pickingLimit by remember { mutableStateOf(false) }
+    var confirmingClear by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val settings by lock.settings.collectAsStateWithLifecycle(LockSettings())
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -118,7 +136,62 @@ fun SettingsScreen(
                 },
             )
         }
+        if (pickingLimit && storage != null) {
+            AlertDialog(
+                onDismissRequest = { pickingLimit = false },
+                title = { Text(stringResource(R.string.settings_cache_limit)) },
+                text = {
+                    Column {
+                        MediaCacheLimit.entries.forEach { choice ->
+                            RadioRow(stringResource(choice.label()), selected = storage.limit == choice, onSelect = {
+                                pickingLimit = false
+                                if (choice != storage.limit) storage.onLimit(choice)
+                            })
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { pickingLimit = false }) { Text(stringResource(R.string.cancel)) }
+                },
+            )
+        }
+        if (confirmingClear && storage != null) {
+            AlertDialog(
+                onDismissRequest = { confirmingClear = false },
+                title = { Text(stringResource(R.string.settings_cache_clear_title)) },
+                text = { Text(stringResource(R.string.settings_cache_clear_message)) },
+                confirmButton = {
+                    TextButton(onClick = { confirmingClear = false; storage.onClear() }) {
+                        Text(stringResource(R.string.settings_cache_clear_confirm))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmingClear = false }) { Text(stringResource(R.string.cancel)) }
+                },
+            )
+        }
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
+            if (storage != null) {
+                Text(
+                    stringResource(R.string.settings_storage),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+                )
+                SettingRow(
+                    title = stringResource(R.string.settings_cache_limit),
+                    detail = stringResource(storage.limit.label()),
+                    modifier = Modifier.clickable { pickingLimit = true },
+                )
+                SettingRow(
+                    title = stringResource(R.string.settings_cache_clear),
+                    detail = stringResource(
+                        R.string.settings_cache_in_use,
+                        Formatter.formatShortFileSize(context, storage.usageBytes),
+                    ),
+                    modifier = Modifier.clickable { confirmingClear = true },
+                )
+            }
             if (onLanguage != null) {
                 SettingRow(
                     title = stringResource(R.string.settings_language),
@@ -169,6 +242,13 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+private fun MediaCacheLimit.label(): Int = when (this) {
+    MediaCacheLimit.GB2 -> R.string.settings_cache_2gb
+    MediaCacheLimit.GB5 -> R.string.settings_cache_5gb
+    MediaCacheLimit.GB10 -> R.string.settings_cache_10gb
+    MediaCacheLimit.UNLIMITED -> R.string.settings_cache_unlimited
 }
 
 /** One setting: its name, what it does or its current value, and an optional control at the end. */

@@ -581,6 +581,70 @@ class InakiApiTest {
         assertNull(api.downloadFile("f3").ok().fileName)
     }
 
+    @Test
+    fun `downloadFileTo streams the body into the target file and reports mime, name and size`() = runTest {
+        server.enqueue(
+            MockResponse.Builder().code(200).body("JPEGDATA")
+                .addHeader("Content-Type", "image/jpeg")
+                .addHeader("Content-Disposition", "inline; filename=\"foto.jpg\"")
+                .build(),
+        )
+        val target = java.io.File.createTempFile("download", ".part").apply { deleteOnExit() }
+
+        val info = api.downloadFileTo("f1", target).ok()
+
+        assertEquals("/v1/files/f1", server.takeRequest().url.encodedPath)
+        assertEquals("image/jpeg", info.mimeType)
+        assertEquals("foto.jpg", info.fileName)
+        assertEquals(8L, info.size)
+        assertEquals("JPEGDATA", target.readText())
+    }
+
+    @Test
+    fun `downloadFileTo with an HTTP error leaves the target untouched`() = runTest {
+        respond(404, """{"error":"archivo_no_encontrado"}""")
+        val target = java.io.File.createTempFile("download", ".part").apply { deleteOnExit() }
+
+        assertIs<ApiResult.HttpError>(api.downloadFileTo("f1", target))
+
+        assertEquals(0L, target.length())
+    }
+
+    @Test
+    fun `downloadFileTo rejects an invalid file id without a request`() = runTest {
+        val target = java.io.File.createTempFile("download", ".part").apply { deleteOnExit() }
+
+        assertEquals(ApiResult.INVALID_REQUEST, assertIs<ApiResult.HttpError>(api.downloadFileTo("../x", target)).error)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `an attachment without media metadata parses with null dimensions and duration`() {
+        val attachment = InakiApi.JSON.decodeFromString(
+            Attachment.serializer(),
+            """{"file_id":"f1","nombre":"foto.jpg","mime":"image/jpeg","tamano":1234}""",
+        )
+
+        assertNull(attachment.width)
+        assertNull(attachment.height)
+        assertNull(attachment.durationMs)
+    }
+
+    @Test
+    fun `an attachment with media metadata keeps width, height and duration`() {
+        val attachment = InakiApi.JSON.decodeFromString(
+            Attachment.serializer(),
+            """{"file_id":"f1","nombre":"a.mp3","mime":"audio/mpeg","tamano":9,"ancho":640,"alto":480,"duracion_ms":61000}""",
+        )
+
+        assertEquals(640, attachment.width)
+        assertEquals(480, attachment.height)
+        assertEquals(61_000L, attachment.durationMs)
+        // The device copy of the history is this JSON again: the keys survive the round trip.
+        val again = InakiApi.JSON.decodeFromString(Attachment.serializer(), InakiApi.JSON.encodeToString(Attachment.serializer(), attachment))
+        assertEquals(attachment, again)
+    }
+
     // --- error envelope (S3) ----------------------------------------------------------
 
     @Test

@@ -4,10 +4,12 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import dev.inaki.app.data.devicetools.DeviceToolSettingsStore
 import dev.inaki.app.data.lock.LockSettings
+import dev.inaki.app.data.media.MediaCacheLimit
 import dev.inaki.core.devicetools.DeviceToolSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -129,5 +131,72 @@ class SettingsScreenTest {
         }
         compose.onNodeWithText("find_contact").assertIsEnabled().assertIsOff()
         compose.onNodeWithText("Look up contacts by name", substring = true).assertExists()
+    }
+
+    // --- storage (agent file delivery S5) ------------------------------------------------
+
+    private class Storage(var limit: MediaCacheLimit = MediaCacheLimit.GB2, var usage: Long = 3_000_000) {
+        var chosen: MediaCacheLimit? = null
+        var cleared = 0
+        fun settings() = StorageSettings(limit, usage, onLimit = { chosen = it }, onClear = { cleared++ })
+    }
+
+    @Test fun `the storage section shows the limit and the usage`() {
+        val storage = Storage()
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, storage = storage.settings()) }
+
+        compose.onNodeWithText("Storage").assertExists()
+        compose.onNodeWithText("Media cache limit").assertExists()
+        compose.onNodeWithText("2 GB").assertExists()
+        compose.onNodeWithText("Clear cache").assertExists()
+        compose.onNodeWithText("in use", substring = true).assertExists()
+    }
+
+    @Test fun `there is no storage section without a cache`() {
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}) }
+
+        compose.onNodeWithText("Storage").assertDoesNotExist()
+    }
+
+    @Test fun `picking a limit in the dialog reports it`() {
+        val storage = Storage()
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, storage = storage.settings()) }
+
+        compose.onNodeWithText("Media cache limit").performClick()
+        compose.onNodeWithText("Unlimited").performClick()
+
+        assertEquals(MediaCacheLimit.UNLIMITED, storage.chosen)
+    }
+
+    @Test fun `choosing the current limit changes nothing`() {
+        val storage = Storage()
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, storage = storage.settings()) }
+
+        compose.onNodeWithText("Media cache limit").performClick()
+        compose.onAllNodesWithText("2 GB")[1].performClick()
+
+        assertEquals(null, storage.chosen)
+    }
+
+    @Test fun `clearing the cache asks first`() {
+        val storage = Storage()
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, storage = storage.settings()) }
+
+        compose.onNodeWithText("Clear cache").performClick()
+        assertEquals(0, storage.cleared)
+        compose.onNodeWithText("Clear the media cache?").assertExists()
+        compose.onNodeWithText("Clear").performClick()
+
+        assertEquals(1, storage.cleared)
+    }
+
+    @Test fun `cancelling the confirmation clears nothing`() {
+        val storage = Storage()
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, storage = storage.settings()) }
+
+        compose.onNodeWithText("Clear cache").performClick()
+        compose.onNodeWithText("Cancel").performClick()
+
+        assertEquals(0, storage.cleared)
     }
 }

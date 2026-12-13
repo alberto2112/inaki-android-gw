@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import dev.inaki.app.R
+import dev.inaki.app.data.media.MediaPin
 import dev.inaki.core.api.Attachment
 import org.junit.Rule
 import org.junit.Test
@@ -16,6 +17,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.ByteArrayOutputStream
+import java.io.File
 import kotlin.test.assertEquals
 
 /** S18 (RF-O2): photos and albums inline, a player for audio and video, a download card for files. */
@@ -42,9 +44,10 @@ class AttachmentsTest {
     private val saved = mutableListOf<Attachment>()
 
     private fun actions(bytes: ByteArray? = png) = AttachmentActions(
-        fetch = { fetched += it; bytes },
+        file = { fetched += it.fileId; bytes?.let { data -> File.createTempFile("media", ".bin", context.cacheDir).apply { writeBytes(data) } } },
+        pin = { MediaPin {} },
         playing = null,
-        onAudio = { played += it },
+        onAudio = { played += it.fileId },
         onSave = { saved += it },
     )
 

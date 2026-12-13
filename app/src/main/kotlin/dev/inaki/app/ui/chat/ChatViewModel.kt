@@ -3,10 +3,13 @@ package dev.inaki.app.ui.chat
 import dev.inaki.app.ui.share.SharedFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.inaki.app.data.media.MediaCache
+import dev.inaki.app.data.media.MediaKey
+import dev.inaki.app.data.media.MediaPin
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.api.Message
-import dev.inaki.core.api.DownloadedFile
+import dev.inaki.core.api.DownloadedFileInfo
 import dev.inaki.core.api.MessageBody
 import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.SendResult
@@ -25,10 +28,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import java.io.File
 import java.io.IOException
 
 /** What one open persistent session needs from its server; [events] are that server's live events. */
 interface ChatSource {
+    /** The server this session lives on: with a file id it names a downloaded file. */
+    val serverId: String
     val sessionId: String
     val events: Flow<ServerEvent>
 
@@ -62,8 +68,8 @@ interface ChatSource {
     /** A voice note (S11), sent as the `voz` part. */
     suspend fun sendVoice(voice: Upload): ApiResult<SendResult>
 
-    /** An attachment's bytes (`GET /v1/files/{id}`): a voice note to play (CA-9). */
-    suspend fun download(fileId: String): ApiResult<DownloadedFile>
+    /** Streams an attachment (`GET /v1/files/{id}`) into [target]: media to show or play (CA-9, S5). */
+    suspend fun downloadTo(fileId: String, target: File): ApiResult<DownloadedFileInfo>
 
     /** This session's messages waiting on the device for the network (S10), oldest first. */
     val queued: Flow<List<QueuedMessage>>
@@ -151,8 +157,8 @@ sealed interface ChatProblem {
 
 /** Writes a downloaded attachment where the person chose to save it (S18). */
 fun interface FileSaver {
-    /** [target] is the document URI the system picker returned. Fails with an IOException. */
-    suspend fun write(target: String, bytes: ByteArray)
+    /** Copies [source] to [target], the document URI the system picker returned. Fails with an IOException. */
+    suspend fun write(target: String, source: File)
 }
 
 data class VoicePlayback(val key: String, val loading: Boolean)
@@ -230,6 +236,8 @@ class ChatViewModel(
     private val saver: FileSaver? = null,
     private val picked: PickedFiles? = null,
     draft: ChatDraft? = null,
+    /** Where downloaded media is kept on disk (S5); without it nothing can be fetched to show or play. */
+    private val media: MediaCache? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatState(title))
     val state: StateFlow<ChatState> = mutable.asStateFlow()
@@ -540,42 +548,49 @@ class ChatViewModel(
         state.copy(messages = state.messages.filterNot { it.key == key }, problem = ChatProblem.SendFailed(error))
     }
 
-    /** Attachments fetched to show or play, by file id, so showing one again does not fetch it again. */
-    private val fileCache = object : LinkedHashMap<String, ByteArray>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>) = size > FILE_CACHE_SIZE
-    }
     private var voiceJob: Job? = null
 
-    /** An attachment's bytes (S18): from memory, or fetched once. Null when it cannot be fetched now. */
-    suspend fun attachmentBytes(fileId: String): ByteArray? =
-        fileCache[fileId] ?: when (val result = source.download(fileId)) {
-            is ApiResult.Ok -> result.value.bytes.also { fileCache[fileId] = it }
-            else -> null
+    /** Keeps the file that is playing from being evicted from the cache. */
+    private var voicePin: MediaPin? = null
+
+    /**
+     * An attachment as a file on this device (S5): from the cache, or streamed into it once.
+     * Null when it cannot be fetched now.
+     */
+    suspend fun attachmentFile(file: Attachment): File? =
+        media?.obtain(MediaKey(source.serverId, file.fileId), file.name) { target ->
+            source.downloadTo(file.fileId, target) is ApiResult.Ok
         }
+
+    /** Keeps [file] in the cache while it is on screen or playing; close the pin when it is not. */
+    fun pinAttachment(file: Attachment): MediaPin =
+        media?.pin(MediaKey(source.serverId, file.fileId)) ?: MediaPin {}
 
     /** Plays the bubble's voice note, or stops it if it is the one playing (CA-9). One at a time. */
     fun toggleVoice(key: String) {
-        val fileId = mutable.value.messages.firstOrNull { it.key == key }
-            ?.attachments?.firstOrNull { it.mime.startsWith("audio/") }?.fileId ?: return
-        togglePlayback(key, fileId)
+        val file = mutable.value.messages.firstOrNull { it.key == key }
+            ?.attachments?.firstOrNull { it.mime.startsWith("audio/") } ?: return
+        togglePlayback(key, file)
     }
 
     /** Plays an audio file the agent sent (S18), or stops it if it is the one playing. */
-    fun toggleAudio(fileId: String) = togglePlayback("file:$fileId", fileId)
+    fun toggleAudio(file: Attachment) = togglePlayback("file:${file.fileId}", file)
 
-    private fun togglePlayback(key: String, fileId: String) {
+    private fun togglePlayback(key: String, file: Attachment) {
         val player = player ?: return
         val playing = mutable.value.voice?.key == key
         stopVoice()
         if (playing) return
         mutable.update { it.copy(voice = VoicePlayback(key, loading = true)) }
         voiceJob = viewModelScope.launch {
-            val audio = attachmentBytes(fileId) ?: run {
+            val audio = attachmentFile(file) ?: run {
                 mutable.update { it.copy(voice = null, problem = ChatProblem.VoicePlaybackFailed) }
                 return@launch
             }
+            voicePin = pinAttachment(file)
             mutable.update { it.copy(voice = VoicePlayback(key, loading = false)) }
             player.play(audio) {
+                releaseVoicePin()
                 mutable.update { state -> if (state.voice?.key == key) state.copy(voice = null) else state }
             }
         }
@@ -585,9 +600,9 @@ class ChatViewModel(
     fun saveAttachment(file: Attachment, target: String) {
         val saver = saver ?: return
         viewModelScope.launch {
-            val bytes = attachmentBytes(file.fileId)
-            val saved = bytes != null && try {
-                saver.write(target, bytes)
+            val local = attachmentFile(file)
+            val saved = local != null && try {
+                saver.write(target, local)
                 true
             } catch (_: IOException) {
                 false
@@ -596,13 +611,20 @@ class ChatViewModel(
         }
     }
 
+    private fun releaseVoicePin() {
+        voicePin?.close()
+        voicePin = null
+    }
+
     private fun stopVoice() {
         voiceJob?.cancel()
+        releaseVoicePin()
         player?.stop()
         mutable.update { it.copy(voice = null) }
     }
 
     override fun onCleared() {
+        releaseVoicePin()
         player?.stop()
     }
 
@@ -843,7 +865,6 @@ class ChatViewModel(
         const val UNLEARNED = "sin_consolidar"
         const val GONE = "sesion_no_encontrada"
         const val INVALID_REWIND = "rebobinado_invalido"
-        const val FILE_CACHE_SIZE = 8
     }
 }
 

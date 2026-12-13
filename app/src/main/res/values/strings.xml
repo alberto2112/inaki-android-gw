@@ -234,6 +234,17 @@
     <string name="settings_language">Language</string>
     <string name="settings_language_system">System default</string>
     <string name="settings_title">Settings</string>
+    <string name="settings_storage">Storage</string>
+    <string name="settings_cache_limit">Media cache limit</string>
+    <string name="settings_cache_2gb">2 GB</string>
+    <string name="settings_cache_5gb">5 GB</string>
+    <string name="settings_cache_10gb">10 GB</string>
+    <string name="settings_cache_unlimited">Unlimited</string>
+    <string name="settings_cache_clear">Clear cache</string>
+    <string name="settings_cache_in_use">%1$s in use</string>
+    <string name="settings_cache_clear_title">Clear the media cache?</string>
+    <string name="settings_cache_clear_message">Downloaded images, audio, video and files are deleted from this device. They download again when you open them. Files in use are kept.</string>
+    <string name="settings_cache_clear_confirm">Clear</string>
     <string name="settings_servers_tabs">Servers in tabs</string>
     <string name="settings_servers_tabs_detail">Show each server\'s sessions in its own tab</string>
     <string name="search_open">Search</string>

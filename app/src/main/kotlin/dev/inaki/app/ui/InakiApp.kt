@@ -48,6 +48,8 @@ import dev.inaki.app.ui.settings.DeviceToolsScreen
 import dev.inaki.app.ui.settings.DeviceToolsViewModel
 import dev.inaki.app.ui.settings.LockControl
 import dev.inaki.app.ui.settings.SettingsScreen
+import dev.inaki.app.ui.settings.StorageSettings
+import dev.inaki.app.data.media.MediaCacheLimit
 import dev.inaki.app.ui.share.ShareScreen
 import dev.inaki.app.ui.share.ShareTarget
 import dev.inaki.app.ui.share.ShareViewModel
@@ -166,12 +168,20 @@ fun InakiApp(
             lock?.let {
                 val inTabs by graph.viewSettings.serversInTabs.collectAsStateWithLifecycle(null)
                 val scope = rememberCoroutineScope()
+                val mediaLimit by graph.mediaSettings.limit.collectAsStateWithLifecycle(MediaCacheLimit.DEFAULT)
+                val mediaUsage by graph.mediaCache.usage.collectAsStateWithLifecycle()
                 SettingsScreen(
                     lock = it,
                     onBack = { nav.popBackStack() },
                     onOpenDeviceTools = { nav.navigate(DeviceToolsRoute) },
                     serversInTabs = inTabs,
                     onServersInTabs = { on -> scope.launch { graph.viewSettings.setServersInTabs(on) } },
+                    storage = StorageSettings(
+                        limit = mediaLimit,
+                        usageBytes = mediaUsage,
+                        onLimit = { limit -> scope.launch { graph.mediaSettings.setLimit(limit) } },
+                        onClear = { scope.launch { graph.mediaCache.clear() } },
+                    ),
                     language = AppLanguage.current(context),
                     onLanguage = { tag -> (context as? Activity)?.let { act -> AppLanguage.set(act, tag) } },
                 )
@@ -261,6 +271,7 @@ fun InakiApp(
                     saver = ContentFileSaver(resolver),
                     picked = ContentPickedFiles(context),
                     draft = graph.drafts.session(route.serverId, route.sessionId),
+                    media = graph.mediaCache,
                 )
             }
             LaunchedEffect(route) {

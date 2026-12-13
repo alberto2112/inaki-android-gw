@@ -5,6 +5,10 @@ import dev.inaki.app.ui.share.SharedFile
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.api.DownloadedFile
+import dev.inaki.core.api.DownloadedFileInfo
+import dev.inaki.app.data.media.MediaCache
+import dev.inaki.app.data.media.MediaKey
+import java.io.File
 import dev.inaki.core.api.Message
 import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.SendResult
@@ -37,6 +41,7 @@ class ChatViewModelTest {
     val main = MainDispatcherRule()
 
     private class FakeSource : ChatSource {
+        override val serverId = "srv"
         override val sessionId = "s1"
         val pages = ArrayDeque<ApiResult<MessagePage>>()
         val pageCursors = mutableListOf<Long?>()
@@ -136,9 +141,16 @@ class ChatViewModelTest {
         }
         val downloads = mutableListOf<String>()
         var downloadAnswer: ApiResult<DownloadedFile> = ApiResult.Ok(DownloadedFile("audio/mp4", "voz.m4a", byteArrayOf(9, 9)))
-        override suspend fun download(fileId: String): ApiResult<DownloadedFile> {
+        override suspend fun downloadTo(fileId: String, target: File): ApiResult<DownloadedFileInfo> {
             downloads += fileId
-            return downloadAnswer
+            return when (val answer = downloadAnswer) {
+                is ApiResult.Ok -> {
+                    target.writeBytes(answer.value.bytes)
+                    ApiResult.Ok(DownloadedFileInfo(answer.value.mimeType, answer.value.fileName, answer.value.bytes.size.toLong()))
+                }
+                is ApiResult.HttpError -> answer
+                is ApiResult.NetworkError -> answer
+            }
         }
         override suspend fun markRead(seq: Long): ApiResult<Int> {
             reads += seq
@@ -156,6 +168,19 @@ class ChatViewModelTest {
 
     private val source = FakeSource()
     private var now = 1_000L
+
+    @get:org.junit.Rule
+    val folder = org.junit.rules.TemporaryFolder()
+
+    private val mediaLimit = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
+    private val media by lazy {
+        MediaCache(
+            root = File(folder.root, "media"),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Unconfined),
+            limitBytes = mediaLimit,
+            io = kotlinx.coroutines.Dispatchers.Unconfined,
+        )
+    }
 
     private fun message(id: Long?, role: String, content: String, attachments: List<Attachment> = emptyList()) =
         Message(id, role, content, "2026-12-03T10:00:00+00:00", attachments)
@@ -376,8 +401,8 @@ class ChatViewModelTest {
         val played = mutableListOf<List<Byte>>()
         var stops = 0
         var onEnd: (() -> Unit)? = null
-        override fun play(audio: ByteArray, onEnd: () -> Unit) {
-            played += audio.toList()
+        override fun play(audio: File, onEnd: () -> Unit) {
+            played += audio.readBytes().toList()
             this.onEnd = onEnd
         }
         override fun stop() {
@@ -391,7 +416,7 @@ class ChatViewModelTest {
 
     private fun voiceVm(vararg newestFirst: Message): ChatViewModel {
         source.pages += page(*newestFirst)
-        return ChatViewModel("Asturias", source, clock = { now }, player = player)
+        return ChatViewModel("Asturias", source, clock = { now }, player = player, media = media)
     }
 
     /** CA-9: the bubble plays its audio, fetched from the server once. */
@@ -459,7 +484,7 @@ class ChatViewModelTest {
         source.pages += page(message(1, "user", noteContent, listOf(audio)))
         val store = ViewModelStore()
         val vm = ViewModelProvider.create(store, viewModelFactory {
-            initializer { ChatViewModel("Asturias", source, clock = { now }, player = player) }
+            initializer { ChatViewModel("Asturias", source, clock = { now }, player = player, media = media) }
         })[ChatViewModel::class]
         vm.toggleVoice(vm.state.value.messages.single().key)
         val before = player.stops
@@ -1035,9 +1060,9 @@ class ChatViewModelTest {
     private class FakeSaver : FileSaver {
         val written = mutableListOf<Pair<String, List<Byte>>>()
         var fails = false
-        override suspend fun write(target: String, bytes: ByteArray) {
+        override suspend fun write(target: String, source: File) {
             if (fails) throw IOException("disk full")
-            written += target to bytes.toList()
+            written += target to source.readBytes().toList()
         }
     }
 
@@ -1048,18 +1073,19 @@ class ChatViewModelTest {
 
     private fun mediaVm(vararg newestFirst: Message): ChatViewModel {
         source.pages += page(*newestFirst)
-        return ChatViewModel("Asturias", source, clock = { now }, player = player, saver = saver)
+        return ChatViewModel("Asturias", source, clock = { now }, player = player, saver = saver, media = media)
     }
 
-    /** S18: a photo is fetched once from the server and shown again from memory. */
+    /** S18, S5: a photo is streamed from the server once and then served from the cache on disk. */
     @Test
-    fun `an attachment is fetched once and then kept in memory`() = kotlinx.coroutines.test.runTest {
+    fun `an attachment is fetched once and then kept on disk`() = kotlinx.coroutines.test.runTest {
         val vm = mediaVm(message(1, "assistant", "mirá", listOf(photoFile)))
 
-        assertEquals(listOf<Byte>(9, 9), vm.attachmentBytes("p1")?.toList())
-        assertEquals(listOf<Byte>(9, 9), vm.attachmentBytes("p1")?.toList())
+        assertEquals(listOf<Byte>(9, 9), vm.attachmentFile(photoFile)?.readBytes()?.toList())
+        assertEquals(listOf<Byte>(9, 9), vm.attachmentFile(photoFile)?.readBytes()?.toList())
 
         assertEquals(listOf("p1"), source.downloads)
+        assertEquals("plato.jpg", vm.attachmentFile(photoFile)?.name)
     }
 
     @Test
@@ -1067,10 +1093,43 @@ class ChatViewModelTest {
         val vm = mediaVm(message(1, "assistant", "mirá", listOf(photoFile)))
         source.downloadAnswer = ApiResult.NetworkError(IOException("x"))
 
-        assertNull(vm.attachmentBytes("p1"))
+        assertNull(vm.attachmentFile(photoFile))
         source.downloadAnswer = ApiResult.Ok(DownloadedFile("image/jpeg", "plato.jpg", byteArrayOf(4)))
 
-        assertEquals(listOf<Byte>(4), vm.attachmentBytes("p1")?.toList())
+        assertEquals(listOf<Byte>(4), vm.attachmentFile(photoFile)?.readBytes()?.toList())
+    }
+
+    @Test
+    fun `without a media cache nothing is fetched`() = kotlinx.coroutines.test.runTest {
+        source.pages += page(message(1, "assistant", "mirá", listOf(photoFile)))
+
+        assertNull(vm().attachmentFile(photoFile))
+        assertEquals(emptyList(), source.downloads)
+    }
+
+    /** S5: the file that is playing is in use, so it is not evicted; once it ends it is fair game. */
+    @Test
+    fun `the audio that is playing is not evicted from the cache`() = kotlinx.coroutines.test.runTest {
+        mediaLimit.value = 1
+        val vm = mediaVm(message(1, "assistant", "escuchá", listOf(song)))
+        vm.toggleAudio(song)
+
+        vm.attachmentFile(pdfFile)
+
+        assertNotNull(media.cached(MediaKey("srv", "a7")))
+        player.onEnd!!()
+        assertNull(media.cached(MediaKey("srv", "a7")), "released: the limit applies again")
+    }
+
+    @Test
+    fun `stopping the audio releases its file`() = kotlinx.coroutines.test.runTest {
+        mediaLimit.value = 1
+        val vm = mediaVm(message(1, "assistant", "escuchá", listOf(song)))
+        vm.toggleAudio(song)
+
+        vm.toggleAudio(song)
+
+        assertNull(media.cached(MediaKey("srv", "a7")))
     }
 
     /** S18: an audio file the agent sends plays in the chat, one sound at a time, and stops on a second tap. */
@@ -1078,11 +1137,11 @@ class ChatViewModelTest {
     fun `an audio file plays from its bubble and stops on a second tap`() {
         val vm = mediaVm(message(1, "assistant", "escuchá", listOf(song)))
 
-        vm.toggleAudio("a7")
+        vm.toggleAudio(song)
         assertEquals(VoicePlayback("file:a7", loading = false), vm.state.value.voice)
         assertEquals(listOf(listOf<Byte>(9, 9)), player.played)
 
-        vm.toggleAudio("a7")
+        vm.toggleAudio(song)
 
         assertNull(vm.state.value.voice)
         assertTrue(player.stops > 0)

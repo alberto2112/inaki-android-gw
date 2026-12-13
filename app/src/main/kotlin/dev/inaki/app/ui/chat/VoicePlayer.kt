@@ -1,12 +1,12 @@
 package dev.inaki.app.ui.chat
 
-import android.media.MediaDataSource
 import android.media.MediaPlayer
+import java.io.File
 
-/** Plays a voice note from memory: the audio is never written to disk in the clear (S8). */
+/** Plays an audio file from the media cache (S5). */
 interface VoicePlayer {
     /** Plays [audio] from the start, stopping whatever was playing. [onEnd] runs when it finishes or fails. */
-    fun play(audio: ByteArray, onEnd: () -> Unit)
+    fun play(audio: File, onEnd: () -> Unit)
 
     fun stop()
 }
@@ -14,7 +14,7 @@ interface VoicePlayer {
 class MediaVoicePlayer : VoicePlayer {
     private var player: MediaPlayer? = null
 
-    override fun play(audio: ByteArray, onEnd: () -> Unit) {
+    override fun play(audio: File, onEnd: () -> Unit) {
         stop()
         val media = MediaPlayer()
         player = media
@@ -29,7 +29,7 @@ class MediaVoicePlayer : VoicePlayer {
         }
         media.setOnPreparedListener { it.start() }
         try {
-            media.setDataSource(BytesSource(audio))
+            media.setDataSource(audio.path)
             media.prepareAsync()
         } catch (e: Exception) {
             finish()
@@ -40,18 +40,4 @@ class MediaVoicePlayer : VoicePlayer {
         player?.release()
         player = null
     }
-}
-
-/** Media read from memory: what is played is never written to disk in the clear. */
-internal class BytesSource(private val bytes: ByteArray) : MediaDataSource() {
-    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-        if (position >= bytes.size) return -1
-        val count = minOf(size, bytes.size - position.toInt())
-        System.arraycopy(bytes, position.toInt(), buffer, offset, count)
-        return count
-    }
-
-    override fun getSize(): Long = bytes.size.toLong()
-
-    override fun close() = Unit
 }

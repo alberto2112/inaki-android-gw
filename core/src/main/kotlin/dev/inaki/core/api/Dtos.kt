@@ -61,6 +61,11 @@ data class Attachment(
     @SerialName("nombre") val name: String,
     val mime: String,
     @SerialName("tamano") val size: Long,
+    /** Pixels, after EXIF orientation; images only, and only when the server knows them. */
+    @SerialName("ancho") val width: Int? = null,
+    @SerialName("alto") val height: Int? = null,
+    /** Audio and video only, and only when the server could tell. */
+    @SerialName("duracion_ms") val durationMs: Long? = null,
 )
 
 /** Same shape in `GET .../messages`, `message.created` and the ephemeral `final`. */
@@ -105,6 +110,15 @@ data class DownloadedFile(
     /** From `Content-Disposition` (`filename` or RFC 5987 `filename*`); null if absent. */
     val fileName: String?,
     val bytes: ByteArray,
+)
+
+/** What the server said about a file streamed to disk by [InakiApi.downloadFileTo]. */
+data class DownloadedFileInfo(
+    val mimeType: String?,
+    /** From `Content-Disposition`; null if absent. */
+    val fileName: String?,
+    /** Bytes written to the target. */
+    val size: Long,
 )
 
 /** Sticky state an ephemeral turn returns and the next one sends back (`estado`). */

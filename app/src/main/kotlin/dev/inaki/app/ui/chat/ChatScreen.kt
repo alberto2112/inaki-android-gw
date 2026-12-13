@@ -119,7 +119,8 @@ fun ChatScreen(
         if (uri != null && file != null) viewModel.saveAttachment(file, uri.toString())
     }
     val actions = AttachmentActions(
-        fetch = viewModel::attachmentBytes,
+        file = viewModel::attachmentFile,
+        pin = viewModel::pinAttachment,
         playing = state.voice,
         onAudio = viewModel::toggleAudio,
         onSave = {

@@ -21,7 +21,10 @@ import okhttp3.coroutines.executeAsync
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
+import okio.buffer
+import okio.sink
 
 /**
  * Typed client for one server's `/v1` (diseño §7). Every call except [pair] carries the
@@ -147,6 +150,21 @@ class InakiApi(
                 mimeType = response.body.contentType()?.toString(),
                 fileName = ContentDisposition.fileName(response.header("Content-Disposition")),
                 bytes = response.body.bytes(),
+            )
+        }
+    }
+
+    /**
+     * Streams a file into [target] without holding it in memory (the media cache path). On any
+     * failure the target may hold a partial body: the caller discards it.
+     */
+    suspend fun downloadFileTo(fileId: String, target: File): ApiResult<DownloadedFileInfo> = withIds(fileId) {
+        execute(request(url("v1", "files", fileId)).get(), authenticated = true) { response ->
+            val written = target.sink().buffer().use { it.writeAll(response.body.source()) }
+            DownloadedFileInfo(
+                mimeType = response.body.contentType()?.toString(),
+                fileName = ContentDisposition.fileName(response.header("Content-Disposition")),
+                size = written,
             )
         }
     }

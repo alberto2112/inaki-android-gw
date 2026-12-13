@@ -233,6 +233,17 @@
     <string name="settings_language">Langue</string>
     <string name="settings_language_system">Par défaut du système</string>
     <string name="settings_title">Réglages</string>
+    <string name="settings_storage">Stockage</string>
+    <string name="settings_cache_limit">Limite du cache multimédia</string>
+    <string name="settings_cache_2gb">2 Go</string>
+    <string name="settings_cache_5gb">5 Go</string>
+    <string name="settings_cache_10gb">10 Go</string>
+    <string name="settings_cache_unlimited">Illimité</string>
+    <string name="settings_cache_clear">Vider le cache</string>
+    <string name="settings_cache_in_use">%1$s utilisés</string>
+    <string name="settings_cache_clear_title">Vider le cache multimédia ?</string>
+    <string name="settings_cache_clear_message">Les images, audios, vidéos et fichiers téléchargés sont supprimés de cet appareil. Ils se téléchargent de nouveau à l’ouverture. Les fichiers en cours d’utilisation sont conservés.</string>
+    <string name="settings_cache_clear_confirm">Vider</string>
     <string name="settings_servers_tabs">Serveurs en onglets</string>
     <string name="settings_servers_tabs_detail">Afficher les sessions de chaque serveur dans son propre onglet</string>
     <string name="search_open">Rechercher</string>

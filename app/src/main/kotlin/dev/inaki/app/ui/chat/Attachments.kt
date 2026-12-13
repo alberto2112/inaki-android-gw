@@ -46,17 +46,21 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.inaki.app.R
+import dev.inaki.app.data.media.MediaPin
 import dev.inaki.core.api.Attachment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /** What a bubble's attachments can do where they can be fetched (persistent chats, S18). */
 class AttachmentActions(
-    /** An attachment's bytes, or null when they cannot be fetched now. */
-    val fetch: suspend (String) -> ByteArray?,
+    /** An attachment as a file in the media cache, or null when it cannot be fetched now. */
+    val file: suspend (Attachment) -> File?,
+    /** Keeps an attachment's file from being evicted while it is shown or plays; close the pin after. */
+    val pin: (Attachment) -> MediaPin,
     /** What plays now; an attachment plays under the key `file:<id>`. */
     val playing: VoicePlayback?,
-    val onAudio: (String) -> Unit,
+    val onAudio: (Attachment) -> Unit,
     /** Asks where to save the file; the screen opens the system's save dialog. */
     val onSave: (Attachment) -> Unit,
 )
@@ -80,17 +84,17 @@ internal fun Attachments(files: List<Attachment>, actions: AttachmentActions?) {
     val photos = fetchable.filter { it.mime.startsWith("image/") }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         when {
-            photos.size == 1 -> InlineImage(photos.single(), actions.fetch, MediaWidth)
+            photos.size == 1 -> InlineImage(photos.single(), actions, MediaWidth)
             photos.size > 1 -> photos.chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    row.forEach { InlineImage(it, actions.fetch, AlbumTile, square = true) }
+                    row.forEach { InlineImage(it, actions, AlbumTile, square = true) }
                 }
             }
         }
         (fetchable - photos.toSet()).forEach { file ->
             when {
                 file.mime.startsWith("audio/") -> AudioRow(file, actions)
-                file.mime.startsWith("video/") -> VideoAttachment(file, actions.fetch)
+                file.mime.startsWith("video/") -> VideoAttachment(file, actions)
                 else -> DownloadCard(file, onSave = { actions.onSave(file) })
             }
         }
@@ -105,9 +109,9 @@ private sealed interface Loaded<out T> {
 }
 
 @Composable
-private fun InlineImage(file: Attachment, fetch: suspend (String) -> ByteArray?, width: Dp, square: Boolean = false) {
+private fun InlineImage(file: Attachment, actions: AttachmentActions, width: Dp, square: Boolean = false) {
     val image by produceState<Loaded<ImageBitmap>>(Loaded.Loading, file.fileId) {
-        value = fetch(file.fileId)?.let { decode(it) }?.let { Loaded.Ready(it) } ?: Loaded.Failed
+        value = actions.file(file)?.let { decode(it) }?.let { Loaded.Ready(it) } ?: Loaded.Failed
     }
     val shape = RoundedCornerShape(12.dp)
     when (val shown = image) {
@@ -133,13 +137,12 @@ private fun InlineImage(file: Attachment, fetch: suspend (String) -> ByteArray?,
 }
 
 /** Decodes a photo no larger than the screen needs: a camera's full size would waste memory. */
-private suspend fun decode(bytes: ByteArray): ImageBitmap? = withContext(Dispatchers.Default) {
+private suspend fun decode(file: File): ImageBitmap? = withContext(Dispatchers.IO) {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    BitmapFactory.decodeFile(file.path, bounds)
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_IMAGE_SIDE) sample *= 2
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-        ?.asImageBitmap()
+    BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
 }
 
 private const val MAX_IMAGE_SIDE = 1280
@@ -151,7 +154,7 @@ private fun AudioRow(file: Attachment, actions: AttachmentActions) {
         if (playback?.loading == true) {
             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         } else {
-            IconButton(onClick = { actions.onAudio(file.fileId) }, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = { actions.onAudio(file) }, modifier = Modifier.size(32.dp)) {
                 if (playback != null) {
                     Icon(StopIcon, contentDescription = stringResource(R.string.chat_media_stop))
                 } else {
@@ -164,7 +167,7 @@ private fun AudioRow(file: Attachment, actions: AttachmentActions) {
 }
 
 @Composable
-private fun VideoAttachment(file: Attachment, fetch: suspend (String) -> ByteArray?) {
+private fun VideoAttachment(file: Attachment, actions: AttachmentActions) {
     var playing by remember { mutableStateOf(false) }
     if (!playing) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -175,8 +178,13 @@ private fun VideoAttachment(file: Attachment, fetch: suspend (String) -> ByteArr
         }
         return
     }
-    val video by produceState<Loaded<ByteArray>>(Loaded.Loading, file.fileId) {
-        value = fetch(file.fileId)?.let { Loaded.Ready(it) } ?: Loaded.Failed
+    // The file is in use while the video is on screen: the cache does not evict it.
+    DisposableEffect(file.fileId) {
+        val pin = actions.pin(file)
+        onDispose { pin.close() }
+    }
+    val video by produceState<Loaded<File>>(Loaded.Loading, file.fileId) {
+        value = actions.file(file)?.let { Loaded.Ready(it) } ?: Loaded.Failed
     }
     when (val shown = video) {
         Loaded.Loading -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
@@ -189,9 +197,9 @@ private fun VideoAttachment(file: Attachment, fetch: suspend (String) -> ByteArr
     }
 }
 
-/** Plays a video from memory on a surface in the bubble; it is never written to disk in the clear. */
+/** Plays a video from its file in the media cache on a surface in the bubble. */
 @Composable
-private fun InlineVideo(bytes: ByteArray, name: String, onEnd: () -> Unit) {
+private fun InlineVideo(video: File, name: String, onEnd: () -> Unit) {
     val player = remember { MediaPlayer() }
     var aspect by remember { mutableFloatStateOf(16f / 9f) }
     DisposableEffect(player) { onDispose { player.release() } }
@@ -203,7 +211,7 @@ private fun InlineVideo(bytes: ByteArray, name: String, onEnd: () -> Unit) {
                         override fun surfaceCreated(holder: SurfaceHolder) {
                             runCatching {
                                 player.setDisplay(holder)
-                                player.setDataSource(BytesSource(bytes))
+                                player.setDataSource(video.path)
                                 player.setOnVideoSizeChangedListener { _, w, h -> if (w > 0 && h > 0) aspect = w.toFloat() / h }
                                 player.setOnPreparedListener { it.start() }
                                 player.setOnCompletionListener { onEnd() }
@@ -251,10 +259,11 @@ private fun FileName(file: Attachment) {
     Text(file.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
-/** Writes a downloaded file where the system's save dialog put it. */
+/** Copies a downloaded file to where the system's save dialog put it. */
 class ContentFileSaver(private val resolver: android.content.ContentResolver) : FileSaver {
-    override suspend fun write(target: String, bytes: ByteArray) = withContext(Dispatchers.IO) {
+    override suspend fun write(target: String, source: File) = withContext(Dispatchers.IO) {
         val out = resolver.openOutputStream(android.net.Uri.parse(target)) ?: throw java.io.IOException("Cannot write $target")
-        out.use { it.write(bytes) }
+        out.use { sink -> source.inputStream().use { it.copyTo(sink) } }
+        Unit
     }
 }

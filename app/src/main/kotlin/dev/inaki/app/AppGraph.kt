@@ -19,6 +19,9 @@ import dev.inaki.app.data.db.RoomPendingRenames
 import dev.inaki.app.data.db.RoomPendingUnreads
 import dev.inaki.app.data.db.RoomSessionInstructions
 import dev.inaki.app.data.db.RoomSessionStore
+import dev.inaki.app.data.media.DataStoreMediaCacheSettings
+import dev.inaki.app.data.media.MediaCache
+import dev.inaki.app.data.media.MediaCacheSettings
 import dev.inaki.app.ui.chat.AttachmentPicker
 import dev.inaki.app.ui.chat.PickedGrants
 import dev.inaki.app.ui.servers.ServerActions
@@ -101,6 +104,10 @@ class AppGraph private constructor(
     val viewSettings: dev.inaki.app.data.view.ViewSettingsStore,
     /** How each server looks on this device: photo or color. */
     val avatars: dev.inaki.app.data.db.RoomServerAvatars,
+    /** Media downloaded from the servers, kept on disk under a size limit (agent file delivery S5). */
+    val mediaCache: MediaCache,
+    /** How much the media cache may take. */
+    val mediaSettings: MediaCacheSettings,
     /** The database key could not be unwrapped: the old data was dropped (diseño §13.2). */
     val dataWasLost: Boolean,
 ) {
@@ -178,6 +185,15 @@ class AppGraph private constructor(
             val viewSettings = dev.inaki.app.data.view.DataStoreViewSettingsStore.create(CoroutineScope(scope.coroutineContext + Dispatchers.IO)) {
                 context.preferencesDataStoreFile("view")
             }
+            val mediaSettings = DataStoreMediaCacheSettings.create(CoroutineScope(scope.coroutineContext + Dispatchers.IO)) {
+                context.preferencesDataStoreFile("media-cache")
+            }
+            // In the clear, by the person's choice: it is a cache of what the server already sent.
+            val mediaCache = MediaCache(
+                root = File(context.cacheDir, "media"),
+                scope = CoroutineScope(scope.coroutineContext + Dispatchers.IO),
+                limitBytes = mediaSettings.limit.map { it.bytes },
+            )
             val journal = Journal(RoomJournalStore(database), Clock.systemUTC())
             val contacts = AndroidContactsLookup(context)
             val dispatcher = DeviceToolDispatcher(
@@ -214,6 +230,8 @@ class AppGraph private constructor(
                 deviceToolSettings, journal, streams, smsBroker, dev.inaki.app.data.db.RoomDraftStore(database),
                 viewSettings,
                 avatars,
+                mediaCache,
+                mediaSettings,
                 (key as? DatabaseKey.Loaded.Created)?.previousLost == true,
             )
         }
