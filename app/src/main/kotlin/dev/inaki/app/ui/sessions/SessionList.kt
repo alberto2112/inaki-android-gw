@@ -51,6 +51,12 @@ data class ServerTab(
     val unread: Boolean,
 )
 
+/** The servers in the user's saved tab order; those it does not name keep their order, last. */
+fun List<ServerView>.inSavedOrder(order: List<String>): List<ServerView> {
+    val rank = order.withIndex().associate { (i, id) -> id to i }
+    return sortedBy { rank[it.server.id] ?: Int.MAX_VALUE }
+}
+
 data class SessionSections(
     val inbox: List<SessionRow>,
     val persistent: List<SessionRow>,

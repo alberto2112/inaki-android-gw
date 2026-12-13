@@ -51,6 +51,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -194,7 +201,7 @@ fun SessionsScreen(
                 SearchPanel(state, onQuery = viewModel::setQuery, onFilter = viewModel::setFilter)
             }
             if (state.tabs.isNotEmpty()) {
-                ServerTabs(state.tabs, state.selectedServer, onSelect = viewModel::selectServer)
+                ServerTabs(state.tabs, state.selectedServer, onSelect = viewModel::selectServer, onMove = viewModel::moveServer)
             }
             PullToRefreshBox(
                 isRefreshing = state.refreshing,
@@ -249,17 +256,68 @@ private fun SearchPanel(state: SessionsUiState, onQuery: (String) -> Unit, onFil
     }
 }
 
-/** One tab per server, with its status color and a dot when something is unread (S2). */
+/**
+ * One tab per server, with its status color and a dot when something is unread (S2).
+ * A long press lifts a tab; dropping it elsewhere saves the new order.
+ */
 @Composable
-private fun ServerTabs(tabs: List<ServerTab>, selected: String?, onSelect: (String) -> Unit) {
+private fun ServerTabs(tabs: List<ServerTab>, selected: String?, onSelect: (String) -> Unit, onMove: (String, Int) -> Unit) {
     val index = tabs.indexOfFirst { it.serverId == selected }.coerceAtLeast(0)
+    val haptics = LocalHapticFeedback.current
+    // Where each tab sits in the row (left edge, width), to tell which slot a dragged tab is over.
+    val bounds = remember { mutableStateMapOf<String, Pair<Float, Float>>() }
+    var dragging by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val currentTabs by rememberUpdatedState(tabs)
+    val move by rememberUpdatedState(onMove)
+    fun dropIndex(id: String): Int {
+        val (left, width) = bounds[id] ?: return currentTabs.indexOfFirst { it.serverId == id }
+        val center = left + width / 2 + dragOffset
+        val others = currentTabs.filter { it.serverId != id }
+        return others.count { other -> bounds[other.serverId]?.let { (l, w) -> l + w / 2 < center } ?: false }
+    }
     ScrollableTabRow(selectedTabIndex = index, edgePadding = 16.dp) {
         tabs.forEachIndexed { i, tab ->
             val description = if (tab.unread) stringResource(R.string.tab_unread, tab.alias) else tab.alias
+            val lifted = dragging == tab.serverId
             Tab(
                 selected = i == index,
                 onClick = { onSelect(tab.serverId) },
-                modifier = Modifier.semantics { contentDescription = description },
+                modifier = Modifier
+                    .onGloballyPositioned { bounds[tab.serverId] = it.positionInParent().x to it.size.width.toFloat() }
+                    .zIndex(if (lifted) 1f else 0f)
+                    .graphicsLayer {
+                        translationX = if (lifted) dragOffset else 0f
+                        if (lifted) {
+                            scaleX = 1.05f
+                            scaleY = 1.05f
+                            alpha = 0.85f
+                        }
+                    }
+                    .pointerInput(tab.serverId) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                dragging = tab.serverId
+                                dragOffset = 0f
+                            },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                dragOffset += amount.x
+                            },
+                            onDragEnd = {
+                                val to = dropIndex(tab.serverId)
+                                dragging = null
+                                dragOffset = 0f
+                                move(tab.serverId, to)
+                            },
+                            onDragCancel = {
+                                dragging = null
+                                dragOffset = 0f
+                            },
+                        )
+                    }
+                    .semantics { contentDescription = description },
                 text = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         // The avatar, with the status as a dot on its corner, like a presence mark.

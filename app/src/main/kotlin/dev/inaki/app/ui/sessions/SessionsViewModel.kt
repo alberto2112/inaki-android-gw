@@ -60,13 +60,15 @@ class SessionsViewModel(
     private val setUnread: suspend (serverId: String, sessionId: String, unread: Boolean) -> ServerResult<Unit>,
     pendingUnreads: Flow<List<PendingUnread>> = flowOf(emptyList()),
     serversInTabs: Flow<Boolean> = flowOf(false),
+    serverOrder: Flow<List<String>> = flowOf(emptyList()),
+    private val saveServerOrder: suspend (List<String>) -> Unit = {},
 ) : ViewModel() {
     private val controls = MutableStateFlow(SessionsUiState())
 
-    private val layout = combine(controls, serversInTabs, ::Pair)
+    private val layout = combine(controls, serversInTabs, serverOrder, ::Triple)
 
-    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, layout, pendingUnreads) { servers, sessions, ephemerals, (controls, inTabs), pending ->
-        val loaded = servers.orEmpty()
+    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, layout, pendingUnreads) { servers, sessions, ephemerals, (controls, inTabs, order), pending ->
+        val loaded = servers.orEmpty().let { if (inTabs) it.inSavedOrder(order) else it }
         val waiting = pending.associate { (it.serverId to it.sessionId) to it.unread }
         fun SessionRow.withMarks(): SessionRow {
             val key = serverId to sessionId
@@ -107,6 +109,16 @@ class SessionsViewModel(
     fun setQuery(query: String) = controls.update { it.copy(query = query) }
 
     fun selectServer(serverId: String) = controls.update { it.copy(selectedServer = serverId) }
+
+    /** Drops a dragged tab at [toIndex] and saves the whole order, so new servers stay put too. */
+    fun moveServer(serverId: String, toIndex: Int) {
+        val ids = state.value.tabs.map { it.serverId }
+        val from = ids.indexOf(serverId)
+        if (from < 0) return
+        val moved = ids.toMutableList().apply { add(toIndex.coerceIn(0, lastIndex), removeAt(from)) }
+        if (moved == ids) return
+        viewModelScope.launch { saveServerOrder(moved) }
+    }
 
     fun openSearch() = controls.update { it.copy(searching = true) }
 

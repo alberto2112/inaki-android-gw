@@ -151,6 +151,8 @@ fun InakiApp(
                             graph.sessions::setUnread,
                             graph.sessions.observePendingUnreads(),
                             graph.viewSettings.serversInTabs,
+                            graph.viewSettings.serverOrder,
+                            graph.viewSettings::setServerOrder,
                         )
                     }
                     SessionsScreen(

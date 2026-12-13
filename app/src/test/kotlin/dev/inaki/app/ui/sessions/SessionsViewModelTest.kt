@@ -224,6 +224,8 @@ class SessionsViewModelTest {
     )
     private val work = Session("s3", "inaki", Session.KIND_PERSISTENT, "Informe", "2026-12-01T00:00:00+00:00", "2026-12-01T00:00:00+00:00", unread = 2)
 
+    private val serverOrder = MutableStateFlow<List<String>>(emptyList())
+
     private fun tabbed(inTabs: Boolean = true): SessionsViewModel {
         servers.value = listOf(casa, oficina)
         sessions.value = listOf(CachedSession("srv-1", session), CachedSession("srv-3", work))
@@ -232,7 +234,58 @@ class SessionsViewModelTest {
             { s, a -> Ephemeral(s, "aaaaaaaa", a, null, null, 1, 1) },
             { s, _, t -> ServerResult.Ok(CachedSession(s, session.copy(title = t))) },
             { _, _, _ -> ServerResult.Ok(Unit) }, pendingUnreads, MutableStateFlow(inTabs),
+            serverOrder, { serverOrder.value = it },
         )
+    }
+
+    private val playa = ServerView(
+        Server("srv-5", "Playa", "https://d", null, ServerPairing("d", User("m", "M", "usuario"))),
+        listOf(Agent("inaki", "Iñaki", null)),
+        ServerStatus.ONLINE,
+    )
+
+    /** Tab order: the saved order wins, and the first tab is the one chosen by default. */
+    @Test
+    fun `tabs follow the saved server order`() {
+        serverOrder.value = listOf("srv-3", "srv-1")
+        val vm = tabbed()
+
+        assertEquals(listOf("Oficina", "Casa"), vm.state.value.tabs.map { it.alias })
+        assertEquals("srv-3", vm.state.value.selectedServer)
+    }
+
+    /** Tab order: a server the saved order does not know yet goes last, until the user moves it. */
+    @Test
+    fun `a new server goes after the ordered ones`() {
+        serverOrder.value = listOf("srv-3", "srv-1")
+        val vm = tabbed()
+
+        servers.value = listOf(playa, casa, oficina)
+
+        assertEquals(listOf("Oficina", "Casa", "Playa"), vm.state.value.tabs.map { it.alias })
+    }
+
+    /** Tab order: dropping a tab saves the whole order, new servers included. */
+    @Test
+    fun `moving a tab saves the new order`() {
+        serverOrder.value = listOf("srv-3")
+        val vm = tabbed()
+        servers.value = listOf(casa, oficina, playa)
+
+        vm.moveServer("srv-5", 0)
+
+        assertEquals(listOf("srv-5", "srv-3", "srv-1"), serverOrder.value)
+        assertEquals(listOf("Playa", "Oficina", "Casa"), vm.state.value.tabs.map { it.alias })
+    }
+
+    /** Tab order: with the switch off the list does not depend on it, and nothing moves. */
+    @Test
+    fun `without tabs moving does nothing`() {
+        val vm = tabbed(inTabs = false)
+
+        vm.moveServer("srv-3", 0)
+
+        assertEquals(emptyList(), serverOrder.value)
     }
 
     /** S1: with the switch off the list is today's one, every server mixed. */

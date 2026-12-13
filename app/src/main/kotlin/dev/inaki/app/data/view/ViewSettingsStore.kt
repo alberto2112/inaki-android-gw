@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -16,6 +17,11 @@ interface ViewSettingsStore {
     val serversInTabs: Flow<Boolean>
 
     suspend fun setServersInTabs(on: Boolean)
+
+    /** Server ids in the order the user dragged the tabs to; servers not in it go last. */
+    val serverOrder: Flow<List<String>>
+
+    suspend fun setServerOrder(ids: List<String>)
 }
 
 class DataStoreViewSettingsStore(private val store: DataStore<Preferences>) : ViewSettingsStore {
@@ -25,10 +31,20 @@ class DataStoreViewSettingsStore(private val store: DataStore<Preferences>) : Vi
         store.edit { it[SERVERS_IN_TABS] = on }
     }
 
+    override val serverOrder: Flow<List<String>> = store.data.map { prefs ->
+        prefs[SERVER_ORDER]?.split(SEPARATOR)?.filter { it.isNotEmpty() }.orEmpty()
+    }
+
+    override suspend fun setServerOrder(ids: List<String>) {
+        store.edit { it[SERVER_ORDER] = ids.joinToString(SEPARATOR) }
+    }
+
     companion object {
         fun create(scope: CoroutineScope, produceFile: () -> File): ViewSettingsStore =
             DataStoreViewSettingsStore(PreferenceDataStoreFactory.create(scope = scope, produceFile = produceFile))
 
         private val SERVERS_IN_TABS = booleanPreferencesKey("servers_in_tabs")
+        private val SERVER_ORDER = stringPreferencesKey("server_order")
+        private const val SEPARATOR = "\n"
     }
 }
