@@ -12,8 +12,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.stringResource
+import dev.inaki.app.R
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +30,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -40,7 +51,8 @@ internal fun MarkdownText(
     color: Color = Color.Unspecified,
 ) {
     val blocks = remember(text) { markdownBlocks(text) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SelectionContainer(modifier) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         blocks.forEach { block ->
             when (block) {
                 is MarkdownBlock.Text -> Text(block.text, style = style, color = color)
@@ -51,23 +63,55 @@ internal fun MarkdownText(
             }
         }
     }
+    }
+}
+
+/** Material's "content_copy" glyph (Apache 2.0); the icon set the app ships does not include it. */
+private val CopyIcon: ImageVector by lazy {
+    ImageVector.Builder("Copy", 24.dp, 24.dp, 24f, 24f)
+        .addPath(
+            addPathNodes(
+                "M16,1L4,1c-1.1,0 -2,0.9 -2,2v14h2L4,3h12L16,1z" +
+                    "M19,5L8,5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2L21,7c0,-1.1 -0.9,-2 -2,-2z" +
+                    "M19,21L8,21L8,7h11v14z",
+            ),
+            fill = SolidColor(Color.Black),
+        )
+        .build()
 }
 
 @Composable
 private fun CodeBlock(code: String, style: TextStyle) {
+    val clipboard = LocalClipboardManager.current
     Box(
         Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)),
     ) {
-        Text(
-            code,
-            style = style.copy(fontFamily = FontFamily.Monospace, fontSize = style.fontSize * 0.85f),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            softWrap = false,
-        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(start = 10.dp, end = 40.dp, top = 8.dp, bottom = 8.dp),
+        ) {
+            Text(
+                code,
+                style = style.copy(fontFamily = FontFamily.Monospace, fontSize = style.fontSize * 0.85f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                softWrap = false,
+            )
+        }
+        IconButton(
+            onClick = { clipboard.setText(AnnotatedString(code)) },
+            modifier = Modifier.align(Alignment.TopEnd).size(36.dp),
+        ) {
+            Icon(
+                CopyIcon,
+                contentDescription = stringResource(R.string.chat_copy_code),
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

@@ -2,6 +2,7 @@ package dev.inaki.app.ui.chat
 
 import dev.inaki.app.ui.sessions.RenameSessionDialog
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.ui.graphics.SolidColor
@@ -470,7 +471,7 @@ internal fun UserMessage(
                 }
                 // The note's own audio file is the voice row above.
                 Attachments(bubble.attachments.filterNot { bubble.voice && it.mime.startsWith("audio/") }, actions)
-                if (bubble.text.isNotBlank()) Text(bubble.text, style = MaterialTheme.typography.bodyLarge)
+                if (bubble.text.isNotBlank()) SelectionContainer { Text(bubble.text, style = MaterialTheme.typography.bodyLarge) }
             }
         }
         when {
