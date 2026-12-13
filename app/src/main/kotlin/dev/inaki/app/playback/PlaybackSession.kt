@@ -1,10 +1,14 @@
+@file:OptIn(UnstableApi::class)
+
 package dev.inaki.app.playback
 
 import android.net.Uri
 import android.os.Bundle
+import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import java.io.File
 
 /**
