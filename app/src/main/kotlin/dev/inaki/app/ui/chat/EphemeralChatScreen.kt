@@ -134,10 +134,11 @@ fun EphemeralChatScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            Notice(agentName)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (state.loading) {
                     CircularProgressIndicator(Modifier.align(Alignment.Center))
+                } else if (state.messages.isEmpty() && state.queued.isEmpty() && state.turn == null) {
+                    Box(Modifier.align(Alignment.Center)) { Notice(agentName) }
                 } else {
                     EphemeralConversation(state, agentName, onCancelQueued = viewModel::cancelQueued)
                 }
@@ -165,7 +166,7 @@ fun EphemeralChatScreen(
     }
 }
 
-/** "Not kept on the server or in its memory": always in view, as in the mockup. */
+/** "Not kept on the server or in its memory": shown centred while the chat is empty. */
 @Composable
 private fun Notice(agentName: String) {
     Surface(
