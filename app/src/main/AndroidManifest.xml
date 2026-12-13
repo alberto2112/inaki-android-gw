@@ -13,6 +13,7 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <application
         android:name=".InakiApplication"
@@ -48,6 +49,16 @@
             android:name=".devicetools.DeviceToolsService"
             android:exported="false"
             android:foregroundServiceType="remoteMessaging" />
+
+        <!-- Plays the audio of the chats in the background, with a media notification (S7, S8). -->
+        <service
+            android:name=".playback.PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
 
         <!-- Send / Reject actions of the SMS confirmation notification (S9). -->
         <receiver

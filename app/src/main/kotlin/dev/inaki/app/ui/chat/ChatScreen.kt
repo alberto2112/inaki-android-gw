@@ -127,12 +127,14 @@ fun ChatScreen(
             .distinctBy { it.fileId }
     }
     var viewing by rememberSaveable { mutableStateOf<String?>(null) }
+    // What the audio notification says under the file's name: the session, or the agent while it has no title.
+    val subtitle = state.title ?: agentName
     val context = LocalContext.current
     val actions = AttachmentActions(
         file = viewModel::attachmentFile,
         pin = viewModel::pinAttachment,
         playing = state.voice,
-        onAudio = viewModel::toggleAudio,
+        onAudio = { viewModel.toggleAudio(it, subtitle) },
         onSave = {
             saving = it
             save.launch(it.name)
@@ -234,7 +236,7 @@ fun ChatScreen(
                     onOlder = viewModel::loadOlder,
                     onCancelQueued = viewModel::cancelQueued,
                     onRetryQueued = viewModel::retryQueued,
-                    onVoice = viewModel::toggleVoice,
+                    onVoice = { viewModel.toggleVoice(it, subtitle) },
                     actions = actions,
                     onRewind = viewModel::startRewind,
                 )
@@ -503,7 +505,7 @@ internal fun VoiceNote(transcription: String?, playback: VoicePlayback? = null, 
                 onToggle == null -> Icon(MicIcon, contentDescription = null, modifier = Modifier.size(18.dp))
                 playback?.loading == true -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 else -> IconButton(onClick = onToggle, modifier = Modifier.size(32.dp)) {
-                    if (playback != null) {
+                    if (playback != null && !playback.paused) {
                         Icon(StopIcon, contentDescription = stringResource(R.string.chat_voice_stop))
                     } else {
                         Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.chat_voice_play))

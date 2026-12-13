@@ -1,0 +1,101 @@
+package dev.inaki.app.playback
+
+import android.app.PendingIntent
+import android.content.Intent
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommands
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import dev.inaki.app.notifications.AndroidMessageNotificationSurface
+import java.io.File
+
+/**
+ * Plays the audio of the chats in the background (S7) with a media notification (S8): the
+ * [ExoPlayer] handles audio focus (a call or another app's stream pauses it, a notification sound
+ * ducks it) and pauses when the headphones are unplugged.
+ */
+class PlaybackService : MediaSessionService() {
+    private var session: MediaSession? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val player = ExoPlayer.Builder(this)
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
+                /* handleAudioFocus = */ true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                // The track ended: nothing stays loaded, so the notification goes away.
+                if (playbackState == Player.STATE_ENDED) player.clearMediaItems()
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // Tapping the notification opens the chat of the track playing.
+                mediaItem?.chatTarget()?.let { session?.setSessionActivity(openChat(it)) }
+            }
+        })
+        session = MediaSession.Builder(this, player)
+            .setCallback(Callback(File(cacheDir, "media")))
+            .build()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    /** Swiping the app away stops it, unless it is playing: that is what the notification is for. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val player = session?.player
+        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) stopSelf()
+    }
+
+    override fun onDestroy() {
+        session?.run {
+            player.release()
+            release()
+        }
+        session = null
+        super.onDestroy()
+    }
+
+    private fun openChat(chat: ChatTarget): PendingIntent =
+        AndroidMessageNotificationSurface.openChatIntent(this, chat.serverId, chat.sessionId, chat.title.orEmpty())
+
+    private class Callback(private val mediaRoot: File) : MediaSession.Callback {
+        override fun onConnectAsync(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): ListenableFuture<MediaSession.ConnectionResult> {
+            if (!session.isMediaNotificationController(controller)) {
+                return super.onConnectAsync(session, controller)
+            }
+            // The notification may play and pause, nothing else: no previous, next or seek.
+            return Futures.immediateFuture(
+                MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailableSessionCommands(SessionCommands.EMPTY)
+                    .setAvailablePlayerCommands(NOTIFICATION_PLAYER_COMMANDS)
+                    .build(),
+            )
+        }
+
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+        ): ListenableFuture<List<MediaItem>> {
+            val playable = mediaItems.map { resolvePlayable(it, mediaRoot) }
+            if (playable.any { it == null }) {
+                return Futures.immediateFailedFuture(UnsupportedOperationException("Only files of the media cache can be played"))
+            }
+            return Futures.immediateFuture(ImmutableList.copyOf(playable.filterNotNull()))
+        }
+    }
+}

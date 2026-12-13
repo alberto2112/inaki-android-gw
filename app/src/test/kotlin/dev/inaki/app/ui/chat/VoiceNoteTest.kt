@@ -49,4 +49,13 @@ class VoiceNoteTest {
 
         compose.onNodeWithContentDescription(play).assertDoesNotExist()
     }
+
+    @Test
+    fun `a note paused from the notification offers to play again`() {
+        val bubble = ChatBubble("k1", ChatRole.USER, "", listOf(audio), voice = true, transcription = "hola")
+        compose.setContent { UserMessage(bubble, "Inaki", voice = VoicePlayback("k1", loading = false, paused = true), onVoice = {}) }
+
+        compose.onNodeWithContentDescription(play).assertExists()
+        compose.onNodeWithContentDescription(stop).assertDoesNotExist()
+    }
 }

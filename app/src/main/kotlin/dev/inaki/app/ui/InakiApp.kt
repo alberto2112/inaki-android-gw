@@ -27,7 +27,6 @@ import dev.inaki.app.ui.chat.ChatScreen
 import dev.inaki.app.ui.chat.ContentFileSaver
 import dev.inaki.app.ui.chat.ContentPickedFiles
 import dev.inaki.app.ui.chat.ChatViewModel
-import dev.inaki.app.ui.chat.MediaVoicePlayer
 import dev.inaki.app.ui.chat.EphemeralChatScreen
 import dev.inaki.app.ui.chat.EphemeralChatViewModel
 import dev.inaki.app.ui.chat.LiveEphemeralSource
@@ -267,7 +266,7 @@ fun InakiApp(
                 ChatViewModel(
                     route.title,
                     source,
-                    player = MediaVoicePlayer(),
+                    player = graph.audioPlayer,
                     saver = ContentFileSaver(resolver),
                     picked = ContentPickedFiles(context),
                     draft = graph.drafts.session(route.serverId, route.sessionId),

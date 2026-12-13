@@ -53,17 +53,8 @@ class AndroidMessageNotificationSurface(private val context: Context) : MessageN
         manager.activeNotifications.filter { it.tag == tag }.forEach { manager.cancel(it.tag, it.id) }
     }
 
-    private fun openChat(message: IncomingMessage, title: String): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java)
-            .setAction(ACTION_OPEN_CHAT)
-            // One PendingIntent per session: the extras of another chat must not replace these.
-            .setData(Uri.parse("inaki://chat/${Uri.encode(message.serverId)}/${Uri.encode(message.sessionId)}"))
-            .putExtra(EXTRA_SERVER_ID, message.serverId)
-            .putExtra(EXTRA_SESSION_ID, message.sessionId)
-            .putExtra(EXTRA_TITLE, title)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    }
+    private fun openChat(message: IncomingMessage, title: String): PendingIntent =
+        openChatIntent(context, message.serverId, message.sessionId, title)
 
     private fun ensureChannel() {
         manager.createNotificationChannel(
@@ -78,6 +69,19 @@ class AndroidMessageNotificationSurface(private val context: Context) : MessageN
         const val EXTRA_SESSION_ID = "session_id"
         const val EXTRA_TITLE = "title"
         private val fallbackId = AtomicInteger(0x7002_0000)
+
+        /** What opens the chat of a session: a tapped message notification, or the audio notification. */
+        fun openChatIntent(context: Context, serverId: String, sessionId: String, title: String): PendingIntent {
+            val intent = Intent(context, MainActivity::class.java)
+                .setAction(ACTION_OPEN_CHAT)
+                // One PendingIntent per session: the extras of another chat must not replace these.
+                .setData(Uri.parse("inaki://chat/${Uri.encode(serverId)}/${Uri.encode(sessionId)}"))
+                .putExtra(EXTRA_SERVER_ID, serverId)
+                .putExtra(EXTRA_SESSION_ID, sessionId)
+                .putExtra(EXTRA_TITLE, title)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
 
         private fun tag(serverId: String, sessionId: String) = "message/$serverId/$sessionId"
     }

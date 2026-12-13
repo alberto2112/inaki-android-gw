@@ -8,6 +8,10 @@ import dev.inaki.core.api.DownloadedFile
 import dev.inaki.core.api.DownloadedFileInfo
 import dev.inaki.app.data.media.MediaCache
 import dev.inaki.app.data.media.MediaKey
+import dev.inaki.app.data.media.MediaPin
+import dev.inaki.app.playback.AudioPlayback
+import dev.inaki.app.playback.AudioPlayer
+import dev.inaki.app.playback.AudioTrack
 import java.io.File
 import dev.inaki.core.api.Message
 import dev.inaki.core.api.MessagePage
@@ -22,6 +26,7 @@ import dev.inaki.core.outbox.QueuedMessage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -397,17 +402,55 @@ class ChatViewModelTest {
         assertEquals("en Asturias", bubble.text)
     }
 
-    private class FakePlayer : VoicePlayer {
+    /** The app-wide player: it holds one track, owns its pin, and its state is what the chat shows. */
+    private class FakePlayer : AudioPlayer {
         val played = mutableListOf<List<Byte>>()
+        val tracks = mutableListOf<AudioTrack>()
         var stops = 0
-        var onEnd: (() -> Unit)? = null
-        override fun play(audio: File, onEnd: () -> Unit) {
-            played += audio.readBytes().toList()
-            this.onEnd = onEnd
+        var resumes = 0
+        var accepts = true
+        private val state = MutableStateFlow<AudioPlayback?>(null)
+        private var held: MediaPin? = null
+        override val current: StateFlow<AudioPlayback?> = state
+
+        override suspend fun play(track: AudioTrack): Boolean {
+            if (!accepts) {
+                track.pin.close()
+                return false
+            }
+            held?.close()
+            held = track.pin
+            played += track.file.readBytes().toList()
+            tracks += track
+            state.value = AudioPlayback(track.id, playing = true)
+            return true
         }
+
+        override fun resume() {
+            resumes++
+            state.value = state.value?.copy(playing = true)
+        }
+
         override fun stop() {
             stops++
-            onEnd = null
+            end()
+        }
+
+        /** The track ended on its own, or the notification was dismissed. */
+        fun end() {
+            held?.close()
+            held = null
+            state.value = null
+        }
+
+        /** The notification's pause button. */
+        fun pause() {
+            state.value = state.value?.copy(playing = false)
+        }
+
+        /** Another chat's track is loaded. */
+        fun loadOther(id: String) {
+            state.value = AudioPlayback(id, playing = true)
         }
     }
 
@@ -427,7 +470,7 @@ class ChatViewModelTest {
 
         vm.toggleVoice(key)
         assertEquals(VoicePlayback(key, loading = false), vm.state.value.voice)
-        player.onEnd!!()
+        player.end()
         assertNull(vm.state.value.voice, "it ended")
 
         vm.toggleVoice(key)
@@ -461,7 +504,60 @@ class ChatViewModelTest {
 
         assertEquals(VoicePlayback(second, loading = false), vm.state.value.voice)
         assertEquals(listOf("f1", "f2"), source.downloads)
-        player.onEnd?.invoke()
+        player.end()
+        assertNull(vm.state.value.voice)
+    }
+
+    /** S8: the notification's pause shows in the chat as a paused note; a tap resumes it. */
+    @Test
+    fun `a note paused from the notification can be resumed from the chat`() {
+        val vm = voiceVm(message(1, "user", noteContent, listOf(audio)))
+        val key = vm.state.value.messages.single().key
+        vm.toggleVoice(key)
+
+        player.pause()
+        assertEquals(VoicePlayback(key, loading = false, paused = true), vm.state.value.voice)
+        vm.toggleVoice(key)
+
+        assertEquals(1, player.resumes)
+        assertEquals(0, player.stops)
+        assertEquals(VoicePlayback(key, loading = false), vm.state.value.voice)
+        assertEquals(1, player.played.size, "resumed, not played again")
+    }
+
+    /** S7: audio of another chat playing is not this chat's: nothing shows as playing here. */
+    @Test
+    fun `audio of another session does not show as playing here`() {
+        val vm = voiceVm(message(1, "user", noteContent, listOf(audio)))
+
+        player.loadOther("srv/other-session/m1")
+
+        assertNull(vm.state.value.voice)
+    }
+
+    /** S8: the notification says the file's name and the session, and opens this chat. */
+    @Test
+    fun `the track carries the file name, the session and the chat to open`() {
+        val vm = voiceVm(message(1, "user", noteContent, listOf(audio)))
+
+        vm.toggleVoice(vm.state.value.messages.single().key, subtitle = "Asturias trip")
+
+        val track = player.tracks.single()
+        assertEquals("voz.m4a", track.title)
+        assertEquals("Asturias trip", track.subtitle)
+        assertEquals(dev.inaki.app.playback.ChatTarget("srv", "s1", "Asturias"), track.chat)
+        assertEquals("srv/s1/m1", track.id)
+    }
+
+    /** S7: a player that cannot play says so, and the file is not left pinned. */
+    @Test
+    fun `a player that cannot play says so`() {
+        player.accepts = false
+        val vm = voiceVm(message(1, "user", noteContent, listOf(audio)))
+
+        vm.toggleVoice(vm.state.value.messages.single().key)
+
+        assertEquals(ChatProblem.VoicePlaybackFailed, vm.state.value.problem)
         assertNull(vm.state.value.voice)
     }
 
@@ -478,20 +574,20 @@ class ChatViewModelTest {
         assertEquals(emptyList(), player.played)
     }
 
-    /** CA-9: leaving the chat stops the note. */
+    /** S7: the audio goes on in the background: leaving the chat does not stop it. */
     @Test
-    fun `leaving the chat stops the note`() {
+    fun `leaving the chat keeps the note playing`() {
         source.pages += page(message(1, "user", noteContent, listOf(audio)))
         val store = ViewModelStore()
         val vm = ViewModelProvider.create(store, viewModelFactory {
             initializer { ChatViewModel("Asturias", source, clock = { now }, player = player, media = media) }
         })[ChatViewModel::class]
         vm.toggleVoice(vm.state.value.messages.single().key)
-        val before = player.stops
 
         store.clear()
 
-        assertTrue(player.stops > before)
+        assertEquals(0, player.stops)
+        assertNotNull(player.current.value)
     }
 
     /** S11: the server kept the audio without a turn (`depositado` + `aviso`): say why. */
@@ -1117,7 +1213,7 @@ class ChatViewModelTest {
         vm.attachmentFile(pdfFile)
 
         assertNotNull(media.cached(MediaKey("srv", "a7")))
-        player.onEnd!!()
+        player.end()
         assertNull(media.cached(MediaKey("srv", "a7")), "released: the limit applies again")
     }
 

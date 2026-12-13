@@ -6,6 +6,10 @@ import androidx.lifecycle.viewModelScope
 import dev.inaki.app.data.media.MediaCache
 import dev.inaki.app.data.media.MediaKey
 import dev.inaki.app.data.media.MediaPin
+import dev.inaki.app.playback.AudioPlayback
+import dev.inaki.app.playback.AudioPlayer
+import dev.inaki.app.playback.AudioTrack
+import dev.inaki.app.playback.ChatTarget
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.api.Message
@@ -161,7 +165,8 @@ fun interface FileSaver {
     suspend fun write(target: String, source: File)
 }
 
-data class VoicePlayback(val key: String, val loading: Boolean)
+/** The audio of a bubble: being fetched ([loading]), playing, or [paused] from the notification. */
+data class VoicePlayback(val key: String, val loading: Boolean, val paused: Boolean = false)
 
 /** The delete confirmation (S4). [pending] is set once the server said how much is unlearned. */
 data class DeleteDialog(val pending: Int?, val busy: Boolean)
@@ -232,7 +237,7 @@ class ChatViewModel(
     title: String?,
     private val source: ChatSource,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val player: VoicePlayer? = null,
+    private val player: AudioPlayer? = null,
     private val saver: FileSaver? = null,
     private val picked: PickedFiles? = null,
     draft: ChatDraft? = null,
@@ -255,6 +260,7 @@ class ChatViewModel(
         viewModelScope.launch { source.events.collect(::onEvent) }
         viewModelScope.launch { source.reconnected.collect { load() } }
         viewModelScope.launch { source.queued.collect { queued -> mutable.update { it.copy(queued = queued) } } }
+        player?.let { audio -> viewModelScope.launch { audio.current.collect(::onPlayback) } }
         viewModelScope.launch {
             val session = source.session()
             if (session?.working == true) mutable.update { it.copy(turn = TurnActivity(clock())) }
@@ -550,8 +556,8 @@ class ChatViewModel(
 
     private var voiceJob: Job? = null
 
-    /** Keeps the file that is playing from being evicted from the cache. */
-    private var voicePin: MediaPin? = null
+    /** Ids of tracks of this session in the app-wide player: `server/session/key`. */
+    private val trackPrefix get() = "${source.serverId}/${source.sessionId}/"
 
     /**
      * An attachment as a file on this device (S5): from the cache, or streamed into it once.
@@ -569,33 +575,55 @@ class ChatViewModel(
     fun pinAttachment(file: Attachment): MediaPin =
         media?.pin(MediaKey(source.serverId, file.fileId)) ?: MediaPin {}
 
-    /** Plays the bubble's voice note, or stops it if it is the one playing (CA-9). One at a time. */
-    fun toggleVoice(key: String) {
+    /** What the app-wide player holds, as this chat shows it (S7): the bubble playing, paused or being fetched. */
+    private fun onPlayback(playback: AudioPlayback?) = mutable.update { state ->
+        val mine = playback?.takeIf { it.trackId.startsWith(trackPrefix) }
+        when {
+            mine != null -> state.copy(voice = VoicePlayback(mine.trackId.removePrefix(trackPrefix), loading = false, paused = !mine.playing))
+            // Still being fetched: the player does not hold it yet.
+            state.voice?.loading == true -> state
+            else -> state.copy(voice = null)
+        }
+    }
+
+    /**
+     * Plays the bubble's voice note, or stops it if it is the one playing (CA-9). One sound at a
+     * time, in the app-wide player. [subtitle] is the notification's text.
+     */
+    fun toggleVoice(key: String, subtitle: String? = null) {
         val file = mutable.value.messages.firstOrNull { it.key == key }
             ?.attachments?.firstOrNull { it.mime.startsWith("audio/") } ?: return
-        togglePlayback(key, file)
+        togglePlayback(key, file, subtitle)
     }
 
     /** Plays an audio file the agent sent (S18), or stops it if it is the one playing. */
-    fun toggleAudio(file: Attachment) = togglePlayback("file:${file.fileId}", file)
+    fun toggleAudio(file: Attachment, subtitle: String? = null) = togglePlayback("file:${file.fileId}", file, subtitle)
 
-    private fun togglePlayback(key: String, file: Attachment) {
+    private fun togglePlayback(key: String, file: Attachment, subtitle: String?) {
         val player = player ?: return
-        val playing = mutable.value.voice?.key == key
-        stopVoice()
-        if (playing) return
+        val id = trackPrefix + key
+        val current = player.current.value
+        if (current?.trackId == id) {
+            // Playing: a tap stops it. Paused from the notification: a tap resumes it.
+            if (current.playing) player.stop() else player.resume()
+            return
+        }
+        voiceJob?.cancel()
         mutable.update { it.copy(voice = VoicePlayback(key, loading = true)) }
         voiceJob = viewModelScope.launch {
-            val audio = attachmentFile(file) ?: run {
-                mutable.update { it.copy(voice = null, problem = ChatProblem.VoicePlaybackFailed) }
-                return@launch
-            }
-            voicePin = pinAttachment(file)
-            mutable.update { it.copy(voice = VoicePlayback(key, loading = false)) }
-            player.play(audio) {
-                releaseVoicePin()
-                mutable.update { state -> if (state.voice?.key == key) state.copy(voice = null) else state }
-            }
+            val audio = attachmentFile(file)
+            val started = audio != null && player.play(
+                AudioTrack(
+                    id = id,
+                    file = audio,
+                    title = file.name,
+                    subtitle = subtitle ?: mutable.value.title,
+                    chat = ChatTarget(source.serverId, source.sessionId, mutable.value.title),
+                    // The player owns it from here: the file stays while it is the track loaded.
+                    pin = pinAttachment(file),
+                ),
+            )
+            if (!started) mutable.update { it.copy(voice = null, problem = ChatProblem.VoicePlaybackFailed) }
         }
     }
 
@@ -612,23 +640,6 @@ class ChatViewModel(
             }
             mutable.update { it.copy(problem = if (saved) ChatProblem.FileSaved(file.name) else ChatProblem.SaveFailed(file.name)) }
         }
-    }
-
-    private fun releaseVoicePin() {
-        voicePin?.close()
-        voicePin = null
-    }
-
-    private fun stopVoice() {
-        voiceJob?.cancel()
-        releaseVoicePin()
-        player?.stop()
-        mutable.update { it.copy(voice = null) }
-    }
-
-    override fun onCleared() {
-        releaseVoicePin()
-        player?.stop()
     }
 
     fun retryQueued(id: Long) {

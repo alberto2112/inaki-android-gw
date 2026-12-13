@@ -1,0 +1,125 @@
+package dev.inaki.app.playback
+
+import android.os.Bundle
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** S8: the notification only plays and pauses; the service only plays files of the media cache. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class PlaybackSessionTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    @Test
+    fun `the notification controller can only play and pause`() {
+        val commands = NOTIFICATION_PLAYER_COMMANDS
+
+        assertTrue(commands.contains(Player.COMMAND_PLAY_PAUSE))
+        // What a notification needs to draw itself.
+        assertTrue(commands.contains(Player.COMMAND_GET_CURRENT_MEDIA_ITEM))
+        assertTrue(commands.contains(Player.COMMAND_GET_METADATA))
+        // No previous / next / seek buttons.
+        assertFalse(commands.contains(Player.COMMAND_SEEK_TO_NEXT))
+        assertFalse(commands.contains(Player.COMMAND_SEEK_TO_PREVIOUS))
+        assertFalse(commands.contains(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM))
+        assertFalse(commands.contains(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM))
+        assertFalse(commands.contains(Player.COMMAND_SEEK_BACK))
+        assertFalse(commands.contains(Player.COMMAND_SEEK_FORWARD))
+        assertFalse(commands.contains(Player.COMMAND_STOP))
+    }
+
+    private fun cacheFile(name: String): File = File(folder.root, "media/srv/f1/$name").apply {
+        parentFile!!.mkdirs()
+        writeText("x")
+    }
+
+    private fun itemFor(file: File, id: String = "srv/s1/file:f1") = MediaItem.Builder()
+        .setMediaId(id)
+        .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(android.net.Uri.fromFile(file)).build())
+        .build()
+
+    @Test
+    fun `a file in the media cache becomes a playable item`() {
+        val root = File(folder.root, "media")
+
+        val resolved = resolvePlayable(itemFor(cacheFile("voz.m4a")), root)
+
+        assertNotNull(resolved)
+        assertEquals("srv/s1/file:f1", resolved.mediaId)
+        // Resolved to its canonical path: what is checked is what is played.
+        assertEquals(android.net.Uri.fromFile(File(root, "srv/f1/voz.m4a").canonicalFile), resolved.localConfiguration!!.uri)
+    }
+
+    @Test
+    fun `a file outside the media cache is refused`() {
+        val outside = File(folder.root, "secret.txt").apply { writeText("x") }
+
+        assertNull(resolvePlayable(itemFor(outside), File(folder.root, "media")))
+    }
+
+    @Test
+    fun `a path that climbs out of the media cache is refused`() {
+        val root = File(folder.root, "media").apply { mkdirs() }
+        File(folder.root, "secret.txt").writeText("x")
+        val sneaky = File(root, "../secret.txt")
+
+        assertNull(resolvePlayable(itemFor(sneaky), root))
+    }
+
+    @Test
+    fun `a network address is refused`() {
+        val item = MediaItem.Builder().setMediaId("x")
+            .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(android.net.Uri.parse("https://evil.example/a.mp3")).build())
+            .build()
+
+        assertNull(resolvePlayable(item, File(folder.root, "media")))
+    }
+
+    @Test
+    fun `an item without an address is refused`() {
+        assertNull(resolvePlayable(MediaItem.Builder().setMediaId("x").build(), File(folder.root, "media")))
+    }
+
+    @Test
+    fun `the chat to open is read back from the item's metadata`() {
+        val file = cacheFile("a.mp3")
+        val track = AudioTrack(
+            id = "srv/s1/file:f1",
+            file = file,
+            title = "a.mp3",
+            subtitle = "Asturias",
+            chat = ChatTarget("srv", "s1", "Asturias"),
+            pin = dev.inaki.app.data.media.MediaPin {},
+        )
+
+        val item = track.toMediaItem()
+
+        assertEquals("a.mp3", item.mediaMetadata.title)
+        assertEquals("Asturias", item.mediaMetadata.artist)
+        assertEquals(ChatTarget("srv", "s1", "Asturias"), item.chatTarget())
+        assertEquals(track.id, item.mediaId)
+    }
+
+    @Test
+    fun `an item without chat metadata has no chat to open`() {
+        assertNull(MediaItem.Builder().setMediaId("x").build().chatTarget())
+        val partial = MediaItem.Builder().setMediaMetadata(
+            MediaMetadata.Builder().setExtras(Bundle().apply { putString("server_id", "srv") }).build(),
+        ).build()
+        assertNull(partial.chatTarget())
+    }
+}

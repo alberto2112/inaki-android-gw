@@ -174,7 +174,7 @@ private fun AudioRow(file: Attachment, actions: AttachmentActions) {
             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         } else {
             IconButton(onClick = { actions.onAudio(file) }, modifier = Modifier.size(32.dp)) {
-                if (playback != null) {
+                if (playback != null && !playback.paused) {
                     Icon(StopIcon, contentDescription = stringResource(R.string.chat_media_stop))
                 } else {
                     Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.chat_media_play))

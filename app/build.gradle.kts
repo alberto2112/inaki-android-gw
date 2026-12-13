@@ -77,6 +77,8 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.biometric)
     implementation(libs.coil.compose)
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.session)
     implementation(libs.telephoto.zoomable.image.coil3)
     implementation(libs.androidx.work.runtime.ktx)
 

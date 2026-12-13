@@ -1,0 +1,67 @@
+package dev.inaki.app.playback
+
+import android.net.Uri
+import android.os.Bundle
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import java.io.File
+
+/**
+ * What the media notification's controller may do (S8): play and pause, and read what it shows.
+ * Without the seek-to-previous / next commands the notification draws no previous / next buttons.
+ */
+internal val NOTIFICATION_PLAYER_COMMANDS: Player.Commands = Player.Commands.Builder()
+    .add(Player.COMMAND_PLAY_PAUSE)
+    .add(Player.COMMAND_GET_CURRENT_MEDIA_ITEM)
+    .add(Player.COMMAND_GET_METADATA)
+    .add(Player.COMMAND_GET_TIMELINE)
+    .build()
+
+private const val EXTRA_SERVER_ID = "server_id"
+private const val EXTRA_SESSION_ID = "session_id"
+private const val EXTRA_CHAT_TITLE = "chat_title"
+
+/** The item the service plays for [this]: its title is the file name, its text the session or agent. */
+internal fun AudioTrack.toMediaItem(): MediaItem = MediaItem.Builder()
+    .setMediaId(id)
+    // The session keeps only what its callback resolves (see [resolvePlayable]), so the address
+    // travels as request metadata.
+    .setUri(Uri.fromFile(file))
+    .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(Uri.fromFile(file)).build())
+    .setMediaMetadata(
+        MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(subtitle)
+            .setExtras(
+                Bundle().apply {
+                    putString(EXTRA_SERVER_ID, chat.serverId)
+                    putString(EXTRA_SESSION_ID, chat.sessionId)
+                    chat.title?.let { putString(EXTRA_CHAT_TITLE, it) }
+                },
+            )
+            .build(),
+    )
+    .build()
+
+/** The chat a track belongs to, read back from its metadata; null for an item that carries none. */
+internal fun MediaItem.chatTarget(): ChatTarget? {
+    val extras = mediaMetadata.extras ?: return null
+    val server = extras.getString(EXTRA_SERVER_ID) ?: return null
+    val session = extras.getString(EXTRA_SESSION_ID) ?: return null
+    return ChatTarget(server, session, extras.getString(EXTRA_CHAT_TITLE))
+}
+
+/**
+ * The item as the service can play it, or null if it is not a file inside [root], the media
+ * cache: a controller can ask for any address, and the service must not read anything else.
+ */
+internal fun resolvePlayable(item: MediaItem, root: File): MediaItem? {
+    val uri = item.requestMetadata.mediaUri ?: item.localConfiguration?.uri ?: return null
+    if (uri.scheme != "file") return null
+    val path = uri.path ?: return null
+    val file = runCatching { File(path).canonicalFile }.getOrNull() ?: return null
+    val base = runCatching { root.canonicalFile }.getOrNull() ?: return null
+    if (!file.path.startsWith(base.path + File.separator) || !file.isFile) return null
+    return item.buildUpon().setUri(Uri.fromFile(file)).build()
+}
