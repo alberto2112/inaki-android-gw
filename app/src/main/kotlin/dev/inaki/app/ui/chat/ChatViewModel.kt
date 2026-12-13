@@ -442,7 +442,7 @@ class ChatViewModel(
         }
         val key = "local-${localKeys++}"
         mutable.update {
-            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, text, pending = true, sentAt = clock()))
+            it.copy(problem = null).withSent(ChatBubble(key, ChatRole.USER, text, pending = true, sentAt = clock()))
         }
         // Leaving the chat while the message is on its way must not lose it: the send and its
         // fallback to the queue finish even when the screen is gone.
@@ -454,12 +454,12 @@ class ChatViewModel(
     private suspend fun sendNow(key: String, text: String) {
         when (val result = source.send(text)) {
             is ApiResult.Ok -> if (result.value.state == SendState.QUEUED) {
-                mutable.update { state -> state.copy(messages = state.messages.map { if (it.key == key) it.copy(acknowledged = true) else it }) }
+                mutable.update { state -> state.mapSent(key) { it.copy(acknowledged = true) } }
             }
             is ApiResult.HttpError -> unsent(key, text, result)
             is ApiResult.NetworkError -> {
                 // No network: the message waits on the device and is sent when it is back.
-                mutable.update { state -> state.copy(messages = state.messages.filterNot { it.key == key }) }
+                mutable.update { state -> state.withoutSent(key) }
                 source.queue(text)
             }
         }
@@ -482,7 +482,7 @@ class ChatViewModel(
         if (queueBehindWaiting(body, uploads, voice = null, files)) return
         val key = "local-${localKeys++}"
         mutable.update {
-            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, body, uploads.map(Upload::shown), pending = true, sentAt = clock()))
+            it.copy(problem = null).withSent(ChatBubble(key, ChatRole.USER, body, uploads.map(Upload::shown), pending = true, sentAt = clock()))
         }
         viewModelScope.launch {
             withContext(NonCancellable) {
@@ -490,7 +490,7 @@ class ChatViewModel(
                     is ApiResult.Ok -> {
                         opener.release(files)
                         if (result.value.state == SendState.QUEUED) {
-                            mutable.update { state -> state.copy(messages = state.messages.map { if (it.key == key) it.copy(acknowledged = true) else it }) }
+                            mutable.update { state -> state.mapSent(key) { it.copy(acknowledged = true) } }
                         }
                     }
                     is ApiResult.HttpError -> unsent(key, body, result, files)
@@ -512,17 +512,15 @@ class ChatViewModel(
         if (queueBehindWaiting("", emptyList(), voice)) return
         val key = "local-${localKeys++}"
         mutable.update {
-            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, "", pending = true, voice = true, sentAt = clock()))
+            it.copy(problem = null).withSent(ChatBubble(key, ChatRole.USER, "", pending = true, voice = true, sentAt = clock()))
         }
         viewModelScope.launch {
             withContext(NonCancellable) {
                 when (val result = source.sendVoice(voice)) {
                     is ApiResult.Ok -> mutable.update { state ->
                         val warning = result.value.warning
-                        state.copy(
-                            messages = state.messages.map {
-                                if (it.key == key && result.value.state == SendState.QUEUED) it.copy(acknowledged = true) else it
-                            },
+                        val joined = result.value.state == SendState.QUEUED
+                        state.mapSent(key) { if (joined) it.copy(acknowledged = true) else it }.copy(
                             // Kept without a turn: the audio stays in the conversation, unanswered.
                             problem = warning?.let(ChatProblem::VoiceNotTranscribed) ?: state.problem,
                         )
@@ -567,12 +565,12 @@ class ChatViewModel(
         } catch (_: IOException) {
             return false
         }
-        mutable.update { state -> state.copy(messages = state.messages.filterNot { it.key == key }) }
+        mutable.update { state -> state.withoutSent(key) }
         return true
     }
 
     private fun unsentVoice(key: String, error: ApiResult<Nothing>) = mutable.update { state ->
-        state.copy(messages = state.messages.filterNot { it.key == key }, problem = ChatProblem.SendFailed(error))
+        state.withoutSent(key).copy(problem = ChatProblem.SendFailed(error))
     }
 
     private var voiceJob: Job? = null
@@ -725,8 +723,7 @@ class ChatViewModel(
 
     /** Takes back a message the server did not accept and returns its text to the draft. */
     private fun unsent(key: String, text: String, error: ApiResult<Nothing>, files: List<SharedFile> = emptyList()) = mutable.update { state ->
-        state.copy(
-            messages = state.messages.filterNot { it.key == key },
+        state.withoutSent(key).copy(
             draft = state.draft.ifEmpty { text },
             problem = ChatProblem.SendFailed(error),
             returnedFiles = state.returnedFiles + files,
@@ -893,6 +890,10 @@ class ChatViewModel(
             }
             is ServerEvent.TurnFailed -> mutable.update { it.foldTrail().copy(turn = null, problem = ChatProblem.TurnFailed(event.errorClass)) }
             is ServerEvent.InflightAck -> mutable.update { state ->
+                // A message sent during the turn waits in its trail: that is the one taken in.
+                val trail = state.turn?.items.orEmpty()
+                val inTrail = trail.indexOfLast { it.role == ChatRole.USER }
+                if (inTrail >= 0) return@update state.copy(turn = state.turn!!.copy(items = trail.toMutableList().also { it[inTrail] = it[inTrail].copy(acknowledged = true) }))
                 val last = state.messages.indexOfLast { it.role == ChatRole.USER }
                 if (last < 0) state else state.copy(messages = state.messages.toMutableList().also { it[last] = it[last].copy(acknowledged = true) })
             }
@@ -923,6 +924,23 @@ class ChatViewModel(
         if (trail.isEmpty()) return this
         return copy(messages = messages + trail, turn = turn?.copy(items = emptyList()))
     }
+
+    /**
+     * A message sent from here shows where the conversation is: during a turn, in its trail
+     * after what the agent already said and called, which is where the server keeps it too.
+     */
+    private fun ChatState.withSent(bubble: ChatBubble): ChatState =
+        if (turn != null) copy(turn = turn.copy(items = turn.items + bubble)) else copy(messages = messages + bubble)
+
+    /** Changes the message sent from here as [key], in the conversation or in the live trail. */
+    private fun ChatState.mapSent(key: String, change: (ChatBubble) -> ChatBubble): ChatState {
+        fun List<ChatBubble>.changed() = map { if (it.key == key) change(it) else it }
+        return copy(messages = messages.changed(), turn = turn?.copy(items = turn.items.changed()))
+    }
+
+    /** Takes back the message sent from here as [key], wherever it shows. */
+    private fun ChatState.withoutSent(key: String): ChatState =
+        copy(messages = messages.filterNot { it.key == key }, turn = turn?.copy(items = turn.items.filterNot { it.key == key }))
 
     private fun updateTurn(change: (TurnActivity) -> TurnActivity) =
         mutable.update { it.copy(turn = change(it.turn ?: TurnActivity(clock()))) }

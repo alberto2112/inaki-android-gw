@@ -44,15 +44,17 @@ import kotlinx.coroutines.delay
 
 /**
  * The live turn in a reversed list: the "working" line below, then what the agent said and
- * called on the way, newest first. Only the group being filled right now is open.
+ * called on the way, newest first, with the messages the person sent meanwhile where they
+ * came ([user] draws them). Only the group being filled right now is open.
  */
-internal fun LazyListScope.turnTrail(turn: TurnActivity) {
+internal fun LazyListScope.turnTrail(turn: TurnActivity, user: @Composable (ChatBubble) -> Unit = {}) {
     item(key = "turn") { TurnStatus(turn) }
-    val open = turn.items.lastOrNull()?.takeIf { it.role == ChatRole.TOOLS }?.key
+    val open = turn.items.lastOrNull { it.role != ChatRole.USER }?.takeIf { it.role == ChatRole.TOOLS }?.key
     items(turn.items.asReversed(), key = { it.key }) { bubble ->
         when (bubble.role) {
             ChatRole.TOOLS -> ToolGroup(bubble, running = bubble.key == open)
-            else -> AgentMessage(bubble)
+            ChatRole.USER -> user(bubble)
+            ChatRole.AGENT -> AgentMessage(bubble)
         }
     }
 }

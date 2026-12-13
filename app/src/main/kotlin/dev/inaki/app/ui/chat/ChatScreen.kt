@@ -382,7 +382,8 @@ private fun Conversation(
         items(state.queued.asReversed(), key = { "queued-${it.id}" }) { queued ->
             QueuedMessageItem(queued.text, queued.failure, onCancel = { onCancelQueued(queued.id) }, onRetry = { onRetryQueued(queued.id) }, files = queued.files)
         }
-        state.turn?.let { turnTrail(it) }
+        // Messages sent during the turn show in its trail, where the agent was when they went.
+        state.turn?.let { turn -> turnTrail(turn) { bubble -> UserMessage(bubble, agentName, voice = state.voice, onVoice = onVoice, actions = actions) } }
         newestFirst.forEach { bubble -> item(key = bubble.key) {
             when (bubble.role) {
                 ChatRole.USER -> UserMessage(

@@ -13,9 +13,11 @@ import kotlinx.serialization.json.JsonPrimitive
 /** An intermediate message of the live turn: a new bubble, or the growing text of the last one. */
 internal fun TurnActivity.withIntermediate(text: String): TurnActivity {
     if (text.isBlank()) return this
-    val last = items.lastOrNull()
+    // A message the person sent meanwhile does not cut what the agent was writing.
+    val at = items.indexOfLast { it.role != ChatRole.USER }
+    val last = items.getOrNull(at)
     if (last?.role == ChatRole.AGENT && (text == last.text || text.startsWith(last.text))) {
-        return copy(items = items.dropLast(1) + last.copy(text = text))
+        return copy(items = items.toMutableList().also { it[at] = last.copy(text = text) })
     }
     return copy(items = items + ChatBubble("live-$startedAt-${items.size}", ChatRole.AGENT, text))
 }

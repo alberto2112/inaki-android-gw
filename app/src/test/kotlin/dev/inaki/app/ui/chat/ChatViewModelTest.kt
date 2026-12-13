@@ -989,6 +989,94 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `a message sent during a turn shows where the agent was, and the agent goes on after it`() {
+        source.pages += page(message(1, "user", "Busca casas"))
+        source.sendAnswer = CompletableDeferred(ApiResult.Ok(SendResult(SendState.QUEUED)))
+        val vm = vm()
+
+        emit(ServerEvent.TurnStarted("s1"))
+        emit(ServerEvent.TurnIntermediate("s1", "Busco"))
+        emit(ServerEvent.ToolStarted("s1", "maps"))
+        vm.setDraft("Y con piscina")
+        vm.send()
+
+        val sent = vm.state.value.turn!!.items.last()
+        assertEquals(ChatRole.USER, sent.role)
+        assertEquals("Y con piscina", sent.text)
+        assertTrue(sent.pending)
+        assertTrue(sent.acknowledged)
+        assertEquals(listOf("Busca casas"), vm.texts())
+
+        emit(ServerEvent.InflightAck("s1"))
+        emit(ServerEvent.ToolFinished("s1", "maps", true))
+        emit(ServerEvent.ToolStarted("s1", "prices"))
+        emit(ServerEvent.TurnIntermediate("s1", "Ahora con piscina"))
+
+        val items = vm.state.value.turn!!.items
+        assertEquals(listOf(ChatRole.AGENT, ChatRole.TOOLS, ChatRole.USER, ChatRole.TOOLS, ChatRole.AGENT), items.map { it.role })
+        assertEquals(listOf(ToolRun("maps", true)), items[1].tools)
+        assertEquals(listOf(ToolRun("prices", null)), items[3].tools)
+    }
+
+    @Test
+    fun `the text the agent was writing keeps growing above a message sent meanwhile`() {
+        source.pages += page(message(1, "user", "Busca casas"))
+        val vm = vm()
+
+        emit(ServerEvent.TurnStarted("s1"))
+        emit(ServerEvent.TurnIntermediate("s1", "Busco"))
+        vm.setDraft("Y con piscina")
+        vm.send()
+        emit(ServerEvent.TurnIntermediate("s1", "Busco en el mapa"))
+
+        val items = vm.state.value.turn!!.items
+        assertEquals(listOf(ChatRole.AGENT, ChatRole.USER), items.map { it.role })
+        assertEquals("Busco en el mapa", items[0].text)
+    }
+
+    @Test
+    fun `a message sent during a turn keeps its place when the server echoes it and when the turn ends`() {
+        source.pages += page(message(1, "user", "Busca casas"))
+        source.sendAnswer = CompletableDeferred(ApiResult.Ok(SendResult(SendState.QUEUED)))
+        val vm = vm()
+
+        emit(ServerEvent.TurnStarted("s1"))
+        emit(ServerEvent.TurnIntermediate("s1", "Busco"))
+        vm.setDraft("Y con piscina")
+        vm.send()
+        emit(ServerEvent.MessageCreated("s1", message(null, "user", "Y con piscina"), 10))
+        emit(ServerEvent.TurnIntermediate("s1", "Tres casas"))
+
+        assertEquals(listOf("Busca casas", "Busco", "Y con piscina"), vm.texts())
+        val echoed = vm.state.value.messages.last()
+        assertFalse(echoed.pending)
+        assertTrue(echoed.acknowledged)
+        assertEquals(listOf("Tres casas"), vm.state.value.turn!!.items.map { it.text })
+
+        // The server keeps the joined message in the order it came (incremental persist).
+        source.pages += page(message(4, "assistant", "Tres casas"), message(3, "user", "Y con piscina"), message(2, "assistant", "Busco"), message(1, "user", "Busca casas"))
+        emit(ServerEvent.MessageCreated("s1", message(4, "assistant", "Tres casas"), 11))
+        emit(ServerEvent.TurnFinished("s1", 12))
+
+        assertEquals(listOf("Busca casas", "Busco", "Y con piscina", "Tres casas"), vm.texts())
+    }
+
+    @Test
+    fun `a message refused during a turn leaves the trail and goes back to the draft`() {
+        source.pages += page(message(1, "user", "Busca casas"))
+        source.sendAnswer = CompletableDeferred(ApiResult.HttpError(400, "invalido", ""))
+        val vm = vm()
+
+        emit(ServerEvent.TurnStarted("s1"))
+        emit(ServerEvent.TurnIntermediate("s1", "Busco"))
+        vm.setDraft("Y con piscina")
+        vm.send()
+
+        assertEquals(listOf(ChatRole.AGENT), vm.state.value.turn!!.items.map { it.role })
+        assertEquals("Y con piscina", vm.state.value.draft)
+    }
+
+    @Test
     fun `history shows what the agent said between tool calls and groups the calls in a row`() {
         fun call(id: String, name: String) = kotlinx.serialization.json.buildJsonObject {
             put("id", kotlinx.serialization.json.JsonPrimitive(id))
