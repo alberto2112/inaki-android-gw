@@ -77,27 +77,41 @@ class AttachmentActions(
     val onOpenImage: (Attachment) -> Unit,
     /** Opens a file in the system's default app (S9). */
     val onOpen: (Attachment) -> Unit,
-    /** The file id being fetched to open, if any. */
+    /** The file id being fetched to open or share, if any. */
     val opening: String?,
+    /** Shares a file through the system's share sheet; it is fetched first if needed. */
+    val onShare: (Attachment) -> Unit = {},
 )
 
 private val MediaWidth = 260.dp
 private val AlbumTile = 128.dp
 
+/** The file a message's [caption][ChatBubble.caption] is shown with: the first one fetchable, photos first. */
+internal fun captionOwner(files: List<Attachment>): Attachment? {
+    val fetchable = files.filter { it.fileId.isNotEmpty() }
+    return fetchable.firstOrNull { it.mime.startsWith("image/") } ?: fetchable.firstOrNull()
+}
+
 /**
  * A bubble's files (RF-O2): photos inline, several as an album; a player for audio and video;
  * a download card for anything else. Without [actions], or without a file id (an ephemeral
- * chat's files cannot be fetched), each is shown by its name.
+ * chat's files cannot be fetched), each is shown by its name. Each fetchable file gets its
+ * details strip, with [caption] on the [captionOwner]'s.
  */
 @Composable
-internal fun Attachments(files: List<Attachment>, actions: AttachmentActions?) {
+internal fun Attachments(files: List<Attachment>, actions: AttachmentActions?, caption: String? = null) {
     if (files.isEmpty()) return
     if (actions == null) {
         files.forEach { AttachmentChip(it) }
+        caption?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         return
     }
     val (fetchable, local) = files.partition { it.fileId.isNotEmpty() }
     val photos = fetchable.filter { it.mime.startsWith("image/") }
+    val owner = captionOwner(files)
+    val details: @Composable (Attachment) -> Unit = { file ->
+        FileDetails(file, caption.takeIf { file == owner }, actions, MediaWidth)
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         when {
             photos.size == 1 -> InlineImage(photos.single(), actions, MediaWidth)
@@ -107,12 +121,14 @@ internal fun Attachments(files: List<Attachment>, actions: AttachmentActions?) {
                 }
             }
         }
+        photos.forEach { details(it) }
         (fetchable - photos.toSet()).forEach { file ->
             when {
                 file.mime.startsWith("audio/") -> AudioRow(file, actions)
                 file.mime.startsWith("video/") -> VideoAttachment(file, actions)
                 else -> DownloadCard(file, opening = actions.opening == file.fileId, onOpen = { actions.onOpen(file) }, onSave = { actions.onSave(file) })
             }
+            details(file)
         }
         local.forEach { AttachmentChip(it) }
     }

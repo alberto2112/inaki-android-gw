@@ -160,6 +160,14 @@
     <string name="chat_file_saved">Se guardó %1$s</string>
     <string name="chat_file_save_failed">No se pudo guardar %1$s</string>
     <string name="chat_file_download">Descargar</string>
+    <string name="chat_file_share">Compartir</string>
+    <string name="chat_file_details_show">Mostrar detalles</string>
+    <string name="chat_file_details_hide">Ocultar detalles</string>
+    <string name="chat_file_fact_name">Nombre</string>
+    <string name="chat_file_fact_type">Tipo</string>
+    <string name="chat_file_fact_size">Tamaño</string>
+    <string name="chat_file_fact_dimensions">Dimensiones</string>
+    <string name="chat_file_fact_duration">Duración</string>
     <string name="chat_file_open">Abrir</string>
     <string name="chat_file_no_app">Ninguna aplicación puede abrir %1$s</string>
     <string name="chat_media_play">Reproducir</string>

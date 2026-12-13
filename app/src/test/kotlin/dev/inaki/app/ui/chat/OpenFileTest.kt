@@ -75,4 +75,28 @@ class OpenFileTest {
         assertEquals("*/*", viewMimeType("application/octet-stream", "mystery"))
         assertEquals("*/*", viewMimeType("", "mystery.zzzz"))
     }
+
+    @Test
+    fun `the share intent sends the cached file with read access for the other app`() {
+        val intent = shareIntent(context, OpenRequest(cached("menu.pdf"), "menu.pdf", "application/pdf", share = true))
+
+        assertEquals(Intent.ACTION_SEND, intent.action)
+        assertEquals("application/pdf", intent.type)
+        @Suppress("DEPRECATION")
+        val stream = intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)!!
+        assertEquals("content", stream.scheme)
+        assertEquals("${context.packageName}.files", stream.authority)
+        assertEquals("menu.pdf", stream.lastPathSegment)
+        // The chooser passes the grant on only through the clip data.
+        assertEquals(stream, intent.clipData!!.getItemAt(0).uri)
+        assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        assertEquals(0, intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    }
+
+    @Test
+    fun `only files of the media cache can be shared`() {
+        val outside = File(context.cacheDir, "camera/shot.jpg").apply { parentFile!!.mkdirs(); writeText("x") }
+
+        assertFailsWith<IllegalArgumentException> { shareIntent(context, OpenRequest(outside, "shot.jpg", "image/jpeg", share = true)) }
+    }
 }

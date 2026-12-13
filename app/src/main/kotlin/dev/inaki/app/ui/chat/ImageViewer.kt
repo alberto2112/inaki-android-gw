@@ -4,15 +4,21 @@ import androidx.compose.animation.core.SnapSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -23,11 +29,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +67,8 @@ internal fun ImageViewer(
     loadingOlder: Boolean = false,
     /** Asks the chat for its next older page; the images that come in are put in front of [images]. */
     onLoadOlder: () -> Unit = {},
+    /** The caption sent with an image, by file id. */
+    captions: Map<String, String> = emptyMap(),
 ) {
     if (images.isEmpty()) return
     Dialog(
@@ -95,11 +108,64 @@ internal fun ImageViewer(
                 )
                 Text(
                     stringResource(R.string.chat_image_position, pager.currentPage + 1, images.size),
-                    Modifier.padding(end = 16.dp),
                     color = Color.White,
                     style = MaterialTheme.typography.labelLarge,
                 )
+                val current = images[pager.currentPage]
+                if (actions.opening == current.fileId) {
+                    CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), color = Color.White, strokeWidth = 2.dp)
+                } else {
+                    IconButton(
+                        onClick = { actions.onShare(current) },
+                        colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
+                    ) { Icon(Icons.Default.Share, contentDescription = stringResource(R.string.chat_file_share)) }
+                }
             }
+            val current = images[pager.currentPage]
+            captions[current.fileId]?.let { caption ->
+                ViewerCaption(current, caption, Modifier.align(Alignment.BottomCenter))
+            }
+        }
+    }
+}
+
+/** The caption over the bottom of the image: its first line, or all of it and the file's facts once expanded. */
+@Composable
+private fun ViewerCaption(file: Attachment, caption: String, modifier: Modifier) {
+    var expanded by rememberSaveable(file.fileId) { mutableStateOf(false) }
+    val context = LocalContext.current
+    Column(
+        modifier.fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.8f))))
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 4.dp, top = 32.dp, bottom = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                caption,
+                Modifier.weight(1f).padding(bottom = 12.dp),
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = if (expanded) Int.MAX_VALUE else 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            IconButton(
+                onClick = { expanded = !expanded },
+                colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
+            ) {
+                Icon(
+                    if (expanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                    stringResource(if (expanded) R.string.chat_file_details_hide else R.string.chat_file_details_show),
+                )
+            }
+        }
+        if (expanded) {
+            Text(
+                allFacts(context, file).joinToString(" · ") { it.second },
+                Modifier.padding(end = 12.dp, bottom = 8.dp),
+                color = Color.White.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }

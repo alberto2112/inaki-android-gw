@@ -1,5 +1,6 @@
 package dev.inaki.app.ui.chat
 
+import android.content.Intent
 import dev.inaki.app.ui.sessions.RenameSessionDialog
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -127,6 +128,10 @@ fun ChatScreen(
             .filter { it.fileId.isNotEmpty() && it.mime.startsWith("image/") }
             .distinctBy { it.fileId }
     }
+    // Each caption goes with its message's first file, here as in the bubble.
+    val captions = remember(state.messages) {
+        state.messages.mapNotNull { bubble -> bubble.caption?.let { c -> captionOwner(bubble.attachments)?.let { it.fileId to c } } }.toMap()
+    }
     var viewing by rememberSaveable { mutableStateOf<String?>(null) }
     // What the audio notification says under the file's name: the session, or the agent while it has no title.
     val subtitle = state.title ?: agentName
@@ -145,11 +150,13 @@ fun ChatScreen(
         onOpenImage = { viewing = it.fileId },
         onOpen = viewModel::openAttachment,
         opening = state.opening,
+        onShare = viewModel::shareAttachment,
     )
     // S9: the cached file is handed to the system's default app; if there is none, the person is told.
     LaunchedEffect(state.openRequest) {
         val request = state.openRequest ?: return@LaunchedEffect
-        val started = runCatching { context.startActivity(viewIntent(context, request)) }.isSuccess
+        val intent = if (request.share) Intent.createChooser(shareIntent(context, request), null) else viewIntent(context, request)
+        val started = runCatching { context.startActivity(intent) }.isSuccess
         viewModel.openHandled(noApp = !started)
     }
     val snackbar = remember { SnackbarHostState() }
@@ -262,6 +269,7 @@ fun ChatScreen(
             start,
             actions,
             onClose = { viewing = null },
+            captions = captions,
             // The same older-history paging the chat list uses: its images are put in front.
             olderCursor = state.olderCursor,
             loadingOlder = state.loadingOlder,
@@ -535,7 +543,7 @@ internal fun QueuedMessageItem(
 @Composable
 internal fun AgentMessage(bubble: ChatBubble, actions: AttachmentActions? = null) {
     Column(Modifier.widthIn(max = 330.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Attachments(bubble.attachments, actions)
+        Attachments(bubble.attachments, actions, bubble.caption)
         if (bubble.text.isNotBlank()) MarkdownText(bubble.text)
     }
 }

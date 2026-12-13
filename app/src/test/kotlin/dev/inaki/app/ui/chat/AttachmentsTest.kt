@@ -49,6 +49,7 @@ class AttachmentsTest {
     private val played = mutableListOf<String>()
     private val saved = mutableListOf<Attachment>()
 
+    private val shared = mutableListOf<String>()
     private val opened = mutableListOf<String>()
     private val openedFiles = mutableListOf<Attachment>()
     private var opening: String? = null
@@ -69,6 +70,7 @@ class AttachmentsTest {
         onOpenImage = { opened += it.fileId },
         onOpen = { openedFiles += it },
         opening = opening,
+        onShare = { shared += it.fileId },
     )
 
     /** Photos are decoded off the main thread, which the test clock does not wait for. */
@@ -157,6 +159,55 @@ class AttachmentsTest {
 
         assertEquals(listOf(pdf), saved)
         assertEquals(emptyList(), fetched)
+    }
+
+    // --- Captions, details and share ------------------------------------------------------
+
+    @Test
+    fun `a file shows the first line of its caption and hides the rest until expanded`() {
+        compose.setContent { Attachments(listOf(pdf), actions(), caption = "El menú de hoy\nLa tabla 3 tiene los totales") }
+
+        compose.onNodeWithText("El menú de hoy").assertExists()
+        compose.onNodeWithText("La tabla 3 tiene los totales").assertDoesNotExist()
+        compose.onNodeWithText("application/pdf").assertDoesNotExist()
+
+        compose.onNodeWithContentDescription(context.getString(R.string.chat_file_details_show)).performClick()
+
+        compose.onNodeWithText("La tabla 3 tiene los totales").assertExists()
+        compose.onNodeWithText("application/pdf").assertExists()
+        compose.onNodeWithContentDescription(context.getString(R.string.chat_file_details_hide)).performClick()
+        compose.onNodeWithText("La tabla 3 tiene los totales").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a file without caption shows what its card does not, its type`() {
+        compose.setContent { Attachments(listOf(pdf), actions()) }
+
+        compose.onNodeWithText("application/pdf").assertExists()
+    }
+
+    @Test
+    fun `an audio file without caption shows its size and duration`() {
+        val note = song.copy(size = 38_000, durationMs = 42_000)
+        compose.setContent { Attachments(listOf(note), actions()) }
+
+        compose.onNodeWithText("38 kB · 0:42").assertExists()
+    }
+
+    @Test
+    fun `the share button shares that file`() {
+        compose.setContent { Attachments(listOf(song), actions()) }
+
+        compose.onNodeWithContentDescription(context.getString(R.string.chat_file_share)).performClick()
+
+        assertEquals(listOf("a7"), shared)
+    }
+
+    @Test
+    fun `durations read as minutes and seconds, with hours when there are`() {
+        assertEquals("0:42", formatDuration(42_000))
+        assertEquals("12:05", formatDuration(725_000))
+        assertEquals("1:02:05", formatDuration(3_725_000))
     }
 
     /** Ephemeral chats: their files have no id to fetch, so they stay a name. */

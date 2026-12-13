@@ -12,6 +12,7 @@ import dev.inaki.app.playback.AudioPlayer
 import dev.inaki.app.playback.AudioTrack
 import dev.inaki.app.playback.ChatTarget
 import dev.inaki.core.api.ApiResult
+import dev.inaki.core.api.AgentFileBody
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.api.Message
 import dev.inaki.core.api.DownloadedFileInfo
@@ -129,6 +130,8 @@ data class ChatBubble(
     val sentAt: Long? = null,
     /** The calls of a [ChatRole.TOOLS] group, in order. */
     val tools: List<ToolRun> = emptyList(),
+    /** The caption the agent sent with its files; shown with them, not as [text]. */
+    val caption: String? = null,
 )
 
 data class ToolRun(val name: String, val ok: Boolean?)
@@ -670,14 +673,19 @@ class ChatViewModel(
      * Opens [file] in the system's default app (S9): fetched into the cache once, then the screen is
      * asked to start the viewer ([ChatState.openRequest]). One at a time.
      */
-    fun openAttachment(file: Attachment) {
+    fun openAttachment(file: Attachment) = handOut(file, share = false)
+
+    /** Like [openAttachment], for the system's share sheet: the file is fetched first if needed. */
+    fun shareAttachment(file: Attachment) = handOut(file, share = true)
+
+    private fun handOut(file: Attachment, share: Boolean) {
         if (mutable.value.opening != null) return
         mutable.update { it.copy(opening = file.fileId, problem = null) }
         viewModelScope.launch {
             val local = attachmentPinned(file)
             mutable.update {
                 if (local == null) it.copy(opening = null, problem = ChatProblem.OpenFailed(file.name))
-                else it.copy(opening = null, openRequest = OpenRequest(local.file, file.name, file.mime, local.pin))
+                else it.copy(opening = null, openRequest = OpenRequest(local.file, file.name, file.mime, local.pin, share))
             }
         }
     }
@@ -1007,7 +1015,12 @@ private fun Message.toBubble(): ChatBubble? {
     // The user message of a text turn arrives without an id (`turnos.py`): key it by its content.
     val key = id?.let { "m$it" } ?: "t$timestamp-${content.hashCode()}"
     val sentAt = parseServerTime(timestamp)
-    if (role == ChatRole.AGENT) return ChatBubble(key, role, content, attachments, id = id, sentAt = sentAt)
+    if (role == ChatRole.AGENT) {
+        // A message with files (send_file) carries their `@…` lines: the caption goes with the files.
+        if (attachments.isEmpty()) return ChatBubble(key, role, content, attachments, id = id, sentAt = sentAt)
+        val files = AgentFileBody.parse(content)
+        return ChatBubble(key, role, files.text, attachments, id = id, sentAt = sentAt, caption = files.caption)
+    }
     val body = MessageBody.parse(content)
     return ChatBubble(key, role, body.text, attachments, id = id, voice = body.voice, transcription = body.transcription, sentAt = sentAt)
 }

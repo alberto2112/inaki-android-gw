@@ -166,6 +166,14 @@
     <string name="chat_file_saved">%1$s enregistré</string>
     <string name="chat_file_save_failed">Impossible d’enregistrer %1$s</string>
     <string name="chat_file_download">Télécharger</string>
+    <string name="chat_file_share">Partager</string>
+    <string name="chat_file_details_show">Afficher les détails</string>
+    <string name="chat_file_details_hide">Masquer les détails</string>
+    <string name="chat_file_fact_name">Nom</string>
+    <string name="chat_file_fact_type">Type</string>
+    <string name="chat_file_fact_size">Taille</string>
+    <string name="chat_file_fact_dimensions">Dimensions</string>
+    <string name="chat_file_fact_duration">Durée</string>
     <string name="chat_file_open">Ouvrir</string>
     <string name="chat_file_no_app">Aucune application ne peut ouvrir %1$s</string>
     <string name="chat_media_play">Lire</string>

@@ -1483,6 +1483,45 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `a file to share is fetched and handed to the screen as a share`() = kotlinx.coroutines.test.runTest {
+        val vm = mediaVm(message(1, "assistant", "acá va", listOf(pdfFile)))
+
+        vm.shareAttachment(pdfFile)
+
+        val request = assertNotNull(vm.state.value.openRequest)
+        assertTrue(request.share)
+        assertEquals("menu.pdf", request.name)
+        assertEquals(listOf<Byte>(9, 9), request.file.readBytes().toList())
+    }
+
+    @Test
+    fun `a file to open is not a share`() = kotlinx.coroutines.test.runTest {
+        val vm = mediaVm(message(1, "assistant", "acá va", listOf(pdfFile)))
+
+        vm.openAttachment(pdfFile)
+
+        assertFalse(assertNotNull(vm.state.value.openRequest).share)
+    }
+
+    @Test
+    fun `an agent file message shows its caption apart, not its file lines`() = kotlinx.coroutines.test.runTest {
+        val vm = mediaVm(message(1, "assistant", "@file menu.pdf (application/pdf) at file:d3\n@caption: El menú de hoy", listOf(pdfFile)))
+
+        val bubble = vm.state.value.messages.single()
+        assertEquals("", bubble.text)
+        assertEquals("El menú de hoy", bubble.caption)
+    }
+
+    @Test
+    fun `an agent answer without files has no caption`() = kotlinx.coroutines.test.runTest {
+        val vm = mediaVm(message(1, "assistant", "hola\n@caption: tal cual"))
+
+        val bubble = vm.state.value.messages.single()
+        assertEquals("hola\n@caption: tal cual", bubble.text)
+        assertNull(bubble.caption)
+    }
+
+    @Test
     fun `a file being fetched to open says so, and a second tap waits`() = kotlinx.coroutines.test.runTest {
         val vm = mediaVm(message(1, "assistant", "acá va", listOf(pdfFile)))
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
