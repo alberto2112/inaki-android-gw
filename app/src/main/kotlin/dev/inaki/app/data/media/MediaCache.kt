@@ -32,6 +32,9 @@ class MediaPin internal constructor(private val release: () -> Unit) : AutoClose
     }
 }
 
+/** A file of the cache with the pin that keeps it there: close [pin] when done with it. */
+class PinnedFile(val file: File, val pin: MediaPin)
+
 /**
  * Media downloaded from the servers, kept on disk under [root] (S5). Files are streamed in by
  * the caller's `fetch`, never held in memory, and stored in the clear: the person chose that
@@ -104,6 +107,26 @@ class MediaCache(
             }
         }
         return job.await()
+    }
+
+    /**
+     * [obtain], with the file already pinned: nothing can evict it between being returned and being
+     * used (opened, handed to the player). Pinned before it is fetched, so not even a concurrent
+     * download finishing meanwhile can. The caller closes the pin; null (nothing held) when it fails.
+     */
+    suspend fun obtainPinned(key: MediaKey, name: String, fetch: suspend (File) -> Boolean): PinnedFile? {
+        val pin = pin(key)
+        val file = try {
+            obtain(key, name, fetch)
+        } catch (e: Throwable) {
+            pin.close()
+            throw e
+        }
+        if (file == null) {
+            pin.close()
+            return null
+        }
+        return PinnedFile(file, pin)
     }
 
     /** Marks [key] as in use until the pin is closed: it is not evicted meanwhile. */

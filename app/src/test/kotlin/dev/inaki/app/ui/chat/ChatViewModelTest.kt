@@ -1306,6 +1306,32 @@ class ChatViewModelTest {
         assertEquals(listOf("d3"), source.downloads)
     }
 
+    /** The window between fetching a file and the other app starting: a trim may not evict it. */
+    @Test
+    fun `a file to open is kept in the cache until the viewer was started`() = kotlinx.coroutines.test.runTest {
+        mediaLimit.value = 1
+        val vm = mediaVm(message(1, "assistant", "acá va", listOf(pdfFile, photoFile)))
+        vm.openAttachment(pdfFile)
+
+        // Another download would evict the oldest file, which is the one about to be opened.
+        vm.attachmentFile(photoFile)
+        assertNotNull(media.cached(MediaKey("srv", "d3")), "held while the request is pending")
+
+        vm.openHandled(noApp = false)
+        assertNull(media.cached(MediaKey("srv", "d3")), "released once the viewer started")
+    }
+
+    @Test
+    fun `a file to open is released when the chat goes away before the viewer started`() = kotlinx.coroutines.test.runTest {
+        mediaLimit.value = 1
+        val vm = mediaVm(message(1, "assistant", "acá va", listOf(pdfFile)))
+        vm.openAttachment(pdfFile)
+
+        vm.release()
+
+        assertNull(media.cached(MediaKey("srv", "d3")))
+    }
+
     @Test
     fun `a file that cannot be fetched to open says so`() = kotlinx.coroutines.test.runTest {
         val vm = mediaVm(message(1, "assistant", "acá va", listOf(pdfFile)))

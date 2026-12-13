@@ -7,8 +7,11 @@ import androidx.core.content.FileProvider
 import java.io.File
 import java.util.Locale
 
-/** A cached file the chat screen is asked to open in the system's app (S9). */
-data class OpenRequest(val file: File, val name: String, val mime: String)
+/**
+ * A cached file the chat screen is asked to open in the system's app (S9). [pin] keeps it in the
+ * cache until the viewer was started (the chat closes it then).
+ */
+data class OpenRequest(val file: File, val name: String, val mime: String, val pin: AutoCloseable = AutoCloseable {})
 
 /**
  * `ACTION_VIEW` for [request]: a FileProvider URI of the cached file, readable (not writable) by

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dev.inaki.app.data.media.MediaCache
 import dev.inaki.app.data.media.MediaKey
 import dev.inaki.app.data.media.MediaPin
+import dev.inaki.app.data.media.PinnedFile
 import dev.inaki.app.playback.AudioPlayback
 import dev.inaki.app.playback.AudioPlayer
 import dev.inaki.app.playback.AudioTrack
@@ -578,6 +579,15 @@ class ChatViewModel(
             source.downloadTo(file.fileId, target) is ApiResult.Ok
         }
 
+    /**
+     * Like [attachmentFile], with the file pinned from before it is fetched: it cannot be evicted
+     * between being returned and being used. The caller closes the pin; null when it cannot be fetched.
+     */
+    private suspend fun attachmentPinned(file: Attachment): PinnedFile? =
+        media?.obtainPinned(MediaKey(source.serverId, file.fileId), file.name) { target ->
+            source.downloadTo(file.fileId, target) is ApiResult.Ok
+        }
+
     /** [file] as Coil's model: loaded from the cache, downloaded into it first if needed (S6). */
     fun mediaImage(file: Attachment): MediaImage = MediaImage("${source.serverId}/${file.fileId}") { attachmentFile(file) }
 
@@ -621,15 +631,15 @@ class ChatViewModel(
         voiceJob?.cancel()
         mutable.update { it.copy(voice = VoicePlayback(key, loading = true)) }
         voiceJob = viewModelScope.launch {
-            val audio = attachmentFile(file)
+            val audio = attachmentPinned(file)
             var started = false
             if (audio != null) {
-                val pin = pinAttachment(file)
+                val pin = audio.pin
                 try {
                     started = player.play(
                         AudioTrack(
                             id = id,
-                            file = audio,
+                            file = audio.file,
                             title = file.name,
                             subtitle = subtitle ?: mutable.value.title,
                             chat = ChatTarget(source.serverId, source.sessionId, mutable.value.title),
@@ -655,18 +665,28 @@ class ChatViewModel(
         if (mutable.value.opening != null) return
         mutable.update { it.copy(opening = file.fileId, problem = null) }
         viewModelScope.launch {
-            val local = attachmentFile(file)
+            val local = attachmentPinned(file)
             mutable.update {
                 if (local == null) it.copy(opening = null, problem = ChatProblem.OpenFailed(file.name))
-                else it.copy(opening = null, openRequest = OpenRequest(local, file.name, file.mime))
+                else it.copy(opening = null, openRequest = OpenRequest(local.file, file.name, file.mime, local.pin))
             }
         }
     }
 
     /** The screen started the viewer, or [noApp] could be found to handle the file. */
-    fun openHandled(noApp: Boolean) = mutable.update {
-        it.copy(openRequest = null, problem = if (noApp && it.openRequest != null) ChatProblem.NoAppToOpen(it.openRequest.name) else it.problem)
+    fun openHandled(noApp: Boolean) {
+        mutable.value.openRequest?.pin?.close()
+        mutable.update {
+            it.copy(openRequest = null, problem = if (noApp && it.openRequest != null) ChatProblem.NoAppToOpen(it.openRequest.name) else it.problem)
+        }
     }
+
+    /** What the chat holds that must be given back when it goes away: the file of a pending open. */
+    internal fun release() {
+        mutable.value.openRequest?.pin?.close()
+    }
+
+    override fun onCleared() = release()
 
     /** Saves [file] where the person chose ([target], from the system's save dialog) (S18). */
     fun saveAttachment(file: Attachment, target: String) {

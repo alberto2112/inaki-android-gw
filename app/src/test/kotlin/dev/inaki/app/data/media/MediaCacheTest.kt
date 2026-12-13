@@ -158,6 +158,52 @@ class MediaCacheTest {
         assertEquals(80L, cache.usage.value)
     }
 
+    /** The window between obtaining a file and using it: nothing else's download may evict it. */
+    @Test
+    fun `a file obtained pinned is not evicted until the pin is closed`() = runTest {
+        val cache = cache()
+        limit.value = 100
+        val pinned = cache.obtainPinned(a, "a.bin", bytes(40))!!
+        assertEquals(40L, pinned.file.length())
+
+        // Other downloads that would push the oldest file out: A is the oldest, and held.
+        cache.obtain(b, "b.bin", bytes(40))
+        cache.obtain(c, "c.bin", bytes(40))
+
+        assertTrue(pinned.file.exists())
+        assertNull(cache.cached(b), "B went instead")
+
+        pinned.pin.close()
+        cache.obtain(b, "b.bin", bytes(40))
+        assertNull(cache.cached(a), "released: back under the limit")
+    }
+
+    @Test
+    fun `a file already on disk comes back pinned too`() = runTest {
+        val cache = cache()
+        limit.value = 100
+        cache.obtain(a, "a.bin", bytes(40))
+
+        val pinned = cache.obtainPinned(a, "a.bin") { false }!!
+        cache.obtain(b, "b.bin", bytes(40))
+        cache.obtain(c, "c.bin", bytes(40))
+
+        assertTrue(pinned.file.exists())
+    }
+
+    @Test
+    fun `a failed fetch leaves nothing pinned`() = runTest {
+        val cache = cache()
+        limit.value = 100
+
+        assertNull(cache.obtainPinned(a, "a.bin") { false })
+        cache.obtain(a, "a.bin", bytes(40))
+        cache.obtain(b, "b.bin", bytes(40))
+        cache.obtain(c, "c.bin", bytes(40))
+
+        assertNull(cache.cached(a), "no pin held it")
+    }
+
     @Test
     fun `the file just obtained stays even when it alone exceeds the limit`() = runTest {
         val cache = cache()
