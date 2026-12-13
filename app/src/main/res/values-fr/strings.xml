@@ -143,8 +143,33 @@
     <string name="chat_queued_failed">Envoi impossible (%1$s)</string>
     <string name="chat_sending">Envoi…</string>
     <string name="chat_taken_in">%1$s : « Je l’intègre à ce que je fais »</string>
-    <string name="chat_working">En cours · %1$s</string>
-    <string name="chat_thinking">Réflexion · %1$s</string>
+    <!-- Shown one at a time, at random, while the agent answers; the first one opens every turn. -->
+    <string-array name="chat_working_words">
+        <item>En cours</item>
+        <item>Réflexion</item>
+        <item>Cogitation</item>
+        <item>Bricolage</item>
+        <item>Mijotage</item>
+        <item>Démêlage</item>
+        <item>Assemblage</item>
+        <item>Peaufinage</item>
+        <item>Griffonnage</item>
+        <item>Fouille</item>
+        <item>Tamisage</item>
+        <item>Calibrage</item>
+        <item>Distillation</item>
+        <item>Déchiffrage</item>
+        <item>Rumination</item>
+        <item>Tricotage</item>
+        <item>Furetage</item>
+        <item>Gamberge</item>
+        <item>Tâtonnement</item>
+        <item>Ciselage</item>
+        <item>Élucubration</item>
+        <item>Remue-méninges</item>
+        <item>Mûrissement</item>
+        <item>Maturation</item>
+    </string-array>
     <string name="chat_tool_running">en cours</string>
     <string name="chat_tool_done">terminé</string>
     <string name="chat_tool_failed">échec</string>

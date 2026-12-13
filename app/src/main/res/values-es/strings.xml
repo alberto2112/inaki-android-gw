@@ -137,8 +137,33 @@
     <string name="chat_queued_failed">No se pudo enviar (%1$s)</string>
     <string name="chat_sending">Enviando…</string>
     <string name="chat_taken_in">%1$s: «Lo incorporo a lo que estoy haciendo»</string>
-    <string name="chat_working">Trabajando · %1$s</string>
-    <string name="chat_thinking">Pensando · %1$s</string>
+    <!-- Shown one at a time, at random, while the agent answers; the first one opens every turn. -->
+    <string-array name="chat_working_words">
+        <item>Trabajando</item>
+        <item>Pensando</item>
+        <item>Rumiando</item>
+        <item>Cavilando</item>
+        <item>Maquinando</item>
+        <item>Tramando</item>
+        <item>Cocinando</item>
+        <item>Hilvanando</item>
+        <item>Desenredando</item>
+        <item>Atando cabos</item>
+        <item>Afinando</item>
+        <item>Puliendo</item>
+        <item>Descifrando</item>
+        <item>Hurgando</item>
+        <item>Rebuscando</item>
+        <item>Garabateando</item>
+        <item>Ensamblando</item>
+        <item>Calibrando</item>
+        <item>Destilando</item>
+        <item>Barajando ideas</item>
+        <item>Echando cuentas</item>
+        <item>Conjeturando</item>
+        <item>Husmeando</item>
+        <item>Masticando</item>
+    </string-array>
     <string name="chat_tool_running">en curso</string>
     <string name="chat_tool_done">hecho</string>
     <string name="chat_tool_failed">falló</string>

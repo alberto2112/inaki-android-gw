@@ -146,8 +146,33 @@
     <string name="chat_queued_failed">Could not be sent (%1$s)</string>
     <string name="chat_sending">Sending…</string>
     <string name="chat_taken_in">%1$s: “I’ll fold it into what I’m doing”</string>
-    <string name="chat_working">Working · %1$s</string>
-    <string name="chat_thinking">Thinking · %1$s</string>
+    <!-- Shown one at a time, at random, while the agent answers; the first one opens every turn. -->
+    <string-array name="chat_working_words">
+        <item>Working</item>
+        <item>Pondering</item>
+        <item>Mulling</item>
+        <item>Tinkering</item>
+        <item>Untangling</item>
+        <item>Brewing</item>
+        <item>Piecing together</item>
+        <item>Sifting</item>
+        <item>Rummaging</item>
+        <item>Scribbling</item>
+        <item>Polishing</item>
+        <item>Calibrating</item>
+        <item>Distilling</item>
+        <item>Deciphering</item>
+        <item>Noodling</item>
+        <item>Assembling</item>
+        <item>Weaving</item>
+        <item>Crunching</item>
+        <item>Connecting dots</item>
+        <item>Fiddling</item>
+        <item>Reckoning</item>
+        <item>Sketching</item>
+        <item>Sleuthing</item>
+        <item>Chewing on it</item>
+    </string-array>
     <string name="chat_tool_running">running</string>
     <string name="chat_tool_done">done</string>
     <string name="chat_tool_failed">failed</string>

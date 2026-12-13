@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -35,12 +34,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import dev.inaki.app.R
 import kotlinx.coroutines.delay
+import kotlin.random.Random
 
 /**
  * The live turn in a reversed list: the "working" line below, then what the agent said and
@@ -59,7 +60,26 @@ internal fun LazyListScope.turnTrail(turn: TurnActivity, user: @Composable (Chat
     }
 }
 
-/** "Inaki is working": the clock since the turn began. */
+/** Pause between two typed letters; each step adds up to 60 % at random, so it reads as typing. */
+internal const val TYPE_STEP_MS = 55L
+
+/** Pause between two erased letters. */
+internal const val ERASE_STEP_MS = 25L
+
+/** How long a word stays whole before the next one replaces it. */
+internal const val WORD_HOLD_MS = 4_000L
+
+/** A random index of a list of [size] words other than [previous], unless there is only one. */
+internal fun nextWordIndex(size: Int, previous: Int, random: Random = Random): Int {
+    if (size <= 1) return 0
+    val pick = random.nextInt(size - 1)
+    return if (pick >= previous) pick + 1 else pick
+}
+
+/**
+ * "Inaki is working": the clock since the turn began, then a word typed letter by letter that
+ * gives way, every few seconds, to another one picked at random.
+ */
 @Composable
 internal fun TurnStatus(turn: TurnActivity) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -69,14 +89,42 @@ internal fun TurnStatus(turn: TurnActivity) {
             delay(1_000)
         }
     }
+    // A list, not the array: the resource call hands a new array on every recomposition, and as
+    // a key it would restart the typing at each letter.
+    val words = stringArrayResource(R.array.chat_working_words).toList()
+    var shown by remember(turn.startedAt) { mutableStateOf("") }
+    LaunchedEffect(turn.startedAt, words) {
+        var index = 0
+        while (true) {
+            val word = words[index]
+            for (length in 1..word.length) {
+                delay(TYPE_STEP_MS + Random.nextLong(TYPE_STEP_MS * 6 / 10 + 1))
+                shown = word.take(length)
+            }
+            delay(WORD_HOLD_MS)
+            while (shown.isNotEmpty()) {
+                delay(ERASE_STEP_MS)
+                shown = shown.dropLast(1)
+            }
+            index = nextWordIndex(words.size, index)
+        }
+    }
     val seconds = ((now - turn.startedAt) / 1_000).coerceAtLeast(0)
-    val elapsed = "%d:%02d".format(seconds / 60, seconds % 60)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+    val color = MaterialTheme.colorScheme.primary
+    val style = MaterialTheme.typography.labelLarge
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            stringResource(if (turn.thinking) R.string.chat_thinking else R.string.chat_working, elapsed),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
+            "%d:%02d".format(seconds / 60, seconds % 60),
+            style = style.copy(fontFeatureSettings = "tnum"),
+            color = color.copy(alpha = 0.7f),
+        )
+        Text("·", style = style, color = color.copy(alpha = 0.35f))
+        // The ellipsis follows the letters while they are typed; nothing is shown between words.
+        Text(
+            if (shown.isEmpty()) "" else "$shown…",
+            style = style,
+            color = color,
+            modifier = Modifier.testTag("turn-word"),
         )
     }
 }
