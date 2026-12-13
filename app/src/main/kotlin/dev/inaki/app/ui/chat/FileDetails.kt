@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -27,9 +26,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.inaki.app.R
 import dev.inaki.core.api.Attachment
@@ -41,7 +42,7 @@ import java.util.Locale
  * expanded. Share and expand sit on its right.
  */
 @Composable
-internal fun FileDetails(file: Attachment, caption: String?, actions: AttachmentActions, width: Dp) {
+internal fun FileDetails(file: Attachment, caption: String?, actions: AttachmentActions, modifier: Modifier = Modifier) {
     var expanded by rememberSaveable(file.fileId) { mutableStateOf(false) }
     val context = LocalContext.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -49,7 +50,7 @@ internal fun FileDetails(file: Attachment, caption: String?, actions: Attachment
     val lines = caption?.lines()?.filter { it.isNotBlank() }.orEmpty()
     val summary = lines.firstOrNull() ?: shortFacts(context, file)
     Row(
-        Modifier.width(width).drawBehind {
+        modifier.testTag("details:${file.fileId}").drawBehind {
             drawLine(rule, Offset(1.dp.toPx(), 0f), Offset(1.dp.toPx(), size.height), strokeWidth = 2.dp.toPx())
         }.padding(start = 10.dp),
         verticalAlignment = Alignment.Top,
@@ -90,6 +91,33 @@ internal fun FileDetails(file: Attachment, caption: String?, actions: Attachment
         }
     }
 }
+
+/**
+ * [media] above its [details], which take exactly the width [media] shows: a narrow photo gets a
+ * narrow strip, an audio row with a long name a wide one. Never narrower than [MinDetailsWidth],
+ * where the strip's line and its two buttons still fit (within the room there is).
+ */
+@Composable
+internal fun WithDetails(media: @Composable () -> Unit, details: @Composable () -> Unit) {
+    Layout(contents = listOf(media, details)) { (top, bottom), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val shown = top.map { it.measure(loose) }
+        val width = maxOf(shown.maxOfOrNull { it.width } ?: 0, MinDetailsWidth.roundToPx())
+            .coerceAtMost(constraints.maxWidth)
+        val gap = DetailsGap.roundToPx()
+        val under = bottom.map { it.measure(Constraints.fixedWidth(width)) }
+        val height = shown.sumOf { it.height } + gap + under.sumOf { it.height }
+        layout(width, height) {
+            var y = 0
+            shown.forEach { it.place(0, y); y += it.height }
+            y += gap
+            under.forEach { it.place(0, y); y += it.height }
+        }
+    }
+}
+
+private val MinDetailsWidth = 200.dp
+private val DetailsGap = 2.dp
 
 /** What a file's own view does not show: a photo's size and dimensions, a player's size and length, a card's type. */
 internal fun shortFacts(context: Context, file: Attachment): String = when {

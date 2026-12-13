@@ -110,25 +110,35 @@ internal fun Attachments(files: List<Attachment>, actions: AttachmentActions?, c
     val photos = fetchable.filter { it.mime.startsWith("image/") }
     val owner = captionOwner(files)
     val details: @Composable (Attachment) -> Unit = { file ->
-        FileDetails(file, caption.takeIf { file == owner }, actions, MediaWidth)
+        FileDetails(file, caption.takeIf { file == owner }, actions)
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         when {
-            photos.size == 1 -> InlineImage(photos.single(), actions, MediaWidth)
-            photos.size > 1 -> photos.chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    row.forEach { InlineImage(it, actions, AlbumTile, square = true) }
-                }
-            }
+            photos.size == 1 -> WithDetails({ InlineImage(photos.single(), actions, MediaWidth) }) { details(photos.single()) }
+            // An album: its strips, one a photo, under the grid and as wide as it.
+            photos.size > 1 -> WithDetails(
+                media = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        photos.chunked(2).forEach { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                row.forEach { InlineImage(it, actions, AlbumTile, square = true) }
+                            }
+                        }
+                    }
+                },
+                details = { Column { photos.forEach { details(it) } } },
+            )
         }
-        photos.forEach { details(it) }
         (fetchable - photos.toSet()).forEach { file ->
-            when {
-                file.mime.startsWith("audio/") -> AudioRow(file, actions)
-                file.mime.startsWith("video/") -> VideoAttachment(file, actions)
-                else -> DownloadCard(file, opening = actions.opening == file.fileId, onOpen = { actions.onOpen(file) }, onSave = { actions.onSave(file) })
-            }
-            details(file)
+            WithDetails({
+                Box(Modifier.testTag("media:${file.fileId}")) {
+                    when {
+                        file.mime.startsWith("audio/") -> AudioRow(file, actions)
+                        file.mime.startsWith("video/") -> VideoAttachment(file, actions)
+                        else -> DownloadCard(file, opening = actions.opening == file.fileId, onOpen = { actions.onOpen(file) }, onSave = { actions.onSave(file) })
+                    }
+                }
+            }) { details(file) }
         }
         local.forEach { AttachmentChip(it) }
     }

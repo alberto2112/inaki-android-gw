@@ -2,6 +2,12 @@ package dev.inaki.app.ui.chat
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.assertHeightIsEqualTo
@@ -201,6 +207,35 @@ class AttachmentsTest {
         compose.onNodeWithContentDescription(context.getString(R.string.chat_file_share)).performClick()
 
         assertEquals(listOf("a7"), shared)
+    }
+
+    @Test
+    fun `the details strip is as wide as the photo above it`() {
+        // Square, so capped by half the viewport's height: narrower than the usual media width.
+        val square = photo.copy(width = 1200, height = 1200)
+        compose.setContent { Attachments(listOf(square), actions()) }
+
+        val image = compose.onNodeWithTag("image:p1").fetchSemanticsNode().size.width
+        val strip = compose.onNodeWithTag("details:p1").fetchSemanticsNode().size.width
+        assertEquals(image, strip)
+    }
+
+    @Test
+    fun `the details strip takes the width of what is shown above it`() {
+        compose.setContent {
+            WithDetails({ Box(Modifier.size(300.dp, 10.dp)) }) { Box(Modifier.fillMaxWidth().height(10.dp).testTag("under")) }
+        }
+
+        assertEquals(with(compose.density) { 300.dp.roundToPx() }, compose.onNodeWithTag("under").fetchSemanticsNode().size.width)
+    }
+
+    @Test
+    fun `the details strip keeps room for its buttons under something narrow`() {
+        compose.setContent {
+            WithDetails({ Box(Modifier.size(40.dp, 10.dp)) }) { Box(Modifier.fillMaxWidth().height(10.dp).testTag("under")) }
+        }
+
+        assertEquals(with(compose.density) { 200.dp.roundToPx() }, compose.onNodeWithTag("under").fetchSemanticsNode().size.width)
     }
 
     @Test
