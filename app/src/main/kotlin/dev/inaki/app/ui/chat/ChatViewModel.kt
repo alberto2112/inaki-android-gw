@@ -119,6 +119,8 @@ data class ChatBubble(
     val voice: Boolean = false,
     /** What the voice note said, once the server transcribed it. */
     val transcription: String? = null,
+    /** When it was said, in epoch millis; null when unknown. Drives the time marks. */
+    val sentAt: Long? = null,
 )
 
 data class ToolRun(val name: String, val ok: Boolean?)
@@ -351,7 +353,7 @@ class ChatViewModel(
                             // The stream can outrun this answer: the new message may already be here.
                             val echoed = kept.lastOrNull { it.role == ChatRole.USER }?.let { it.id == null && it.text == text } == true
                             state.copy(
-                                messages = if (echoed) kept else kept + ChatBubble(key, ChatRole.USER, text, pending = true),
+                                messages = if (echoed) kept else kept + ChatBubble(key, ChatRole.USER, text, pending = true, sentAt = clock()),
                                 rewind = null,
                                 draft = "",
                             )
@@ -432,7 +434,7 @@ class ChatViewModel(
         }
         val key = "local-${localKeys++}"
         mutable.update {
-            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, text, pending = true))
+            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, text, pending = true, sentAt = clock()))
         }
         // Leaving the chat while the message is on its way must not lose it: the send and its
         // fallback to the queue finish even when the screen is gone.
@@ -472,7 +474,7 @@ class ChatViewModel(
         if (queueBehindWaiting(body, uploads, voice = null, files)) return
         val key = "local-${localKeys++}"
         mutable.update {
-            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, body, uploads.map(Upload::shown), pending = true))
+            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, body, uploads.map(Upload::shown), pending = true, sentAt = clock()))
         }
         viewModelScope.launch {
             withContext(NonCancellable) {
@@ -502,7 +504,7 @@ class ChatViewModel(
         if (queueBehindWaiting("", emptyList(), voice)) return
         val key = "local-${localKeys++}"
         mutable.update {
-            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, "", pending = true, voice = true))
+            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, "", pending = true, voice = true, sentAt = clock()))
         }
         viewModelScope.launch {
             withContext(NonCancellable) {
@@ -965,9 +967,10 @@ private fun Message.toBubble(): ChatBubble? {
     if (content.isBlank() && attachments.isEmpty()) return null
     // The user message of a text turn arrives without an id (`turnos.py`): key it by its content.
     val key = id?.let { "m$it" } ?: "t$timestamp-${content.hashCode()}"
-    if (role == ChatRole.AGENT) return ChatBubble(key, role, content, attachments, id = id)
+    val sentAt = parseServerTime(timestamp)
+    if (role == ChatRole.AGENT) return ChatBubble(key, role, content, attachments, id = id, sentAt = sentAt)
     val body = MessageBody.parse(content)
-    return ChatBubble(key, role, body.text, attachments, id = id, voice = body.voice, transcription = body.transcription)
+    return ChatBubble(key, role, body.text, attachments, id = id, voice = body.voice, transcription = body.transcription, sentAt = sentAt)
 }
 
 private fun ServerEvent.sessionIdOrNull(): String? = when (this) {

@@ -367,6 +367,7 @@ private fun Conversation(
     val list = rememberLazyListState()
     // Newest at the bottom: the list is reversed, so item 0 is the last thing said.
     val newestFirst = state.messages.asReversed()
+    val marks = remember(state.messages) { timeMarks(state.messages, java.time.ZoneId.systemDefault()) }
     LaunchedEffect(state.messages.size, state.queued.size, state.turn != null) { list.animateScrollToItem(0) }
 
     LazyColumn(
@@ -381,7 +382,7 @@ private fun Conversation(
             QueuedMessageItem(queued.text, queued.failure, onCancel = { onCancelQueued(queued.id) }, onRetry = { onRetryQueued(queued.id) }, files = queued.files)
         }
         state.turn?.let { turn -> item(key = "turn") { TurnCard(turn) } }
-        items(newestFirst, key = { it.key }) { bubble ->
+        newestFirst.forEach { bubble -> item(key = bubble.key) {
             when (bubble.role) {
                 ChatRole.USER -> UserMessage(
                     bubble,
@@ -395,6 +396,9 @@ private fun Conversation(
                 ChatRole.AGENT -> AgentMessage(bubble, actions)
             }
         }
+            // Reversed list: emitted after the bubble, the mark shows above it.
+            marks[bubble.key]?.let { mark -> item(key = "mark-${bubble.key}") { TimeMarkRow(mark) } }
+        }
         if (state.olderCursor != null) {
             item(key = "older") {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -406,6 +410,26 @@ private fun Conversation(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun TimeMarkRow(mark: TimeMark) {
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val pattern = when (mark) {
+        is TimeMark.Day -> stringResource(R.string.chat_day_mark)
+        is TimeMark.Hour -> "HH:mm"
+    }
+    val text = remember(mark, pattern, locale) {
+        java.time.Instant.ofEpochMilli(mark.at).atZone(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern(pattern, locale))
+    }
+    val color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+    val style = MaterialTheme.typography.labelSmall
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        if (mark is TimeMark.Day) HorizontalDivider(Modifier.weight(1f), thickness = 0.5.dp, color = color.copy(alpha = 0.4f))
+        Text(text, style = style, color = color, modifier = Modifier.padding(horizontal = 8.dp))
+        if (mark is TimeMark.Day) HorizontalDivider(Modifier.weight(1f), thickness = 0.5.dp, color = color.copy(alpha = 0.4f))
     }
 }
 

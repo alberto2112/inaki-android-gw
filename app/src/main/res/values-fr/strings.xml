@@ -152,6 +152,7 @@
     <string name="chat_load_failed">La conversation n’a pas pu être chargée.</string>
     <string name="chat_retry">Réessayer</string>
     <string name="chat_load_older">Afficher les messages précédents</string>
+    <string name="chat_day_mark">EEEE d MMMM yyyy - HH:mm</string>
     <string name="chat_send_failed">Le message n’a pas été envoyé. Il est revenu dans la zone de saisie.</string>
     <string name="chat_voice_play_failed">Le message vocal n’a pas pu être lu.</string>
     <string name="chat_file_saved">%1$s enregistré</string>

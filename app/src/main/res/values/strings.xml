@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name" translatable="false">Inaki</string>
+    <string name="app_name">Inaki</string>
 
     <!-- Common -->
     <string name="back">Back</string>
@@ -133,7 +133,7 @@
     <string name="instructions_preview">Preview</string>
     <string name="instructions_edit">Edit</string>
     <string name="instructions_placeholder">Write the instructions in Markdown.\nLeave it empty to remove them.</string>
-    <string name="instructions_count" translatable="false">%1$d/%2$d</string>
+    <string name="instructions_count">%1$d/%2$d</string>
     <string name="chat_message_hint">Message</string>
     <string name="chat_send">Send</string>
     <string name="chat_attach">Attach</string>
@@ -155,6 +155,7 @@
     <string name="chat_load_failed">The conversation could not be loaded.</string>
     <string name="chat_retry">Retry</string>
     <string name="chat_load_older">Show earlier messages</string>
+    <string name="chat_day_mark">EEEE, MMMM d, yyyy - HH:mm</string>
     <string name="chat_send_failed">The message was not sent. It is back in the box.</string>
     <string name="chat_voice_play_failed">The voice note could not be played.</string>
     <string name="chat_file_saved">Saved %1$s</string>
