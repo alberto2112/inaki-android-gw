@@ -52,6 +52,8 @@ class ImageViewerTest {
         image = { MediaImage(it.fileId) { png } },
         imageLoader = MediaImageLoader.create(context) { add(BitmapFactoryDecoder.Factory()) },
         onOpenImage = {},
+        onOpen = {},
+        opening = null,
     )
 
     @Test

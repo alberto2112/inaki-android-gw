@@ -50,6 +50,9 @@ class AttachmentsTest {
     private val saved = mutableListOf<Attachment>()
 
     private val opened = mutableListOf<String>()
+    private val openedFiles = mutableListOf<Attachment>()
+    private var opening: String? = null
+    private val pins = mutableListOf<String>()
     private val loader = MediaImageLoader.create(context) { add(BitmapFactoryDecoder.Factory()) }
 
     private fun stored(bytes: ByteArray?) =
@@ -57,13 +60,15 @@ class AttachmentsTest {
 
     private fun actions(bytes: ByteArray? = png, gate: CompletableDeferred<Unit>? = null) = AttachmentActions(
         file = { fetched += it.fileId; stored(bytes) },
-        pin = { MediaPin {} },
+        pin = { file -> pins += file.fileId; MediaPin {} },
         playing = null,
         onAudio = { played += it.fileId },
         onSave = { saved += it },
         image = { file -> MediaImage(file.fileId) { fetched += file.fileId; gate?.await(); stored(bytes) } },
         imageLoader = loader,
         onOpenImage = { opened += it.fileId },
+        onOpen = { openedFiles += it },
+        opening = opening,
     )
 
     /** Photos are decoded off the main thread, which the test clock does not wait for. */
@@ -111,6 +116,36 @@ class AttachmentsTest {
         compose.onNodeWithText("paso.mp4").assertExists()
         compose.onAllNodesWithContentDescription(context.getString(R.string.chat_media_play)).fetchSemanticsNodes().single()
         assertEquals(emptyList(), fetched)
+    }
+
+    @Test
+    fun `a file opens in the system's app from its card`() {
+        compose.setContent { Attachments(listOf(pdf), actions()) }
+
+        compose.onNodeWithText(context.getString(R.string.chat_file_open)).performClick()
+
+        assertEquals(listOf(pdf), openedFiles)
+        assertEquals(emptyList(), saved, "opening does not save")
+    }
+
+    @Test
+    fun `a file being fetched to open shows progress instead of the open button`() {
+        opening = "d3"
+        compose.setContent { Attachments(listOf(pdf), actions()) }
+
+        compose.onNodeWithText(context.getString(R.string.chat_file_open)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.chat_file_download)).assertExists()
+    }
+
+    @Test
+    fun `a video holds its file while it plays`() {
+        compose.setContent { Attachments(listOf(clip), actions()) }
+        assertEquals(emptyList(), pins)
+
+        compose.onNodeWithContentDescription(context.getString(R.string.chat_media_play)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf("v2"), pins)
     }
 
     @Test

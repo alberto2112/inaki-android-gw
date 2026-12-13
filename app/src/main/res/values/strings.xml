@@ -160,6 +160,8 @@
     <string name="chat_file_saved">Saved %1$s</string>
     <string name="chat_file_save_failed">Could not save %1$s</string>
     <string name="chat_file_download">Download</string>
+    <string name="chat_file_open">Open</string>
+    <string name="chat_file_no_app">No app can open %1$s</string>
     <string name="chat_media_play">Play</string>
     <string name="chat_media_stop">Stop</string>
     <string name="chat_media_unavailable">Could not load %1$s</string>

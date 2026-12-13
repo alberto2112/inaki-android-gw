@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Photos taken from the composer (S17): kept in the cache only until they are sent. -->
+<!-- Photos taken from the composer (S17) are kept in the cache only until they are sent. -->
 <paths>
     <cache-path name="camera" path="camera/" />
+    <!-- Downloaded media (agent file delivery S9): handed to the system's app that opens a file. -->
+    <cache-path name="media" path="media/" />
 </paths>

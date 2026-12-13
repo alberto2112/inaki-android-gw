@@ -146,8 +146,11 @@ class ChatViewModelTest {
         }
         val downloads = mutableListOf<String>()
         var downloadAnswer: ApiResult<DownloadedFile> = ApiResult.Ok(DownloadedFile("audio/mp4", "voz.m4a", byteArrayOf(9, 9)))
+        /** Set to hold downloads until it completes. */
+        var downloadGate: CompletableDeferred<Unit>? = null
         override suspend fun downloadTo(fileId: String, target: File): ApiResult<DownloadedFileInfo> {
             downloads += fileId
+            downloadGate?.await()
             return when (val answer = downloadAnswer) {
                 is ApiResult.Ok -> {
                     target.writeBytes(answer.value.bytes)
@@ -1252,6 +1255,68 @@ class ChatViewModelTest {
 
         assertEquals(listOf("content://docs/menu.pdf" to listOf<Byte>(9, 9)), saver.written)
         assertEquals(ChatProblem.FileSaved("menu.pdf"), vm.state.value.problem)
+    }
+
+    /** S9: a file opens in the system's app: fetched into the cache once, then the screen is asked to open it. */
+    @Test
+    fun `a file to open is fetched and handed to the screen`() = kotlinx.coroutines.test.runTest {
+        val vm = mediaVm(message(1, "assistant", "acá va", listOf(pdfFile)))
+
+        vm.openAttachment(pdfFile)
+
+        val request = assertNotNull(vm.state.value.openRequest)
+        assertEquals("menu.pdf", request.name)
+        assertEquals("application/pdf", request.mime)
+        assertEquals(listOf<Byte>(9, 9), request.file.readBytes().toList())
+        assertNull(vm.state.value.opening)
+    }
+
+    @Test
+    fun `a file being fetched to open says so, and a second tap waits`() = kotlinx.coroutines.test.runTest {
+        val vm = mediaVm(message(1, "assistant", "acá va", listOf(pdfFile)))
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        source.downloadGate = gate
+
+        vm.openAttachment(pdfFile)
+        vm.openAttachment(pdfFile)
+
+        assertEquals("d3", vm.state.value.opening)
+        gate.complete(Unit)
+        assertEquals(listOf("d3"), source.downloads)
+    }
+
+    @Test
+    fun `a file that cannot be fetched to open says so`() = kotlinx.coroutines.test.runTest {
+        val vm = mediaVm(message(1, "assistant", "acá va", listOf(pdfFile)))
+        source.downloadAnswer = ApiResult.NetworkError(IOException("x"))
+
+        vm.openAttachment(pdfFile)
+
+        assertEquals(ChatProblem.OpenFailed("menu.pdf"), vm.state.value.problem)
+        assertNull(vm.state.value.openRequest)
+        assertNull(vm.state.value.opening)
+    }
+
+    @Test
+    fun `when no app can open the file the person is told`() = kotlinx.coroutines.test.runTest {
+        val vm = mediaVm(message(1, "assistant", "acá va", listOf(pdfFile)))
+        vm.openAttachment(pdfFile)
+
+        vm.openHandled(noApp = true)
+
+        assertNull(vm.state.value.openRequest)
+        assertEquals(ChatProblem.NoAppToOpen("menu.pdf"), vm.state.value.problem)
+    }
+
+    @Test
+    fun `an opened file clears the request without a message`() = kotlinx.coroutines.test.runTest {
+        val vm = mediaVm(message(1, "assistant", "acá va", listOf(pdfFile)))
+        vm.openAttachment(pdfFile)
+
+        vm.openHandled(noApp = false)
+
+        assertNull(vm.state.value.openRequest)
+        assertNull(vm.state.value.problem)
     }
 
     @Test

@@ -142,7 +142,15 @@ fun ChatScreen(
         image = viewModel::mediaImage,
         imageLoader = remember(context) { MediaImageLoader.get(context) },
         onOpenImage = { viewing = it.fileId },
+        onOpen = viewModel::openAttachment,
+        opening = state.opening,
     )
+    // S9: the cached file is handed to the system's default app; if there is none, the person is told.
+    LaunchedEffect(state.openRequest) {
+        val request = state.openRequest ?: return@LaunchedEffect
+        val started = runCatching { context.startActivity(viewIntent(context, request)) }.isSuccess
+        viewModel.openHandled(noApp = !started)
+    }
     val snackbar = remember { SnackbarHostState() }
     val title = state.title ?: untitled
 
@@ -775,6 +783,8 @@ internal fun problemMessage(problem: ChatProblem, agentName: String): String = w
     ChatProblem.VoicePlaybackFailed -> stringResource(R.string.chat_voice_play_failed)
     is ChatProblem.FileSaved -> stringResource(R.string.chat_file_saved, problem.name)
     is ChatProblem.SaveFailed -> stringResource(R.string.chat_file_save_failed, problem.name)
+    is ChatProblem.OpenFailed -> stringResource(R.string.chat_media_unavailable, problem.name)
+    is ChatProblem.NoAppToOpen -> stringResource(R.string.chat_file_no_app, problem.name)
     is ChatProblem.DeleteFailed -> when (problem.errorClass) {
         "turno_en_curso" -> stringResource(R.string.chat_delete_busy)
         "consolidacion_fallida" -> stringResource(R.string.chat_delete_learning_failed)

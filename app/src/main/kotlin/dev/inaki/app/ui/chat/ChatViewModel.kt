@@ -157,6 +157,12 @@ sealed interface ChatProblem {
     data class FileSaved(val name: String) : ChatProblem
 
     data class SaveFailed(val name: String) : ChatProblem
+
+    /** A file that could not be fetched to open it. */
+    data class OpenFailed(val name: String) : ChatProblem
+
+    /** No app on the device can open the file (S9). */
+    data class NoAppToOpen(val name: String) : ChatProblem
 }
 
 /** Writes a downloaded attachment where the person chose to save it (S18). */
@@ -199,6 +205,10 @@ data class ChatState(
     val deleted: Boolean = false,
     /** The bubble whose voice note is playing, or being fetched to play. */
     val voice: VoicePlayback? = null,
+    /** The file id being fetched to open it in the system's app (S9). */
+    val opening: String? = null,
+    /** A cached file the screen must open now; it answers with [ChatViewModel.openHandled]. */
+    val openRequest: OpenRequest? = null,
     /** Written without network: waiting on this device to be sent (S10). */
     val queued: List<QueuedMessage> = emptyList(),
     /** Picked files a send gave back (the server refused them): they return to the composer. */
@@ -625,6 +635,27 @@ class ChatViewModel(
             )
             if (!started) mutable.update { it.copy(voice = null, problem = ChatProblem.VoicePlaybackFailed) }
         }
+    }
+
+    /**
+     * Opens [file] in the system's default app (S9): fetched into the cache once, then the screen is
+     * asked to start the viewer ([ChatState.openRequest]). One at a time.
+     */
+    fun openAttachment(file: Attachment) {
+        if (mutable.value.opening != null) return
+        mutable.update { it.copy(opening = file.fileId, problem = null) }
+        viewModelScope.launch {
+            val local = attachmentFile(file)
+            mutable.update {
+                if (local == null) it.copy(opening = null, problem = ChatProblem.OpenFailed(file.name))
+                else it.copy(opening = null, openRequest = OpenRequest(local, file.name, file.mime))
+            }
+        }
+    }
+
+    /** The screen started the viewer, or [noApp] could be found to handle the file. */
+    fun openHandled(noApp: Boolean) = mutable.update {
+        it.copy(openRequest = null, problem = if (noApp && it.openRequest != null) ChatProblem.NoAppToOpen(it.openRequest.name) else it.problem)
     }
 
     /** Saves [file] where the person chose ([target], from the system's save dialog) (S18). */

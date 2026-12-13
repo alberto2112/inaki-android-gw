@@ -151,6 +151,8 @@
     <string name="chat_file_saved">Se guardó %1$s</string>
     <string name="chat_file_save_failed">No se pudo guardar %1$s</string>
     <string name="chat_file_download">Descargar</string>
+    <string name="chat_file_open">Abrir</string>
+    <string name="chat_file_no_app">Ninguna aplicación puede abrir %1$s</string>
     <string name="chat_media_play">Reproducir</string>
     <string name="chat_media_stop">Detener</string>
     <string name="chat_media_unavailable">No se pudo cargar %1$s</string>

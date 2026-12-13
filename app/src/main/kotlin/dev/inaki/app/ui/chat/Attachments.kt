@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -72,6 +73,10 @@ class AttachmentActions(
     val imageLoader: ImageLoader,
     /** An inline image was tapped: the screen opens the viewer at it. */
     val onOpenImage: (Attachment) -> Unit,
+    /** Opens a file in the system's default app (S9). */
+    val onOpen: (Attachment) -> Unit,
+    /** The file id being fetched to open, if any. */
+    val opening: String?,
 )
 
 private val MediaWidth = 260.dp
@@ -104,7 +109,7 @@ internal fun Attachments(files: List<Attachment>, actions: AttachmentActions?) {
             when {
                 file.mime.startsWith("audio/") -> AudioRow(file, actions)
                 file.mime.startsWith("video/") -> VideoAttachment(file, actions)
-                else -> DownloadCard(file, onSave = { actions.onSave(file) })
+                else -> DownloadCard(file, opening = actions.opening == file.fileId, onOpen = { actions.onOpen(file) }, onSave = { actions.onSave(file) })
             }
         }
         local.forEach { AttachmentChip(it) }
@@ -254,21 +259,23 @@ private fun InlineVideo(video: File, name: String, onEnd: () -> Unit) {
 }
 
 @Composable
-private fun DownloadCard(file: Attachment, onSave: () -> Unit) {
+private fun DownloadCard(file: Attachment, opening: Boolean, onOpen: () -> Unit, onSave: () -> Unit) {
     val context = LocalContext.current
-    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-        Row(
-            Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column(Modifier.width(150.dp)) {
-                FileName(file)
-                if (file.size > 0) {
-                    Text(Formatter.formatShortFileSize(context, file.size), style = MaterialTheme.typography.bodySmall)
-                }
+    Surface(Modifier.width(MediaWidth), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+        Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp)) {
+            FileName(file)
+            if (file.size > 0) {
+                Text(Formatter.formatShortFileSize(context, file.size), style = MaterialTheme.typography.bodySmall)
             }
-            TextButton(onClick = onSave) { Text(stringResource(R.string.chat_file_download)) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                // Open: the system's default app. Download: "save to device", where the person chooses.
+                if (opening) {
+                    CircularProgressIndicator(Modifier.padding(horizontal = 12.dp).size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    TextButton(onClick = onOpen) { Text(stringResource(R.string.chat_file_open)) }
+                }
+                TextButton(onClick = onSave) { Text(stringResource(R.string.chat_file_download)) }
+            }
         }
     }
 }
