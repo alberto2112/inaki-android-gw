@@ -1001,7 +1001,7 @@ class ChatViewModelTest {
         // What the agent said and called on the way stays in the chat, before its answer.
         assertEquals(listOf(ChatRole.USER, ChatRole.AGENT, ChatRole.TOOLS, ChatRole.AGENT), vm.state.value.messages.map { it.role })
         assertEquals(listOf("¿Queda cerca?", "Miro dónde está la casa", "", "A 20 minutos"), vm.texts())
-        assertEquals(listOf(ToolRun("process_photo", true), ToolRun("maps", true)), vm.state.value.messages[2].tools)
+        assertEquals(listOf(ToolRun("process_photo", true, output = "ok"), ToolRun("maps", true)), vm.state.value.messages[2].tools)
     }
 
     @Test
@@ -1152,8 +1152,8 @@ class ChatViewModelTest {
             messages.map { it.role },
         )
         assertEquals(listOf("Busca casas", "Busco", "", "Ahora precios", "", "Tres casas"), messages.map { it.text })
-        assertEquals(listOf(ToolRun("search", true), ToolRun("maps", true)), messages[2].tools)
-        assertEquals(listOf(ToolRun("prices", false)), messages[4].tools)
+        assertEquals(listOf(ToolRun("search", true), ToolRun("maps", true, output = "ok")), messages[2].tools)
+        assertEquals(listOf(ToolRun("prices", false, output = "Error: timeout")), messages[4].tools)
     }
 
     @Test

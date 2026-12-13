@@ -1,6 +1,7 @@
 package dev.inaki.app.ui.chat
 
 import dev.inaki.core.api.Message
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -53,16 +54,20 @@ val TurnActivity.intermediate: String? get() = items.lastOrNull { it.role == Cha
 /**
  * Oldest-first server messages as what a person reads: their messages, the agent's (including
  * what it said between tool calls) and the tool calls grouped between them. Tool results are not
- * shown; a call whose result says it failed is marked as failed.
+ * bubbles of their own: each goes with its call, which is marked as failed when the result says so.
  */
 internal fun List<Message>.toTrail(bubble: (Message) -> ChatBubble?): List<ChatBubble> {
-    val failed = filter { it.role == "tool_result" && it.toolCallId != null && it.content.looksFailed() }.mapNotNull { it.toolCallId }.toSet()
+    // The history stores results as "tool"; "tool_result" is kept for older servers.
+    val results = filter { (it.role == "tool" || it.role == "tool_result") && it.toolCallId != null }.associate { it.toolCallId!! to it.content }
     val out = mutableListOf<ChatBubble>()
     for (message in this) {
         bubble(message)?.let { out += it }
         val calls = message.toolCalls.orEmpty()
         if (message.role != "assistant" || calls.isEmpty()) continue
-        val runs = calls.map { call -> ToolRun(call.toolName(), call.string("id") !in failed) }
+        val runs = calls.map { call ->
+            val output = call.string("id")?.let(results::get)
+            ToolRun(call.toolName(), output?.looksFailed() != true, call.toolArgs(), output)
+        }
         val last = out.lastOrNull()
         if (last?.role == ChatRole.TOOLS) {
             out[out.lastIndex] = last.copy(tools = last.tools + runs)
@@ -77,6 +82,28 @@ private fun JsonObject.string(key: String): String? = (get(key) as? JsonPrimitiv
 
 private fun JsonObject.toolName(): String =
     (get("function") as? JsonObject)?.string("name") ?: string("name") ?: "?"
+
+/** The arguments of a call, as OpenAI-style `function.arguments` (a JSON string or an object). */
+private fun JsonObject.toolArgs(): List<ToolArg>? {
+    val raw = (get("function") as? JsonObject)?.get("arguments") ?: get("arguments") ?: get("args") ?: return null
+    val parsed = when {
+        raw is JsonObject -> raw
+        raw is JsonPrimitive && raw.isString -> runCatching { Json.parseToJsonElement(raw.content) }.getOrNull() as? JsonObject
+            ?: return raw.content.takeIf { it.isNotBlank() }?.let { listOf(ToolArg("", it)) }
+        else -> return listOf(ToolArg("", raw.toString()))
+    }
+    return parsed.takeIf { it.isNotEmpty() }?.map { (key, value) -> ToolArg(key, value.toString()) }
+}
+
+/** The call as one line: `name(key=value, …)`. */
+internal fun ToolRun.callLine(): String =
+    args.orEmpty().joinToString(", ", prefix = "$name(", postfix = ")") { if (it.key.isEmpty()) it.value else "${it.key}=${it.value}" }
+
+/** A text cut to a length, and how many characters were left out. */
+data class TruncatedText(val text: String, val omitted: Int)
+
+internal fun String.truncatedTo(limit: Int): TruncatedText =
+    if (length <= limit) TruncatedText(this, 0) else TruncatedText(take(limit), length - limit)
 
 private fun String.looksFailed(): Boolean {
     val head = trimStart().take(80).lowercase()

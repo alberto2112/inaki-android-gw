@@ -135,7 +135,23 @@ data class ChatBubble(
     val caption: String? = null,
 )
 
-data class ToolRun(val name: String, val ok: Boolean?)
+/**
+ * One tool call. [args] and [output] come only from the history: the live events carry the name
+ * alone, so a call of the running turn has no detail until the turn ends and the trail reloads.
+ */
+data class ToolRun(
+    val name: String,
+    val ok: Boolean?,
+    /** The parameters, in the order the agent wrote them; null when the call had none. */
+    val args: List<ToolArg>? = null,
+    /** What the tool answered; null when unknown. */
+    val output: String? = null,
+) {
+    val hasDetail: Boolean get() = args != null || output != null
+}
+
+/** A parameter of a call; [value] is JSON as written (strings keep their quotes). An empty [key] holds arguments that were not a JSON object. */
+data class ToolArg(val key: String, val value: String)
 
 /** The agent answering right now: what the screen shows live while the turn runs. */
 data class TurnActivity(

@@ -1,7 +1,9 @@
 package dev.inaki.app.ui.chat
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +32,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.testTag
@@ -38,6 +42,7 @@ import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.inaki.app.R
 import kotlinx.coroutines.delay
@@ -140,6 +145,8 @@ internal fun ToolGroup(group: ChatBubble, running: Boolean) {
     val open = chosen ?: running
     // Neutral greys from the text colour: no tint of the theme, readable on light and dark.
     val summaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+    var detail by remember(group.key) { mutableStateOf<ToolRun?>(null) }
+    detail?.let { ToolCallSheet(it, onDismiss = { detail = null }) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!running) {
             Row(
@@ -168,27 +175,82 @@ internal fun ToolGroup(group: ChatBubble, running: Boolean) {
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    group.tools.forEach { ToolLine(it) }
+                    group.tools.forEachIndexed { index, tool ->
+                        ToolLine(tool, expandKey = "${group.key}/$index", onDetail = { detail = tool })
+                    }
                 }
             }
         }
     }
 }
 
+/** How many lines of the call a tap shows under its line. */
+internal const val CALL_PREVIEW_LINES = 3
+
+/**
+ * One call: a tap shows the call with its parameters under the line, cut to a few lines; a long
+ * press asks for the full detail ([onDetail]).
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ToolLine(tool: ToolRun) {
-    val state = when (tool.ok) {
-        null -> stringResource(R.string.chat_tool_running)
-        true -> stringResource(R.string.chat_tool_done)
-        false -> stringResource(R.string.chat_tool_failed)
+private fun ToolLine(tool: ToolRun, expandKey: String, onDetail: () -> Unit) {
+    var expanded by rememberSaveable(expandKey) { mutableStateOf(false) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClickLabel = null,
+                onLongClickLabel = stringResource(R.string.chat_tool_open_detail),
+                onLongClick = onDetail,
+                onClick = { expanded = !expanded },
+            )
+            .testTag("tool-line"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(8.dp).background(tool.dotColor(), CircleShape))
+            Text(
+                "${tool.name} · ${tool.stateLabel()}",
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                modifier = Modifier.size(14.dp),
+            )
+        }
+        if (expanded) {
+            val rule = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
+            Text(
+                if (tool.hasDetail) tool.callLine() else stringResource(R.string.chat_tool_detail_pending),
+                fontFamily = if (tool.hasDetail) FontFamily.Monospace else null,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                maxLines = CALL_PREVIEW_LINES,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .padding(start = 3.dp)
+                    .drawBehind { drawRect(rule, size = Size(2.dp.toPx(), size.height)) }
+                    .padding(start = 13.dp)
+                    .testTag("tool-call-line"),
+            )
+        }
     }
-    val dot = when (tool.ok) {
-        null -> MaterialTheme.colorScheme.primary
-        true -> Color(0xFF34A853)
-        false -> MaterialTheme.colorScheme.error
-    }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(8.dp).background(dot, CircleShape))
-        Text("${tool.name} · $state", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-    }
+}
+
+@Composable
+internal fun ToolRun.stateLabel(): String = when (ok) {
+    null -> stringResource(R.string.chat_tool_running)
+    true -> stringResource(R.string.chat_tool_done)
+    false -> stringResource(R.string.chat_tool_failed)
+}
+
+@Composable
+internal fun ToolRun.dotColor(): Color = when (ok) {
+    null -> MaterialTheme.colorScheme.primary
+    true -> Color(0xFF34A853)
+    false -> MaterialTheme.colorScheme.error
 }
