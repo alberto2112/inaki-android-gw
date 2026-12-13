@@ -412,11 +412,15 @@ class ChatViewModelTest {
         var stops = 0
         var resumes = 0
         var accepts = true
+
+        /** While set, [play] waits for it, as the real player does while it connects to the service. */
+        var connecting: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         private val state = MutableStateFlow<AudioPlayback?>(null)
         private var held: MediaPin? = null
         override val current: StateFlow<AudioPlayback?> = state
 
         override suspend fun play(track: AudioTrack): Boolean {
+            connecting?.await()
             if (!accepts) {
                 track.pin.close()
                 return false
@@ -1218,6 +1222,23 @@ class ChatViewModelTest {
         assertNotNull(media.cached(MediaKey("srv", "a7")))
         player.end()
         assertNull(media.cached(MediaKey("srv", "a7")), "released: the limit applies again")
+    }
+
+    /** A tap while the player is still connecting is replaced by another: the abandoned track's file is not kept. */
+    @Test
+    fun `a play that is cancelled while the player connects releases its file`() = kotlinx.coroutines.test.runTest {
+        mediaLimit.value = null
+        val other = Attachment("a8", "otra.mp3", "audio/mpeg", 2)
+        val vm = mediaVm(message(1, "assistant", "escuchá", listOf(song, other)))
+        player.connecting = kotlinx.coroutines.CompletableDeferred()
+        vm.toggleAudio(song)
+        // The person taps another file: the first play is cancelled while it waits for the player.
+        vm.toggleAudio(other)
+
+        mediaLimit.value = 1
+
+        assertNull(media.cached(MediaKey("srv", "a7")), "the cancelled play left nothing holding the file")
+        assertNotNull(media.cached(MediaKey("srv", "a8")), "the one still connecting keeps its file")
     }
 
     @Test

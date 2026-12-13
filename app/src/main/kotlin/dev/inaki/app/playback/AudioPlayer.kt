@@ -35,7 +35,10 @@ interface AudioPlayer {
     /** The track loaded now, or null when nothing is (never started, stopped, or it ended). */
     val current: StateFlow<AudioPlayback?>
 
-    /** Plays [track] from the start, replacing what was loaded. False when it cannot be played. */
+    /**
+     * Plays [track] from the start, replacing what was loaded. False when it cannot be played. The
+     * player owns the track's pin once this returns; if it is cancelled first, the caller closes it.
+     */
     suspend fun play(track: AudioTrack): Boolean
 
     /** Continues a paused track. */

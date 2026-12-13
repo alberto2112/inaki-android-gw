@@ -622,17 +622,27 @@ class ChatViewModel(
         mutable.update { it.copy(voice = VoicePlayback(key, loading = true)) }
         voiceJob = viewModelScope.launch {
             val audio = attachmentFile(file)
-            val started = audio != null && player.play(
-                AudioTrack(
-                    id = id,
-                    file = audio,
-                    title = file.name,
-                    subtitle = subtitle ?: mutable.value.title,
-                    chat = ChatTarget(source.serverId, source.sessionId, mutable.value.title),
-                    // The player owns it from here: the file stays while it is the track loaded.
-                    pin = pinAttachment(file),
-                ),
-            )
+            var started = false
+            if (audio != null) {
+                val pin = pinAttachment(file)
+                try {
+                    started = player.play(
+                        AudioTrack(
+                            id = id,
+                            file = audio,
+                            title = file.name,
+                            subtitle = subtitle ?: mutable.value.title,
+                            chat = ChatTarget(source.serverId, source.sessionId, mutable.value.title),
+                            // The player owns it from here: the file stays while it is the track loaded.
+                            pin = pin,
+                        ),
+                    )
+                } finally {
+                    // Not played (refused, or this was cancelled while the player connected): nobody else
+                    // will close it. Closing twice is harmless, so a refusal that closed it already is fine.
+                    if (!started) pin.close()
+                }
+            }
             if (!started) mutable.update { it.copy(voice = null, problem = ChatProblem.VoicePlaybackFailed) }
         }
     }
