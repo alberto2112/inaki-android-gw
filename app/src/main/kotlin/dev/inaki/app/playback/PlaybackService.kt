@@ -31,10 +31,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this)
-            .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
-                /* handleAudioFocus = */ true,
-            )
+            .setAudioAttributes(attributesFor(C.AUDIO_CONTENT_TYPE_MUSIC), /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .build()
         player.addListener(object : Player.Listener {
@@ -44,6 +41,8 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // A voice note is speech, anything else music: the system ducks and pauses accordingly.
+                mediaItem?.let { player.setAudioAttributes(attributesFor(audioContentTypeOf(it)), /* handleAudioFocus = */ true) }
                 // Tapping the notification opens the chat of the track playing.
                 mediaItem?.chatTarget()?.let { session?.setSessionActivity(openChat(it)) }
             }
@@ -52,6 +51,9 @@ class PlaybackService : MediaSessionService() {
             .setCallback(Callback(File(cacheDir, "media")))
             .build()
     }
+
+    private fun attributesFor(contentType: Int) =
+        AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(contentType).build()
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 

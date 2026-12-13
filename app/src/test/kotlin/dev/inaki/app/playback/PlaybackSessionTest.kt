@@ -122,4 +122,26 @@ class PlaybackSessionTest {
         ).build()
         assertNull(partial.chatTarget())
     }
+
+    private fun trackOf(speech: Boolean? = null) = AudioTrack(
+        id = "srv/s1/m1",
+        file = cacheFile("v.m4a"),
+        title = "v.m4a",
+        subtitle = null,
+        chat = ChatTarget("srv", "s1", null),
+        pin = dev.inaki.app.data.media.MediaPin {},
+        speech = speech ?: false,
+    )
+
+    /** Voice notes are speech to the system (it ducks and pauses differently than for music); other audio is music. */
+    @Test
+    fun `a voice note is played as speech and other audio as music`() {
+        assertEquals(androidx.media3.common.C.AUDIO_CONTENT_TYPE_SPEECH, audioContentTypeOf(trackOf(speech = true).toMediaItem()))
+        assertEquals(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC, audioContentTypeOf(trackOf(speech = false).toMediaItem()))
+    }
+
+    @Test
+    fun `an item that says nothing is played as music`() {
+        assertEquals(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC, audioContentTypeOf(MediaItem.Builder().setMediaId("x").build()))
+    }
 }

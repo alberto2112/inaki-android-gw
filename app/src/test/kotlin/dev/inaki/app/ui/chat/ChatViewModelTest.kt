@@ -486,6 +486,18 @@ class ChatViewModelTest {
         assertEquals(listOf(listOf<Byte>(9, 9), listOf<Byte>(9, 9)), player.played)
     }
 
+    /** A voice note is speech for the system's audio handling; an audio file the agent sends is music. */
+    @Test
+    fun `voice notes are played as speech and audio files as music`() {
+        val vm = mediaVm(message(1, "user", noteContent, listOf(audio)), message(2, "assistant", "escuchá", listOf(song)))
+        val note = vm.state.value.messages.first { it.id == 1L }.key
+
+        vm.toggleVoice(note)
+        vm.toggleAudio(song)
+
+        assertEquals(listOf(true, false), player.tracks.map { it.speech })
+    }
+
     /** CA-9: tapping the playing note stops it. */
     @Test
     fun `tapping the playing note stops it`() {

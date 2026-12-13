@@ -5,6 +5,7 @@ package dev.inaki.app.playback
 import android.net.Uri
 import android.os.Bundle
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -25,6 +26,7 @@ internal val NOTIFICATION_PLAYER_COMMANDS: Player.Commands = Player.Commands.Bui
 private const val EXTRA_SERVER_ID = "server_id"
 private const val EXTRA_SESSION_ID = "session_id"
 private const val EXTRA_CHAT_TITLE = "chat_title"
+private const val EXTRA_SPEECH = "speech"
 
 /** The item the service plays for [this]: its title is the file name, its text the session or agent. */
 internal fun AudioTrack.toMediaItem(): MediaItem = MediaItem.Builder()
@@ -42,11 +44,16 @@ internal fun AudioTrack.toMediaItem(): MediaItem = MediaItem.Builder()
                     putString(EXTRA_SERVER_ID, chat.serverId)
                     putString(EXTRA_SESSION_ID, chat.sessionId)
                     chat.title?.let { putString(EXTRA_CHAT_TITLE, it) }
+                    putBoolean(EXTRA_SPEECH, speech)
                 },
             )
             .build(),
     )
     .build()
+
+/** How the system should treat the item's sound: speech for a voice note, music for any other audio. */
+internal fun audioContentTypeOf(item: MediaItem): Int =
+    if (item.mediaMetadata.extras?.getBoolean(EXTRA_SPEECH) == true) C.AUDIO_CONTENT_TYPE_SPEECH else C.AUDIO_CONTENT_TYPE_MUSIC
 
 /** The chat a track belongs to, read back from its metadata; null for an item that carries none. */
 internal fun MediaItem.chatTarget(): ChatTarget? {

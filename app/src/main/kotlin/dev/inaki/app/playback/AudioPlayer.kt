@@ -21,6 +21,8 @@ class AudioTrack(
     val subtitle: String?,
     val chat: ChatTarget,
     val pin: MediaPin,
+    /** A voice note: the system handles it as speech (a call or a navigation prompt treats it differently from music). */
+    val speech: Boolean = false,
 )
 
 /** What is loaded in the player: the track, and whether it is playing or paused. */

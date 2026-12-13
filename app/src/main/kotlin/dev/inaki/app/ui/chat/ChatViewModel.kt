@@ -613,13 +613,13 @@ class ChatViewModel(
     fun toggleVoice(key: String, subtitle: String? = null) {
         val file = mutable.value.messages.firstOrNull { it.key == key }
             ?.attachments?.firstOrNull { it.mime.startsWith("audio/") } ?: return
-        togglePlayback(key, file, subtitle)
+        togglePlayback(key, file, subtitle, speech = true)
     }
 
     /** Plays an audio file the agent sent (S18), or stops it if it is the one playing. */
     fun toggleAudio(file: Attachment, subtitle: String? = null) = togglePlayback("file:${file.fileId}", file, subtitle)
 
-    private fun togglePlayback(key: String, file: Attachment, subtitle: String?) {
+    private fun togglePlayback(key: String, file: Attachment, subtitle: String?, speech: Boolean = false) {
         val player = player ?: return
         val id = trackPrefix + key
         val current = player.current.value
@@ -645,6 +645,7 @@ class ChatViewModel(
                             chat = ChatTarget(source.serverId, source.sessionId, mutable.value.title),
                             // The player owns it from here: the file stays while it is the track loaded.
                             pin = pin,
+                            speech = speech,
                         ),
                     )
                 } finally {
