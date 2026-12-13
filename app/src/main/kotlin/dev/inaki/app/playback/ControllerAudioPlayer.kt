@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -64,6 +65,18 @@ class ControllerAudioPlayer(context: Context) : AudioPlayer {
 
     override fun resume() {
         controller?.play()
+    }
+
+    override fun pause() {
+        controller?.pause()
+    }
+
+    override fun seekTo(positionMs: Long) {
+        controller?.seekTo(positionMs)
+    }
+
+    override fun progress(): AudioProgress? = controller?.takeIf { it.currentMediaItem != null }?.let {
+        AudioProgress(it.currentPosition.coerceAtLeast(0), it.duration.takeIf { length -> length != C.TIME_UNSET && length > 0 })
     }
 
     override fun stop() {

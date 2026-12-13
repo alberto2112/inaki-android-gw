@@ -11,6 +11,7 @@ import dev.inaki.app.data.media.MediaKey
 import dev.inaki.app.data.media.MediaPin
 import dev.inaki.app.playback.AudioPlayback
 import dev.inaki.app.playback.AudioPlayer
+import dev.inaki.app.playback.AudioProgress
 import dev.inaki.app.playback.AudioTrack
 import java.io.File
 import dev.inaki.core.api.Message
@@ -411,6 +412,9 @@ class ChatViewModelTest {
         val tracks = mutableListOf<AudioTrack>()
         var stops = 0
         var resumes = 0
+        var pauses = 0
+        val seeks = mutableListOf<Long>()
+        var position = 0L
         var accepts = true
 
         /** While set, [play] waits for it, as the real player does while it connects to the service. */
@@ -450,10 +454,18 @@ class ChatViewModelTest {
             state.value = null
         }
 
-        /** The notification's pause button. */
-        fun pause() {
+        /** The chat's pause button, and the notification's. */
+        override fun pause() {
+            pauses++
             state.value = state.value?.copy(playing = false)
         }
+
+        override fun seekTo(positionMs: Long) {
+            seeks += positionMs
+            position = positionMs
+        }
+
+        override fun progress(): AudioProgress? = state.value?.let { AudioProgress(position, 9_000) }
 
         /** Another chat's track is loaded. */
         fun loadOther(id: String) {
@@ -498,17 +510,58 @@ class ChatViewModelTest {
         assertEquals(listOf(true, false), player.tracks.map { it.speech })
     }
 
-    /** CA-9: tapping the playing note stops it. */
+    /** Tapping the playing note pauses it: it stays loaded, where it was. */
     @Test
-    fun `tapping the playing note stops it`() {
+    fun `tapping the playing note pauses it`() {
         val vm = voiceVm(message(1, "user", noteContent, listOf(audio)))
         val key = vm.state.value.messages.single().key
         vm.toggleVoice(key)
 
         vm.toggleVoice(key)
 
+        assertEquals(VoicePlayback(key, loading = false, paused = true), vm.state.value.voice)
+        assertEquals(1, player.pauses)
+        assertEquals(0, player.stops)
+    }
+
+    /** The stop button unloads the note, playing or paused. */
+    @Test
+    fun `stopping unloads the note`() {
+        val vm = voiceVm(message(1, "user", noteContent, listOf(audio)))
+        val key = vm.state.value.messages.single().key
+        vm.toggleVoice(key)
+
+        vm.stopPlayback()
+
         assertNull(vm.state.value.voice)
-        assertTrue(player.stops > 0)
+        assertEquals(1, player.stops)
+    }
+
+    /** The slider: the chat reads where its track is, and moves it. */
+    @Test
+    fun `the loaded note can be read and moved`() {
+        val vm = voiceVm(message(1, "user", noteContent, listOf(audio)))
+        assertNull(vm.playbackProgress(), "nothing loaded")
+        vm.toggleVoice(vm.state.value.messages.single().key)
+
+        vm.seekPlayback(5_000)
+
+        assertEquals(listOf(5_000L), player.seeks)
+        assertEquals(AudioProgress(5_000, 9_000), vm.playbackProgress())
+    }
+
+    /** What another chat plays is not this chat's to stop, move or show. */
+    @Test
+    fun `another chat's track is left alone`() {
+        val vm = voiceVm(message(1, "user", noteContent, listOf(audio)))
+        player.loadOther("srv/other/k9")
+
+        vm.stopPlayback()
+        vm.seekPlayback(5_000)
+
+        assertEquals(0, player.stops)
+        assertEquals(emptyList(), player.seeks)
+        assertNull(vm.playbackProgress())
     }
 
     /** CA-9: one note at a time: playing another stops the first. */
@@ -1437,14 +1490,14 @@ class ChatViewModelTest {
         val vm = mediaVm(message(1, "assistant", "escuchá", listOf(song)))
         vm.toggleAudio(song)
 
-        vm.toggleAudio(song)
+        vm.stopPlayback()
 
         assertNull(media.cached(MediaKey("srv", "a7")))
     }
 
-    /** S18: an audio file the agent sends plays in the chat, one sound at a time, and stops on a second tap. */
+    /** S18: an audio file the agent sends plays in the chat, one sound at a time; a second tap pauses it. */
     @Test
-    fun `an audio file plays from its bubble and stops on a second tap`() {
+    fun `an audio file plays from its bubble, pauses on a second tap and stops`() {
         val vm = mediaVm(message(1, "assistant", "escuchá", listOf(song)))
 
         vm.toggleAudio(song)
@@ -1452,6 +1505,9 @@ class ChatViewModelTest {
         assertEquals(listOf(listOf<Byte>(9, 9)), player.played)
 
         vm.toggleAudio(song)
+        assertEquals(VoicePlayback("file:a7", loading = false, paused = true), vm.state.value.voice)
+
+        vm.stopPlayback()
 
         assertNull(vm.state.value.voice)
         assertTrue(player.stops > 0)

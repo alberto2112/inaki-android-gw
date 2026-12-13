@@ -21,6 +21,7 @@ import androidx.test.core.app.ApplicationProvider
 import coil3.decode.BitmapFactoryDecoder
 import dev.inaki.app.R
 import dev.inaki.app.data.media.MediaPin
+import dev.inaki.app.playback.AudioProgress
 import dev.inaki.core.api.Attachment
 import org.junit.Rule
 import org.junit.Test
@@ -65,10 +66,15 @@ class AttachmentsTest {
     private fun stored(bytes: ByteArray?) =
         bytes?.let { data -> File.createTempFile("media", ".bin", context.cacheDir).apply { writeBytes(data) } }
 
-    private fun actions(bytes: ByteArray? = png, gate: CompletableDeferred<Unit>? = null) = AttachmentActions(
+    private fun actions(
+        bytes: ByteArray? = png,
+        gate: CompletableDeferred<Unit>? = null,
+        playing: VoicePlayback? = null,
+        audio: AudioControls? = null,
+    ) = AttachmentActions(
         file = { fetched += it.fileId; stored(bytes) },
         pin = { file -> pins += file.fileId; MediaPin {} },
-        playing = null,
+        playing = playing,
         onAudio = { played += it.fileId },
         onSave = { saved += it },
         image = { file -> MediaImage(file.fileId) { fetched += file.fileId; gate?.await(); stored(bytes) } },
@@ -77,6 +83,7 @@ class AttachmentsTest {
         onOpen = { openedFiles += it },
         opening = opening,
         onShare = { shared += it.fileId },
+        audio = audio,
     )
 
     /** Photos are decoded off the main thread, which the test clock does not wait for. */
@@ -115,6 +122,35 @@ class AttachmentsTest {
         compose.onNodeWithContentDescription(context.getString(R.string.chat_media_play)).performClick()
 
         assertEquals(listOf("a7"), played)
+        compose.onNodeWithContentDescription(context.getString(R.string.chat_media_seek)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(context.getString(R.string.chat_media_stop)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a playing audio file shows where it is, pauses and stops`() {
+        var stopped = 0
+        val controls = AudioControls(progress = { AudioProgress(12_000, 42_000) }, onSeek = {}, onStop = { stopped++ })
+        compose.setContent { Attachments(listOf(song), actions(playing = VoicePlayback("file:a7", loading = false), audio = controls)) }
+
+        compose.onNodeWithText("0:12 / 0:42").assertExists()
+        compose.onNodeWithContentDescription(context.getString(R.string.chat_media_seek)).assertExists()
+        compose.onNodeWithContentDescription(context.getString(R.string.chat_media_pause)).performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.chat_media_stop)).performClick()
+
+        assertEquals(listOf("a7"), played, "the round button pauses through the same toggle")
+        assertEquals(1, stopped)
+    }
+
+    @Test
+    fun `a paused audio file keeps its slider and offers to play`() {
+        val controls = AudioControls(progress = { AudioProgress(27_000, 42_000) }, onSeek = {}, onStop = {})
+        compose.setContent {
+            Attachments(listOf(song), actions(playing = VoicePlayback("file:a7", loading = false, paused = true), audio = controls))
+        }
+
+        compose.onNodeWithText("0:27 / 0:42").assertExists()
+        compose.onNodeWithContentDescription(context.getString(R.string.chat_media_seek)).assertExists()
+        compose.onNodeWithContentDescription(context.getString(R.string.chat_media_play)).assertExists()
     }
 
     @Test
@@ -193,11 +229,34 @@ class AttachmentsTest {
     }
 
     @Test
-    fun `an audio file without caption shows its size and duration`() {
+    fun `an audio file without caption shows its size, its length once on the card`() {
         val note = song.copy(size = 38_000, durationMs = 42_000)
         compose.setContent { Attachments(listOf(note), actions()) }
 
-        compose.onNodeWithText("38 kB · 0:42").assertExists()
+        compose.onNodeWithText("38 kB").assertExists()
+        compose.onNodeWithText("0:42").assertExists()
+        compose.onNodeWithText("38 kB · 0:42").assertDoesNotExist()
+    }
+
+    @Test
+    fun `an audio of unknown length shows its kind on the card`() {
+        compose.setContent { Attachments(listOf(song.copy(durationMs = null)), actions()) }
+
+        compose.onNodeWithText("MP3").assertExists()
+    }
+
+    @Test
+    fun `a file card shows its kind and size`() {
+        compose.setContent { Attachments(listOf(pdf.copy(size = 2_048)), actions()) }
+
+        compose.onNodeWithText("PDF · 2.0 kB").assertExists()
+    }
+
+    @Test
+    fun `a file's kind is its extension, else its mime subtype`() {
+        assertEquals("OGG", typeLabel(song.copy(name = "nota.ogg", mime = "audio/ogg")))
+        assertEquals("WEBM", typeLabel(song.copy(name = "sin-extension", mime = "video/webm")))
+        assertEquals(null, typeLabel(song.copy(name = "sin-extension", mime = "")))
     }
 
     @Test

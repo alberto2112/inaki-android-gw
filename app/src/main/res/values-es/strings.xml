@@ -196,11 +196,14 @@
     <string name="chat_file_open">Abrir</string>
     <string name="chat_file_no_app">Ninguna aplicación puede abrir %1$s</string>
     <string name="chat_media_play">Reproducir</string>
+    <string name="chat_media_pause">Pausar</string>
     <string name="chat_media_stop">Detener</string>
+    <string name="chat_media_seek">Posición de reproducción</string>
     <string name="chat_media_unavailable">No se pudo cargar %1$s</string>
     <string name="chat_image_close">Cerrar</string>
     <string name="chat_image_position">%1$d / %2$d</string>
     <string name="chat_voice_play">Reproducir nota de voz</string>
+    <string name="chat_voice_pause">Pausar nota de voz</string>
     <string name="chat_voice_stop">Detener nota de voz</string>
     <string name="chat_voice_note">Nota de voz</string>
     <string name="chat_voice_disabled">%1$s no acepta notas de voz.</string>

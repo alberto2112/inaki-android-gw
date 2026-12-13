@@ -23,8 +23,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.Layout
@@ -46,13 +44,11 @@ internal fun FileDetails(file: Attachment, caption: String?, actions: Attachment
     var expanded by rememberSaveable(file.fileId) { mutableStateOf(false) }
     val context = LocalContext.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val rule = MaterialTheme.colorScheme.outlineVariant
     val lines = caption?.lines()?.filter { it.isNotBlank() }.orEmpty()
     val summary = lines.firstOrNull() ?: shortFacts(context, file)
     Row(
-        modifier.testTag("details:${file.fileId}").drawBehind {
-            drawLine(rule, Offset(1.dp.toPx(), 0f), Offset(1.dp.toPx(), size.height), strokeWidth = 2.dp.toPx())
-        }.padding(start = 10.dp),
+        // No rule or box of its own: it starts where the card's content does and reads as the card's footnote.
+        modifier.testTag("details:${file.fileId}").padding(start = MediaCardPadding),
         verticalAlignment = Alignment.Top,
     ) {
         Column(Modifier.weight(1f).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -119,13 +115,15 @@ internal fun WithDetails(media: @Composable () -> Unit, details: @Composable () 
 private val MinDetailsWidth = 200.dp
 private val DetailsGap = 2.dp
 
-/** What a file's own view does not show: a photo's size and dimensions, a player's size and length, a card's type. */
+/**
+ * What a file's own view does not show: a photo's size and dimensions; a player's size (its card
+ * already shows the length or kind); a file card's full type (the card shows its extension and size).
+ */
 internal fun shortFacts(context: Context, file: Attachment): String = when {
     file.mime.startsWith("image/") -> listOfNotNull(size(context, file), dimensions(file))
-    file.mime.startsWith("audio/") || file.mime.startsWith("video/") ->
-        listOfNotNull(size(context, file), file.durationMs?.let(::formatDuration))
+    file.mime.startsWith("audio/") || file.mime.startsWith("video/") -> listOfNotNull(size(context, file))
     else -> listOf(file.mime.ifBlank { file.name })
-}.joinToString(" · ")
+}.joinToString(" · ").ifEmpty { file.mime.ifBlank { file.name } }
 
 /** Every fact of a file, labelled, for the expanded strip. */
 internal fun allFacts(context: Context, file: Attachment): List<Pair<Int, String>> = listOfNotNull(

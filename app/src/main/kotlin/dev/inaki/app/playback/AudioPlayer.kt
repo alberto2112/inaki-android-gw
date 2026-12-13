@@ -28,6 +28,9 @@ class AudioTrack(
 /** What is loaded in the player: the track, and whether it is playing or paused. */
 data class AudioPlayback(val trackId: String, val playing: Boolean)
 
+/** Where the loaded track is. [durationMs] is null until the player knows the track's length. */
+data class AudioProgress(val positionMs: Long, val durationMs: Long?)
+
 /**
  * The one audio player of the app (S7, S8): all audio of the persistent chats goes through it, so
  * two sounds never compete. It plays in the background, with its own notification, and its state is
@@ -45,6 +48,15 @@ interface AudioPlayer {
 
     /** Continues a paused track. */
     fun resume()
+
+    /** Pauses the playing track: it stays loaded, where it was. */
+    fun pause()
+
+    /** Moves the loaded track to [positionMs], playing or paused. */
+    fun seekTo(positionMs: Long)
+
+    /** Where the loaded track is now, or null when nothing is loaded. Read on the main thread. */
+    fun progress(): AudioProgress?
 
     /** Stops and unloads, which also removes the notification. */
     fun stop()

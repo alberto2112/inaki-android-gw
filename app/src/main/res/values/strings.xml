@@ -204,11 +204,14 @@
     <string name="chat_file_open">Open</string>
     <string name="chat_file_no_app">No app can open %1$s</string>
     <string name="chat_media_play">Play</string>
+    <string name="chat_media_pause">Pause</string>
     <string name="chat_media_stop">Stop</string>
+    <string name="chat_media_seek">Playback position</string>
     <string name="chat_media_unavailable">Could not load %1$s</string>
     <string name="chat_image_close">Close</string>
     <string name="chat_image_position">%1$d / %2$d</string>
     <string name="chat_voice_play">Play voice note</string>
+    <string name="chat_voice_pause">Pause voice note</string>
     <string name="chat_voice_stop">Stop voice note</string>
     <string name="chat_voice_note">Voice note</string>
     <string name="chat_voice_disabled">%1$s does not take voice notes.</string>

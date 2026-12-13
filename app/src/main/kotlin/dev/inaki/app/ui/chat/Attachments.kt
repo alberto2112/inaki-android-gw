@@ -4,7 +4,7 @@ import android.media.MediaPlayer
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.text.format.Formatter
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,8 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,6 +37,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.platform.LocalConfiguration
@@ -58,6 +62,7 @@ import dev.inaki.core.api.Attachment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 
 /** What a bubble's attachments can do where they can be fetched (persistent chats, S18). */
 class AttachmentActions(
@@ -81,9 +86,11 @@ class AttachmentActions(
     val opening: String?,
     /** Shares a file through the system's share sheet; it is fetched first if needed. */
     val onShare: (Attachment) -> Unit = {},
+    /** The loaded track's position, seek and stop; null where there is no player to ask. */
+    val audio: AudioControls? = null,
 )
 
-private val MediaWidth = 260.dp
+internal val MediaWidth = 260.dp
 private val AlbumTile = 128.dp
 
 /** The file a message's [caption][ChatBubble.caption] is shown with: the first one fetchable, photos first. */
@@ -174,7 +181,12 @@ private fun InlineImage(file: Attachment, actions: AttachmentActions, width: Dp,
         square -> ImageBox(width, width)
         else -> aspect?.let { fitImage(it, width, maxHeight) } ?: ImageBox(UNKNOWN_SIZE, UNKNOWN_SIZE)
     }
-    Box(Modifier.size(box.width, box.height).testTag("image:${file.fileId}"), contentAlignment = Alignment.Center) {
+    // A quiet tile holds the place while the photo loads, so the spinner does not float on nothing.
+    val placeholder = if (loading) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
+    Box(
+        Modifier.size(box.width, box.height).clip(MediaShape).background(placeholder).testTag("image:${file.fileId}"),
+        contentAlignment = Alignment.Center,
+    ) {
         // Decoded for the most room the image can take, not for the box it has now: before its shape is
         // known the box is a small square, and a bitmap that size would be blown up, pixelated.
         val context = LocalContext.current
@@ -199,7 +211,7 @@ private fun InlineImage(file: Attachment, actions: AttachmentActions, width: Dp,
                     else -> Unit
                 }
             },
-            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).clickable { actions.onOpenImage(file) },
+            modifier = Modifier.fillMaxSize().clip(MediaShape).clickable { actions.onOpenImage(file) },
         )
         if (loading) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
     }
@@ -209,33 +221,31 @@ private val UNKNOWN_SIZE = 120.dp
 
 @Composable
 private fun AudioRow(file: Attachment, actions: AttachmentActions) {
-    val playback = actions.playing?.takeIf { it.key == "file:${file.fileId}" }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (playback?.loading == true) {
-            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        } else {
-            IconButton(onClick = { actions.onAudio(file) }, modifier = Modifier.size(32.dp)) {
-                if (playback != null && !playback.paused) {
-                    Icon(StopIcon, contentDescription = stringResource(R.string.chat_media_stop))
-                } else {
-                    Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.chat_media_play))
-                }
-            }
-        }
-        FileName(file)
-    }
+    AudioBubble(
+        title = file.name,
+        durationMs = file.durationMs,
+        playback = actions.playing?.takeIf { it.key == "file:${file.fileId}" },
+        onToggle = { actions.onAudio(file) },
+        controls = actions.audio,
+        contained = true,
+        restMeta = typeLabel(file),
+    )
 }
 
 @Composable
 private fun VideoAttachment(file: Attachment, actions: AttachmentActions) {
     var playing by remember { mutableStateOf(false) }
     if (!playing) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            IconButton(onClick = { playing = true }, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.chat_media_play))
-            }
-            FileName(file)
-        }
+        // At rest it is the same card as an audio: the play button, its name, its length or kind.
+        MediaCard(
+            leading = {
+                FilledIconButton(onClick = { playing = true }, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.chat_media_play))
+                }
+            },
+            title = file.name,
+            meta = file.durationMs?.let(::formatDuration) ?: typeLabel(file),
+        )
         return
     }
     // The file is in use while the video is on screen: the cache does not evict it.
@@ -288,7 +298,7 @@ private fun InlineVideo(video: File, name: String, onEnd: () -> Unit) {
                     })
                 }
             },
-            modifier = Modifier.width(MediaWidth).aspectRatio(aspect).clip(RoundedCornerShape(12.dp)).clickable { onEnd() },
+            modifier = Modifier.width(MediaWidth).aspectRatio(aspect).clip(MediaShape).clickable { onEnd() },
         )
         Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -297,28 +307,90 @@ private fun InlineVideo(video: File, name: String, onEnd: () -> Unit) {
 @Composable
 private fun DownloadCard(file: Attachment, opening: Boolean, onOpen: () -> Unit, onSave: () -> Unit) {
     val context = LocalContext.current
-    Surface(Modifier.width(MediaWidth), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-        Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp)) {
-            FileName(file)
-            if (file.size > 0) {
-                Text(Formatter.formatShortFileSize(context, file.size), style = MaterialTheme.typography.bodySmall)
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-                // Open: the system's default app. Download: "save to device", where the person chooses.
-                if (opening) {
-                    CircularProgressIndicator(Modifier.padding(horizontal = 12.dp).size(18.dp), strokeWidth = 2.dp)
-                } else {
-                    TextButton(onClick = onOpen) { Text(stringResource(R.string.chat_file_open)) }
+    MediaCard(
+        leading = {
+            // A file cannot play: a tonal tile with its kind instead of the round play button.
+            Surface(Modifier.size(40.dp), shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(FileIcon, contentDescription = null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
                 }
-                TextButton(onClick = onSave) { Text(stringResource(R.string.chat_file_download)) }
             }
+        },
+        title = file.name,
+        meta = listOfNotNull(typeLabel(file), file.size.takeIf { it > 0 }?.let { Formatter.formatShortFileSize(context, it) })
+            .joinToString(" · ").ifEmpty { null },
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+            // Open: the system's default app. Download: "save to device", where the person chooses.
+            if (opening) {
+                Box(Modifier.size(width = 64.dp, height = 40.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                }
+            } else {
+                TextButton(onClick = onOpen) { Text(stringResource(R.string.chat_file_open)) }
+            }
+            TextButton(onClick = onSave) { Text(stringResource(R.string.chat_file_download)) }
         }
     }
 }
 
+/**
+ * The card an agent's audio, video at rest and other files share: a 40 dp lead (play button or
+ * file tile), the name cut in the middle so its end and extension stay, a meta line, and an
+ * optional [footer] for actions.
+ */
 @Composable
-private fun FileName(file: Attachment) {
-    Text(file.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+internal fun MediaCard(
+    leading: @Composable () -> Unit,
+    title: String,
+    meta: String?,
+    footer: (@Composable () -> Unit)? = null,
+) {
+    Surface(Modifier.width(MediaWidth), shape = MediaShape, color = MaterialTheme.colorScheme.surfaceVariant) {
+        Column(Modifier.padding(MediaCardPadding)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { leading() }
+                Column(Modifier.weight(1f).padding(end = 4.dp)) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.MiddleEllipsis,
+                    )
+                    if (meta != null) {
+                        Text(
+                            meta,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            footer?.invoke()
+        }
+    }
+}
+
+internal val MediaShape = RoundedCornerShape(12.dp)
+
+/** The inset of a media card's content; the details strip under it starts at the same edge. */
+internal val MediaCardPadding = 8.dp
+
+/** A file's kind for people: its extension (`OGG`, `PDF`), else its mime subtype; null when neither says. */
+internal fun typeLabel(file: Attachment): String? {
+    val ext = file.name.substringAfterLast('.', "").takeIf { it.length in 1..5 && it.all(Char::isLetterOrDigit) }
+    val sub = file.mime.substringAfter('/', "").substringBefore(';').takeIf { it.isNotBlank() && it.length <= 8 }
+    return (ext ?: sub)?.uppercase(Locale.ROOT)
+}
+
+private val FileIcon: ImageVector by lazy {
+    ImageVector.Builder("File", 24.dp, 24.dp, 24f, 24f)
+        .addPath(
+            addPathNodes("M14,2H6C4.9,2 4,2.9 4,4v16c0,1.1 0.89,2 1.99,2H18c1.1,0 2,-0.9 2,-2V8L14,2zM18,20H6V4h7v5h5V20z"),
+            fill = SolidColor(Color.Black),
+        )
+        .build()
 }
 
 /** Copies a downloaded file to where the system's save dialog put it. */

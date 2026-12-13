@@ -202,11 +202,14 @@
     <string name="chat_file_open">Ouvrir</string>
     <string name="chat_file_no_app">Aucune application ne peut ouvrir %1$s</string>
     <string name="chat_media_play">Lire</string>
+    <string name="chat_media_pause">Mettre en pause</string>
     <string name="chat_media_stop">Arrêter</string>
+    <string name="chat_media_seek">Position de lecture</string>
     <string name="chat_media_unavailable">Impossible de charger %1$s</string>
     <string name="chat_image_close">Fermer</string>
     <string name="chat_image_position">%1$d / %2$d</string>
     <string name="chat_voice_play">Lire le message vocal</string>
+    <string name="chat_voice_pause">Mettre le message vocal en pause</string>
     <string name="chat_voice_stop">Arrêter le message vocal</string>
     <string name="chat_voice_note">Message vocal</string>
     <string name="chat_voice_disabled">%1$s n’accepte pas les messages vocaux.</string>

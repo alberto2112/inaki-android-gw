@@ -9,6 +9,7 @@ import dev.inaki.app.data.media.MediaPin
 import dev.inaki.app.data.media.PinnedFile
 import dev.inaki.app.playback.AudioPlayback
 import dev.inaki.app.playback.AudioPlayer
+import dev.inaki.app.playback.AudioProgress
 import dev.inaki.app.playback.AudioTrack
 import dev.inaki.app.playback.ChatTarget
 import dev.inaki.core.api.ApiResult
@@ -618,7 +619,7 @@ class ChatViewModel(
     }
 
     /**
-     * Plays the bubble's voice note, or stops it if it is the one playing (CA-9). One sound at a
+     * Plays the bubble's voice note, or pauses it if it is the one playing (CA-9). One sound at a
      * time, in the app-wide player. [subtitle] is the notification's text.
      */
     fun toggleVoice(key: String, subtitle: String? = null) {
@@ -627,7 +628,7 @@ class ChatViewModel(
         togglePlayback(key, file, subtitle, speech = true)
     }
 
-    /** Plays an audio file the agent sent (S18), or stops it if it is the one playing. */
+    /** Plays an audio file the agent sent (S18), or pauses it if it is the one playing. */
     fun toggleAudio(file: Attachment, subtitle: String? = null) = togglePlayback("file:${file.fileId}", file, subtitle)
 
     private fun togglePlayback(key: String, file: Attachment, subtitle: String?, speech: Boolean = false) {
@@ -635,8 +636,8 @@ class ChatViewModel(
         val id = trackPrefix + key
         val current = player.current.value
         if (current?.trackId == id) {
-            // Playing: a tap stops it. Paused from the notification: a tap resumes it.
-            if (current.playing) player.stop() else player.resume()
+            // Playing: a tap pauses it. Paused, here or from the notification: a tap resumes it.
+            if (current.playing) player.pause() else player.resume()
             return
         }
         voiceJob?.cancel()
@@ -668,6 +669,23 @@ class ChatViewModel(
             if (!started) mutable.update { it.copy(voice = null, problem = ChatProblem.VoicePlaybackFailed) }
         }
     }
+
+    /** The app-wide player while the track it holds is one of this chat's; another chat's is not ours to touch. */
+    private fun loadedPlayer(): AudioPlayer? =
+        player?.takeIf { it.current.value?.trackId?.startsWith(trackPrefix) == true }
+
+    /** Stops and unloads this chat's track, playing or paused: its bubble goes back to rest. */
+    fun stopPlayback() {
+        loadedPlayer()?.stop()
+    }
+
+    /** Moves this chat's loaded track (the bubble's slider). */
+    fun seekPlayback(positionMs: Long) {
+        loadedPlayer()?.seekTo(positionMs)
+    }
+
+    /** Where this chat's loaded track is, for the bubble's slider; null when none is loaded. */
+    fun playbackProgress(): AudioProgress? = loadedPlayer()?.progress()
 
     /**
      * Opens [file] in the system's default app (S9): fetched into the cache once, then the screen is

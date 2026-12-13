@@ -141,6 +141,9 @@ fun ChatScreen(
         pin = viewModel::pinAttachment,
         playing = state.voice,
         onAudio = { viewModel.toggleAudio(it, subtitle) },
+        audio = remember(viewModel) {
+            AudioControls(viewModel::playbackProgress, viewModel::seekPlayback, viewModel::stopPlayback)
+        },
         onSave = {
             saving = it
             save.launch(it.name)
@@ -471,11 +474,14 @@ internal fun UserMessage(
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (bubble.voice) {
                     // Only the server's copy can be played: a note still on its way has no file yet.
-                    val playable = onVoice != null && bubble.attachments.any { it.mime.startsWith("audio/") }
+                    val note = bubble.attachments.firstOrNull { it.mime.startsWith("audio/") }
+                    val playable = onVoice != null && note != null
                     VoiceNote(
                         bubble.transcription,
                         playback = voice?.takeIf { it.key == bubble.key },
                         onToggle = if (playable) ({ onVoice?.invoke(bubble.key) }) else null,
+                        controls = actions?.audio,
+                        durationMs = note?.durationMs,
                     )
                 }
                 // The note's own audio file is the voice row above.
@@ -550,21 +556,31 @@ internal fun AgentMessage(bubble: ChatBubble, actions: AttachmentActions? = null
 
 /** A voice note in a bubble, with what it said under it (CA-9). */
 @Composable
-internal fun VoiceNote(transcription: String?, playback: VoicePlayback? = null, onToggle: (() -> Unit)? = null) {
+internal fun VoiceNote(
+    transcription: String?,
+    playback: VoicePlayback? = null,
+    onToggle: (() -> Unit)? = null,
+    controls: AudioControls? = null,
+    durationMs: Long? = null,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            when {
-                onToggle == null -> Icon(MicIcon, contentDescription = null, modifier = Modifier.size(18.dp))
-                playback?.loading == true -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                else -> IconButton(onClick = onToggle, modifier = Modifier.size(32.dp)) {
-                    if (playback != null && !playback.paused) {
-                        Icon(StopIcon, contentDescription = stringResource(R.string.chat_voice_stop))
-                    } else {
-                        Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.chat_voice_play))
-                    }
-                }
+        if (onToggle == null) {
+            // Still on its way: there is no file to play yet.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(MicIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.chat_voice_note), style = MaterialTheme.typography.labelLarge)
             }
-            Text(stringResource(R.string.chat_voice_note), style = MaterialTheme.typography.labelLarge)
+        } else {
+            // The same player as an audio file, without a surface of its own: the bubble is its surface.
+            AudioBubble(
+                title = stringResource(R.string.chat_voice_note),
+                durationMs = durationMs,
+                playback = playback,
+                onToggle = onToggle,
+                controls = controls,
+                contained = false,
+                voice = true,
+            )
         }
         if (transcription != null) {
             Text(transcription, style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic)
