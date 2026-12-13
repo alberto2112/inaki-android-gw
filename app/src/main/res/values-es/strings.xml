@@ -150,6 +150,8 @@
     <string name="chat_empty">Escribe para empezar la conversación.</string>
     <string name="chat_load_failed">No se pudo cargar la conversación.</string>
     <string name="chat_copy_code">Copiar código</string>
+    <string name="chat_copy">Copiar</string>
+    <string name="chat_code_copied">Copiado</string>
     <string name="chat_retry">Reintentar</string>
     <string name="chat_load_older">Ver mensajes anteriores</string>
     <string name="chat_day_mark">EEEE, d \'de\' MMMM \'de\' yyyy - HH:mm</string>

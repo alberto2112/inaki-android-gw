@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
@@ -29,6 +28,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.delay
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -57,7 +67,7 @@ internal fun MarkdownText(
             when (block) {
                 is MarkdownBlock.Text -> Text(block.text, style = style, color = color)
                 is MarkdownBlock.Table -> MarkdownTable(block, style, color)
-                is MarkdownBlock.Code -> CodeBlock(block.code, style)
+                is MarkdownBlock.Code -> CodeBlock(block.code, block.language, style)
                 is MarkdownBlock.Quote -> Quote(block.text, style)
                 MarkdownBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 2.dp))
             }
@@ -80,36 +90,80 @@ private val CopyIcon: ImageVector by lazy {
         .build()
 }
 
+/** How long the header says "Copied" before offering to copy again. */
+private const val CopiedFeedbackMillis = 1800L
+
+/** A fenced block: a header with its language and a copy action, then the code, scrolling sideways. */
 @Composable
-private fun CodeBlock(code: String, style: TextStyle) {
+private fun CodeBlock(code: String, language: String, style: TextStyle) {
     val clipboard = LocalClipboardManager.current
-    Box(
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(CopiedFeedbackMillis)
+            copied = false
+        }
+    }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val labelStyle = MaterialTheme.typography.labelMedium
+    Column(
         Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)),
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .padding(start = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                language.lowercase(),
+                modifier = Modifier.weight(1f),
+                style = labelStyle.copy(fontFamily = FontFamily.Monospace),
+                color = muted,
+                maxLines = 1,
+            )
+            Row(
+                Modifier
+                    .heightIn(min = 36.dp)
+                    .clickable(
+                        onClickLabel = stringResource(R.string.chat_copy_code),
+                        role = Role.Button,
+                    ) {
+                        clipboard.setText(AnnotatedString(code))
+                        copied = true
+                    }
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    if (copied) Icons.Default.Check else CopyIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = muted,
+                )
+                Text(
+                    stringResource(if (copied) R.string.chat_code_copied else R.string.chat_copy),
+                    style = labelStyle,
+                    color = muted,
+                )
+            }
+        }
         Box(
             Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(start = 10.dp, end = 40.dp, top = 8.dp, bottom = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
             Text(
                 code,
                 style = style.copy(fontFamily = FontFamily.Monospace, fontSize = style.fontSize * 0.85f),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = muted,
                 softWrap = false,
-            )
-        }
-        IconButton(
-            onClick = { clipboard.setText(AnnotatedString(code)) },
-            modifier = Modifier.align(Alignment.TopEnd).size(36.dp),
-        ) {
-            Icon(
-                CopyIcon,
-                contentDescription = stringResource(R.string.chat_copy_code),
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
