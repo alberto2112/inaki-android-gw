@@ -148,6 +148,11 @@
     <string name="chat_tool_running">en cours</string>
     <string name="chat_tool_done">terminé</string>
     <string name="chat_tool_failed">échec</string>
+    <plurals name="chat_tool_calls">
+        <item quantity="one">%1$d appel d\'outil</item>
+        <item quantity="other">%1$d appels d\'outils</item>
+        <item quantity="many">%1$d appels d\'outils</item>
+    </plurals>
     <string name="chat_empty">Écrivez pour démarrer la conversation.</string>
     <string name="chat_load_failed">La conversation n’a pas pu être chargée.</string>
     <string name="chat_retry">Réessayer</string>

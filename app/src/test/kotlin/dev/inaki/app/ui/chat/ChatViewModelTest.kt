@@ -930,12 +930,102 @@ class ChatViewModelTest {
         assertEquals("Miro dónde está la casa", turn.intermediate)
         assertEquals(listOf(ToolRun("process_photo", true), ToolRun("maps", null)), turn.tools)
 
-        emit(ServerEvent.MessageCreated("s1", message(2, "assistant", "A 20 minutos"), 11))
-        source.pages += page(message(2, "assistant", "A 20 minutos"), message(1, "user", "¿Queda cerca?"))
+        emit(ServerEvent.MessageCreated("s1", message(4, "assistant", "A 20 minutos"), 11))
+        // The reload after the turn brings the server's copy of the trail.
+        fun call(id: String, name: String) = kotlinx.serialization.json.buildJsonObject {
+            put("id", kotlinx.serialization.json.JsonPrimitive(id))
+            put("function", kotlinx.serialization.json.buildJsonObject { put("name", kotlinx.serialization.json.JsonPrimitive(name)) })
+        }
+        source.pages += page(
+            message(4, "assistant", "A 20 minutos"),
+            Message(3, "tool_result", "ok", null, toolCallId = "c1"),
+            Message(2, "assistant", "Miro dónde está la casa", null, toolCalls = listOf(call("c1", "process_photo"), call("c2", "maps"))),
+            message(1, "user", "¿Queda cerca?"),
+        )
         emit(ServerEvent.TurnFinished("s1", 12))
 
         assertNull(vm.state.value.turn)
-        assertEquals(listOf("¿Queda cerca?", "A 20 minutos"), vm.texts())
+        // What the agent said and called on the way stays in the chat, before its answer.
+        assertEquals(listOf(ChatRole.USER, ChatRole.AGENT, ChatRole.TOOLS, ChatRole.AGENT), vm.state.value.messages.map { it.role })
+        assertEquals(listOf("¿Queda cerca?", "Miro dónde está la casa", "", "A 20 minutos"), vm.texts())
+        assertEquals(listOf(ToolRun("process_photo", true), ToolRun("maps", true)), vm.state.value.messages[2].tools)
+    }
+
+    @Test
+    fun `each message of the agent during a turn opens a new bubble and a new tool group after it`() {
+        source.pages += page(message(1, "user", "Busca casas"))
+        val vm = vm()
+
+        emit(ServerEvent.TurnStarted("s1"))
+        emit(ServerEvent.TurnIntermediate("s1", "Busco"))
+        emit(ServerEvent.TurnIntermediate("s1", "Busco en el mapa"))
+        emit(ServerEvent.ToolStarted("s1", "maps"))
+        emit(ServerEvent.ToolStarted("s1", "maps"))
+        emit(ServerEvent.ToolFinished("s1", "maps", true))
+        emit(ServerEvent.TurnIntermediate("s1", "Ahora los precios"))
+        emit(ServerEvent.ToolStarted("s1", "prices"))
+        emit(ServerEvent.ToolFinished("s1", "maps", false))
+
+        val items = vm.state.value.turn!!.items
+        assertEquals(listOf(ChatRole.AGENT, ChatRole.TOOLS, ChatRole.AGENT, ChatRole.TOOLS), items.map { it.role })
+        assertEquals("Busco en el mapa", items[0].text)
+        assertEquals(listOf(ToolRun("maps", true), ToolRun("maps", false)), items[1].tools)
+        assertEquals(listOf(ToolRun("prices", null)), items[3].tools)
+        assertEquals(items.size, items.map { it.key }.toSet().size)
+    }
+
+    @Test
+    fun `an intermediate message the server also sends as created is shown once`() {
+        source.pages += page(message(1, "user", "Hola"))
+        val vm = vm()
+
+        emit(ServerEvent.TurnStarted("s1"))
+        emit(ServerEvent.TurnIntermediate("s1", "Miro"))
+        emit(ServerEvent.MessageCreated("s1", message(2, "assistant", "Miro"), 11))
+        source.pages += page(message(2, "assistant", "Miro"), message(1, "user", "Hola"))
+        emit(ServerEvent.TurnFinished("s1", 12))
+
+        assertEquals(listOf("Hola", "Miro"), vm.texts())
+    }
+
+    @Test
+    fun `history shows what the agent said between tool calls and groups the calls in a row`() {
+        fun call(id: String, name: String) = kotlinx.serialization.json.buildJsonObject {
+            put("id", kotlinx.serialization.json.JsonPrimitive(id))
+            put("function", kotlinx.serialization.json.buildJsonObject { put("name", kotlinx.serialization.json.JsonPrimitive(name)) })
+        }
+        source.pages += page(
+            message(7, "assistant", "Tres casas"),
+            Message(6, "tool_result", "Error: timeout", null, toolCallId = "c3"),
+            Message(5, "assistant", "Ahora precios", null, toolCalls = listOf(call("c3", "prices"))),
+            Message(4, "tool_result", "ok", null, toolCallId = "c2"),
+            Message(3, "assistant", "", null, toolCalls = listOf(call("c2", "maps"))),
+            Message(2, "assistant", "Busco", null, toolCalls = listOf(call("c1", "search"))),
+            message(1, "user", "Busca casas"),
+        )
+
+        val messages = vm().state.value.messages
+
+        assertEquals(
+            listOf(ChatRole.USER, ChatRole.AGENT, ChatRole.TOOLS, ChatRole.AGENT, ChatRole.TOOLS, ChatRole.AGENT),
+            messages.map { it.role },
+        )
+        assertEquals(listOf("Busca casas", "Busco", "", "Ahora precios", "", "Tres casas"), messages.map { it.text })
+        assertEquals(listOf(ToolRun("search", true), ToolRun("maps", true)), messages[2].tools)
+        assertEquals(listOf(ToolRun("prices", false)), messages[4].tools)
+    }
+
+    @Test
+    fun `a reload replaces the live trail with the server's copy`() {
+        source.pages += page(message(1, "user", "Hola"))
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        emit(ServerEvent.TurnIntermediate("s1", "Miro"))
+        // The end of the turn reloads the page.
+        source.pages += page(message(2, "assistant", "Miro"), message(1, "user", "Hola"))
+        emit(ServerEvent.TurnFinished("s1", 12))
+
+        assertEquals(listOf("Hola", "Miro"), vm.texts())
     }
 
     @Test

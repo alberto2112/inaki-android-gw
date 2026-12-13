@@ -381,7 +381,7 @@ private fun Conversation(
         items(state.queued.asReversed(), key = { "queued-${it.id}" }) { queued ->
             QueuedMessageItem(queued.text, queued.failure, onCancel = { onCancelQueued(queued.id) }, onRetry = { onRetryQueued(queued.id) }, files = queued.files)
         }
-        state.turn?.let { turn -> item(key = "turn") { TurnCard(turn) } }
+        state.turn?.let { turnTrail(it) }
         newestFirst.forEach { bubble -> item(key = bubble.key) {
             when (bubble.role) {
                 ChatRole.USER -> UserMessage(
@@ -394,6 +394,7 @@ private fun Conversation(
                     onRewind = if (state.canRewind(bubble)) ({ onRewind(bubble.key) }) else null,
                 )
                 ChatRole.AGENT -> AgentMessage(bubble, actions)
+                ChatRole.TOOLS -> ToolGroup(bubble, running = false)
             }
         }
             // Reversed list: emitted after the bubble, the mark shows above it.
@@ -577,68 +578,6 @@ internal fun AttachmentChip(attachment: Attachment) {
 @Composable
 private fun Note(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-/** "Inaki is working": the clock since the turn began, its latest intermediate and its tools. */
-@Composable
-internal fun TurnCard(turn: TurnActivity) {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(turn.startedAt) {
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(1_000)
-        }
-    }
-    val seconds = ((now - turn.startedAt) / 1_000).coerceAtLeast(0)
-    val elapsed = "%d:%02d".format(seconds / 60, seconds % 60)
-
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.widthIn(max = 330.dp),
-    ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                Text(
-                    stringResource(if (turn.thinking) R.string.chat_thinking else R.string.chat_working, elapsed),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            turn.intermediate?.let {
-                MarkdownText(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            turn.tools.forEach { tool -> ToolLine(tool) }
-        }
-    }
-}
-
-@Composable
-private fun ToolLine(tool: ToolRun) {
-    val state = when (tool.ok) {
-        null -> stringResource(R.string.chat_tool_running)
-        true -> stringResource(R.string.chat_tool_done)
-        false -> stringResource(R.string.chat_tool_failed)
-    }
-    val dot = when (tool.ok) {
-        false -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.primary
-    }
-    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surface) {
-        Row(
-            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(Modifier.size(8.dp).background(dot, CircleShape))
-            Text(
-                "${tool.name} · $state",
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
 }
 
 @Composable
