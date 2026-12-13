@@ -219,6 +219,49 @@ class AttachmentsTest {
     }
 
     @Test
+    fun `a photo without a size is decoded for the room it can take, not for its placeholder`() {
+        val asked = mutableListOf<coil3.size.Size>()
+        val sizing = MediaImageLoader.create(context) {
+            add(BitmapFactoryDecoder.Factory())
+            add(coil3.intercept.Interceptor { chain -> asked += chain.size; chain.proceed() })
+        }
+        compose.setContent {
+            Attachments(listOf(photo), AttachmentActions(
+                file = { stored(png) }, pin = { MediaPin {} }, playing = null, onAudio = {}, onSave = {},
+                image = { file -> MediaImage(file.fileId) { stored(png) } }, imageLoader = sizing,
+                onOpenImage = {}, onOpen = {}, opening = null,
+            ))
+        }
+        shown("plato.jpg")
+        val density = androidx.compose.ui.unit.Density(context)
+        val width = with(density) { 260.dp.roundToPx() }
+        val height = with(density) { (context.resources.configuration.screenHeightDp / 2).dp.roundToPx() }
+
+        // Not the 120 dp square shown while the shape is unknown: that would be blown up, pixelated.
+        assertEquals(coil3.size.Size(width, height), asked.last())
+    }
+
+    @Test
+    fun `an album tile is decoded for its own square`() {
+        val asked = mutableListOf<coil3.size.Size>()
+        val sizing = MediaImageLoader.create(context) {
+            add(BitmapFactoryDecoder.Factory())
+            add(coil3.intercept.Interceptor { chain -> asked += chain.size; chain.proceed() })
+        }
+        compose.setContent {
+            Attachments(listOf(photo, photo2), AttachmentActions(
+                file = { stored(png) }, pin = { MediaPin {} }, playing = null, onAudio = {}, onSave = {},
+                image = { file -> MediaImage(file.fileId) { stored(png) } }, imageLoader = sizing,
+                onOpenImage = {}, onOpen = {}, opening = null,
+            ))
+        }
+        shown("plato.jpg")
+        val side = with(androidx.compose.ui.unit.Density(context)) { 128.dp.roundToPx() }
+
+        assertEquals(coil3.size.Size(side, side), asked.first())
+    }
+
+    @Test
     fun `album tiles stay squares`() {
         compose.setContent { Attachments(listOf(photo, photo2), actions()) }
 

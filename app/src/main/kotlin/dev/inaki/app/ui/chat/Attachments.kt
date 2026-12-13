@@ -41,6 +41,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +51,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
+import coil3.request.ImageRequest
 import dev.inaki.app.R
 import dev.inaki.app.data.media.MediaPin
 import dev.inaki.core.api.Attachment
@@ -147,8 +149,16 @@ private fun InlineImage(file: Attachment, actions: AttachmentActions, width: Dp,
         else -> aspect?.let { fitImage(it, width, maxHeight) } ?: ImageBox(UNKNOWN_SIZE, UNKNOWN_SIZE)
     }
     Box(Modifier.size(box.width, box.height).testTag("image:${file.fileId}"), contentAlignment = Alignment.Center) {
+        // Decoded for the most room the image can take, not for the box it has now: before its shape is
+        // known the box is a small square, and a bitmap that size would be blown up, pixelated.
+        val context = LocalContext.current
+        val density = LocalDensity.current
+        val request = remember(file.fileId, width, maxHeight, square, density) {
+            val (w, h) = with(density) { width.roundToPx() to (if (square) width else maxHeight).roundToPx() }
+            ImageRequest.Builder(context).data(actions.image(file)).size(w, h).build()
+        }
         AsyncImage(
-            model = remember(file.fileId) { actions.image(file) },
+            model = request,
             contentDescription = file.name,
             imageLoader = actions.imageLoader,
             contentScale = if (square) ContentScale.Crop else ContentScale.Fit,
