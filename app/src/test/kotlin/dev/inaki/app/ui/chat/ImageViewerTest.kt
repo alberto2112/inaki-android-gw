@@ -2,12 +2,16 @@ package dev.inaki.app.ui.chat
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ApplicationProvider
 import coil3.decode.BitmapFactoryDecoder
 import dev.inaki.app.R
@@ -99,5 +103,94 @@ class ImageViewerTest {
         compose.setContent { ImageViewer(listOf(one, two), start = 9, actions = actions, onClose = {}) }
 
         compose.onNodeWithText("2 / 2").assertExists()
+    }
+
+    // Older history (S6): the viewer covers the session's images, not only the loaded ones.
+
+    @Test
+    fun `reaching the oldest loaded image asks for older history`() {
+        var asked = 0
+        compose.setContent {
+            ImageViewer(listOf(one, two), start = 0, actions = actions, onClose = {}, olderCursor = 7L, onLoadOlder = { asked++ })
+        }
+        compose.waitForIdle()
+
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun `it asks only once the oldest image is reached`() {
+        var asked = 0
+        compose.setContent {
+            ImageViewer(listOf(one, two, three), start = 2, actions = actions, onClose = {}, olderCursor = 7L, onLoadOlder = { asked++ })
+        }
+        compose.waitForIdle()
+        assertEquals(0, asked)
+
+        compose.onNodeWithContentDescription("tres.jpg").performTouchInput { swipeRight() }
+        compose.waitForIdle()
+        assertEquals(0, asked, "the middle image is not the oldest")
+        compose.onNodeWithContentDescription("dos.jpg").performTouchInput { swipeRight() }
+        compose.waitForIdle()
+
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun `it does not ask when there is no older history`() {
+        var asked = 0
+        compose.setContent {
+            ImageViewer(listOf(one), start = 0, actions = actions, onClose = {}, olderCursor = null, onLoadOlder = { asked++ })
+        }
+        compose.waitForIdle()
+
+        assertEquals(0, asked)
+    }
+
+    @Test
+    fun `it does not ask while a page is already coming`() {
+        var asked = 0
+        compose.setContent {
+            ImageViewer(listOf(one), start = 0, actions = actions, onClose = {}, olderCursor = 7L, loadingOlder = true, onLoadOlder = { asked++ })
+        }
+        compose.waitForIdle()
+
+        assertEquals(0, asked)
+    }
+
+    @Test
+    fun `older images are put in front and the viewer stays on the same image`() {
+        var images by mutableStateOf(listOf(one, two))
+        var cursor by mutableStateOf<Long?>(7L)
+        compose.setContent { ImageViewer(images, start = 1, actions = actions, onClose = {}, olderCursor = cursor, onLoadOlder = {}) }
+        compose.onNodeWithText("dos.jpg").assertExists()
+
+        val older = Attachment("p0", "cero.jpg", "image/jpeg", 1)
+        images = listOf(older) + images
+        cursor = 3L
+        compose.waitForIdle()
+
+        compose.onNodeWithText("dos.jpg").assertExists()
+        compose.onNodeWithText("3 / 3").assertExists()
+    }
+
+    @Test
+    fun `a page without images keeps asking while there is more history, and a failed page does not loop`() {
+        var asked = 0
+        var cursor by mutableStateOf<Long?>(7L)
+        compose.setContent {
+            ImageViewer(listOf(one), start = 0, actions = actions, onClose = {}, olderCursor = cursor, onLoadOlder = { asked++ })
+        }
+        compose.waitForIdle()
+        assertEquals(1, asked)
+
+        // The page came in with no image: the cursor moved, the viewer is still at the oldest one.
+        cursor = 3L
+        compose.waitForIdle()
+        assertEquals(2, asked)
+
+        // Nothing changed (a failed page, a recomposition): no new request.
+        compose.waitForIdle()
+        assertEquals(2, asked)
     }
 }

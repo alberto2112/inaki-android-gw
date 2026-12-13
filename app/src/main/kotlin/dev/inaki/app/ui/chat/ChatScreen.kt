@@ -256,7 +256,16 @@ fun ChatScreen(
         val start = images.indexOfFirst { it.fileId == id }
         // The image is gone (a rewind erased its message): nothing to show.
         if (start < 0) viewing = null
-        else ImageViewer(images, start, actions, onClose = { viewing = null })
+        else ImageViewer(
+            images,
+            start,
+            actions,
+            onClose = { viewing = null },
+            // The same older-history paging the chat list uses: its images are put in front.
+            olderCursor = state.olderCursor,
+            loadingOlder = state.loadingOlder,
+            onLoadOlder = viewModel::loadOlder,
+        )
     }
 
     state.rename?.let { dialog ->

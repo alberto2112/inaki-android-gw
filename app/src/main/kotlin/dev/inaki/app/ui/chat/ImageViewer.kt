@@ -24,6 +24,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -44,7 +45,18 @@ import java.io.File
  * is now (no ids to pass through the navigation), and back leaves the chat exactly as it was.
  */
 @Composable
-internal fun ImageViewer(images: List<Attachment>, start: Int, actions: AttachmentActions, onClose: () -> Unit) {
+internal fun ImageViewer(
+    images: List<Attachment>,
+    start: Int,
+    actions: AttachmentActions,
+    onClose: () -> Unit,
+    /** Where the chat's older history continues, or null when there is no more of it. */
+    olderCursor: Long? = null,
+    /** An older page of the chat is on its way. */
+    loadingOlder: Boolean = false,
+    /** Asks the chat for its next older page; the images that come in are put in front of [images]. */
+    onLoadOlder: () -> Unit = {},
+) {
     if (images.isEmpty()) return
     Dialog(
         onDismissRequest = onClose,
@@ -52,7 +64,16 @@ internal fun ImageViewer(images: List<Attachment>, start: Int, actions: Attachme
     ) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             val pager = rememberPagerState(initialPage = start.coerceIn(0, images.lastIndex)) { images.size }
-            HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+            // The oldest image loaded is the edge of what the chat has: from there, older pages come in.
+            // Once per cursor (a page that brings no image moves it and the next one is asked); a
+            // failed page leaves it where it was, so it does not loop.
+            val loading by rememberUpdatedState(loadingOlder)
+            val atOldest = pager.currentPage == 0
+            LaunchedEffect(atOldest, olderCursor, images.size) {
+                if (atOldest && olderCursor != null && !loading) onLoadOlder()
+            }
+            // Keyed by file: images put in front do not move the viewer off the one being looked at.
+            HorizontalPager(pager, Modifier.fillMaxSize(), key = { images[it].fileId }) { page ->
                 ViewerPage(images[page], actions, current = pager.settledPage == page)
             }
             Row(
