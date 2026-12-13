@@ -1,6 +1,5 @@
 package dev.inaki.app.ui.chat
 
-import android.graphics.BitmapFactory
 import android.media.MediaPlayer
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -12,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,15 +36,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import dev.inaki.app.R
 import dev.inaki.app.data.media.MediaPin
 import dev.inaki.core.api.Attachment
@@ -63,6 +67,11 @@ class AttachmentActions(
     val onAudio: (Attachment) -> Unit,
     /** Asks where to save the file; the screen opens the system's save dialog. */
     val onSave: (Attachment) -> Unit,
+    /** An image attachment as Coil's model: its file comes from the media cache. */
+    val image: (Attachment) -> MediaImage,
+    val imageLoader: ImageLoader,
+    /** An inline image was tapped: the screen opens the viewer at it. */
+    val onOpenImage: (Attachment) -> Unit,
 )
 
 private val MediaWidth = 260.dp
@@ -102,7 +111,7 @@ internal fun Attachments(files: List<Attachment>, actions: AttachmentActions?) {
     }
 }
 
-private sealed interface Loaded<out T> {
+internal sealed interface Loaded<out T> {
     data object Loading : Loaded<Nothing>
     data class Ready<T>(val value: T) : Loaded<T>
     data object Failed : Loaded<Nothing>
@@ -110,42 +119,52 @@ private sealed interface Loaded<out T> {
 
 @Composable
 private fun InlineImage(file: Attachment, actions: AttachmentActions, width: Dp, square: Boolean = false) {
-    val image by produceState<Loaded<ImageBitmap>>(Loaded.Loading, file.fileId) {
-        value = actions.file(file)?.let { decode(it) }?.let { Loaded.Ready(it) } ?: Loaded.Failed
+    // On screen, the image is in use: the cache does not evict its file.
+    DisposableEffect(file.fileId) {
+        val pin = actions.pin(file)
+        onDispose { pin.close() }
     }
-    val shape = RoundedCornerShape(12.dp)
-    when (val shown = image) {
-        Loaded.Loading -> Box(Modifier.size(if (square) width else 120.dp), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-        }
-        Loaded.Failed -> Text(
+    // Half the viewport's height at most (S6); the space is reserved from the server's size when it sent one.
+    val maxHeight = (LocalConfiguration.current.screenHeightDp / 2).dp
+    var aspect by remember(file.fileId) { mutableStateOf(file.aspectRatio) }
+    var loading by remember(file.fileId) { mutableStateOf(true) }
+    var failed by remember(file.fileId) { mutableStateOf(false) }
+    if (failed) {
+        Text(
             stringResource(R.string.chat_media_unavailable, file.name),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error,
         )
-        is Loaded.Ready -> Image(
-            shown.value,
+        return
+    }
+    val box = when {
+        square -> ImageBox(width, width)
+        else -> aspect?.let { fitImage(it, width, maxHeight) } ?: ImageBox(UNKNOWN_SIZE, UNKNOWN_SIZE)
+    }
+    Box(Modifier.size(box.width, box.height).testTag("image:${file.fileId}"), contentAlignment = Alignment.Center) {
+        AsyncImage(
+            model = remember(file.fileId) { actions.image(file) },
             contentDescription = file.name,
+            imageLoader = actions.imageLoader,
             contentScale = if (square) ContentScale.Crop else ContentScale.Fit,
-            modifier = if (square) {
-                Modifier.size(width).clip(shape)
-            } else {
-                Modifier.width(width).aspectRatio(shown.value.width.toFloat() / shown.value.height.coerceAtLeast(1)).clip(shape)
+            onState = { state ->
+                loading = state is AsyncImagePainter.State.Loading
+                when (state) {
+                    is AsyncImagePainter.State.Success -> {
+                        val size = state.painter.intrinsicSize
+                        if (aspect == null && size.isSpecified && size.height > 0f) aspect = size.width / size.height
+                    }
+                    is AsyncImagePainter.State.Error -> failed = true
+                    else -> Unit
+                }
             },
+            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).clickable { actions.onOpenImage(file) },
         )
+        if (loading) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
     }
 }
 
-/** Decodes a photo no larger than the screen needs: a camera's full size would waste memory. */
-private suspend fun decode(file: File): ImageBitmap? = withContext(Dispatchers.IO) {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, bounds)
-    var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_IMAGE_SIDE) sample *= 2
-    BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
-}
-
-private const val MAX_IMAGE_SIDE = 1280
+private val UNKNOWN_SIZE = 120.dp
 
 @Composable
 private fun AudioRow(file: Attachment, actions: AttachmentActions) {

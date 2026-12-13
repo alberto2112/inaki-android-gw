@@ -64,6 +64,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -118,6 +120,14 @@ fun ChatScreen(
         saving = null
         if (uri != null && file != null) viewModel.saveAttachment(file, uri.toString())
     }
+    // S6: the session's images, in message order, for the full-screen viewer; open at the file id tapped.
+    val images = remember(state.messages) {
+        state.messages.flatMap { it.attachments }
+            .filter { it.fileId.isNotEmpty() && it.mime.startsWith("image/") }
+            .distinctBy { it.fileId }
+    }
+    var viewing by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     val actions = AttachmentActions(
         file = viewModel::attachmentFile,
         pin = viewModel::pinAttachment,
@@ -127,6 +137,9 @@ fun ChatScreen(
             saving = it
             save.launch(it.name)
         },
+        image = viewModel::mediaImage,
+        imageLoader = remember(context) { MediaImageLoader.get(context) },
+        onOpenImage = { viewing = it.fileId },
     )
     val snackbar = remember { SnackbarHostState() }
     val title = state.title ?: untitled
@@ -227,6 +240,13 @@ fun ChatScreen(
                 )
             }
         }
+    }
+
+    viewing?.let { id ->
+        val start = images.indexOfFirst { it.fileId == id }
+        // The image is gone (a rewind erased its message): nothing to show.
+        if (start < 0) viewing = null
+        else ImageViewer(images, start, actions, onClose = { viewing = null })
     }
 
     state.rename?.let { dialog ->

@@ -163,6 +163,8 @@
     <string name="chat_media_play">Play</string>
     <string name="chat_media_stop">Stop</string>
     <string name="chat_media_unavailable">Could not load %1$s</string>
+    <string name="chat_image_close">Close</string>
+    <string name="chat_image_position">%1$d / %2$d</string>
     <string name="chat_voice_play">Play voice note</string>
     <string name="chat_voice_stop">Stop voice note</string>
     <string name="chat_voice_note">Voice note</string>

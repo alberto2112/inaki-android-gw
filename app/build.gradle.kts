@@ -76,6 +76,8 @@ dependencies {
     implementation(libs.sqlcipher.android)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.biometric)
+    implementation(libs.coil.compose)
+    implementation(libs.telephoto.zoomable.image.coil3)
     implementation(libs.androidx.work.runtime.ktx)
 
     testImplementation(libs.junit)

@@ -4,10 +4,15 @@ import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import coil3.decode.BitmapFactoryDecoder
 import dev.inaki.app.R
 import dev.inaki.app.data.media.MediaPin
 import dev.inaki.core.api.Attachment
@@ -16,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlinx.coroutines.CompletableDeferred
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.test.assertEquals
@@ -43,12 +49,21 @@ class AttachmentsTest {
     private val played = mutableListOf<String>()
     private val saved = mutableListOf<Attachment>()
 
-    private fun actions(bytes: ByteArray? = png) = AttachmentActions(
-        file = { fetched += it.fileId; bytes?.let { data -> File.createTempFile("media", ".bin", context.cacheDir).apply { writeBytes(data) } } },
+    private val opened = mutableListOf<String>()
+    private val loader = MediaImageLoader.create(context) { add(BitmapFactoryDecoder.Factory()) }
+
+    private fun stored(bytes: ByteArray?) =
+        bytes?.let { data -> File.createTempFile("media", ".bin", context.cacheDir).apply { writeBytes(data) } }
+
+    private fun actions(bytes: ByteArray? = png, gate: CompletableDeferred<Unit>? = null) = AttachmentActions(
+        file = { fetched += it.fileId; stored(bytes) },
         pin = { MediaPin {} },
         playing = null,
         onAudio = { played += it.fileId },
         onSave = { saved += it },
+        image = { file -> MediaImage(file.fileId) { fetched += file.fileId; gate?.await(); stored(bytes) } },
+        imageLoader = loader,
+        onOpenImage = { opened += it.fileId },
     )
 
     /** Photos are decoded off the main thread, which the test clock does not wait for. */
@@ -117,5 +132,62 @@ class AttachmentsTest {
         compose.onNodeWithText("plato.jpg").assertExists()
         compose.onNodeWithText("local.pdf").assertExists()
         compose.onNodeWithText(context.getString(R.string.chat_file_download)).assertDoesNotExist()
+    }
+
+    // --- S6: images ----------------------------------------------------------------------
+
+    @Test
+    fun `tapping a photo asks to open the viewer at it`() {
+        compose.setContent { Attachments(listOf(photo, photo2), actions()) }
+        shown("postre.jpg")
+
+        compose.onNodeWithContentDescription("postre.jpg").performClick()
+
+        assertEquals(listOf("p2"), opened)
+    }
+
+    @Test
+    fun `the space of a photo is reserved from the server's size before it loads`() {
+        val gate = CompletableDeferred<Unit>()
+        val sized = Attachment("p1", "plato.jpg", "image/jpeg", 10, width = 400, height = 300)
+        compose.setContent { Attachments(listOf(sized), actions(gate = gate)) }
+
+        // Not loaded yet, and already 260 x 195.
+        compose.onNodeWithTag("image:p1").assertWidthIsEqualTo(260.dp).assertHeightIsEqualTo(195.dp)
+        gate.complete(Unit)
+        shown("plato.jpg")
+        compose.onNodeWithTag("image:p1").assertWidthIsEqualTo(260.dp).assertHeightIsEqualTo(195.dp)
+    }
+
+    @Test
+    fun `a tall photo is never taller than half the viewport`() {
+        val tall = Attachment("p1", "alto.jpg", "image/jpeg", 10, width = 100, height = 1000)
+        compose.setContent { Attachments(listOf(tall), actions(gate = CompletableDeferred())) }
+        val cap = (context.resources.configuration.screenHeightDp / 2).dp
+
+        compose.onNodeWithTag("image:p1").assertHeightIsEqualTo(cap)
+    }
+
+    @Test
+    fun `a photo without a size takes the one it has once loaded, within the cap`() {
+        val bitmap = ByteArrayOutputStream().also {
+            Bitmap.createBitmap(10, 400, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+        compose.setContent { Attachments(listOf(photo), actions(bytes = bitmap)) }
+        val cap = (context.resources.configuration.screenHeightDp / 2).dp
+
+        // 120 dp square until the photo is decoded, then its own shape.
+        compose.waitUntil(5_000) {
+            compose.onNodeWithTag("image:p1").fetchSemanticsNode().size.height != with(androidx.compose.ui.unit.Density(context)) { 120.dp.roundToPx() }
+        }
+        compose.onNodeWithTag("image:p1").assertHeightIsEqualTo(cap)
+    }
+
+    @Test
+    fun `album tiles stay squares`() {
+        compose.setContent { Attachments(listOf(photo, photo2), actions()) }
+
+        compose.onNodeWithTag("image:p1").assertWidthIsEqualTo(128.dp).assertHeightIsEqualTo(128.dp)
+        compose.onNodeWithTag("image:p2").assertWidthIsEqualTo(128.dp).assertHeightIsEqualTo(128.dp)
     }
 }

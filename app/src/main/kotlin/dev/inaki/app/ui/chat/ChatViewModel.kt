@@ -562,6 +562,9 @@ class ChatViewModel(
             source.downloadTo(file.fileId, target) is ApiResult.Ok
         }
 
+    /** [file] as Coil's model: loaded from the cache, downloaded into it first if needed (S6). */
+    fun mediaImage(file: Attachment): MediaImage = MediaImage("${source.serverId}/${file.fileId}") { attachmentFile(file) }
+
     /** Keeps [file] in the cache while it is on screen or playing; close the pin when it is not. */
     fun pinAttachment(file: Attachment): MediaPin =
         media?.pin(MediaKey(source.serverId, file.fileId)) ?: MediaPin {}

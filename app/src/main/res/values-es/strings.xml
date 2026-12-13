@@ -154,6 +154,8 @@
     <string name="chat_media_play">Reproducir</string>
     <string name="chat_media_stop">Detener</string>
     <string name="chat_media_unavailable">No se pudo cargar %1$s</string>
+    <string name="chat_image_close">Cerrar</string>
+    <string name="chat_image_position">%1$d / %2$d</string>
     <string name="chat_voice_play">Reproducir nota de voz</string>
     <string name="chat_voice_stop">Detener nota de voz</string>
     <string name="chat_voice_note">Nota de voz</string>

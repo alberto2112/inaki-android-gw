@@ -160,6 +160,8 @@
     <string name="chat_media_play">Lire</string>
     <string name="chat_media_stop">Arrêter</string>
     <string name="chat_media_unavailable">Impossible de charger %1$s</string>
+    <string name="chat_image_close">Fermer</string>
+    <string name="chat_image_position">%1$d / %2$d</string>
     <string name="chat_voice_play">Lire le message vocal</string>
     <string name="chat_voice_stop">Arrêter le message vocal</string>
     <string name="chat_voice_note">Message vocal</string>
