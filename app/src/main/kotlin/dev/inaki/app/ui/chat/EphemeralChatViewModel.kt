@@ -138,7 +138,7 @@ class EphemeralChatViewModel(
         val entry = Sent("", voice = true)
         sent[key] = entry
         mutable.update {
-            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, "", pending = true, voice = true))
+            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, "", pending = true, voice = true, sentAt = clock()))
         }
         val turn = EphemeralTurn(current.agentId, current.ephId, history.takeLast(HISTORY_LIMIT), current.state, null)
         entry.job = viewModelScope.launch { source.send(turn, voice).collect { onEvent(key, it) } }
@@ -165,7 +165,7 @@ class EphemeralChatViewModel(
         val entry = Sent(body, files = files)
         sent[key] = entry
         mutable.update {
-            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, body, uploads.map(Upload::shown), pending = true))
+            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, body, uploads.map(Upload::shown), pending = true, sentAt = clock()))
         }
         val turn = EphemeralTurn(current.agentId, current.ephId, history.takeLast(HISTORY_LIMIT), current.state, body.ifEmpty { null })
         entry.job = viewModelScope.launch { source.send(turn, files = uploads).collect { onEvent(key, it) } }
@@ -202,7 +202,7 @@ class EphemeralChatViewModel(
         val entry = Sent(text)
         sent[key] = entry
         mutable.update {
-            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, text, pending = true))
+            it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, text, pending = true, sentAt = clock()))
         }
         val turn = EphemeralTurn(current.agentId, current.ephId, history.takeLast(HISTORY_LIMIT), current.state, text)
         entry.job = viewModelScope.launch { source.send(turn).collect { onEvent(key, it) } }
@@ -371,7 +371,8 @@ private fun Message.toEphemeralBubble(key: String): ChatBubble? {
         else -> return null
     }
     if (content.isBlank() && attachments.isEmpty()) return null
-    if (role == ChatRole.AGENT) return ChatBubble(key, role, content, attachments)
+    val sentAt = parseServerTime(timestamp)
+    if (role == ChatRole.AGENT) return ChatBubble(key, role, content, attachments, sentAt = sentAt)
     val body = MessageBody.parse(content)
-    return ChatBubble(key, role, body.text, attachments, voice = body.voice, transcription = body.transcription)
+    return ChatBubble(key, role, body.text, attachments, voice = body.voice, transcription = body.transcription, sentAt = sentAt)
 }
