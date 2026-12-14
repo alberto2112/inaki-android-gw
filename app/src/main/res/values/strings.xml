@@ -176,11 +176,12 @@
     <string name="chat_tool_running">running</string>
     <string name="chat_tool_done">done</string>
     <string name="chat_tool_failed">failed</string>
-    <string name="chat_tool_detail_pending">The detail shows up when the turn ends.</string>
+    <string name="chat_tool_detail_pending">The detail is not available yet.</string>
     <string name="chat_tool_params">Parameters</string>
     <string name="chat_tool_no_params">No parameters</string>
     <string name="chat_tool_result">Result</string>
     <string name="chat_tool_no_result">No result recorded</string>
+    <string name="chat_tool_running_result">The call is still running.</string>
     <string name="chat_tool_more_chars">… %1$s more characters</string>
     <string name="chat_tool_copy_call">Copy call</string>
     <string name="chat_tool_copy_result">Copy result</string>

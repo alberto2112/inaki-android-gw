@@ -1004,6 +1004,59 @@ class ChatViewModelTest {
         assertEquals(listOf(ToolRun("process_photo", true, output = "ok"), ToolRun("maps", true)), vm.state.value.messages[2].tools)
     }
 
+    private fun call(id: String, name: String, args: String) = kotlinx.serialization.json.buildJsonObject {
+        put("id", kotlinx.serialization.json.JsonPrimitive(id))
+        put(
+            "function",
+            kotlinx.serialization.json.buildJsonObject {
+                put("name", kotlinx.serialization.json.JsonPrimitive(name))
+                put("arguments", kotlinx.serialization.json.JsonPrimitive(args))
+            },
+        )
+    }
+
+    private fun waitToolDetail() = main.dispatcher.scheduler.advanceTimeBy(TOOL_DETAIL_DELAY_MS + 1)
+
+    @Test
+    fun `a running call takes its arguments, then its result, from the history the server keeps during the turn`() {
+        val earlier = listOf(
+            message(3, "assistant", "Hecho"),
+            Message(2, "tool", "old", null, toolCallId = "c0"),
+            Message(1, "assistant", "", null, toolCalls = listOf(call("c0", "tts", """{"text":"viejo"}"""))),
+        )
+        source.pages += ApiResult.Ok(MessagePage(earlier, null))
+        val vm = vm()
+
+        emit(ServerEvent.TurnStarted("s1"))
+        // Both calls are written before the first runs; the call of the earlier turn is not this one.
+        val calls = Message(5, "assistant", "", null, toolCalls = listOf(call("c1", "tts", """{"text":"nuevo"}"""), call("c2", "maps", """{"q":"Gijón"}""")))
+        source.pages += ApiResult.Ok(MessagePage(listOf(calls, message(4, "user", "Léelo")) + earlier, null))
+        emit(ServerEvent.ToolStarted("s1", "tts"))
+        waitToolDetail()
+
+        val args = listOf(ToolArg("text", "\"nuevo\""))
+        assertEquals(listOf(ToolRun("tts", null, args)), vm.state.value.turn!!.tools)
+
+        source.pages += ApiResult.Ok(MessagePage(listOf(Message(6, "tool", "sent", null, toolCallId = "c1"), calls, message(4, "user", "Léelo")) + earlier, null))
+        emit(ServerEvent.ToolFinished("s1", "tts", true))
+        waitToolDetail()
+
+        assertEquals(listOf(ToolRun("tts", true, args, output = "sent")), vm.state.value.turn!!.tools)
+    }
+
+    @Test
+    fun `calls the history does not match by name are left without detail`() {
+        source.pages += page(message(1, "user", "Hola"))
+        val vm = vm()
+
+        emit(ServerEvent.TurnStarted("s1"))
+        source.pages += page(Message(2, "assistant", "", null, toolCalls = listOf(call("c1", "maps", "{}"))), message(1, "user", "Hola"))
+        emit(ServerEvent.ToolStarted("s1", "tts"))
+        waitToolDetail()
+
+        assertEquals(listOf(ToolRun("tts", null)), vm.state.value.turn!!.tools)
+    }
+
     @Test
     fun `each message of the agent during a turn opens a new bubble and a new tool group after it`() {
         source.pages += page(message(1, "user", "Busca casas"))

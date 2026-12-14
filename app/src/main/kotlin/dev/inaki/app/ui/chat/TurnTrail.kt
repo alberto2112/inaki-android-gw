@@ -39,7 +39,7 @@ internal fun TurnActivity.withToolFinished(name: String, ok: Boolean?): TurnActi
         if (group.role != ChatRole.TOOLS) continue
         val index = group.tools.indexOfFirst { it.name == name && it.ok == null }
         if (index < 0) continue
-        val tools = group.tools.toMutableList().also { it[index] = ToolRun(name, ok) }
+        val tools = group.tools.toMutableList().also { it[index] = it[index].copy(ok = ok) }
         return copy(items = items.toMutableList().also { it[i] = group.copy(tools = tools) })
     }
     return this
@@ -57,17 +57,13 @@ val TurnActivity.intermediate: String? get() = items.lastOrNull { it.role == Cha
  * bubbles of their own: each goes with its call, which is marked as failed when the result says so.
  */
 internal fun List<Message>.toTrail(bubble: (Message) -> ChatBubble?): List<ChatBubble> {
-    // The history stores results as "tool"; "tool_result" is kept for older servers.
-    val results = filter { (it.role == "tool" || it.role == "tool_result") && it.toolCallId != null }.associate { it.toolCallId!! to it.content }
+    val results = toolResults()
     val out = mutableListOf<ChatBubble>()
     for (message in this) {
         bubble(message)?.let { out += it }
         val calls = message.toolCalls.orEmpty()
         if (message.role != "assistant" || calls.isEmpty()) continue
-        val runs = calls.map { call ->
-            val output = call.string("id")?.let(results::get)
-            ToolRun(call.toolName(), output?.looksFailed() != true, call.toolArgs(), output)
-        }
+        val runs = calls.map { it.toolRun(results) }
         val last = out.lastOrNull()
         if (last?.role == ChatRole.TOOLS) {
             out[out.lastIndex] = last.copy(tools = last.tools + runs)
@@ -76,6 +72,45 @@ internal fun List<Message>.toTrail(bubble: (Message) -> ChatBubble?): List<ChatB
         }
     }
     return out
+}
+
+/**
+ * The running turn's calls with what the history already holds of them: their arguments, and the
+ * result of the ones that ended. [history] is a page of the server's messages, in any order; the
+ * turn's calls are the ones after [TurnActivity.after], matched in order and by name. The state
+ * stays the live events': a call the history does not match is left as it is, and so are the
+ * ones after it.
+ */
+internal fun TurnActivity.withToolDetail(history: List<Message>): TurnActivity {
+    val mine = history.filter { message -> message.id?.let { after == null || it > after } == true }.sortedBy { it.id }
+    val results = mine.toolResults()
+    val known = mine.filter { it.role == "assistant" }.flatMap { it.toolCalls.orEmpty() }.map { it.toolRun(results) }.drop(foldedTools)
+    var index = 0
+    var matching = true
+    val filled = items.map { group ->
+        if (group.role != ChatRole.TOOLS) return@map group
+        group.copy(
+            tools = group.tools.map { live ->
+                val found = known.getOrNull(index++)?.takeIf { matching && it.name == live.name }
+                if (found == null) {
+                    matching = false
+                    live
+                } else {
+                    live.copy(args = found.args, output = found.output ?: live.output)
+                }
+            },
+        )
+    }
+    return copy(items = filled)
+}
+
+// The history stores results as "tool"; "tool_result" is kept for older servers.
+private fun List<Message>.toolResults(): Map<String, String> =
+    filter { (it.role == "tool" || it.role == "tool_result") && it.toolCallId != null }.associate { it.toolCallId!! to it.content }
+
+private fun JsonObject.toolRun(results: Map<String, String>): ToolRun {
+    val output = string("id")?.let(results::get)
+    return ToolRun(toolName(), output?.looksFailed() != true, toolArgs(), output)
 }
 
 private fun JsonObject.string(key: String): String? = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content

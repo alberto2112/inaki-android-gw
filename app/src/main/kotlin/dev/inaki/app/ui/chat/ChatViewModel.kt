@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
@@ -137,7 +138,8 @@ data class ChatBubble(
 
 /**
  * One tool call. [args] and [output] come only from the history: the live events carry the name
- * alone, so a call of the running turn has no detail until the turn ends and the trail reloads.
+ * alone, so a call of the running turn gets them when the history is asked again (the server
+ * writes each call before it runs and its result when it ends).
  */
 data class ToolRun(
     val name: String,
@@ -164,6 +166,10 @@ data class TurnActivity(
      * mid-turn keeps its keys there, so a new bubble must not reuse them.
      */
     val nextKey: Int = 0,
+    /** The newest history message before the turn: the turn's calls are the ones after it. */
+    val after: Long? = null,
+    /** Calls already folded out of [items] into the conversation, oldest first. */
+    val foldedTools: Int = 0,
 )
 
 sealed interface ChatProblem {
@@ -278,6 +284,12 @@ data class ChatState(
 /** What a rewind puts back in the composer: a voice note's transcription, else its caption. */
 internal fun ChatBubble.rewindText(): String = (if (voice) transcription else null) ?: text
 
+/**
+ * How long a tool event waits before the history is asked for the call's detail: a burst of
+ * events (calls chained one after another) asks once.
+ */
+internal const val TOOL_DETAIL_DELAY_MS = 300L
+
 /** One persistent session (S2, S4, S5): its history, sending, the live turn and deleting it. */
 class ChatViewModel(
     title: String?,
@@ -309,7 +321,7 @@ class ChatViewModel(
         player?.let { audio -> viewModelScope.launch { audio.current.collect(::onPlayback) } }
         viewModelScope.launch {
             val session = source.session()
-            if (session?.working == true) mutable.update { it.copy(turn = TurnActivity(clock())) }
+            if (session?.working == true) mutable.update { it.copy(turn = it.newTurn()) }
             load()
             source.markOpened()
         }
@@ -925,12 +937,19 @@ class ChatViewModel(
                 event.seq?.let { source.markRead(it) }
             }
             // A turn running ends the chance to rewind (S1): an open rewind is cancelled, but not our own sending.
-            is ServerEvent.TurnStarted -> mutable.update { it.endRewind().copy(turn = it.turn ?: TurnActivity(clock())) }
+            is ServerEvent.TurnStarted -> mutable.update { it.endRewind().copy(turn = it.turn ?: it.newTurn()) }
             is ServerEvent.TurnThinking -> updateTurn { it.copy(thinking = true) }
             is ServerEvent.TurnIntermediate -> updateTurn { it.withIntermediate(event.text) }
-            is ServerEvent.ToolStarted -> updateTurn { it.withToolStarted(event.name) }
-            is ServerEvent.ToolFinished -> updateTurn { it.withToolFinished(event.name, event.ok) }
+            is ServerEvent.ToolStarted -> {
+                updateTurn { it.withToolStarted(event.name) }
+                askToolDetail()
+            }
+            is ServerEvent.ToolFinished -> {
+                updateTurn { it.withToolFinished(event.name, event.ok) }
+                askToolDetail()
+            }
             is ServerEvent.TurnFinished -> {
+                toolDetailJob?.cancel()
                 mutable.update { it.foldTrail().copy(turn = null) }
                 // Not awaited: a slow page must not hold back the events behind this one.
                 viewModelScope.launch { refresh() }
@@ -969,7 +988,7 @@ class ChatViewModel(
     private fun ChatState.foldTrail(): ChatState {
         val trail = turn?.items.orEmpty()
         if (trail.isEmpty()) return this
-        return copy(messages = messages + trail, turn = turn?.copy(items = emptyList()))
+        return copy(messages = messages + trail, turn = turn?.copy(items = emptyList(), foldedTools = turn.foldedTools + turn.tools.size))
     }
 
     /**
@@ -989,8 +1008,27 @@ class ChatViewModel(
     private fun ChatState.withoutSent(key: String): ChatState =
         copy(messages = messages.filterNot { it.key == key }, turn = turn?.copy(items = turn.items.filterNot { it.key == key }))
 
+    /** A turn starting now: its calls are the ones the history gets after what is shown. */
+    private fun ChatState.newTurn() = TurnActivity(clock(), after = messages.mapNotNull { it.id }.maxOrNull())
+
+    private var toolDetailJob: Job? = null
+
+    /**
+     * Asks the history for the running turn's calls once the burst of tool events settles: the
+     * server writes each call before it runs and its result when it ends. A failure leaves the
+     * calls as they are; the reload at the end of the turn brings them anyway.
+     */
+    private fun askToolDetail() {
+        toolDetailJob?.cancel()
+        toolDetailJob = viewModelScope.launch {
+            delay(TOOL_DETAIL_DELAY_MS)
+            val page = source.page(null) as? ApiResult.Ok ?: return@launch
+            mutable.update { state -> state.copy(turn = state.turn?.withToolDetail(page.value.messages)) }
+        }
+    }
+
     private fun updateTurn(change: (TurnActivity) -> TurnActivity) =
-        mutable.update { it.copy(turn = change(it.turn ?: TurnActivity(clock()))) }
+        mutable.update { it.copy(turn = change(it.turn ?: it.newTurn())) }
 
     /** Adds a message from the server: it confirms one sent from here, or is new. */
     private fun List<ChatBubble>.withServerMessage(message: Message): List<ChatBubble> {

@@ -94,7 +94,7 @@ internal fun ToolCallSheet(tool: ToolRun, onDismiss: () -> Unit) {
             SectionLabel(stringResource(R.string.chat_tool_result))
             val output = tool.output
             if (output == null) {
-                Text(stringResource(R.string.chat_tool_no_result), style = MaterialTheme.typography.bodySmall, color = muted)
+                Text(stringResource(if (tool.ok == null) R.string.chat_tool_running_result else R.string.chat_tool_no_result), style = MaterialTheme.typography.bodySmall, color = muted)
             } else {
                 val cut = output.truncatedTo(TOOL_OUTPUT_LIMIT)
                 Surface(shape = RoundedCornerShape(10.dp), color = well, modifier = Modifier.fillMaxWidth()) {

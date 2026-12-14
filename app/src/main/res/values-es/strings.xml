@@ -167,11 +167,12 @@
     <string name="chat_tool_running">en curso</string>
     <string name="chat_tool_done">hecho</string>
     <string name="chat_tool_failed">falló</string>
-    <string name="chat_tool_detail_pending">El detalle aparece al terminar el turno.</string>
+    <string name="chat_tool_detail_pending">El detalle todavía no está disponible.</string>
     <string name="chat_tool_params">Parámetros</string>
     <string name="chat_tool_no_params">Sin parámetros</string>
     <string name="chat_tool_result">Resultado</string>
     <string name="chat_tool_no_result">Sin resultado registrado</string>
+    <string name="chat_tool_running_result">La llamada sigue en curso.</string>
     <string name="chat_tool_more_chars">… %1$s caracteres más</string>
     <string name="chat_tool_copy_call">Copiar llamada</string>
     <string name="chat_tool_copy_result">Copiar resultado</string>
