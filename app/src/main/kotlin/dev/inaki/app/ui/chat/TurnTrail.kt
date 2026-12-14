@@ -20,7 +20,7 @@ internal fun TurnActivity.withIntermediate(text: String): TurnActivity {
     if (last?.role == ChatRole.AGENT && (text == last.text || text.startsWith(last.text))) {
         return copy(items = items.toMutableList().also { it[at] = last.copy(text = text) })
     }
-    return copy(items = items + ChatBubble("live-$startedAt-${items.size}", ChatRole.AGENT, text))
+    return copy(items = items + ChatBubble("live-$startedAt-$nextKey", ChatRole.AGENT, text), nextKey = nextKey + 1)
 }
 
 /** A tool call of the live turn: joins the group under the latest message, or opens a new one. */
@@ -29,7 +29,7 @@ internal fun TurnActivity.withToolStarted(name: String): TurnActivity {
     if (last?.role == ChatRole.TOOLS) {
         return copy(items = items.dropLast(1) + last.copy(tools = last.tools + ToolRun(name, null)))
     }
-    return copy(items = items + ChatBubble("live-$startedAt-${items.size}", ChatRole.TOOLS, "", tools = listOf(ToolRun(name, null))))
+    return copy(items = items + ChatBubble("live-$startedAt-$nextKey", ChatRole.TOOLS, "", tools = listOf(ToolRun(name, null))), nextKey = nextKey + 1)
 }
 
 /** Marks the oldest running call of [name] as finished. */

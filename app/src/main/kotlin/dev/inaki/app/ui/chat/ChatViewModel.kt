@@ -159,6 +159,11 @@ data class TurnActivity(
     val thinking: Boolean = false,
     /** What the agent said along the way and the tool groups between, oldest first. */
     val items: List<ChatBubble> = emptyList(),
+    /**
+     * Number for the next trail bubble's key. Only grows: a trail folded into the conversation
+     * mid-turn keeps its keys there, so a new bubble must not reuse them.
+     */
+    val nextKey: Int = 0,
 )
 
 sealed interface ChatProblem {

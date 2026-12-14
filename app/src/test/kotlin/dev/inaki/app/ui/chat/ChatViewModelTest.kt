@@ -1115,6 +1115,27 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `the trail after a message joined mid-turn never reuses a key the conversation already shows`() {
+        source.pages += page(message(1, "user", "Busca casas"))
+        source.sendAnswer = CompletableDeferred(ApiResult.Ok(SendResult(SendState.QUEUED)))
+        val vm = vm()
+
+        emit(ServerEvent.TurnStarted("s1"))
+        emit(ServerEvent.TurnIntermediate("s1", "Busco"))
+        emit(ServerEvent.ToolStarted("s1", "maps"))
+        vm.setDraft("Y con piscina")
+        vm.send()
+        emit(ServerEvent.MessageCreated("s1", message(null, "user", "Y con piscina"), 10))
+        emit(ServerEvent.TurnIntermediate("s1", "Tres casas"))
+        emit(ServerEvent.ToolStarted("s1", "prices"))
+
+        // One list draws both: a repeated key crashes it.
+        val state = vm.state.value
+        val keys = state.messages.map { it.key } + state.turn!!.items.map { it.key }
+        assertEquals(keys, keys.distinct())
+    }
+
+    @Test
     fun `a message refused during a turn leaves the trail and goes back to the draft`() {
         source.pages += page(message(1, "user", "Busca casas"))
         source.sendAnswer = CompletableDeferred(ApiResult.HttpError(400, "invalido", ""))
