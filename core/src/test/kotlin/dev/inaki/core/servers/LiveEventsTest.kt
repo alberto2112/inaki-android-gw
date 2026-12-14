@@ -154,6 +154,39 @@ class LiveEventsTest {
     }
 
     @Test
+    fun `a stream that connects again reloads that server's sessions, the first connection does not`() = runTest {
+        paired("srv-1")
+        paired("srv-2")
+        running()
+
+        streams.getValue("srv-1").trySend(StreamUpdate.Connected)
+        streams.getValue("srv-2").trySend(StreamUpdate.Connected)
+        runCurrent()
+        assertEquals(emptyList(), resynced)
+
+        streams.getValue("srv-1").trySend(StreamUpdate.Disconnected(1_000, null))
+        streams.getValue("srv-1").trySend(StreamUpdate.Connected)
+        runCurrent()
+
+        assertEquals(listOf("srv-1"), resynced)
+    }
+
+    @Test
+    fun `streams started again after a stop reload the sessions once connected`() = runTest {
+        paired()
+        val first = running()
+        streams.getValue("srv-1").trySend(StreamUpdate.Connected)
+        runCurrent()
+        first.cancel()
+
+        running()
+        streams.getValue("srv-1").trySend(StreamUpdate.Connected)
+        runCurrent()
+
+        assertEquals(listOf("srv-1"), resynced)
+    }
+
+    @Test
     fun `every update is passed on with its server`() = runTest {
         paired()
         running()

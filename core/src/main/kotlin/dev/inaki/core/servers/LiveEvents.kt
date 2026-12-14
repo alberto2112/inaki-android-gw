@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 
 /** One update of one server's event stream. */
 data class LiveUpdate(val serverId: String, val update: StreamUpdate)
@@ -23,7 +24,9 @@ data class LiveUpdate(val serverId: String, val update: StreamUpdate)
  * screens that show it live, such as an open chat.
  *
  * [open] starts a server's stream from the given `Last-Event-ID`; the stream itself
- * reconnects. A server that is removed, paired again or moved to another address gets its
+ * reconnects. Every connection after a server's first one (the stream came back, or the
+ * streams were started again) also runs `resync`, so the list is right even if an event the
+ * cached list depends on was missed; the first one is covered by the refresh at start. A server that is removed, paired again or moved to another address gets its
  * stream restarted; a rename does not touch it. A new pairing is a new device, so its stream
  * starts from scratch whatever `Last-Event-ID` is still stored.
  *
@@ -42,6 +45,9 @@ class LiveEvents(
     private val updatesFlow = MutableSharedFlow<LiveUpdate>(extraBufferCapacity = 64)
 
     val updates: SharedFlow<LiveUpdate> = updatesFlow.asSharedFlow()
+
+    /** Servers whose stream connected at least once since this object was made. */
+    private val connectedBefore: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** Follows the servers until cancelled, typically while the app is in the foreground. */
     suspend fun run() = coroutineScope {
@@ -71,6 +77,7 @@ class LiveEvents(
                 val stream = open(server, lastEventId) ?: return
                 stream.collect { update ->
                     if (update is StreamUpdate.Event) apply(server.id, update.event)
+                    if (update == StreamUpdate.Connected && !connectedBefore.add(server.id)) resync(server.id)
                     updatesFlow.emit(LiveUpdate(server.id, update))
                 }
                 return
