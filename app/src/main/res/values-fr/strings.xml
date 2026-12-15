@@ -195,6 +195,9 @@
     <string name="chat_code_copied">Copié</string>
     <string name="chat_retry">Réessayer</string>
     <string name="chat_load_older">Afficher les messages précédents</string>
+    <string name="chat_load_newer">Afficher les messages suivants</string>
+    <string name="chat_go_newest">Aller aux messages les plus récents</string>
+    <string name="chat_message_not_found">Ce message n’est plus dans la conversation.</string>
     <string name="chat_day_mark">EEEE d MMMM yyyy - HH:mm</string>
     <string name="chat_send_failed">Le message n’a pas été envoyé. Il est revenu dans la zone de saisie.</string>
     <string name="chat_voice_play_failed">Le message vocal n’a pas pu être lu.</string>

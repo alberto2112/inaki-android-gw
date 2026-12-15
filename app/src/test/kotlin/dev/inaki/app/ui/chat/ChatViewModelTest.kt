@@ -118,6 +118,18 @@ class ChatViewModelTest {
             pageGate?.await()
             return pages.removeFirst()
         }
+        val aroundPages = ArrayDeque<ApiResult<MessagePage>>()
+        val afterPages = ArrayDeque<ApiResult<MessagePage>>()
+        val arounds = mutableListOf<Long>()
+        val afters = mutableListOf<Long>()
+        override suspend fun pageAround(messageId: Long): ApiResult<MessagePage> {
+            arounds += messageId
+            return aroundPages.removeFirst()
+        }
+        override suspend fun pageAfter(messageId: Long): ApiResult<MessagePage> {
+            afters += messageId
+            return afterPages.removeFirst()
+        }
         val rewinds = mutableListOf<Pair<String, Long>>()
         var rewindAnswer: ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
         var rewindGate: CompletableDeferred<ApiResult<SendResult>>? = null
@@ -199,7 +211,8 @@ class ChatViewModelTest {
 
     private val picked = FakePickedFiles()
 
-    private fun vm(title: String? = "Asturias") = ChatViewModel(title, source, clock = { now }, picked = picked)
+    private fun vm(title: String? = "Asturias", focus: Long? = null) =
+        ChatViewModel(title, source, clock = { now }, picked = picked, focus = focus)
 
     private fun ChatViewModel.texts() = state.value.messages.map { it.text }
 
@@ -2287,5 +2300,220 @@ class ChatViewModelTest {
         emit(ServerEvent.TurnFinished("s1", 9))
 
         assertNull(vm.state.value.turn)
+    }
+
+    // --- opened on a message (media-library S9) -------------------------------------------
+
+    private fun around(vararg newestFirst: Message, next: Long? = null, newer: Long? = null) =
+        ApiResult.Ok(MessagePage(newestFirst.toList(), next, newer))
+
+    private fun missing() = ApiResult.HttpError(404, "mensaje_no_encontrado", "no existe")
+
+    @Test
+    fun `opening on a message asks for the page around it and never for the newest`() {
+        source.aroundPages += around(
+            message(7, "assistant", "g"), message(6, "user", "f"), message(5, "assistant", "e"), message(4, "user", "d"),
+            next = 4, newer = 7,
+        )
+
+        val vm = vm(focus = 5)
+
+        assertEquals(listOf(5L), source.arounds)
+        assertTrue(source.pageCursors.isEmpty())
+        assertEquals(listOf("d", "e", "f", "g"), vm.texts())
+        assertEquals(4L, vm.state.value.olderCursor)
+        assertEquals(7L, vm.state.value.newerCursor)
+        assertEquals(5L, vm.state.value.focusId)
+        assertEquals(5L, vm.state.value.highlightId)
+        assertTrue(vm.state.value.highlightOn)
+        assertFalse(vm.state.value.loading)
+        assertEquals(listOf(listOf(message(7, "assistant", "g"), message(6, "user", "f"), message(5, "assistant", "e"), message(4, "user", "d"))), source.kept)
+        assertEquals(1, source.opened)
+    }
+
+    @Test
+    fun `the highlight goes off after a couple of seconds and the scroll request is answered`() {
+        source.aroundPages += around(message(5, "assistant", "e"), message(4, "user", "d"))
+        val vm = vm(focus = 5)
+
+        vm.focusHandled()
+        assertNull(vm.state.value.focusId)
+        assertTrue(vm.state.value.highlightOn)
+        main.dispatcher.scheduler.advanceTimeBy(HIGHLIGHT_MS + 1)
+
+        assertFalse(vm.state.value.highlightOn)
+        assertEquals(5L, vm.state.value.highlightId)
+    }
+
+    @Test
+    fun `older pages of an opened window go before it and newer ones after it, in order`() {
+        source.aroundPages += around(message(6, "user", "f"), message(5, "assistant", "e"), next = 5, newer = 6)
+        source.pages += page(message(4, "user", "d"), message(3, "assistant", "c"), next = 3)
+        source.afterPages += around(message(8, "user", "h"), message(7, "assistant", "g"), newer = 8)
+        source.afterPages += around(message(9, "assistant", "i"))
+        val vm = vm(focus = 5)
+
+        vm.loadOlder()
+        vm.loadNewer()
+        assertEquals(listOf("c", "d", "e", "f", "g", "h"), vm.texts())
+        assertEquals(8L, vm.state.value.newerCursor)
+        vm.loadNewer()
+
+        assertEquals(listOf("c", "d", "e", "f", "g", "h", "i"), vm.texts())
+        assertEquals(listOf<Long?>(5), source.pageCursors)
+        assertEquals(listOf(6L, 8L), source.afters)
+        assertNull(vm.state.value.newerCursor)
+        assertEquals(3L, vm.state.value.olderCursor)
+        // Offline history S4: the pages around and after are kept like any other.
+        assertEquals(listOf(message(9, "assistant", "i")), source.kept.last())
+    }
+
+    @Test
+    fun `a live message while newer history remains waits and takes its place when the newest is reached`() {
+        source.aroundPages += around(message(5, "assistant", "e"), message(4, "user", "d"), newer = 5)
+        source.afterPages += around(message(7, "assistant", "g"), message(6, "user", "f"))
+        val vm = vm(focus = 4)
+
+        emit(ServerEvent.MessageCreated("s1", message(8, "assistant", "h"), 31))
+        assertEquals(listOf("d", "e"), vm.texts())
+        assertTrue(source.reads.isEmpty())
+        vm.loadNewer()
+
+        assertEquals(listOf("d", "e", "f", "g", "h"), vm.texts())
+        assertEquals(listOf(31L), source.reads)
+    }
+
+    @Test
+    fun `a live message in a window that already reaches the newest is appended at once`() {
+        source.aroundPages += around(message(5, "assistant", "e"), message(4, "user", "d"))
+        val vm = vm(focus = 4)
+
+        emit(ServerEvent.MessageCreated("s1", message(6, "assistant", "f"), 31))
+
+        assertEquals(listOf("d", "e", "f"), vm.texts())
+    }
+
+    @Test
+    fun `a rewind that erased the newer history leaves the window as the newest`() {
+        source.aroundPages += around(message(5, "assistant", "e"), message(4, "user", "d"), newer = 5)
+        val vm = vm(focus = 4)
+        emit(ServerEvent.MessageCreated("s1", message(9, "assistant", "z"), 31))
+
+        emit(ServerEvent.MessagesTruncated("s1", 5, 32))
+
+        assertEquals(listOf("d"), vm.texts())
+        assertNull(vm.state.value.newerCursor)
+        assertTrue(source.afters.isEmpty())
+    }
+
+    @Test
+    fun `go to newest drops the window and loads the newest page, then live messages append again`() {
+        source.aroundPages += around(message(5, "assistant", "e"), message(4, "user", "d"), newer = 5)
+        source.pages += page(message(12, "assistant", "l"), message(11, "user", "k"))
+        val vm = vm(focus = 4)
+
+        vm.goToNewest()
+
+        assertEquals(listOf<Long?>(null), source.pageCursors)
+        assertEquals(listOf("k", "l"), vm.texts())
+        assertNull(vm.state.value.newerCursor)
+        assertFalse(vm.state.value.anchored)
+        assertNull(vm.state.value.highlightId)
+        emit(ServerEvent.MessageCreated("s1", message(13, "user", "m"), 40))
+        assertEquals(listOf("k", "l", "m"), vm.texts())
+    }
+
+    @Test
+    fun `a missing message falls back to the normal chat with a short notice`() {
+        source.aroundPages += missing()
+        source.pages += page(message(2, "assistant", "b"), message(1, "user", "a"))
+
+        val vm = vm(focus = 99)
+
+        assertEquals(listOf("a", "b"), vm.texts())
+        assertEquals(listOf<Long?>(null), source.pageCursors)
+        assertEquals(ChatProblem.MessageNotFound, vm.state.value.problem)
+        assertNull(vm.state.value.newerCursor)
+        assertNull(vm.state.value.focusId)
+        assertFalse(vm.state.value.anchored)
+    }
+
+    @Test
+    fun `without network the focus falls back to the kept copy and the load failure`() {
+        source.cached = listOf(message(1, "user", "hola"))
+        source.aroundPages += ApiResult.NetworkError(IOException("offline"))
+        source.pages += ApiResult.NetworkError(IOException("offline"))
+
+        val vm = vm(focus = 1)
+
+        assertEquals(listOf("hola"), vm.texts())
+        assertEquals(ChatProblem.LoadFailed, vm.state.value.problem)
+    }
+
+    @Test
+    fun `focusing a message already on screen scrolls and highlights it without a request`() {
+        conversation()
+        val vm = vm()
+        val id = vm.state.value.messages.first().id!!
+
+        vm.focusOn(id)
+
+        assertEquals(id, vm.state.value.focusId)
+        assertEquals(id, vm.state.value.highlightId)
+        assertTrue(source.arounds.isEmpty())
+    }
+
+    @Test
+    fun `focusing a message that is not loaded replaces the window with the page around it`() {
+        conversation()
+        val vm = vm()
+        source.aroundPages += around(message(52, "assistant", "y"), message(51, "user", "x"), next = 51, newer = 52)
+
+        vm.focusOn(51)
+
+        assertEquals(listOf(51L), source.arounds)
+        assertEquals(listOf("x", "y"), vm.texts())
+        assertEquals(51L, vm.state.value.highlightId)
+    }
+
+    @Test
+    fun `a reconnect does not pull an opened window to the newest page`() {
+        source.aroundPages += around(message(5, "assistant", "e"), message(4, "user", "d"), newer = 5)
+        val vm = vm(focus = 4)
+
+        check(source.reconnected.tryEmit(Unit))
+
+        assertEquals(listOf("d", "e"), vm.texts())
+        assertTrue(source.pageCursors.isEmpty())
+    }
+
+    @Test
+    fun `sending from an opened window goes back to the newest first`() {
+        source.aroundPages += around(message(5, "assistant", "e"), message(4, "user", "d"), newer = 5)
+        source.pages += page(message(12, "assistant", "l"), message(11, "user", "k"))
+        val vm = vm(focus = 4)
+        vm.setDraft("hola")
+
+        vm.send()
+
+        assertEquals(listOf("hola"), source.sent)
+        assertEquals(listOf("k", "l", "hola"), vm.texts())
+        assertNull(vm.state.value.newerCursor)
+    }
+
+    /** Regression: a chat opened without a message never asks around/after and keeps appending live messages. */
+    @Test
+    fun `opening normally never asks around or after`() {
+        conversation()
+
+        val vm = vm()
+        emit(ServerEvent.MessageCreated("s1", message(5, "assistant", "e"), 31))
+
+        assertTrue(source.arounds.isEmpty() && source.afters.isEmpty())
+        assertEquals(listOf<Long?>(null), source.pageCursors)
+        assertNull(vm.state.value.newerCursor)
+        assertFalse(vm.state.value.anchored)
+        assertNull(vm.state.value.focusId)
+        assertEquals("e", vm.texts().last())
     }
 }

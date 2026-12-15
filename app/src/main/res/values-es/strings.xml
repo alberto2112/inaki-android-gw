@@ -189,6 +189,9 @@
     <string name="chat_code_copied">Copiado</string>
     <string name="chat_retry">Reintentar</string>
     <string name="chat_load_older">Ver mensajes anteriores</string>
+    <string name="chat_load_newer">Ver mensajes siguientes</string>
+    <string name="chat_go_newest">Ir a los mensajes más recientes</string>
+    <string name="chat_message_not_found">Ese mensaje ya no está en el chat.</string>
     <string name="chat_day_mark">EEEE, d \'de\' MMMM \'de\' yyyy - HH:mm</string>
     <string name="chat_send_failed">El mensaje no se envió. Quedó de nuevo en la caja.</string>
     <string name="chat_voice_play_failed">No se pudo reproducir la nota de voz.</string>

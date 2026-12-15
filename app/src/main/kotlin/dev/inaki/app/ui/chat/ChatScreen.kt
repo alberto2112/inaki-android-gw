@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MenuDefaults
@@ -261,12 +263,23 @@ fun ChatScreen(
                     state,
                     agentName,
                     onOlder = viewModel::loadOlder,
+                    onNewer = viewModel::loadNewer,
+                    onFocusHandled = viewModel::focusHandled,
                     onCancelQueued = viewModel::cancelQueued,
                     onRetryQueued = viewModel::retryQueued,
                     onVoice = { viewModel.toggleVoice(it, subtitle) },
                     actions = actions,
                     onRewind = viewModel::startRewind,
                 )
+            }
+            // Opened on a message with newer history left: one tap back to the normal chat.
+            if (state.newerCursor != null) {
+                SmallFloatingActionButton(
+                    onClick = viewModel::goToNewest,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                ) {
+                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = stringResource(R.string.chat_go_newest))
+                }
             }
         }
     }
@@ -369,6 +382,21 @@ private fun ChatMenu(
     }
 }
 
+/**
+ * Where the bubble with server id [ChatState.focusId] sits in the reversed conversation list:
+ * after the queued messages and the live trail, counting the time marks emitted with each bubble.
+ * Null when the message is not shown.
+ */
+internal fun focusItemIndex(state: ChatState, marks: Map<String, TimeMark>): Int? {
+    val id = state.focusId ?: return null
+    var index = state.queued.size + (state.turn?.let { 1 + it.items.size } ?: 0) + if (state.newerCursor != null) 1 else 0
+    for (bubble in state.messages.asReversed()) {
+        if (bubble.id == id) return index
+        index += if (marks[bubble.key] != null) 2 else 1
+    }
+    return null
+}
+
 /** Nothing said yet and nothing waiting to be sent: the hint to start, instead of the conversation. */
 internal fun ChatState.showsEmptyHint() =
     messages.isEmpty() && turn == null && problem == null && queued.isEmpty()
@@ -378,6 +406,8 @@ private fun Conversation(
     state: ChatState,
     agentName: String,
     onOlder: () -> Unit,
+    onNewer: () -> Unit,
+    onFocusHandled: () -> Unit,
     onCancelQueued: (Long) -> Unit,
     onRetryQueued: (Long) -> Unit,
     onVoice: (String) -> Unit,
@@ -388,7 +418,18 @@ private fun Conversation(
     // Newest at the bottom: the list is reversed, so item 0 is the last thing said.
     val newestFirst = state.messages.asReversed()
     val marks = remember(state.messages) { timeMarks(state.messages, java.time.ZoneId.systemDefault()) }
-    LaunchedEffect(state.messages.size, state.queued.size, state.turn != null) { list.animateScrollToItem(0) }
+    // Opened on a message the list stays where it was put; it only follows the newest in the normal chat.
+    LaunchedEffect(state.messages.size, state.queued.size, state.turn != null) {
+        if (!state.anchored) list.animateScrollToItem(0)
+    }
+    // "Ir al mensaje": scrolled to the message, a third of the screen above the bottom edge so what follows shows too.
+    LaunchedEffect(state.focusId) {
+        val id = state.focusId ?: return@LaunchedEffect
+        focusItemIndex(state, marks)?.let { index ->
+            list.scrollToItem(index, -(list.layoutInfo.viewportSize.height / 3))
+        }
+        onFocusHandled()
+    }
 
     LazyColumn(
         state = list,
@@ -397,6 +438,18 @@ private fun Conversation(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom),
     ) {
+        // Opened on a message: newer history is still to be paged in below the last one shown.
+        if (state.newerCursor != null) {
+            item(key = "newer") {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    if (state.loadingNewer) {
+                        CircularProgressIndicator(Modifier.size(24.dp))
+                    } else {
+                        TextButton(onClick = onNewer) { Text(stringResource(R.string.chat_load_newer)) }
+                    }
+                }
+            }
+        }
         // Waiting for the network: below everything already said, the newest last.
         items(state.queued.asReversed(), key = { "queued-${it.id}" }) { queued ->
             QueuedMessageItem(queued.text, queued.failure, onCancel = { onCancelQueued(queued.id) }, onRetry = { onRetryQueued(queued.id) }, files = queued.files)
@@ -404,6 +457,7 @@ private fun Conversation(
         // Messages sent during the turn show in its trail, where the agent was when they went.
         state.turn?.let { turn -> turnTrail(turn) { bubble -> UserMessage(bubble, agentName, voice = state.voice, onVoice = onVoice, actions = actions) } }
         newestFirst.forEach { bubble -> item(key = bubble.key) {
+            Highlighted(on = state.highlightOn, enabled = bubble.id != null && bubble.id == state.highlightId) {
             when (bubble.role) {
                 ChatRole.USER -> UserMessage(
                     bubble,
@@ -416,6 +470,7 @@ private fun Conversation(
                 )
                 ChatRole.AGENT -> AgentMessage(bubble, actions)
                 ChatRole.TOOLS -> ToolGroup(bubble, running = false)
+            }
             }
         }
             // Reversed list: emitted after the bubble, the mark shows above it.
@@ -806,6 +861,7 @@ internal fun problemMessage(problem: ChatProblem, agentName: String): String = w
     ChatProblem.RewindUnconfirmed -> stringResource(R.string.chat_rewind_unconfirmed)
     ChatProblem.RenameFailed -> stringResource(R.string.chat_rename_failed)
     ChatProblem.MarkUnreadFailed -> stringResource(R.string.unread_failed)
+    ChatProblem.MessageNotFound -> stringResource(R.string.chat_message_not_found)
 }
 
 /** Material's "undo" glyph (Apache 2.0); the icon set the app ships does not include it. */

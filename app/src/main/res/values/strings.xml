@@ -197,6 +197,9 @@
     <string name="chat_code_copied">Copied</string>
     <string name="chat_retry">Retry</string>
     <string name="chat_load_older">Show earlier messages</string>
+    <string name="chat_load_newer">Show later messages</string>
+    <string name="chat_go_newest">Go to latest messages</string>
+    <string name="chat_message_not_found">That message is no longer in the chat.</string>
     <string name="chat_day_mark">EEEE, MMMM d, yyyy - HH:mm</string>
     <string name="chat_send_failed">The message was not sent. It is back in the box.</string>
     <string name="chat_voice_play_failed">The voice note could not be played.</string>

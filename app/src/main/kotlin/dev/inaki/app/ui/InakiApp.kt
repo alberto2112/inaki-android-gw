@@ -18,6 +18,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.toRoute
 import dev.inaki.app.AppGraph
 import dev.inaki.app.R
@@ -71,7 +72,10 @@ private data object ServersRoute
 private data class ServerFormRoute(val serverId: String? = null, val scan: Boolean = false, val pair: Boolean = false)
 
 @Serializable
-private data class ChatRoute(val serverId: String, val sessionId: String, val title: String? = null)
+private data class ChatRoute(val serverId: String, val sessionId: String, val title: String? = null, val focus: Long? = null)
+
+/** Saved-state key a chat already open is told to show a message through ("Ir al mensaje"). */
+private const val FOCUS_MESSAGE = "focus-message"
 
 /** The media library of [serverId]; locked to [sessionId] (its chat's files) when there is one. */
 @Serializable
@@ -133,9 +137,20 @@ fun InakiApp(
     SmsConfirmationHost(graph.smsBroker)
 
     // "Ir al mensaje" of the media library (media-library S8): the one place a file's message is opened.
-    // For now it opens the chat; the chat scrolling to and highlighting [messageId] comes with S9.
+    // The chat opens on the message (scrolled to and highlighted). A library opened from that chat pops
+    // back to it and tells it, so no second copy of the chat is stacked.
     fun openMessage(serverId: String, sessionId: String, messageId: Long?) {
-        nav.navigate(ChatRoute(serverId, sessionId))
+        val stack = nav.currentBackStack.value
+        val chats = stack.map { entry ->
+            if (entry.destination.hasRoute<ChatRoute>()) entry.toRoute<ChatRoute>().let { it.serverId to it.sessionId } else null
+        }
+        val existing = chatToReturnTo(chats, serverId, sessionId)?.let { stack[it] }
+        if (existing == null) {
+            nav.navigate(ChatRoute(serverId, sessionId, focus = messageId))
+        } else {
+            if (messageId != null) existing.savedStateHandle[FOCUS_MESSAGE] = messageId
+            nav.popBackStack(existing.destination.id, inclusive = false)
+        }
     }
 
     val avatarsFlow = remember(graph) { graph.avatars.observe() }
@@ -294,7 +309,16 @@ fun InakiApp(
                     picked = ContentPickedFiles(context),
                     draft = graph.drafts.session(route.serverId, route.sessionId),
                     media = graph.mediaCache,
+                    focus = route.focus,
                 )
+            }
+            // "Ir al mensaje" from a library opened over this chat: it pops back here and says which message.
+            val focusRequest by entry.savedStateHandle.getStateFlow<Long?>(FOCUS_MESSAGE, null).collectAsStateWithLifecycle()
+            LaunchedEffect(focusRequest) {
+                focusRequest?.let {
+                    viewModel.focusOn(it)
+                    entry.savedStateHandle[FOCUS_MESSAGE] = null
+                }
             }
             LaunchedEffect(route) {
                 graph.shares.take(ShareTarget.Session(route.serverId, route.sessionId, route.title))?.let { handoff ->
