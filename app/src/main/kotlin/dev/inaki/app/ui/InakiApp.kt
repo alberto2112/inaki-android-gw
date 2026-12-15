@@ -351,7 +351,7 @@ fun InakiApp(
                 LibraryViewModel(
                     serverId = route.serverId,
                     lockedSession = route.sessionId,
-                    source = LiveLibrarySource(graph.servers, graph.manager),
+                    source = LiveLibrarySource(graph.servers, graph.manager, graph.live.updates),
                     servers = graph.hub.servers,
                     sessions = graph.sessions.observe(),
                     media = graph.mediaCache,

@@ -20,7 +20,6 @@ import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.api.DownloadedFileInfo
 import dev.inaki.core.api.FileKind
-import dev.inaki.core.api.FileOrigin
 import dev.inaki.core.api.FilesPage
 import dev.inaki.core.api.FilesQuery
 import dev.inaki.core.api.LibraryFile
@@ -33,6 +32,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
+import dev.inaki.core.api.FileOrigin
+import dev.inaki.core.events.ServerEvent
+import dev.inaki.core.events.StreamUpdate
+import dev.inaki.core.servers.LiveUpdate
+import java.time.OffsetDateTime
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
@@ -48,6 +53,9 @@ interface LibrarySource {
 
     /** Streams the thumbnail into [target]; `Ok(null)` is "this file has none". */
     suspend fun thumbnail(serverId: String, fileId: String, target: File): ApiResult<DownloadedFileInfo?>
+
+    /** The live updates of every server (media-library S11): the library keeps the ones of its server. */
+    val events: Flow<LiveUpdate> get() = emptyFlow()
 }
 
 /** A server the library can switch to: paired, so it has a token. */
@@ -160,7 +168,70 @@ class LibraryViewModel(
         // A chat's library is not the server's: it does not change where the session list's icon goes.
         if (lockedSession == null) viewModelScope.launch { rememberServer(serverId) }
         player?.let { audio -> viewModelScope.launch { audio.current.collect(::onPlayback) } }
+        viewModelScope.launch { source.events.collect(::onLive) }
         reload()
+    }
+
+    // --- live updates (S11) -----------------------------------------------------------------
+
+    private fun onLive(update: LiveUpdate) {
+        val event = (update.update as? StreamUpdate.Event)?.event ?: return
+        if (update.serverId != mutable.value.serverId) return
+        when (event) {
+            // The list applies the filters (and the locked chat) itself: a file that does not match is not added.
+            is ServerEvent.MessageCreated -> {
+                val files = event.message.attachments.filter { it.fileId.isNotBlank() }.map { event.toLibraryFile(it) }
+                if (files.isNotEmpty()) mutable.update { state -> state.copy(list = files.fold(state.list) { list, file -> list.insertCreated(file) }) }
+            }
+            is ServerEvent.SessionDeleted -> mutable.update { it.copy(list = it.list.removeSession(event.sessionId)) }
+            is ServerEvent.MessagesTruncated -> {
+                val only = mutable.value.list.query.sessionId
+                if (only == null || only == event.sessionId) refetch()
+            }
+            else -> Unit
+        }
+    }
+
+    /** A file of a message that just arrived: where it was sent comes from the event; who sent it, from the file or the author. */
+    private fun ServerEvent.MessageCreated.toLibraryFile(file: Attachment): LibraryFile {
+        val author = when (message.role) {
+            "user" -> FileOrigin.USER
+            "assistant" -> FileOrigin.AGENT
+            else -> null
+        }
+        return LibraryFile(
+            fileId = file.fileId,
+            name = file.name,
+            mime = file.mime,
+            size = file.size,
+            width = file.width,
+            height = file.height,
+            durationMs = file.durationMs,
+            origin = file.origin ?: author?.attachmentWire,
+            sessionId = sessionId,
+            messageId = message.id,
+            created = message.timestamp ?: OffsetDateTime.now().toString(),
+        )
+    }
+
+    /**
+     * The first page again, after a rewind erased messages (and their files): what is shown stays
+     * until the answer replaces it, and stays if the answer fails.
+     */
+    private fun refetch() {
+        loadJob?.cancel()
+        val id = ++generation
+        val state = mutable.value
+        val query = state.list.query
+        mutable.update { it.copy(loadingMore = false) }
+        loadJob = viewModelScope.launch {
+            val result = source.files(state.serverId, query)
+            if (id != generation) return@launch
+            if (result is ApiResult.Ok) {
+                mutable.update { it.copy(list = LibraryList.empty(query).append(result.value), loading = false, loaded = true) }
+                result.value.files.forEach { probeDuration(state.serverId, it.fileId, it.kind) }
+            }
+        }
     }
 
     private fun refreshDerived() = mutable.update { state ->

@@ -28,7 +28,13 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import dev.inaki.core.api.Attachment
+import dev.inaki.core.api.Message
+import dev.inaki.core.events.ServerEvent
+import dev.inaki.core.events.StreamUpdate
+import dev.inaki.core.servers.LiveUpdate
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -60,6 +66,7 @@ class LibraryViewModelTest {
         val downloads = mutableListOf<String>()
         val thumbs = mutableListOf<String>()
         var thumbAnswer: ApiResult<DownloadedFileInfo?> = ApiResult.Ok(DownloadedFileInfo("image/jpeg", null, 3))
+        override val events = MutableSharedFlow<LiveUpdate>(extraBufferCapacity = 16)
 
         override suspend fun files(serverId: String, query: FilesQuery): ApiResult<FilesPage> {
             queries += serverId to query
@@ -504,4 +511,177 @@ class LibraryViewModelTest {
 
         assertEquals(5_000L, vm().state.value.durationOf(sent))
     }
+
+    // --- live updates (media-library S11) ---------------------------------------------------
+
+    private fun emit(event: ServerEvent, serverId: String = "srv-1") =
+        check(source.events.tryEmit(LiveUpdate(serverId, StreamUpdate.Event(event))))
+
+    private fun created(
+        session: String,
+        vararg attachments: Attachment,
+        id: Long? = 40,
+        role: String = "assistant",
+        at: String? = "2026-12-15T18:00:00+00:00",
+    ) = ServerEvent.MessageCreated(session, Message(id, role, "ahí va", at, attachments.toList()), 77)
+
+    private val photo = Attachment("n1", "nueva.jpg", "image/jpeg", 123, 800, 600)
+    private fun ids(vm: LibraryViewModel) = vm.state.value.list.files.map { it.fileId }
+
+    @Test
+    fun `a message with attachments adds them at the top of the open library`() {
+        source.answers += page(file("a"), file("b"))
+        val vm = vm()
+
+        emit(created("s1", photo))
+
+        assertEquals(listOf("n1", "a", "b"), ids(vm))
+        val added = vm.state.value.list.files.first()
+        assertEquals("s1", added.sessionId)
+        assertEquals(40L, added.messageId)
+        assertEquals("2026-12-15T18:00:00+00:00", added.created)
+        assertEquals("nueva.jpg", added.name)
+        assertEquals(FileOrigin.AGENT, added.fileOrigin)
+        assertEquals(1, source.queries.size)
+    }
+
+    @Test
+    fun `the origin comes from the attachment, else from who wrote the message`() {
+        source.answers += page(file("a"))
+        val vm = vm()
+
+        emit(created("s1", photo.copy(fileId = "u1", origin = "usuario"), role = "assistant"))
+        emit(created("s1", photo.copy(fileId = "u2"), role = "user", id = 41))
+        emit(created("s1", photo.copy(fileId = "u3"), role = "tool", id = 42))
+
+        val byId = vm.state.value.list.files.associateBy { it.fileId }
+        assertEquals(FileOrigin.USER, byId.getValue("u1").fileOrigin)
+        assertEquals(FileOrigin.USER, byId.getValue("u2").fileOrigin)
+        assertNull(byId.getValue("u3").fileOrigin)
+    }
+
+    @Test
+    fun `without a message time the file takes the current one`() {
+        source.answers += page(file("a", created = "2020-01-01T00:00:00+00:00"))
+        val vm = vm()
+
+        emit(created("s1", photo, at = null))
+
+        assertEquals("n1", ids(vm).first())
+        assertTrue(vm.state.value.list.files.first().createdAt.isAfter(java.time.Instant.parse("2026-01-01T00:00:00Z")))
+    }
+
+    @Test
+    fun `a created file only enters when it matches the filters`() {
+        source.answers += page(file("a"))
+        val vm = vm()
+        source.answers += page(file("song", mime = "audio/mpeg"))
+        vm.setType(FileKind.AUDIO)
+
+        emit(created("s1", photo))
+        emit(created("s1", Attachment("t1", "tema.mp3", "audio/mpeg", 5), id = 41))
+
+        assertEquals(listOf("t1", "song"), ids(vm))
+    }
+
+    @Test
+    fun `a chat library only reacts to its own session`() {
+        source.answers += page(file("a"))
+        val vm = vm(locked = "s1")
+
+        emit(created("s2", photo))
+        assertEquals(listOf("a"), ids(vm))
+
+        emit(created("s1", photo.copy(fileId = "mine")))
+        assertEquals(listOf("mine", "a"), ids(vm))
+    }
+
+    @Test
+    fun `events of another server do not touch the open library`() {
+        source.answers += page(file("a"))
+        val vm = vm()
+
+        emit(created("s1", photo), serverId = "srv-2")
+        emit(ServerEvent.SessionDeleted("s1", 5), serverId = "srv-2")
+
+        assertEquals(listOf("a"), ids(vm))
+    }
+
+    @Test
+    fun `a message without files, or with one already listed, changes nothing`() {
+        source.answers += page(file("a"))
+        val vm = vm()
+
+        emit(created("s1"))
+        emit(created("s1", photo.copy(fileId = "a")))
+
+        assertEquals(listOf("a"), ids(vm))
+    }
+
+    @Test
+    fun `a deleted session takes its files out`() {
+        source.answers += page(file("a", session = "s1"), file("b", session = "s2"), file("c", session = "s1"))
+        val vm = vm()
+
+        emit(ServerEvent.SessionDeleted("s1", 9))
+
+        assertEquals(listOf("b"), ids(vm))
+        assertEquals(1, source.queries.size)
+    }
+
+    @Test
+    fun `a rewind asks the library again from the first page`() {
+        source.answers += page(file("a", session = "s1"), file("b", session = "s2"), next = "c1")
+        val vm = vm()
+        vm.loadMore()
+        assertEquals(2, source.queries.size)
+        source.answers += page(file("b", session = "s2"), next = null)
+
+        emit(ServerEvent.MessagesTruncated("s1", 12, 9))
+
+        assertEquals(FilesQuery(), source.queries.last().second)
+        assertEquals(listOf("b"), ids(vm))
+        assertTrue(vm.state.value.endReached())
+    }
+
+    @Test
+    fun `the rewind refetch keeps what is shown while it loads and when it fails`() {
+        source.answers += page(file("a", session = "s1"))
+        val vm = vm()
+        source.answers += ApiResult.NetworkError(IOException("offline"))
+
+        emit(ServerEvent.MessagesTruncated("s1", 12, 9))
+
+        assertEquals(listOf("a"), ids(vm))
+        assertFalse(vm.state.value.loadingMore)
+    }
+
+    @Test
+    fun `a rewind in another chat is ignored by a chat filter`() {
+        source.answers += page(file("a"))
+        val vm = vm()
+        source.answers += page(file("a"))
+        vm.setChat("s1")
+        val before = source.queries.size
+
+        emit(ServerEvent.MessagesTruncated("s2", 3, 8))
+
+        assertEquals(before, source.queries.size)
+    }
+
+    @Test
+    fun `a chat library refetches only for a rewind in its own chat`() {
+        source.answers += page(file("a"))
+        val vm = vm(locked = "s1")
+
+        emit(ServerEvent.MessagesTruncated("s2", 3, 9))
+        assertEquals(1, source.queries.size)
+        assertEquals(listOf("a"), ids(vm))
+
+        emit(ServerEvent.MessagesTruncated("s1", 3, 10))
+        assertEquals(2, source.queries.size)
+        assertEquals(FilesQuery(sessionId = "s1"), source.queries.last().second)
+    }
+
+    private fun LibraryState.endReached() = list.endReached
 }

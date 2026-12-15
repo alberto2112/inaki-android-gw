@@ -6,9 +6,12 @@ import dev.inaki.core.api.FilesPage
 import dev.inaki.core.api.FilesQuery
 import dev.inaki.core.api.HttpErrors
 import dev.inaki.core.api.InakiApi
+import dev.inaki.core.servers.LiveUpdate
 import dev.inaki.core.servers.ServerManager
 import dev.inaki.core.servers.ServerRepository
 import java.io.File
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * [LibrarySource] over each server's API. The server row is read on every call, so an address
@@ -17,7 +20,10 @@ import java.io.File
 class LiveLibrarySource(
     private val servers: ServerRepository,
     private val manager: ServerManager,
+    updates: Flow<LiveUpdate> = emptyFlow(),
 ) : LibrarySource {
+    override val events: Flow<LiveUpdate> = updates
+
     override suspend fun files(serverId: String, query: FilesQuery): ApiResult<FilesPage> =
         call(serverId) { it.listFiles(query) }
 
