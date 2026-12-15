@@ -132,6 +132,12 @@ fun InakiApp(
     // The SMS confirmation the agent asked for, while the app is on screen (S9).
     SmsConfirmationHost(graph.smsBroker)
 
+    // "Ir al mensaje" of the media library (media-library S8): the one place a file's message is opened.
+    // For now it opens the chat; the chat scrolling to and highlighting [messageId] comes with S9.
+    fun openMessage(serverId: String, sessionId: String, messageId: Long?) {
+        nav.navigate(ChatRoute(serverId, sessionId))
+    }
+
     val avatarsFlow = remember(graph) { graph.avatars.observe() }
     val avatars by avatarsFlow.collectAsStateWithLifecycle(emptyMap())
 
@@ -328,9 +334,15 @@ fun InakiApp(
                     player = graph.audioPlayer,
                     saver = ContentFileSaver(resolver),
                     rememberServer = graph.viewSettings::setLibraryServer,
+                    durations = graph.mediaDurations,
                 )
             }
-            LibraryScreen(viewModel, onBack = { nav.popBackStack() }, lockedTitle = route.title)
+            LibraryScreen(
+                viewModel,
+                onBack = { nav.popBackStack() },
+                lockedTitle = route.title,
+                onGoToMessage = ::openMessage,
+            )
         }
         composable<InstructionsRoute> { entry ->
             val route = entry.toRoute<InstructionsRoute>()

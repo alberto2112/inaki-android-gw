@@ -3,6 +3,7 @@ package dev.inaki.app.ui.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.inaki.app.data.media.MediaCache
+import dev.inaki.app.data.media.MediaDurations
 import dev.inaki.app.data.media.MediaKey
 import dev.inaki.app.data.media.MediaPin
 import dev.inaki.app.playback.AudioPlayback
@@ -96,8 +97,13 @@ data class LibraryState(
     /** The file id being fetched to open or share, if any. */
     val opening: String? = null,
     val openRequest: OpenRequest? = null,
+    /** Lengths learned on the device (media-library S10), by file id of the server on screen. */
+    val durations: Map<String, Long> = emptyMap(),
 ) {
     val files: List<LibraryFile> get() = list.files
+
+    /** The length of [file] when it is known: the one the server sent, else the one learned from its cached copy. */
+    fun durationOf(file: LibraryFile): Long? = file.durationMs ?: durations[file.fileId]
 
     /** Something the person chose can be removed (the locked chat cannot). */
     val hasFilters: Boolean get() = type != null || origin != null || chat != null || search.isNotBlank()
@@ -123,6 +129,8 @@ class LibraryViewModel(
     private val rememberServer: suspend (String) -> Unit = {},
     /** How long a search waits for the next key before asking the server. */
     private val searchDebounceMs: Long = 300,
+    /** Learns the length of the cached audio and video (S10); without it only the server's is shown. */
+    private val durations: MediaDurations? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(
         LibraryState(serverId, lockedSession = lockedSession, list = LibraryList.empty(FilesQuery(sessionId = lockedSession))),
@@ -208,7 +216,7 @@ class LibraryViewModel(
         val state = mutable.value
         if (lockedSession != null || id == state.serverId || state.servers.none { it.id == id }) return
         searchJob?.cancel()
-        mutable.update { it.copy(serverId = id, chat = null) }
+        mutable.update { it.copy(serverId = id, chat = null, durations = emptyMap()) }
         refreshDerived()
         viewModelScope.launch { rememberServer(id) }
         reload()
@@ -272,6 +280,17 @@ class LibraryViewModel(
                 else -> state.copy(loading = false, loadingMore = false, problem = LibraryProblem.LoadFailed)
             }
         }
+        if (result is ApiResult.Ok) result.value.files.forEach { probeDuration(serverId, it.fileId, it.kind) }
+    }
+
+    /** Learns the length of a cached audio or video, once; it shows instead of the size from then on. */
+    private fun probeDuration(serverId: String, fileId: String, kind: FileKind) {
+        val durations = durations ?: return
+        if (kind != FileKind.AUDIO && kind != FileKind.VIDEO) return
+        viewModelScope.launch {
+            val length = durations.of(MediaKey(serverId, fileId)) ?: return@launch
+            mutable.update { if (it.serverId == serverId) it.copy(durations = it.durations + (fileId to length)) else it }
+        }
     }
 
     // --- files ------------------------------------------------------------------------------
@@ -298,13 +317,13 @@ class LibraryViewModel(
         val serverId = mutable.value.serverId
         return media.obtain(MediaKey(serverId, file.fileId), file.name) { target ->
             source.download(serverId, file.fileId, target) is ApiResult.Ok
-        }
+        }?.also { probeDuration(serverId, file.fileId, FileKind.fromMime(file.mime)) }
     }
 
     private suspend fun pinnedFileOf(file: Attachment) = mutable.value.serverId.let { serverId ->
         media.obtainPinned(MediaKey(serverId, file.fileId), file.name) { target ->
             source.download(serverId, file.fileId, target) is ApiResult.Ok
-        }
+        }?.also { probeDuration(serverId, file.fileId, FileKind.fromMime(file.mime)) }
     }
 
     /** An original as Coil's model, for the full-screen viewer. */

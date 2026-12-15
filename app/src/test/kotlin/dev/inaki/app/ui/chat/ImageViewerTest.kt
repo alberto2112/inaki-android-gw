@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -192,5 +194,88 @@ class ImageViewerTest {
         // Nothing changed (a failed page, a recomposition): no new request.
         compose.waitForIdle()
         assertEquals(2, asked)
+    }
+
+    // --- media-library S8: the library pages its filtered list with its own cursor, and says who sent each file ---
+
+    @Test
+    fun `the library's cursor is any opaque value, asked once at the oldest file`() {
+        var asked = 0
+        compose.setContent {
+            ImageViewer(listOf(one, two), start = 0, actions = actions, onClose = {}, olderCursor = "opaque-1", onLoadOlder = { asked++ })
+        }
+        compose.waitForIdle()
+
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun `without library info the viewer has no message button and no save`() {
+        compose.setContent { ImageViewer(listOf(one), start = 0, actions = actions, onClose = {}) }
+
+        compose.onNodeWithText(context.getString(R.string.library_go_to_message)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(context.getString(R.string.library_save_device)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `with library info it shows who sent the file, where and when, and goes to its message`() {
+        val went = mutableListOf<String>()
+        compose.setContent {
+            ImageViewer(
+                listOf(one, two), start = 1, actions = actions, onClose = {},
+                origin = { ViewerOrigin("Sent by Iñaki", "Lisboa · 15 Dec", initial = "I", canGoToMessage = it == two) },
+                onGoToMessage = { went += it.fileId },
+            )
+        }
+
+        compose.onNodeWithText("Sent by Iñaki").assertExists()
+        compose.onNodeWithText("Lisboa · 15 Dec").assertExists()
+        compose.onNodeWithText(context.getString(R.string.library_go_to_message)).assertIsEnabled().performClick()
+
+        assertEquals(listOf("p2"), went)
+    }
+
+    @Test
+    fun `a file with no message cannot go to it`() {
+        compose.setContent {
+            ImageViewer(
+                listOf(one), start = 0, actions = actions, onClose = {},
+                origin = { ViewerOrigin("Sent by you", "Lisboa", initial = "T", canGoToMessage = false) },
+            )
+        }
+
+        compose.onNodeWithText(context.getString(R.string.library_go_to_message)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `the library's viewer saves the file on screen`() {
+        val saved = mutableListOf<String>()
+        compose.setContent {
+            ImageViewer(
+                listOf(one, two), start = 1, actions = actions, onClose = {},
+                origin = { ViewerOrigin(null, "Lisboa", initial = "I", canGoToMessage = true) },
+                onSave = { saved += it.fileId },
+            )
+        }
+
+        compose.onNodeWithContentDescription(context.getString(R.string.library_save_device)).performClick()
+
+        assertEquals(listOf("p2"), saved)
+    }
+
+    @Test
+    fun `swiping to another file shows that file's sender`() {
+        compose.setContent {
+            ImageViewer(
+                listOf(one, two), start = 0, actions = actions, onClose = {},
+                origin = { ViewerOrigin("Sent by " + it.name, "Lisboa", initial = "I", canGoToMessage = true) },
+            )
+        }
+        compose.onNodeWithText("Sent by uno.jpg").assertExists()
+
+        compose.onNodeWithContentDescription("uno.jpg").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Sent by dos.jpg").assertExists()
     }
 }

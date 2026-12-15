@@ -2,6 +2,7 @@ package dev.inaki.app.ui.library
 
 import android.content.Context
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -252,5 +253,86 @@ class LibraryScreenTest {
         compose.onNodeWithContentDescription(str(R.string.search_close)).performClick()
         compose.waitForIdle()
         assertEquals(null, source.queries.last().second.q)
+    }
+
+    // --- media-library S8, S10: the viewer, the sheet and durations ---
+
+    private fun screen(vararg files: LibraryFile, onGo: (String, String, Long?) -> Unit = { _, _, _ -> }) {
+        source.answer = page(*files)
+        compose.setContent { LibraryScreen(vm(), onBack = {}, onGoToMessage = onGo) }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun `a photo opens the viewer over the library's photos and videos with who sent it`() {
+        screen(file("p1", "image/jpeg", "alfama.jpg"), file("a1", "audio/mpeg", "nota.mp3"), file("p2", "image/jpeg", "mirador.jpg"))
+
+        compose.onNodeWithTag("tile:p1").performClick()
+        compose.waitForIdle()
+
+        // The list is newest first (p1, then p2); the viewer is oldest first like the chat's: p2, p1.
+        // Audio is not in it. Opened at the one tapped.
+        compose.onNodeWithText("alfama.jpg").assertExists()
+        compose.onNodeWithText("2 / 2").assertExists()
+        compose.onNodeWithText(context.getString(R.string.library_sent_by, "Iñaki")).assertExists()
+        // The chat and the date: the audio row's line, and the viewer's panel.
+        assertEquals(2, compose.onAllNodesWithText("Lisboa", substring = true).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `ir al mensaje from the viewer closes it and reports server, chat and message`() {
+        val went = mutableListOf<Triple<String, String, Long?>>()
+        screen(file("p1", "image/jpeg", "alfama.jpg"), onGo = { s, c, m -> went += Triple(s, c, m) })
+        compose.onNodeWithTag("tile:p1").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(context.getString(R.string.library_go_to_message)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(Triple("srv-1", "s1", 1L as Long?)), went)
+        compose.onNodeWithText(context.getString(R.string.library_go_to_message)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a file with no message cannot go to it`() {
+        screen(file("p1", "image/jpeg", "alfama.jpg").copy(messageId = null))
+        compose.onNodeWithTag("tile:p1").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(context.getString(R.string.library_go_to_message)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `an audio row opens a sheet with its player, its sender and ir al mensaje`() {
+        val went = mutableListOf<Long?>()
+        screen(file("a1", "audio/mpeg", "nota.mp3"), onGo = { _, _, m -> went += m })
+
+        compose.onNodeWithText("nota.mp3").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(context.getString(R.string.library_sent_by, "Iñaki")).assertExists()
+        compose.onNodeWithText(context.getString(R.string.library_save)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.library_go_to_message)).performClick()
+        assertEquals(listOf<Long?>(1L), went)
+    }
+
+    @Test
+    fun `a document opens a sheet with abrir con`() {
+        screen(file("d1", "application/pdf", "plan.pdf"))
+
+        compose.onNodeWithText("plan.pdf").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(context.getString(R.string.library_open_with)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.library_save)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a known duration is shown instead of the size`() {
+        screen(file("a1", "audio/mpeg", "nota.mp3").copy(durationMs = 125_000), file("a2", "audio/mpeg", "otra.mp3"))
+
+        compose.onNode(androidx.compose.ui.test.hasText("2:05", substring = true)).assertExists()
+        compose.onNode(androidx.compose.ui.test.hasText("2:05", substring = true).and(androidx.compose.ui.test.hasText("kB", substring = true))).assertDoesNotExist()
+        compose.onAllNodesWithText("kB", substring = true).assertCountEquals(1)
     }
 }

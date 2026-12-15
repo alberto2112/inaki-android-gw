@@ -1,6 +1,8 @@
 package dev.inaki.app.ui.library
 
 import dev.inaki.app.data.media.MediaCache
+import dev.inaki.app.data.media.MediaDurations
+import dev.inaki.app.data.media.MediaKey
 import dev.inaki.app.data.media.MediaPin
 import dev.inaki.app.playback.AudioPlayback
 import dev.inaki.app.playback.AudioPlayer
@@ -28,6 +30,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
@@ -142,6 +145,9 @@ class LibraryViewModelTest {
         )
     }
 
+    private val probed = mutableListOf<String>()
+    private val durations by lazy { MediaDurations(media) { file -> probed += file.name; 90_000L } }
+
     private fun vm(locked: String? = null, serverId: String = "srv-1", debounce: Long = 0) = LibraryViewModel(
         serverId = serverId,
         lockedSession = locked,
@@ -152,6 +158,7 @@ class LibraryViewModelTest {
         player = player,
         rememberServer = { remembered += it },
         searchDebounceMs = debounce,
+        durations = durations,
     )
 
     private fun page(vararg files: LibraryFile, next: String? = null) = ApiResult.Ok(FilesPage(files.toList(), next))
@@ -460,5 +467,41 @@ class LibraryViewModelTest {
         vm.openHandled(noApp = true)
         assertNull(vm.state.value.openRequest)
         assertEquals(LibraryProblem.NoAppToOpen("d1.bin"), vm.state.value.problem)
+    }
+
+    // --- media-library S10: durations without the server ----------------------------------------
+
+    @Test
+    fun `the duration of an audio already in the cache is probed once and shown`() {
+        runBlocking { media.obtain(MediaKey("srv-1", "m1"), "m1.bin") { it.writeText("x"); true } }
+        source.answers += page(song, file("p1"))
+        val vm = vm()
+
+        assertEquals(90_000L, vm.state.value.durationOf(song))
+        assertNull(vm.state.value.durationOf(file("p1")))
+        vm.selectServer("srv-2")
+        vm.selectServer("srv-1")
+        assertEquals(listOf("m1.bin"), probed)
+    }
+
+    @Test
+    fun `an audio that is not cached has no duration, and has one once it is played`() {
+        source.answers += page(song)
+        val vm = vm()
+        assertNull(vm.state.value.durationOf(song))
+        assertEquals(emptyList(), probed)
+
+        vm.toggleAudio(song)
+
+        assertEquals(90_000L, vm.state.value.durationOf(song))
+    }
+
+    @Test
+    fun `the duration the server sends wins over a probed one`() {
+        runBlocking { media.obtain(MediaKey("srv-1", "m1"), "m1.bin") { it.writeText("x"); true } }
+        val sent = song.copy(durationMs = 5_000)
+        source.answers += page(sent)
+
+        assertEquals(5_000L, vm().state.value.durationOf(sent))
     }
 }

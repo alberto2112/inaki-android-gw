@@ -86,6 +86,8 @@ internal fun AudioBubble(
     voice: Boolean = false,
     /** Shown at rest when the length is not known yet, so the card never stands on its name alone. */
     restMeta: String? = null,
+    /** Replaces the fixed width of the card or the bare player, where there is more room (the library's sheet). */
+    modifier: Modifier? = null,
 ) {
     val loading = playback?.loading == true
     val loaded = playback != null && !loading
@@ -171,11 +173,11 @@ internal fun AudioBubble(
         }
     }
     if (contained) {
-        Surface(Modifier.width(MediaWidth), shape = MediaShape, color = MaterialTheme.colorScheme.surfaceVariant) {
+        Surface(modifier ?: Modifier.width(MediaWidth), shape = MediaShape, color = MaterialTheme.colorScheme.surfaceVariant) {
             Box(Modifier.padding(MediaCardPadding)) { body() }
         }
     } else {
-        Box(Modifier.width(BareWidth)) { body() }
+        Box(modifier ?: Modifier.width(BareWidth)) { body() }
     }
 }
 

@@ -135,6 +135,23 @@ class MediaCacheTest {
         assertNotNull(cache.cached(c))
     }
 
+    /** media-library S10: looking at a file (its duration) is not using it: it stays where it was in the LRU order. */
+    @Test
+    fun `peeking at a file does not count as using it`() = runTest {
+        val cache = cache()
+        limit.value = 100
+        cache.obtain(a, "a.bin", bytes(40))
+        cache.obtain(b, "b.bin", bytes(40))
+
+        assertNotNull(cache.peek(a))
+        assertNull(cache.peek(c))
+        cache.obtain(c, "c.bin", bytes(40))
+
+        // A was only peeked at, so it is still the oldest and goes first.
+        assertNull(cache.cached(a))
+        assertNotNull(cache.cached(b))
+    }
+
     @Test
     fun `a file in use is never evicted`() = runTest {
         val cache = cache()

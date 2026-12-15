@@ -269,7 +269,15 @@ private fun VideoAttachment(file: Attachment, actions: AttachmentActions) {
 
 /** Plays a video from its file in the media cache on a surface in the bubble. */
 @Composable
-private fun InlineVideo(video: File, name: String, onEnd: () -> Unit) {
+internal fun InlineVideo(
+    video: File,
+    name: String,
+    onEnd: () -> Unit,
+    /** How wide it is; a bubble's by default. */
+    modifier: Modifier = Modifier.width(MediaWidth),
+    /** A tap on the picture stops it (the bubble); the library's viewer has its own controls. */
+    tapToStop: Boolean = true,
+) {
     val player = remember { MediaPlayer() }
     var aspect by remember { mutableFloatStateOf(16f / 9f) }
     DisposableEffect(player) { onDispose { player.release() } }
@@ -298,7 +306,7 @@ private fun InlineVideo(video: File, name: String, onEnd: () -> Unit) {
                     })
                 }
             },
-            modifier = Modifier.width(MediaWidth).aspectRatio(aspect).clip(MediaShape).clickable { onEnd() },
+            modifier = modifier.aspectRatio(aspect).clip(MediaShape).let { if (tapToStop) it.clickable { onEnd() } else it },
         )
         Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

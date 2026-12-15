@@ -380,4 +380,10 @@
     <string name="library_photo">Foto: %1$s</string>
     <string name="library_video">Vídeo: %1$s</string>
     <string name="library_play_failed">No se pudo reproducir el audio.</string>
+    <string name="library_go_to_message">Ir al mensaje</string>
+    <string name="library_open_with">Abrir con…</string>
+    <string name="library_save">Guardar</string>
+    <string name="library_save_device">Guardar en el dispositivo</string>
+    <string name="library_sent_by_you">Enviado por ti</string>
+    <string name="library_sent_by">Enviado por %1$s</string>
 </resources>

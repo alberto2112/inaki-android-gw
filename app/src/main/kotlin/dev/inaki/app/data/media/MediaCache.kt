@@ -87,6 +87,12 @@ class MediaCache(
     suspend fun cached(key: MediaKey): File? = withContext(io) { find(key.slot())?.also(::touch) }
 
     /**
+     * The file if it is on disk, without counting it as used: for looking at it (its length), not
+     * for using it, so it keeps its place in the least-recently-used order.
+     */
+    suspend fun peek(key: MediaKey): File? = withContext(io) { find(key.slot()) }
+
+    /**
      * The file for [key]: from disk, or fetched into a partial file by [fetch] (true when it is
      * whole) and moved in. Requests for the same file while it is being fetched share that fetch.
      * Null when [fetch] fails. [name] is the file name shown to other apps.
