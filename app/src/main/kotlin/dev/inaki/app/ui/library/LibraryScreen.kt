@@ -127,7 +127,7 @@ fun LibraryScreen(
      * "Ir al mensaje": opens the chat of a file on the message that holds it (media-library S8).
      * [messageId] is never null here: the button is disabled for a file with no message.
      */
-    onGoToMessage: (serverId: String, sessionId: String, messageId: Long?) -> Unit = { _, _, _ -> },
+    onGoToMessage: (serverId: String, sessionId: String, messageId: Long?, title: String?) -> Unit = { _, _, _, _ -> },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -145,10 +145,13 @@ fun LibraryScreen(
         saving = null
         if (uri != null && file != null) viewModel.saveAttachment(file, uri.toString())
     }
+    val inboxTitle = stringResource(R.string.inbox_title)
     val goTo: (LibraryFile) -> Unit = { file ->
         viewing = null
         sheet = null
-        onGoToMessage(state.serverId, file.sessionId, file.messageId)
+        // The chat opens with its title already in the top bar, as it does from the session list.
+        val chat = state.chats.firstOrNull { it.sessionId == file.sessionId }
+        onGoToMessage(state.serverId, file.sessionId, file.messageId, chat?.title ?: inboxTitle.takeIf { chat?.inbox == true })
     }
 
     // Back folds the search away before it leaves the screen.

@@ -257,7 +257,7 @@ class LibraryScreenTest {
 
     // --- media-library S8, S10: the viewer, the sheet and durations ---
 
-    private fun screen(vararg files: LibraryFile, onGo: (String, String, Long?) -> Unit = { _, _, _ -> }) {
+    private fun screen(vararg files: LibraryFile, onGo: (String, String, Long?, String?) -> Unit = { _, _, _, _ -> }) {
         source.answer = page(*files)
         compose.setContent { LibraryScreen(vm(), onBack = {}, onGoToMessage = onGo) }
         compose.waitForIdle()
@@ -280,16 +280,16 @@ class LibraryScreenTest {
     }
 
     @Test
-    fun `ir al mensaje from the viewer closes it and reports server, chat and message`() {
-        val went = mutableListOf<Triple<String, String, Long?>>()
-        screen(file("p1", "image/jpeg", "alfama.jpg"), onGo = { s, c, m -> went += Triple(s, c, m) })
+    fun `ir al mensaje from the viewer closes it and reports server, chat, message and the chat's title`() {
+        val went = mutableListOf<List<Any?>>()
+        screen(file("p1", "image/jpeg", "alfama.jpg"), onGo = { s, c, m, t -> went += listOf(s, c, m, t) })
         compose.onNodeWithTag("tile:p1").performClick()
         compose.waitForIdle()
 
         compose.onNodeWithText(context.getString(R.string.library_go_to_message)).performClick()
         compose.waitForIdle()
 
-        assertEquals(listOf(Triple("srv-1", "s1", 1L as Long?)), went)
+        assertEquals(listOf(listOf<Any?>("srv-1", "s1", 1L, "Lisboa")), went)
         compose.onNodeWithText(context.getString(R.string.library_go_to_message)).assertDoesNotExist()
     }
 
@@ -305,7 +305,7 @@ class LibraryScreenTest {
     @Test
     fun `an audio row opens a sheet with its player, its sender and ir al mensaje`() {
         val went = mutableListOf<Long?>()
-        screen(file("a1", "audio/mpeg", "nota.mp3"), onGo = { _, _, m -> went += m })
+        screen(file("a1", "audio/mpeg", "nota.mp3"), onGo = { _, _, m, _ -> went += m })
 
         compose.onNodeWithText("nota.mp3").performClick()
         compose.waitForIdle()

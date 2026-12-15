@@ -139,14 +139,14 @@ fun InakiApp(
     // "Ir al mensaje" of the media library (media-library S8): the one place a file's message is opened.
     // The chat opens on the message (scrolled to and highlighted). A library opened from that chat pops
     // back to it and tells it, so no second copy of the chat is stacked.
-    fun openMessage(serverId: String, sessionId: String, messageId: Long?) {
+    fun openMessage(serverId: String, sessionId: String, messageId: Long?, title: String?) {
         val stack = nav.currentBackStack.value
         val chats = stack.map { entry ->
             if (entry.destination.hasRoute<ChatRoute>()) entry.toRoute<ChatRoute>().let { it.serverId to it.sessionId } else null
         }
         val existing = chatToReturnTo(chats, serverId, sessionId)?.let { stack[it] }
         if (existing == null) {
-            nav.navigate(ChatRoute(serverId, sessionId, focus = messageId))
+            nav.navigate(ChatRoute(serverId, sessionId, title, focus = messageId))
         } else {
             if (messageId != null) existing.savedStateHandle[FOCUS_MESSAGE] = messageId
             nav.popBackStack(existing.destination.id, inclusive = false)
