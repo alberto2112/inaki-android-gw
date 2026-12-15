@@ -1,6 +1,12 @@
 package dev.inaki.app.ui.sessions
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import dev.inaki.app.data.view.ListStyle
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
@@ -130,6 +136,8 @@ fun SessionsScreen(
     onSettings: (() -> Unit)? = null,
     /** Opens the media library of a server (media-library S5). */
     onLibrary: ((serverId: String) -> Unit)? = null,
+    /** How rows are drawn (list-styles): spaced cards or flat rows with hairlines. */
+    listStyle: ListStyle = ListStyle.CARDS,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -232,14 +240,14 @@ fun SessionsScreen(
                 onRefresh = viewModel::refresh,
                 modifier = Modifier.fillMaxSize(),
             ) {
-                SessionList(
+                CompositionLocalProvider(LocalListStyle provides listStyle) { SessionList(
                     state,
                     onOpen = { row -> onOpen(row.serverId, row.sessionId, row.title) },
                     onOpenEphemeral = { row -> onOpenEphemeral(row.serverId, row.ephId) },
                     onRename = viewModel::askRename,
                     onToggleUnread = viewModel::toggleUnread,
                     onToggleInbox = viewModel::toggleInbox,
-                )
+                ) }
             }
         }
     }
@@ -443,13 +451,14 @@ private fun SessionList(
     val inboxTitle = stringResource(R.string.inbox_title)
     val untitled = stringResource(R.string.session_untitled)
     @Composable
-    fun Persistent(row: SessionRow, inbox: Boolean, pinned: Boolean = false) {
+    fun Persistent(row: SessionRow, inbox: Boolean, pinned: Boolean = false, divider: Boolean = false) {
         SwipeToToggleUnread(row, onToggleUnread) {
             SessionCard(
                 row,
                 state.serverAvatars,
                 title = row.title ?: if (inbox) inboxTitle else untitled,
                 pinned = pinned,
+                divider = divider,
                 onClick = { onOpen(row) },
                 onLongClick = if (inbox) null else ({ onRename(row) }),
             )
@@ -464,9 +473,9 @@ private fun SessionList(
         else -> sections.inbox.isEmpty() && sections.persistent.isEmpty() && sections.ephemeral.isEmpty()
     }
     LazyColumn(
-        Modifier.fillMaxSize().background(ListTint),
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxSize().background(if (cards()) ListTint else MaterialTheme.colorScheme.surface),
+        contentPadding = PaddingValues(start = gutter(), end = gutter(), top = if (cards()) 8.dp else 0.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(if (cards()) 8.dp else 0.dp),
     ) {
         if (empty) {
             item {
@@ -497,28 +506,36 @@ private fun SessionList(
                         )
                     }
                     if (!state.inboxFolded) {
-                        items(sections.inbox, key = { "inbox/${it.serverId}/${it.sessionId}" }) { row -> Persistent(row, inbox = true) }
+                        itemsIndexed(sections.inbox, key = { _, it -> "inbox/${it.serverId}/${it.sessionId}" }) { i, row ->
+                            Persistent(row, inbox = true, divider = i < sections.inbox.lastIndex)
+                        }
                     }
                 }
                 if (sections.persistent.isNotEmpty()) {
                     if (sections.inbox.isNotEmpty()) item(key = "separator") { ListSeparator() }
-                    items(sections.persistent, key = { "${it.serverId}/${it.sessionId}" }) { row -> Persistent(row, inbox = false) }
+                    itemsIndexed(sections.persistent, key = { _, it -> "${it.serverId}/${it.sessionId}" }) { i, row ->
+                        Persistent(row, inbox = false, divider = i < sections.persistent.lastIndex)
+                    }
                 }
             }
-            showEphemeralOnly -> items(sections.ephemeral, key = { "eph/${it.serverId}/${it.ephId}" }) { row ->
-                EphemeralCard(row, state.serverAvatars, dimmed = false, onClick = { onOpenEphemeral(row) })
+            showEphemeralOnly -> itemsIndexed(sections.ephemeral, key = { _, it -> "eph/${it.serverId}/${it.ephId}" }) { i, row ->
+                EphemeralCard(row, state.serverAvatars, dimmed = false, divider = i < sections.ephemeral.lastIndex, onClick = { onOpenEphemeral(row) })
             }
-            else -> items(sections.byDate(), key = { entry ->
+            else -> {
+                val entries = sections.byDate()
+                itemsIndexed(entries, key = { _, entry ->
                 when (entry) {
                     is ListEntry.Persistent -> "${if (entry.inbox) "inbox/" else ""}${entry.row.serverId}/${entry.row.sessionId}"
                     is ListEntry.Temporary -> "eph/${entry.row.serverId}/${entry.row.ephId}"
                 }
-            }) { entry ->
+            }) { i, entry ->
+                val divider = i < entries.lastIndex
                 when (entry) {
-                    is ListEntry.Persistent -> Persistent(entry.row, inbox = entry.inbox, pinned = entry.inbox)
+                    is ListEntry.Persistent -> Persistent(entry.row, inbox = entry.inbox, pinned = entry.inbox, divider = divider)
                     // With servers in tabs ephemerals mix with the rest: a darker card and grey text (S5).
-                    is ListEntry.Temporary -> EphemeralCard(entry.row, state.serverAvatars, dimmed = true, onClick = { onOpenEphemeral(entry.row) })
+                    is ListEntry.Temporary -> EphemeralCard(entry.row, state.serverAvatars, dimmed = true, divider = divider, onClick = { onOpenEphemeral(entry.row) })
                 }
+            }
             }
         }
     }
@@ -533,7 +550,7 @@ private fun InboxHeader(count: Int, unread: Int, folded: Boolean, onToggle: () -
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClickLabel = stringResource(if (folded) R.string.inbox_unfold else R.string.inbox_fold), onClick = onToggle)
-            .padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 0.dp)
+            .padding(start = labelInset(), end = labelInset(), top = 8.dp, bottom = 0.dp)
             .heightIn(min = 36.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -559,7 +576,7 @@ private fun InboxHeader(count: Int, unread: Int, folded: Boolean, onToggle: () -
 @Composable
 private fun ListSeparator() {
     Row(
-        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp),
+        Modifier.fillMaxWidth().padding(start = labelInset(), end = labelInset(), top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -598,8 +615,7 @@ private fun SwipeToToggleUnread(row: SessionRow, onToggle: (SessionRow) -> Unit,
     Box(
         Modifier
             .onSizeChanged { width = it.width }
-            .shadow(1.dp, CardShape)
-            .clip(CardShape)
+            .then(if (cards()) Modifier.shadow(1.dp, CardShape).clip(CardShape) else Modifier)
             .semantics { customActions = listOf(CustomAccessibilityAction(label) { onToggle(current); true }) },
     ) {
         if (drag < 0f) {
@@ -620,7 +636,7 @@ private fun SwipeToToggleUnread(row: SessionRow, onToggle: (SessionRow) -> Unit,
         Box(
             Modifier
                 .offset { IntOffset(drag.roundToInt(), 0) }
-                .background(CardColor)
+                .background(if (cards()) CardColor else MaterialTheme.colorScheme.surface)
                 .draggable(
                     state = dragState,
                     orientation = Orientation.Horizontal,
@@ -652,14 +668,27 @@ private fun CardContent(
     detailColor: Color,
     trailing: @Composable () -> Unit,
     modifier: Modifier,
+    divider: Boolean = false,
 ) {
+    val cards = cards()
+    val line = DividerLine
     Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (cards) 12.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         avatar?.invoke()
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        // Airy rows: the hairline runs under the text only, from where the avatar ends (list-styles).
+        Column(
+            Modifier
+                .weight(1f)
+                .then(
+                    if (cards) Modifier else Modifier
+                        .drawBehind { if (divider) drawLine(line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
+                        .padding(vertical = 14.dp),
+                ),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 leading?.invoke()
                 Text(
@@ -701,6 +730,7 @@ private fun SessionCard(
     pinned: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    divider: Boolean = false,
 ) {
     // The last message when the list shows it (S7); otherwise who answers and where.
     val you = stringResource(R.string.preview_you)
@@ -710,7 +740,7 @@ private fun SessionCard(
         if (row.working) add(stringResource(R.string.session_working))
     }.joinToString(" · ")
     CardContent(
-        avatar = if (avatar) ({ ServerAvatarOf(row.serverId, row.serverAlias.orEmpty(), 44.dp) }) else null,
+        avatar = if (avatar) ({ ServerAvatarOf(row.serverId, row.serverAlias.orEmpty(), avatarSize()) }) else null,
         // The pinned inbox wears an inbox, not a pin: the pin is kept for a gesture of its own (S6).
         leading = if (pinned) ({
             Icon(InboxIcon, contentDescription = stringResource(R.string.inbox_pinned), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
@@ -739,6 +769,7 @@ private fun SessionCard(
             onLongClick = onLongClick,
             onClick = onClick,
         ),
+        divider = divider,
     )
 }
 
@@ -747,19 +778,23 @@ private fun SessionCard(
  * the persistent sessions under server tabs, a darker card, grey text and a lock (S5).
  */
 @Composable
-private fun EphemeralCard(row: EphemeralRow, avatar: Boolean, dimmed: Boolean, onClick: () -> Unit) {
+private fun EphemeralCard(row: EphemeralRow, avatar: Boolean, dimmed: Boolean, onClick: () -> Unit, divider: Boolean = false) {
     val agent = listOfNotNull(row.agentName, row.serverAlias).joinToString(" · ")
     Box(
         Modifier
-            .then(if (dimmed) Modifier else Modifier.shadow(1.dp, CardShape))
-            .clip(CardShape)
-            .background(if (dimmed) DimmedCardColor else CardColor),
+            .then(
+                when {
+                    !cards() -> Modifier.background(if (dimmed) DimmedRowColor else Color.Transparent)
+                    dimmed -> Modifier.clip(CardShape).background(DimmedCardColor)
+                    else -> Modifier.shadow(1.dp, CardShape).clip(CardShape).background(CardColor)
+                },
+            ),
     ) {
         CardContent(
             avatar = if (avatar) ({
                 // The server's avatar with a lock on its corner: kept on this device only.
                 Box {
-                    ServerAvatarOf(row.serverId, row.serverAlias.orEmpty(), 44.dp)
+                    ServerAvatarOf(row.serverId, row.serverAlias.orEmpty(), avatarSize())
                     Box(
                         Modifier
                             .align(Alignment.BottomEnd)
@@ -786,6 +821,7 @@ private fun EphemeralCard(row: EphemeralRow, avatar: Boolean, dimmed: Boolean, o
             detailColor = if (dimmed) DimmedDetail else DetailColor,
             trailing = {},
             modifier = Modifier.clickable(onClick = onClick),
+            divider = divider,
         )
     }
 }
@@ -795,6 +831,27 @@ private val CardShape = RoundedCornerShape(18.dp)
 private val ListTint = Color(0xFFF0F0F6)
 private val CardColor = Color.White
 private val DimmedCardColor = Color(0xFFE6E5EC)
+
+/** Mockup "A · Aire": flat rows on the surface, ephemerals on a grey band under server tabs. */
+private val DimmedRowColor = Color(0xFFECEBF1)
+private val DividerLine = Color(0xFFE7E6EE)
+
+/** The list's look, set once for the whole list (list-styles). */
+private val LocalListStyle = staticCompositionLocalOf { ListStyle.CARDS }
+
+@Composable
+private fun cards() = LocalListStyle.current == ListStyle.CARDS
+
+/** Side margin of the list: cards float in from the edges, airy rows run edge to edge. */
+@Composable
+private fun gutter() = if (cards()) 12.dp else 0.dp
+
+/** Start of a group label, lined up with the row content. */
+@Composable
+private fun labelInset() = if (cards()) 4.dp else 16.dp
+
+@Composable
+private fun avatarSize() = if (cards()) 44.dp else 48.dp
 private val DimmedTitle = Color(0xFF55545E)
 private val DimmedDetail = Color(0xFF62616C)
 private val DetailColor = Color(0xFF5B5C66)

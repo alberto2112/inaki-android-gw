@@ -396,4 +396,8 @@
     <string name="library_save_device">Save to device</string>
     <string name="library_sent_by_you">Sent by you</string>
     <string name="library_sent_by">Sent by %1$s</string>
+    <string name="settings_chat_list">Chat list</string>
+    <string name="settings_list_style">List style</string>
+    <string name="list_style_air">Airy</string>
+    <string name="list_style_cards">Cards</string>
 </resources>

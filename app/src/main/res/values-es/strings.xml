@@ -389,4 +389,8 @@
     <string name="library_save_device">Guardar en el dispositivo</string>
     <string name="library_sent_by_you">Enviado por ti</string>
     <string name="library_sent_by">Enviado por %1$s</string>
+    <string name="settings_chat_list">Lista de chats</string>
+    <string name="settings_list_style">Estilo de la lista</string>
+    <string name="list_style_air">Aire</string>
+    <string name="list_style_cards">Tarjetas</string>
 </resources>

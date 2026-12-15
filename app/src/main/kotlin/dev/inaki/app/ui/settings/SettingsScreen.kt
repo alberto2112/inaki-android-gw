@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
 import dev.inaki.app.data.lock.LockSettings
+import dev.inaki.app.data.view.ListStyle
 import dev.inaki.app.data.media.MediaCacheLimit
 import dev.inaki.app.ui.common.DismissibleSnackbarHost
 import kotlinx.coroutines.flow.Flow
@@ -90,6 +91,9 @@ fun SettingsScreen(
     /** "Show the last message" in the sessions list (chat-list-cards S7); no row when null. */
     lastMessagePreview: Boolean? = null,
     onLastMessagePreview: (Boolean) -> Unit = {},
+    /** The look of the chat list (list-styles); no thumbnails when null. */
+    listStyle: ListStyle? = null,
+    onListStyle: (ListStyle) -> Unit = {},
     /** App language (tag, null = system); no row when [onLanguage] is null. */
     language: String? = null,
     onLanguage: ((String?) -> Unit)? = null,
@@ -174,13 +178,34 @@ fun SettingsScreen(
             )
         }
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
-            if (storage != null) {
-                Text(
-                    stringResource(R.string.settings_storage),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+            // Everything that changes how the chat list looks, together (list-styles).
+            if (listStyle != null || serversInTabs != null || lastMessagePreview != null) {
+                SectionTitle(R.string.settings_chat_list)
+            }
+            if (listStyle != null) {
+                ListStylePicker(
+                    selected = listStyle,
+                    avatars = serversInTabs != true,
+                    lastMessage = lastMessagePreview == true,
+                    onSelect = onListStyle,
                 )
+            }
+            if (serversInTabs != null) {
+                SettingRow(
+                    title = stringResource(R.string.settings_servers_tabs),
+                    detail = stringResource(R.string.settings_servers_tabs_detail),
+                    modifier = Modifier.toggleable(serversInTabs, role = Role.Switch, onValueChange = onServersInTabs),
+                ) { Switch(checked = serversInTabs, onCheckedChange = null) }
+            }
+            if (lastMessagePreview != null) {
+                SettingRow(
+                    title = stringResource(R.string.settings_last_message),
+                    detail = stringResource(R.string.settings_last_message_detail),
+                    modifier = Modifier.toggleable(lastMessagePreview, role = Role.Switch, onValueChange = onLastMessagePreview),
+                ) { Switch(checked = lastMessagePreview, onCheckedChange = null) }
+            }
+            if (storage != null) {
+                SectionTitle(R.string.settings_storage)
                 SettingRow(
                     title = stringResource(R.string.settings_cache_limit),
                     detail = stringResource(storage.limit.label()),
@@ -209,20 +234,6 @@ fun SettingsScreen(
                     detail = stringResource(R.string.settings_device_tools_detail),
                     modifier = Modifier.clickable(onClick = onOpenDeviceTools),
                 )
-            }
-            if (serversInTabs != null) {
-                SettingRow(
-                    title = stringResource(R.string.settings_servers_tabs),
-                    detail = stringResource(R.string.settings_servers_tabs_detail),
-                    modifier = Modifier.toggleable(serversInTabs, role = Role.Switch, onValueChange = onServersInTabs),
-                ) { Switch(checked = serversInTabs, onCheckedChange = null) }
-            }
-            if (lastMessagePreview != null) {
-                SettingRow(
-                    title = stringResource(R.string.settings_last_message),
-                    detail = stringResource(R.string.settings_last_message_detail),
-                    modifier = Modifier.toggleable(lastMessagePreview, role = Role.Switch, onValueChange = onLastMessagePreview),
-                ) { Switch(checked = lastMessagePreview, onCheckedChange = null) }
             }
             SettingRow(
                 title = stringResource(R.string.settings_lock),
@@ -259,6 +270,17 @@ private fun MediaCacheLimit.label(): Int = when (this) {
     MediaCacheLimit.GB5 -> R.string.settings_cache_5gb
     MediaCacheLimit.GB10 -> R.string.settings_cache_10gb
     MediaCacheLimit.UNLIMITED -> R.string.settings_cache_unlimited
+}
+
+/** A group of settings: its name in the accent color. */
+@Composable
+private fun SectionTitle(text: Int) {
+    Text(
+        stringResource(text),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+    )
 }
 
 /** One setting: its name, what it does or its current value, and an optional control at the end. */

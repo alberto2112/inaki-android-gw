@@ -2,6 +2,9 @@ package dev.inaki.app.ui.settings
 
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
+import dev.inaki.app.data.view.ListStyle
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -86,6 +89,21 @@ class SettingsScreenTest {
         compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, lastMessagePreview = true, onLastMessagePreview = { asked += it }) }
         compose.onNodeWithText("Show the last message").assertIsOn().performClick()
         assertEquals(listOf(false), asked)
+    }
+
+    /** list-styles: one thumbnail per style, the current one selected; picking another reports it. */
+    @Test fun `the list style thumbnails show the current style and report the one picked`() {
+        val asked = mutableListOf<ListStyle>()
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, listStyle = ListStyle.CARDS, onListStyle = { asked += it }) }
+        compose.onNodeWithText("Chat list").assertExists()
+        compose.onNodeWithText("Cards").assertIsSelected()
+        compose.onNodeWithText("Airy").assertIsNotSelected().performClick()
+        assertEquals(listOf(ListStyle.AIR), asked)
+    }
+
+    @Test fun `without a style there are no list style thumbnails`() {
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}) }
+        compose.onNodeWithText("List style").assertDoesNotExist()
     }
 
     @Test fun `without a value there is no Servers in tabs row`() {

@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.io.File
 
+/** How the sessions list draws its rows (list-styles): flat rows with hairlines, or spaced cards. */
+enum class ListStyle { AIR, CARDS }
+
 /** How the app lays out its screens; device only. */
 interface ViewSettingsStore {
     /** The sessions screen shows one tab per server (server-tabs S1); off by default. */
@@ -27,6 +30,11 @@ interface ViewSettingsStore {
     val lastMessagePreview: Flow<Boolean>
 
     suspend fun setLastMessagePreview(on: Boolean)
+
+    /** The look of the sessions list (list-styles); cards by default. */
+    val listStyle: Flow<ListStyle>
+
+    suspend fun setListStyle(style: ListStyle)
 
     /** The server the media library was last used on (media-library S5); null before the first use. */
     val libraryServer: Flow<String?>
@@ -61,6 +69,14 @@ class DataStoreViewSettingsStore(private val store: DataStore<Preferences>) : Vi
         store.edit { it[LIBRARY_SERVER] = serverId }
     }
 
+    override val listStyle: Flow<ListStyle> = store.data.map { prefs ->
+        ListStyle.entries.firstOrNull { it.name == prefs[LIST_STYLE] } ?: ListStyle.CARDS
+    }
+
+    override suspend fun setListStyle(style: ListStyle) {
+        store.edit { it[LIST_STYLE] = style.name }
+    }
+
     companion object {
         fun create(scope: CoroutineScope, produceFile: () -> File): ViewSettingsStore =
             DataStoreViewSettingsStore(PreferenceDataStoreFactory.create(scope = scope, produceFile = produceFile))
@@ -68,6 +84,7 @@ class DataStoreViewSettingsStore(private val store: DataStore<Preferences>) : Vi
         private val SERVERS_IN_TABS = booleanPreferencesKey("servers_in_tabs")
         private val SERVER_ORDER = stringPreferencesKey("server_order")
         private val LAST_MESSAGE_PREVIEW = booleanPreferencesKey("last_message_preview")
+        private val LIST_STYLE = stringPreferencesKey("list_style")
         private val LIBRARY_SERVER = stringPreferencesKey("library_server")
         private const val SEPARATOR = "\n"
     }

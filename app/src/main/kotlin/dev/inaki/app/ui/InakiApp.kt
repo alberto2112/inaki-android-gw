@@ -22,6 +22,7 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.toRoute
 import dev.inaki.app.AppGraph
 import dev.inaki.app.R
+import dev.inaki.app.data.view.ListStyle
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.inaki.app.ui.chat.ChatScreen
@@ -187,8 +188,10 @@ fun InakiApp(
                             graph.viewSettings.libraryServer,
                         )
                     }
+                    val listStyle by graph.viewSettings.listStyle.collectAsStateWithLifecycle(ListStyle.CARDS)
                     SessionsScreen(
                         viewModel = viewModel,
+                        listStyle = listStyle,
                         onOpen = { serverId, sessionId, title -> nav.navigate(ChatRoute(serverId, sessionId, title)) },
                         onOpenEphemeral = { serverId, ephId -> nav.navigate(EphemeralRoute(serverId, ephId)) },
                         onServers = { nav.navigate(ServersRoute) },
@@ -212,6 +215,8 @@ fun InakiApp(
                     serversInTabs = inTabs,
                     lastMessagePreview = lastMessage,
                     onLastMessagePreview = { on -> scope.launch { graph.viewSettings.setLastMessagePreview(on) } },
+                    listStyle = graph.viewSettings.listStyle.collectAsStateWithLifecycle(null).value,
+                    onListStyle = { style -> scope.launch { graph.viewSettings.setListStyle(style) } },
                     onServersInTabs = { on -> scope.launch { graph.viewSettings.setServersInTabs(on) } },
                     storage = StorageSettings(
                         limit = mediaLimit,

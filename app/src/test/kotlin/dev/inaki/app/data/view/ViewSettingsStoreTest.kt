@@ -36,6 +36,15 @@ class ViewSettingsStoreTest {
         assertEquals(true, store.lastMessagePreview.first())
     }
 
+    /** list-styles: cards until another style is chosen, and it stays as set. */
+    @Test
+    fun `the list style is cards by default and round trips`() = runTest {
+        val store = store()
+        assertEquals(ListStyle.CARDS, store.listStyle.first())
+        store.setListStyle(ListStyle.AIR)
+        assertEquals(ListStyle.AIR, store.listStyle.first())
+    }
+
     @Test
     fun `the server order round trips`() = runTest {
         val store = store()
