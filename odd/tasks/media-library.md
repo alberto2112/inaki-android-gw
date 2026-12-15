@@ -1,8 +1,8 @@
 # Media library (per server and per chat)
 
 Objective: one place to find every photo, audio, video and document exchanged with the agents of a server, with filters, and a per-chat version of the same screen locked to that chat; from any file, jump to the message that holds it.
-Branches: server `feat/media-library` from `main` (repo `/Users/alberto/Workspace/python/IA/inaki`); app `feat/media-library` from `main`. Delivery strategy: `ask-on-risk`. Test runners: server `pytest`; app `./gradlew :core:test :app:testDebugUnitTest`.
-Status: planned, not started. Design canvas: https://claude.ai/artifact/5HyaYE4wtRzBxTKZ8nurb5 (chosen: `Main.dc.html` = entry A, `Timeline.dc.html` = layout 2, `ChatLibrary.dc.html`, `Viewer.dc.html`).
+Branches: server `feature/media-library` from `main` (name chosen by the user, worktree `.claude/worktrees/media-library`) (repo `/Users/alberto/Workspace/python/IA/inaki`); app `feat/media-library` from `main`. Delivery strategy: `ask-on-risk`. Test runners: server `pytest`; app `./gradlew :core:test :app:testDebugUnitTest`.
+Status: implemented on both branches, not merged; on-device check pending. Design canvas: https://claude.ai/artifact/5HyaYE4wtRzBxTKZ8nurb5 (chosen: `Main.dc.html` = entry A, `Timeline.dc.html` = layout 2, `ChatLibrary.dc.html`, `Viewer.dc.html`).
 
 ## Specs
 
@@ -32,15 +32,15 @@ App (`/Users/alberto/Workspace/inaki-android`):
 
 | ID | Specs | Repo | Route | Status | Commit / evidence |
 |---|---|---|---|---|---|
-| T1 | S1 | server | inline; Risk item 1 (migration + backfill) → independent verifier | pending | |
-| T2 | S2 | server | inline | pending | |
-| T3 | S3 | server | inline | pending | |
-| T4 | S4 | server | inline | pending | |
-| T5 | S2–S4 client | app (`core`) | inline | pending | |
-| T6 | S5, S6, S7 | app | inline | pending | |
-| T7 | S8, S10 | app | inline | pending | |
-| T8 | S9 | app | inline | pending | |
-| T9 | S11 | app | inline | pending | |
+| T1 | S1 | server | delegated writer (context + parallel with app T5); Risk item 1 (migration + backfill) → independent verifier: pass | done | `c4f4593` |
+| T2 | S2 | server | delegated writer (same unit) | done | `f4c039e` |
+| T3 | S3 | server | delegated writer (same unit) | done | `64e02cc` |
+| T4 | S4 | server | delegated writer (same unit) | done | `72f22d8` |
+| T5 | S2–S4 client | app (`core`) | delegated writer (parallel with server) | done | `2029c3a` |
+| T6 | S5, S6, S7 | app | delegated writer (context backstop) | done | `13f8d0c` |
+| T7 | S8, S10 | app | delegated writer (same unit) | done | `9acd160` |
+| T8 | S9 | app | delegated writer (context backstop) | done | `647d480` |
+| T9 | S11 | app | delegated writer (same unit) | done | `be7c52a` |
 
 Order: server first (T1–T4), the app depends on it. Server and app are disjoint repositories, so T1–T4 and T5 can run in parallel once S2–S4 shapes are fixed.
 
@@ -61,4 +61,7 @@ ayudame a poner mis ideas en orden antes de implementar, y sobretodo, el plan de
 - **L2 (2026-12-15):** Findings. `ficheros` already holds every gateway file per user and session (`mime`, `tamano`, `creado`, `mensaje_id`, `ancho`/`alto`), voice notes included. Missing: a list endpoint (only `GET /v1/files/{id}`; `list_by_session` is internal), who sent the file (only through the role of `mensaje_id` in the agent's `history.db`), thumbnails (a 60-photo grid would download ~120 MB of originals), durations (`duracion_ms` skipped in agent-file-delivery), and paging forward in messages (only `before`). Proposals published: entries A (icon), B (bottom bar), C (inside search); layouts 1 (tabs by type), 2 (timeline with chips), 3 (grouped by chat).
 - **L3 (2026-12-15, user):** "A + 2" — then, on whether "Ir al mensaje" goes in the first or second delivery: "en la primera".
 - **L4 (2026-12-15, user, verbatim):** "sin dependencia. si en algún momento lo necesito añadiremos mutagen, dejalo apuntado en algun lado"
-- Next step: start T1 when the user authorizes implementation.
+- **L5 (2026-12-15, user):** "Sí, empieza". Server rules: branch name asked ("feature/media-library"); the four T1–T4 commit messages approved by the user: "apruebo los cuatro siempre y cuando no lleven coautoria inyectada."
+- **L6 (2026-12-15):** Server T1–T4 done: full suite 5369 passed, ruff/mypy/lint-imports clean; `origen` backfill runs at every channel start (`origin_backfill.py`, `IHistoryStore.message_roles`); thumbnails at `<gateway.db dir>/gateway_thumbs/<sha256>.jpg`, removed with the last file that uses them. Independent verifier: S1–S4 pass, no blockers; old-schema migration probe kept every value, idempotent, concurrent start OK; differential vs `main` identical except the added `recientes: null`. Non-blocking: a failure in `unresolved_origins`/`set_origin` (e.g. locked `gateway.db`) would stop the channel start — fix before merge (needs an approved commit message); `around` at the newest end returns a short page; `after` with another session's id answers 200.
+- **L7 (2026-12-15):** App T5–T9 done: `:core:test :app:testDebugUnitTest :app:assembleDebug` green (core 306, app 758). Not covered by tests: Compose scroll/highlight rendering, real NavController back stack, real server responses, real SSE. Open question: a focused window far from the newest is written to the offline copy (256 newest kept), which may leave a gap when the copy holds fewer than 256 rows.
+- Next step: on-device check against a server running `feature/media-library`.
