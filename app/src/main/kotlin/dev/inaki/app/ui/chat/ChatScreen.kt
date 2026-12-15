@@ -89,7 +89,11 @@ import dev.inaki.core.api.Attachment
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.clickable
 import dev.inaki.core.api.Upload
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val UserBubble = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
 
@@ -382,6 +386,9 @@ private fun ChatMenu(
     }
 }
 
+/** How long "Ir al mensaje" keeps the message aligned while its bubble settles (images decoding). */
+private const val FOCUS_SETTLE_MS = 1_500L
+
 /**
  * Where the bubble with server id [ChatState.focusId] sits in the reversed conversation list:
  * after the queued messages and the live trail, counting the time marks emitted with each bubble.
@@ -423,10 +430,26 @@ private fun Conversation(
         if (!state.anchored) list.animateScrollToItem(0)
     }
     // "Ir al mensaje": scrolled to the message, a third of the screen above the bottom edge so what follows shows too.
+    // A message taller than the room left above that is aligned by its top instead: its file (a photo, an audio)
+    // sits at the top of the bubble, and that is what the user came for.
     LaunchedEffect(state.focusId) {
         val id = state.focusId ?: return@LaunchedEffect
         focusItemIndex(state, marks)?.let { index ->
-            list.scrollToItem(index, -(list.layoutInfo.viewportSize.height / 3))
+            val viewport = list.layoutInfo.viewportSize.height
+            list.scrollToItem(index, -(viewport / 3))
+            // The bubble may still grow (an image decoding into its slot), so it is aligned again while its size
+            // settles, for a moment and only while the user is not scrolling.
+            withTimeoutOrNull(FOCUS_SETTLE_MS) {
+                snapshotFlow { list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.size }
+                    .filterNotNull()
+                    .distinctUntilChanged()
+                    .collect { size ->
+                        if (size > viewport - viewport / 3 && !list.isScrollInProgress) {
+                            // Reversed list: the offset moves the item's bottom edge; this puts its top just under the top edge.
+                            list.scrollToItem(index, size - viewport + viewport / 20)
+                        }
+                    }
+            }
         }
         onFocusHandled()
     }
