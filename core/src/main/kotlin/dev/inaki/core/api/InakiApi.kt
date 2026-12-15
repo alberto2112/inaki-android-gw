@@ -66,14 +66,41 @@ class InakiApi(
         ).map { it.text }
     }
 
-    suspend fun messages(sessionId: String, before: Long? = null, limit: Int? = null): ApiResult<MessagePage> =
-        withIds(sessionId) {
-            val url = url("v1", "sessions", sessionId, "messages").newBuilder().apply {
-                before?.let { addQueryParameter("before", it.toString()) }
-                limit?.let { addQueryParameter("limit", it.toString()) }
-            }.build()
-            call<MessagesBody>(request(url).get()).map { MessagePage(it.messages, it.next) }
+    /**
+     * One page of messages, newest first. [before], [around] and [after] are mutually exclusive
+     * (the server answers 422 otherwise; here the combination is refused without a request).
+     */
+    suspend fun messages(
+        sessionId: String,
+        before: Long? = null,
+        limit: Int? = null,
+        around: Long? = null,
+        after: Long? = null,
+    ): ApiResult<MessagePage> = withIds(sessionId) {
+        if (listOfNotNull(before, around, after).size > 1) {
+            return@withIds invalid("before, around and after cannot be combined.")
         }
+        val url = url("v1", "sessions", sessionId, "messages").newBuilder().apply {
+            before?.let { addQueryParameter("before", it.toString()) }
+            around?.let { addQueryParameter("around", it.toString()) }
+            after?.let { addQueryParameter("after", it.toString()) }
+            limit?.let { addQueryParameter("limit", it.toString()) }
+        }.build()
+        call<MessagesBody>(request(url).get()).map { MessagePage(it.messages, it.next, it.newer) }
+    }
+
+    /** `GET /v1/files`: one page of the library, newest first. Only the set parameters are sent. */
+    suspend fun listFiles(query: FilesQuery): ApiResult<FilesPage> = withIds(*listOfNotNull(query.sessionId).toTypedArray()) {
+        val url = url("v1", "files").newBuilder().apply {
+            query.sessionId?.let { addQueryParameter("session_id", it) }
+            query.kind?.let { addQueryParameter("kind", it.wire) }
+            query.origin?.let { addQueryParameter("origin", it.queryWire) }
+            query.q?.takeIf { it.isNotBlank() }?.let { addQueryParameter("q", it) }
+            query.before?.let { addQueryParameter("before", it) }
+            query.limit?.let { addQueryParameter("limit", it.toString()) }
+        }.build()
+        call<FilesBody>(request(url).get()).map { FilesPage(it.files, it.next) }
+    }
 
     /**
      * Sends a text message. With [rewindFrom] (a message id of the session) the server first erases
@@ -167,6 +194,23 @@ class InakiApi(
                 size = written,
             )
         }
+    }
+
+    /**
+     * Streams `GET /v1/files/{id}/thumb` into [target] like [downloadFileTo]. A 404 (a video or
+     * document, a missing or foreign file) is the normal "no thumbnail" answer: `Ok(null)`, and
+     * [target] is not written.
+     */
+    suspend fun downloadThumbnailTo(fileId: String, target: File): ApiResult<DownloadedFileInfo?> = withIds(fileId) {
+        val result = execute(request(url("v1", "files", fileId, "thumb")).get(), authenticated = true) { response ->
+            val written = target.sink().buffer().use { it.writeAll(response.body.source()) }
+            DownloadedFileInfo(
+                mimeType = response.body.contentType()?.toString(),
+                fileName = ContentDisposition.fileName(response.header("Content-Disposition")),
+                size = written,
+            )
+        }
+        if (result is ApiResult.HttpError && result.status == 404) ApiResult.Ok(null) else result
     }
 
     /**
@@ -307,6 +351,13 @@ class InakiApi(
     private data class MessagesBody(
         @SerialName("mensajes") val messages: List<Message>,
         @SerialName("siguiente") val next: Long? = null,
+        @SerialName("recientes") val newer: Long? = null,
+    )
+
+    @Serializable
+    private data class FilesBody(
+        @SerialName("ficheros") val files: List<LibraryFile>,
+        @SerialName("siguiente") val next: String? = null,
     )
 
     @Serializable

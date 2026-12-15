@@ -67,6 +67,10 @@ class LiveChatSource(
 
     override suspend fun page(before: Long?): ApiResult<MessagePage> = call { it.messages(sessionId, before) }
 
+    override suspend fun pageAround(messageId: Long): ApiResult<MessagePage> = call { it.messages(sessionId, around = messageId) }
+
+    override suspend fun pageAfter(messageId: Long): ApiResult<MessagePage> = call { it.messages(sessionId, after = messageId) }
+
     override suspend fun cached(): List<Message> = messages.recent(serverId, sessionId)
 
     override suspend fun keep(messages: List<Message>) = this.messages.keep(serverId, sessionId, messages)

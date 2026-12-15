@@ -18,6 +18,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.toRoute
 import dev.inaki.app.AppGraph
 import dev.inaki.app.R
@@ -32,6 +33,9 @@ import dev.inaki.app.ui.chat.EphemeralChatViewModel
 import dev.inaki.app.ui.chat.LiveEphemeralSource
 import dev.inaki.app.ui.chat.LiveChatSource
 import dev.inaki.app.ui.instructions.SessionInstructionsScreen
+import dev.inaki.app.ui.library.LibraryScreen
+import dev.inaki.app.ui.library.LibraryViewModel
+import dev.inaki.app.ui.library.LiveLibrarySource
 import dev.inaki.app.ui.instructions.SessionInstructionsViewModel
 import dev.inaki.app.ui.servers.ServerFormScreen
 import dev.inaki.app.ui.servers.ServerFormViewModel
@@ -68,7 +72,14 @@ private data object ServersRoute
 private data class ServerFormRoute(val serverId: String? = null, val scan: Boolean = false, val pair: Boolean = false)
 
 @Serializable
-private data class ChatRoute(val serverId: String, val sessionId: String, val title: String? = null)
+private data class ChatRoute(val serverId: String, val sessionId: String, val title: String? = null, val focus: Long? = null)
+
+/** Saved-state key a chat already open is told to show a message through ("Ir al mensaje"). */
+private const val FOCUS_MESSAGE = "focus-message"
+
+/** The media library of [serverId]; locked to [sessionId] (its chat's files) when there is one. */
+@Serializable
+private data class LibraryRoute(val serverId: String, val sessionId: String? = null, val title: String? = null)
 
 @Serializable
 private data class InstructionsRoute(val serverId: String, val sessionId: String, val title: String)
@@ -125,6 +136,23 @@ fun InakiApp(
     // The SMS confirmation the agent asked for, while the app is on screen (S9).
     SmsConfirmationHost(graph.smsBroker)
 
+    // "Ir al mensaje" of the media library (media-library S8): the one place a file's message is opened.
+    // The chat opens on the message (scrolled to and highlighted). A library opened from that chat pops
+    // back to it and tells it, so no second copy of the chat is stacked.
+    fun openMessage(serverId: String, sessionId: String, messageId: Long?, title: String?) {
+        val stack = nav.currentBackStack.value
+        val chats = stack.map { entry ->
+            if (entry.destination.hasRoute<ChatRoute>()) entry.toRoute<ChatRoute>().let { it.serverId to it.sessionId } else null
+        }
+        val existing = chatToReturnTo(chats, serverId, sessionId)?.let { stack[it] }
+        if (existing == null) {
+            nav.navigate(ChatRoute(serverId, sessionId, title, focus = messageId))
+        } else {
+            if (messageId != null) existing.savedStateHandle[FOCUS_MESSAGE] = messageId
+            nav.popBackStack(existing.destination.id, inclusive = false)
+        }
+    }
+
     val avatarsFlow = remember(graph) { graph.avatars.observe() }
     val avatars by avatarsFlow.collectAsStateWithLifecycle(emptyMap())
 
@@ -156,6 +184,7 @@ fun InakiApp(
                             graph.viewSettings.lastMessagePreview,
                             graph.messages.observeLast(),
                             graph.ephemerals.observeLast(),
+                            graph.viewSettings.libraryServer,
                         )
                     }
                     SessionsScreen(
@@ -164,6 +193,7 @@ fun InakiApp(
                         onOpenEphemeral = { serverId, ephId -> nav.navigate(EphemeralRoute(serverId, ephId)) },
                         onServers = { nav.navigate(ServersRoute) },
                         onSettings = lock?.let { { nav.navigate(SettingsRoute) } },
+                        onLibrary = { serverId -> nav.navigate(LibraryRoute(serverId)) },
                     )
                 }
             }
@@ -279,7 +309,16 @@ fun InakiApp(
                     picked = ContentPickedFiles(context),
                     draft = graph.drafts.session(route.serverId, route.sessionId),
                     media = graph.mediaCache,
+                    focus = route.focus,
                 )
+            }
+            // "Ir al mensaje" from a library opened over this chat: it pops back here and says which message.
+            val focusRequest by entry.savedStateHandle.getStateFlow<Long?>(FOCUS_MESSAGE, null).collectAsStateWithLifecycle()
+            LaunchedEffect(focusRequest) {
+                focusRequest?.let {
+                    viewModel.focusOn(it)
+                    entry.savedStateHandle[FOCUS_MESSAGE] = null
+                }
             }
             LaunchedEffect(route) {
                 graph.shares.take(ShareTarget.Session(route.serverId, route.sessionId, route.title))?.let { handoff ->
@@ -303,6 +342,30 @@ fun InakiApp(
                 },
                 onBack = { nav.popBackStack() },
                 onDeleted = { nav.popBackStack(SessionsRoute, inclusive = false) },
+                onOpenLibrary = { nav.navigate(LibraryRoute(route.serverId, route.sessionId, session?.title)) },
+            )
+        }
+        composable<LibraryRoute> { entry ->
+            val route = entry.toRoute<LibraryRoute>()
+            val viewModel = viewModel {
+                LibraryViewModel(
+                    serverId = route.serverId,
+                    lockedSession = route.sessionId,
+                    source = LiveLibrarySource(graph.servers, graph.manager, graph.live.updates),
+                    servers = graph.hub.servers,
+                    sessions = graph.sessions.observe(),
+                    media = graph.mediaCache,
+                    player = graph.audioPlayer,
+                    saver = ContentFileSaver(resolver),
+                    rememberServer = graph.viewSettings::setLibraryServer,
+                    durations = graph.mediaDurations,
+                )
+            }
+            LibraryScreen(
+                viewModel,
+                onBack = { nav.popBackStack() },
+                lockedTitle = route.title,
+                onGoToMessage = ::openMessage,
             )
         }
         composable<InstructionsRoute> { entry ->

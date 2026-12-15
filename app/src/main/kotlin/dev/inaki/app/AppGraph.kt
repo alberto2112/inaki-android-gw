@@ -22,6 +22,8 @@ import dev.inaki.app.data.db.RoomSessionStore
 import dev.inaki.app.data.media.DataStoreMediaCacheSettings
 import dev.inaki.app.data.media.MediaCache
 import dev.inaki.app.data.media.MediaCacheSettings
+import dev.inaki.app.data.media.MediaDurations
+import dev.inaki.app.data.media.probeDuration
 import dev.inaki.app.playback.AudioPlayer
 import dev.inaki.app.playback.ControllerAudioPlayer
 import dev.inaki.app.ui.chat.AttachmentPicker
@@ -110,6 +112,8 @@ class AppGraph private constructor(
     val mediaCache: MediaCache,
     /** How much the media cache may take. */
     val mediaSettings: MediaCacheSettings,
+    /** The length of audio and video in the media cache, learned on the device (media-library S10). */
+    val mediaDurations: MediaDurations,
     /** The one audio player: background playback with a media notification (S7, S8). */
     val audioPlayer: AudioPlayer,
     /** The database key could not be unwrapped: the old data was dropped (diseño §13.2). */
@@ -236,6 +240,7 @@ class AppGraph private constructor(
                 avatars,
                 mediaCache,
                 mediaSettings,
+                MediaDurations(mediaCache, ::probeDuration),
                 ControllerAudioPlayer(context),
                 (key as? DatabaseKey.Loaded.Created)?.previousLost == true,
             )

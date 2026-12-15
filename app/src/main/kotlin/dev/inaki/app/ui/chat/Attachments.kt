@@ -269,7 +269,15 @@ private fun VideoAttachment(file: Attachment, actions: AttachmentActions) {
 
 /** Plays a video from its file in the media cache on a surface in the bubble. */
 @Composable
-private fun InlineVideo(video: File, name: String, onEnd: () -> Unit) {
+internal fun InlineVideo(
+    video: File,
+    name: String,
+    onEnd: () -> Unit,
+    /** How wide it is; a bubble's by default. */
+    modifier: Modifier = Modifier.width(MediaWidth),
+    /** A tap on the picture stops it (the bubble); the library's viewer has its own controls. */
+    tapToStop: Boolean = true,
+) {
     val player = remember { MediaPlayer() }
     var aspect by remember { mutableFloatStateOf(16f / 9f) }
     DisposableEffect(player) { onDispose { player.release() } }
@@ -298,7 +306,7 @@ private fun InlineVideo(video: File, name: String, onEnd: () -> Unit) {
                     })
                 }
             },
-            modifier = Modifier.width(MediaWidth).aspectRatio(aspect).clip(MediaShape).clickable { onEnd() },
+            modifier = modifier.aspectRatio(aspect).clip(MediaShape).let { if (tapToStop) it.clickable { onEnd() } else it },
         )
         Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -384,7 +392,7 @@ internal fun typeLabel(file: Attachment): String? {
     return (ext ?: sub)?.uppercase(Locale.ROOT)
 }
 
-private val FileIcon: ImageVector by lazy {
+internal val FileIcon: ImageVector by lazy {
     ImageVector.Builder("File", 24.dp, 24.dp, 24f, 24f)
         .addPath(
             addPathNodes("M14,2H6C4.9,2 4,2.9 4,4v16c0,1.1 0.89,2 1.99,2H18c1.1,0 2,-0.9 2,-2V8L14,2zM18,20H6V4h7v5h5V20z"),

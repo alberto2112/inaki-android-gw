@@ -42,4 +42,13 @@ class ViewSettingsStoreTest {
         store.setServerOrder(listOf("srv-3", "srv-1", "srv-2"))
         assertEquals(listOf("srv-3", "srv-1", "srv-2"), store.serverOrder.first())
     }
+
+    /** media-library S5: the library remembers the server it was last used on. */
+    @Test
+    fun `the library server is unset by default and round trips`() = runTest {
+        val store = store()
+        assertEquals(null, store.libraryServer.first())
+        store.setLibraryServer("srv-2")
+        assertEquals("srv-2", store.libraryServer.first())
+    }
 }

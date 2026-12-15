@@ -57,6 +57,11 @@ data class SessionsUiState(
     val ephemeralUnread: Int = 0,
     /** The inbox group is folded to its header (chat-list-cards S3). */
     val inboxFolded: Boolean = false,
+    /**
+     * The server the library icon opens (media-library S5): the selected tab's, else the last one
+     * the library was used on, else the first paired one; null while no server is paired.
+     */
+    val libraryServer: String? = null,
 )
 
 /** The sessions screen: every server's cached sessions, filtered and searched. */
@@ -76,6 +81,8 @@ class SessionsViewModel(
     lastMessagePreview: Flow<Boolean> = flowOf(false),
     lastMessages: Flow<Map<Pair<String, String>, Message>> = flowOf(emptyMap()),
     lastEphemeralMessages: Flow<Map<Pair<String, String>, Message>> = flowOf(emptyMap()),
+    /** The server the library was last used on. */
+    libraryServer: Flow<String?> = flowOf(null),
 ) : ViewModel() {
     private val controls = MutableStateFlow(SessionsUiState())
 
@@ -84,8 +91,8 @@ class SessionsViewModel(
         if (on) persistent to ephemeral else emptyMap<Pair<String, String>, Message>() to emptyMap()
     }
 
-    private val layout = combine(controls, serversInTabs, serverOrder, previews) { controls, inTabs, order, previews ->
-        Layout(controls, inTabs, order, previews.first, previews.second)
+    private val layout = combine(controls, serversInTabs, serverOrder, previews, libraryServer) { controls, inTabs, order, previews, library ->
+        Layout(controls, inTabs, order, previews.first, previews.second, library)
     }
 
     private data class Layout(
@@ -94,9 +101,10 @@ class SessionsViewModel(
         val order: List<String>,
         val last: Map<Pair<String, String>, Message>,
         val lastEphemeral: Map<Pair<String, String>, Message>,
+        val library: String?,
     )
 
-    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, layout, pendingUnreads) { servers, sessions, ephemerals, (controls, inTabs, order, last, lastEphemeral), pending ->
+    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, layout, pendingUnreads) { servers, sessions, ephemerals, (controls, inTabs, order, last, lastEphemeral, library), pending ->
         val loaded = servers.orEmpty().let { if (inTabs) it.inSavedOrder(order) else it }
         val waiting = pending.associate { (it.serverId to it.sessionId) to it.unread }
         fun SessionRow.withMarks(): SessionRow {
@@ -122,7 +130,9 @@ class SessionsViewModel(
         val filter = if (inTabs) controls.filter else SessionFilter.ALL
         val sections = sessionSections(sessions, loaded, filter, controls.query, ephemerals, onlyServer = selected)
         val targets = loaded.filter { it.server.pairing != null && it.agents.isNotEmpty() }
+        val paired = loaded.filter { it.server.pairing != null }.map { it.server.id }
         controls.copy(
+            libraryServer = (selected ?: library).takeIf { it in paired } ?: paired.firstOrNull(),
             tabs = tabs,
             serverAvatars = !inTabs,
             byKind = !inTabs,
