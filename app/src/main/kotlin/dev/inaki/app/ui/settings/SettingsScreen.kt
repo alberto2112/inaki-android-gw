@@ -87,6 +87,9 @@ fun SettingsScreen(
     /** "Servers in tabs" (server-tabs S1); no row when null. */
     serversInTabs: Boolean? = null,
     onServersInTabs: (Boolean) -> Unit = {},
+    /** "Show the last message" in the sessions list (chat-list-cards S7); no row when null. */
+    lastMessagePreview: Boolean? = null,
+    onLastMessagePreview: (Boolean) -> Unit = {},
     /** App language (tag, null = system); no row when [onLanguage] is null. */
     language: String? = null,
     onLanguage: ((String?) -> Unit)? = null,
@@ -213,6 +216,13 @@ fun SettingsScreen(
                     detail = stringResource(R.string.settings_servers_tabs_detail),
                     modifier = Modifier.toggleable(serversInTabs, role = Role.Switch, onValueChange = onServersInTabs),
                 ) { Switch(checked = serversInTabs, onCheckedChange = null) }
+            }
+            if (lastMessagePreview != null) {
+                SettingRow(
+                    title = stringResource(R.string.settings_last_message),
+                    detail = stringResource(R.string.settings_last_message_detail),
+                    modifier = Modifier.toggleable(lastMessagePreview, role = Role.Switch, onValueChange = onLastMessagePreview),
+                ) { Switch(checked = lastMessagePreview, onCheckedChange = null) }
             }
             SettingRow(
                 title = stringResource(R.string.settings_lock),

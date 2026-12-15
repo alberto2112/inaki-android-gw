@@ -3,6 +3,7 @@ package dev.inaki.app.ui.settings
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -77,6 +78,14 @@ class SettingsScreenTest {
         compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, serversInTabs = false, onServersInTabs = { asked += it }) }
         compose.onNodeWithText("Servers in tabs").assertIsOff().performClick()
         assertEquals(listOf(true), asked)
+    }
+
+    /** chat-list-cards S7: the last message switch shows the stored value and asks for the opposite. */
+    @Test fun `the Show the last message switch reports the value it is turned to`() {
+        val asked = mutableListOf<Boolean>()
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, lastMessagePreview = true, onLastMessagePreview = { asked += it }) }
+        compose.onNodeWithText("Show the last message").assertIsOn().performClick()
+        assertEquals(listOf(false), asked)
     }
 
     @Test fun `without a value there is no Servers in tabs row`() {

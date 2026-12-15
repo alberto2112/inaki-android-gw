@@ -355,4 +355,7 @@
         <item quantity="one">%1$s, %2$d unread message</item>
         <item quantity="other">%1$s, %2$d unread messages</item>
     </plurals>
+    <string name="settings_last_message">Show the last message</string>
+    <string name="settings_last_message_detail">A piece of each session\'s last message instead of its agent</string>
+    <string name="preview_you">You</string>
 </resources>

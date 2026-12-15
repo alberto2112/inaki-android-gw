@@ -120,6 +120,21 @@ class SessionListTest {
         assertEquals(OverallStatus.CHECKING, overallStatus(listOf(pi.copy(status = null))))
     }
 
+    /** chat-list-cards S7: the last message as one line, said by its author. */
+    @Test
+    fun `previewLine names the author and flattens the text, a file stands for an empty one`() {
+        val agent = dev.inaki.core.api.Message(1, "assistant", "**Hola**\n\nmundo", null)
+        val mine = dev.inaki.core.api.Message(2, "user", "vale", null)
+        val file = dev.inaki.core.api.Message(
+            3, "assistant", "", null,
+            attachments = listOf(dev.inaki.core.api.Attachment("f1", "foto.jpg", "image/jpeg", 10)),
+        )
+
+        assertEquals("Iñaki: Hola mundo", previewLine(agent, agentName = "Iñaki", you = "Tú"))
+        assertEquals("Tú: vale", previewLine(mine, agentName = "Iñaki", you = "Tú"))
+        assertEquals("Iñaki: foto.jpg", previewLine(file, agentName = "Iñaki", you = "Tú"))
+    }
+
     /** chat-list-cards S5: one list by date, no groups, the inbox pinned first. */
     @Test
     fun `by date puts the inbox first, then sessions and ephemerals mixed newest first`() {

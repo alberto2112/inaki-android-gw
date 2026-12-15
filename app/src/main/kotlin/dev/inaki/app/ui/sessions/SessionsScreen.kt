@@ -655,7 +655,7 @@ private fun CardContent(
                 Text(
                     title,
                     style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
+                    fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
                     color = titleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -692,7 +692,9 @@ private fun SessionCard(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
-    val detail = buildList {
+    // The last message when the list shows it (S7); otherwise who answers and where.
+    val you = stringResource(R.string.preview_you)
+    val detail = row.lastMessage?.let { previewLine(it, row.agentName, you) } ?: buildList {
         add(row.agentName)
         row.serverAlias?.let(::add)
         if (row.working) add(stringResource(R.string.session_working))
@@ -769,7 +771,8 @@ private fun EphemeralCard(row: EphemeralRow, avatar: Boolean, dimmed: Boolean, o
             titleColor = if (dimmed) DimmedTitle else MaterialTheme.colorScheme.onSurface,
             time = shortTime(row.updatedAt),
             timeAccent = false,
-            detail = stringResource(R.string.ephemeral_row_detail, agent),
+            detail = row.lastMessage?.let { previewLine(it, row.agentName, stringResource(R.string.preview_you)) }
+                ?: stringResource(R.string.ephemeral_row_detail, agent),
             detailColor = if (dimmed) DimmedDetail else DetailColor,
             trailing = {},
             modifier = Modifier.clickable(onClick = onClick),

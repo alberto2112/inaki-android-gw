@@ -357,6 +357,28 @@ class SessionsViewModelTest {
         assertTrue(vm.state.value.inboxFolded)
     }
 
+    /** chat-list-cards S7: with the switch on, rows carry their last message; off, they do not. */
+    @Test
+    fun `the last message preview follows its switch`() {
+        val preview = MutableStateFlow(false)
+        val last = MutableStateFlow(mapOf(("srv-1" to "s1") to dev.inaki.core.api.Message(4, "assistant", "lista hecha", null)))
+        val lastEphemeral = MutableStateFlow(mapOf(("srv-1" to "bbbbbbbb") to dev.inaki.core.api.Message(null, "user", "una duda", null)))
+        val vm = SessionsViewModel(
+            servers, sessions, {}, { s, _ -> ServerResult.Ok(CachedSession(s, session)) }, ephemerals,
+            { s, a -> Ephemeral(s, "aaaaaaaa", a, null, null, 1, 1) },
+            { s, _, t -> ServerResult.Ok(CachedSession(s, session.copy(title = t))) },
+            { _, _, _ -> ServerResult.Ok(Unit) },
+            lastMessagePreview = preview, lastMessages = last, lastEphemeralMessages = lastEphemeral,
+        )
+
+        assertNull(vm.state.value.sections.persistent.single().lastMessage)
+        assertNull(vm.state.value.sections.ephemeral.single().lastMessage)
+
+        preview.value = true
+        assertEquals("lista hecha", vm.state.value.sections.persistent.single().lastMessage?.content)
+        assertEquals("una duda", vm.state.value.sections.ephemeral.single().lastMessage?.content)
+    }
+
     /** S2: a chosen server that goes away falls back to the first tab. */
     @Test
     fun `a removed server's tab falls back to the first one`() {

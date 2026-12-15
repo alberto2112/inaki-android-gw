@@ -348,4 +348,7 @@
         <item quantity="many">%1$s, %2$d mensajes sin leer</item>
         <item quantity="other">%1$s, %2$d mensajes sin leer</item>
     </plurals>
+    <string name="settings_last_message">Mostrar el último mensaje</string>
+    <string name="settings_last_message_detail">Un trozo del último mensaje de cada sesión en lugar de su agente</string>
+    <string name="preview_you">Tú</string>
 </resources>

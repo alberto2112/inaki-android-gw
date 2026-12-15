@@ -1,6 +1,8 @@
 package dev.inaki.app.ui.sessions
 
+import dev.inaki.app.notifications.MessageNotifications
 import dev.inaki.app.ui.servers.ServerView
+import dev.inaki.core.api.Message
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.servers.CachedSession
 import dev.inaki.core.servers.ServerStatus
@@ -28,6 +30,8 @@ data class SessionRow(
     val wanted: Boolean? = null,
     /** The request is on its way right now: another swipe waits for it. */
     val sending: Boolean = false,
+    /** The newest message a person would read, when the list shows it (chat-list-cards S7). */
+    val lastMessage: Message? = null,
 ) {
     /** What the person asked for, shown at once as a bold title; the server's word otherwise. */
     val shownUnread: Boolean get() = wanted ?: (unread > 0)
@@ -44,6 +48,8 @@ data class EphemeralRow(
     val agentName: String,
     val serverAlias: String?,
     val updatedAt: Long,
+    /** The newest message a person would read, when the list shows it (chat-list-cards S7). */
+    val lastMessage: Message? = null,
 )
 
 /** One tab of the sessions screen when servers are shown in tabs (server-tabs S2). */
@@ -116,6 +122,12 @@ fun sessionSections(
     }
     val inbox = if (filter == SessionFilter.ALL) rows.filter { it.first }.map { it.second } else emptyList()
     return SessionSections(inbox, rows.filterNot { it.first }.map { it.second }, ephemeralRows)
+}
+
+/** A last message as one line said by its author: "Agent: text" or "[you]: text"; a file stands for no text. */
+fun previewLine(message: Message, agentName: String, you: String): String {
+    val text = MessageNotifications.preview(message.content).ifEmpty { message.attachments.joinToString(", ") { it.name } }
+    return (if (message.role == "user") you else agentName) + ": " + text
 }
 
 /** One row of the list by date: a persistent session (the inbox pinned) or an ephemeral. */

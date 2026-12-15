@@ -153,6 +153,9 @@ fun InakiApp(
                             graph.viewSettings.serversInTabs,
                             graph.viewSettings.serverOrder,
                             graph.viewSettings::setServerOrder,
+                            graph.viewSettings.lastMessagePreview,
+                            graph.messages.observeLast(),
+                            graph.ephemerals.observeLast(),
                         )
                     }
                     SessionsScreen(
@@ -168,6 +171,7 @@ fun InakiApp(
         composable<SettingsRoute> {
             lock?.let {
                 val inTabs by graph.viewSettings.serversInTabs.collectAsStateWithLifecycle(null)
+                val lastMessage by graph.viewSettings.lastMessagePreview.collectAsStateWithLifecycle(null)
                 val scope = rememberCoroutineScope()
                 val mediaLimit by graph.mediaSettings.limit.collectAsStateWithLifecycle(MediaCacheLimit.DEFAULT)
                 val mediaUsage by graph.mediaCache.usage.collectAsStateWithLifecycle()
@@ -176,6 +180,8 @@ fun InakiApp(
                     onBack = { nav.popBackStack() },
                     onOpenDeviceTools = { nav.navigate(DeviceToolsRoute) },
                     serversInTabs = inTabs,
+                    lastMessagePreview = lastMessage,
+                    onLastMessagePreview = { on -> scope.launch { graph.viewSettings.setLastMessagePreview(on) } },
                     onServersInTabs = { on -> scope.launch { graph.viewSettings.setServersInTabs(on) } },
                     storage = StorageSettings(
                         limit = mediaLimit,

@@ -356,4 +356,7 @@
         <item quantity="many">%1$s, %2$d messages non lus</item>
         <item quantity="other">%1$s, %2$d messages non lus</item>
     </plurals>
+    <string name="settings_last_message">Afficher le dernier message</string>
+    <string name="settings_last_message_detail">Un extrait du dernier message de chaque session au lieu de son agent</string>
+    <string name="preview_you">Vous</string>
 </resources>

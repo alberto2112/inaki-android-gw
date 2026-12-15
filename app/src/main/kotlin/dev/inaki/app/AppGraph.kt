@@ -84,7 +84,7 @@ class AppGraph private constructor(
     /** Ephemeral sessions: only on this device (S9). */
     val ephemerals: RoomEphemeralStore,
     /** The device copy of each session's newest messages (offline history). */
-    val messages: MessageCache,
+    val messages: RoomMessageCache,
     /** Messages written without network (S10), sent by [outboxSender] when it comes back. */
     val outbox: RoomOutbox,
     val outboxSender: OutboxSender,
