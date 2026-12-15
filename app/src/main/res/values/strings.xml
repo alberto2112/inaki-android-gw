@@ -303,6 +303,7 @@
     <string name="settings_cache_unlimited">Unlimited</string>
     <string name="settings_cache_clear">Clear cache</string>
     <string name="settings_cache_in_use">%1$s in use</string>
+    <string name="settings_cache_in_use_of">%1$s of %2$s in use</string>
     <string name="settings_cache_clear_title">Clear the media cache?</string>
     <string name="settings_cache_clear_message">Downloaded images, audio, video and files are deleted from this device. They download again when you open them. Files in use are kept.</string>
     <string name="settings_cache_clear_confirm">Clear</string>

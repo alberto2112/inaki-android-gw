@@ -101,7 +101,6 @@ fun SettingsScreen(
     storage: StorageSettings? = null,
 ) {
     var pickingLanguage by remember { mutableStateOf(false) }
-    var pickingLimit by remember { mutableStateOf(false) }
     var confirmingClear by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val settings by lock.settings.collectAsStateWithLifecycle(LockSettings())
@@ -140,25 +139,6 @@ fun SettingsScreen(
                 },
                 confirmButton = {
                     TextButton(onClick = { pickingLanguage = false }) { Text(stringResource(R.string.cancel)) }
-                },
-            )
-        }
-        if (pickingLimit && storage != null) {
-            AlertDialog(
-                onDismissRequest = { pickingLimit = false },
-                title = { Text(stringResource(R.string.settings_cache_limit)) },
-                text = {
-                    Column {
-                        MediaCacheLimit.entries.forEach { choice ->
-                            RadioRow(stringResource(choice.label()), selected = storage.limit == choice, onSelect = {
-                                pickingLimit = false
-                                if (choice != storage.limit) storage.onLimit(choice)
-                            })
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = { pickingLimit = false }) { Text(stringResource(R.string.cancel)) }
                 },
             )
         }
@@ -206,19 +186,7 @@ fun SettingsScreen(
             }
             if (storage != null) {
                 SectionTitle(R.string.settings_storage)
-                SettingRow(
-                    title = stringResource(R.string.settings_cache_limit),
-                    detail = stringResource(storage.limit.label()),
-                    modifier = Modifier.clickable { pickingLimit = true },
-                )
-                SettingRow(
-                    title = stringResource(R.string.settings_cache_clear),
-                    detail = stringResource(
-                        R.string.settings_cache_in_use,
-                        Formatter.formatShortFileSize(context, storage.usageBytes),
-                    ),
-                    modifier = Modifier.clickable { confirmingClear = true },
-                )
+                CacheLimitSlider(storage, onClear = { confirmingClear = true })
             }
             if (onLanguage != null) {
                 SettingRow(
@@ -263,13 +231,6 @@ fun SettingsScreen(
             }
         }
     }
-}
-
-private fun MediaCacheLimit.label(): Int = when (this) {
-    MediaCacheLimit.GB2 -> R.string.settings_cache_2gb
-    MediaCacheLimit.GB5 -> R.string.settings_cache_5gb
-    MediaCacheLimit.GB10 -> R.string.settings_cache_10gb
-    MediaCacheLimit.UNLIMITED -> R.string.settings_cache_unlimited
 }
 
 /** A group of settings: its name in the accent color. */

@@ -303,6 +303,7 @@
     <string name="settings_cache_unlimited">Illimité</string>
     <string name="settings_cache_clear">Vider le cache</string>
     <string name="settings_cache_in_use">%1$s utilisés</string>
+    <string name="settings_cache_in_use_of">%1$s sur %2$s utilisés</string>
     <string name="settings_cache_clear_title">Vider le cache multimédia ?</string>
     <string name="settings_cache_clear_message">Les images, audios, vidéos et fichiers téléchargés sont supprimés de cet appareil. Ils se téléchargent de nouveau à l’ouverture. Les fichiers en cours d’utilisation sont conservés.</string>
     <string name="settings_cache_clear_confirm">Vider</string>

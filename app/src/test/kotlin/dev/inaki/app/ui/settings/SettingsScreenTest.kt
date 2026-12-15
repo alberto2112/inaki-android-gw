@@ -10,6 +10,13 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
 import dev.inaki.app.data.devicetools.DeviceToolSettingsStore
 import dev.inaki.app.data.lock.LockSettings
@@ -174,7 +181,7 @@ class SettingsScreenTest {
 
         compose.onNodeWithText("Storage").assertExists()
         compose.onNodeWithText("Media cache limit").assertExists()
-        compose.onNodeWithText("2 GB").assertExists()
+        compose.onAllNodesWithText("2 GB").assertCountEquals(2)
         compose.onNodeWithText("Clear cache").assertExists()
         compose.onNodeWithText("in use", substring = true).assertExists()
     }
@@ -185,24 +192,30 @@ class SettingsScreenTest {
         compose.onNodeWithText("Storage").assertDoesNotExist()
     }
 
-    @Test fun `picking a limit in the dialog reports it`() {
+    @Test fun `sliding to a stop reports that limit`() {
         val storage = Storage()
         compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, storage = storage.settings()) }
 
-        compose.onNodeWithText("Media cache limit").performClick()
-        compose.onNodeWithText("Unlimited").performClick()
+        compose.onNodeWithTag(CACHE_LIMIT_SLIDER_TAG).performSemanticsAction(SemanticsActions.SetProgress) { it(3f) }
 
         assertEquals(MediaCacheLimit.UNLIMITED, storage.chosen)
+        compose.onAllNodesWithText("Unlimited").assertCountEquals(2)
     }
 
-    @Test fun `choosing the current limit changes nothing`() {
+    @Test fun `sliding back to the current limit changes nothing`() {
         val storage = Storage()
         compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, storage = storage.settings()) }
 
-        compose.onNodeWithText("Media cache limit").performClick()
-        compose.onAllNodesWithText("2 GB")[1].performClick()
+        compose.onNodeWithTag(CACHE_LIMIT_SLIDER_TAG).performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
 
         assertEquals(null, storage.chosen)
+    }
+
+    @Test fun `a limit shows how much of it is used`() {
+        val storage = Storage(usage = 1_000_000_000)
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, storage = storage.settings()) }
+
+        compose.onNodeWithText("of 2 GB in use", substring = true).assertExists()
     }
 
     @Test fun `clearing the cache asks first`() {
@@ -212,7 +225,7 @@ class SettingsScreenTest {
         compose.onNodeWithText("Clear cache").performClick()
         assertEquals(0, storage.cleared)
         compose.onNodeWithText("Clear the media cache?").assertExists()
-        compose.onNodeWithText("Clear").performClick()
+        compose.onNode(hasText("Clear") and hasAnyAncestor(isDialog())).performClick()
 
         assertEquals(1, storage.cleared)
     }
