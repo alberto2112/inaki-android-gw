@@ -303,6 +303,7 @@
     <string name="settings_cache_unlimited">Unlimited</string>
     <string name="settings_cache_clear">Clear cache</string>
     <string name="settings_cache_in_use">%1$s in use</string>
+    <string name="settings_cache_in_use_of">%1$s of %2$s in use</string>
     <string name="settings_cache_clear_title">Clear the media cache?</string>
     <string name="settings_cache_clear_message">Downloaded images, audio, video and files are deleted from this device. They download again when you open them. Files in use are kept.</string>
     <string name="settings_cache_clear_confirm">Clear</string>
@@ -396,4 +397,8 @@
     <string name="library_save_device">Save to device</string>
     <string name="library_sent_by_you">Sent by you</string>
     <string name="library_sent_by">Sent by %1$s</string>
+    <string name="settings_chat_list">Chat list</string>
+    <string name="settings_list_style">List style</string>
+    <string name="list_style_air">Airy</string>
+    <string name="list_style_cards">Cards</string>
 </resources>

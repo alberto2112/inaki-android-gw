@@ -303,6 +303,7 @@
     <string name="settings_cache_unlimited">Illimité</string>
     <string name="settings_cache_clear">Vider le cache</string>
     <string name="settings_cache_in_use">%1$s utilisés</string>
+    <string name="settings_cache_in_use_of">%1$s sur %2$s utilisés</string>
     <string name="settings_cache_clear_title">Vider le cache multimédia ?</string>
     <string name="settings_cache_clear_message">Les images, audios, vidéos et fichiers téléchargés sont supprimés de cet appareil. Ils se téléchargent de nouveau à l’ouverture. Les fichiers en cours d’utilisation sont conservés.</string>
     <string name="settings_cache_clear_confirm">Vider</string>
@@ -397,4 +398,8 @@
     <string name="library_save_device">Enregistrer sur l\'appareil</string>
     <string name="library_sent_by_you">Envoyé par vous</string>
     <string name="library_sent_by">Envoyé par %1$s</string>
+    <string name="settings_chat_list">Liste des discussions</string>
+    <string name="settings_list_style">Style de la liste</string>
+    <string name="list_style_air">Aéré</string>
+    <string name="list_style_cards">Cartes</string>
 </resources>

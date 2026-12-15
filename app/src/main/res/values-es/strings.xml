@@ -293,11 +293,12 @@
     <string name="settings_cache_5gb">5 GB</string>
     <string name="settings_cache_10gb">10 GB</string>
     <string name="settings_cache_unlimited">Sin límite</string>
-    <string name="settings_cache_clear">Borrar la caché</string>
+    <string name="settings_cache_clear">Vaciar caché</string>
     <string name="settings_cache_in_use">%1$s en uso</string>
-    <string name="settings_cache_clear_title">¿Borrar la caché de medios?</string>
+    <string name="settings_cache_in_use_of">%1$s de %2$s en uso</string>
+    <string name="settings_cache_clear_title">¿Vaciar la caché de medios?</string>
     <string name="settings_cache_clear_message">Se eliminan de este dispositivo las imágenes, audios, vídeos y archivos descargados. Se descargan de nuevo al abrirlos. Los archivos en uso se conservan.</string>
-    <string name="settings_cache_clear_confirm">Borrar</string>
+    <string name="settings_cache_clear_confirm">Vaciar</string>
     <string name="settings_servers_tabs">Servidores en pestañas</string>
     <string name="settings_servers_tabs_detail">Muestra las sesiones de cada servidor en su propia pestaña</string>
     <string name="search_open">Buscar</string>
@@ -389,4 +390,8 @@
     <string name="library_save_device">Guardar en el dispositivo</string>
     <string name="library_sent_by_you">Enviado por ti</string>
     <string name="library_sent_by">Enviado por %1$s</string>
+    <string name="settings_chat_list">Lista de chats</string>
+    <string name="settings_list_style">Estilo de la lista</string>
+    <string name="list_style_air">Aire</string>
+    <string name="list_style_cards">Tarjetas</string>
 </resources>
