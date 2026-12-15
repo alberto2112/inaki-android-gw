@@ -421,4 +421,59 @@ class SessionsViewModelTest {
         assertEquals(listOf("Casa", "Oficina"), state.tabs.map { it.alias })
         assertEquals(listOf("s1"), state.sections.persistent.map { it.sessionId })
     }
+
+    // media-library S5: the library icon opens the selected tab's server, else the last one used.
+
+    private val lastLibraryServer = MutableStateFlow<String?>(null)
+
+    private fun withLibrary(inTabs: Boolean): SessionsViewModel {
+        servers.value = listOf(casa, oficina)
+        sessions.value = listOf(CachedSession("srv-1", session), CachedSession("srv-3", work))
+        return SessionsViewModel(
+            servers, sessions, {}, { s, _ -> ServerResult.Ok(CachedSession(s, session)) }, ephemerals,
+            { s, a -> Ephemeral(s, "aaaaaaaa", a, null, null, 1, 1) },
+            { s, _, t -> ServerResult.Ok(CachedSession(s, session.copy(title = t))) },
+            { _, _, _ -> ServerResult.Ok(Unit) }, pendingUnreads, MutableStateFlow(inTabs),
+            serverOrder, { serverOrder.value = it },
+            libraryServer = lastLibraryServer,
+        )
+    }
+
+    @Test
+    fun `with server tabs the library opens the server of the selected tab`() {
+        lastLibraryServer.value = "srv-1"
+        val vm = withLibrary(inTabs = true)
+
+        vm.selectServer("srv-3")
+
+        assertEquals("srv-3", vm.state.value.libraryServer)
+    }
+
+    @Test
+    fun `without server tabs the library opens the last server used`() {
+        lastLibraryServer.value = "srv-3"
+
+        assertEquals("srv-3", withLibrary(inTabs = false).state.value.libraryServer)
+    }
+
+    @Test
+    fun `the first time the library opens the first paired server`() {
+        lastLibraryServer.value = null
+
+        assertEquals("srv-1", withLibrary(inTabs = false).state.value.libraryServer)
+    }
+
+    @Test
+    fun `a last server that is gone falls back to the first paired one`() {
+        lastLibraryServer.value = "removed"
+
+        assertEquals("srv-1", withLibrary(inTabs = false).state.value.libraryServer)
+    }
+
+    @Test
+    fun `without a paired server there is no library to open`() {
+        servers.value = listOf(nuevo)
+
+        assertNull(vm().state.value.libraryServer)
+    }
 }

@@ -80,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
+import dev.inaki.app.ui.library.LibraryIcon
 import dev.inaki.core.outbox.QueuedFile
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
@@ -105,6 +106,8 @@ fun ChatScreen(
     onOpenInstructions: () -> Unit,
     onBack: () -> Unit,
     onDeleted: () -> Unit,
+    /** Opens this chat's media library (media-library S7); no button without it. */
+    onOpenLibrary: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val picker = rememberAttachmentPicker()
@@ -207,6 +210,11 @@ fun ChatScreen(
                     }
                 },
                 actions = {
+                    onOpenLibrary?.let { open ->
+                        IconButton(onClick = open) {
+                            Icon(LibraryIcon, contentDescription = stringResource(R.string.library_chat_title))
+                        }
+                    }
                     if (state.markingUnread) {
                         CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
                     } else ChatMenu(

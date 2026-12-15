@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
+import dev.inaki.app.ui.library.LibraryIcon
 import dev.inaki.app.ui.common.ConnectionColors
 import dev.inaki.app.ui.common.DismissibleSnackbarHost
 import dev.inaki.app.ui.common.ServersStatusButton
@@ -127,6 +128,8 @@ fun SessionsScreen(
     onOpenEphemeral: (serverId: String, ephId: String) -> Unit,
     onServers: () -> Unit,
     onSettings: (() -> Unit)? = null,
+    /** Opens the media library of a server (media-library S5). */
+    onLibrary: ((serverId: String) -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -188,6 +191,13 @@ fun SessionsScreen(
                             if (state.searching) Icons.Default.Close else Icons.Default.Search,
                             contentDescription = stringResource(if (state.searching) R.string.search_close else R.string.search_open),
                         )
+                    }
+                    // Between the search and the servers: every file of the server (media-library S5).
+                    val library = state.libraryServer
+                    if (onLibrary != null && library != null) {
+                        IconButton(onClick = { onLibrary(library) }) {
+                            Icon(LibraryIcon, contentDescription = stringResource(R.string.library_title))
+                        }
                     }
                     // One button for the servers and how they answer: the dot is the state (S5, S6).
                     ServersStatusButton(status = state.overall, onClick = onServers, onLongClick = { explaining = true })

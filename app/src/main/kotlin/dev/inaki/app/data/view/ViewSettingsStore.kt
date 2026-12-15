@@ -27,6 +27,11 @@ interface ViewSettingsStore {
     val lastMessagePreview: Flow<Boolean>
 
     suspend fun setLastMessagePreview(on: Boolean)
+
+    /** The server the media library was last used on (media-library S5); null before the first use. */
+    val libraryServer: Flow<String?>
+
+    suspend fun setLibraryServer(serverId: String)
 }
 
 class DataStoreViewSettingsStore(private val store: DataStore<Preferences>) : ViewSettingsStore {
@@ -50,6 +55,12 @@ class DataStoreViewSettingsStore(private val store: DataStore<Preferences>) : Vi
         store.edit { it[LAST_MESSAGE_PREVIEW] = on }
     }
 
+    override val libraryServer: Flow<String?> = store.data.map { it[LIBRARY_SERVER] }
+
+    override suspend fun setLibraryServer(serverId: String) {
+        store.edit { it[LIBRARY_SERVER] = serverId }
+    }
+
     companion object {
         fun create(scope: CoroutineScope, produceFile: () -> File): ViewSettingsStore =
             DataStoreViewSettingsStore(PreferenceDataStoreFactory.create(scope = scope, produceFile = produceFile))
@@ -57,6 +68,7 @@ class DataStoreViewSettingsStore(private val store: DataStore<Preferences>) : Vi
         private val SERVERS_IN_TABS = booleanPreferencesKey("servers_in_tabs")
         private val SERVER_ORDER = stringPreferencesKey("server_order")
         private val LAST_MESSAGE_PREVIEW = booleanPreferencesKey("last_message_preview")
+        private val LIBRARY_SERVER = stringPreferencesKey("library_server")
         private const val SEPARATOR = "\n"
     }
 }

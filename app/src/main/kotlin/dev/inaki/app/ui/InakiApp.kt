@@ -32,6 +32,9 @@ import dev.inaki.app.ui.chat.EphemeralChatViewModel
 import dev.inaki.app.ui.chat.LiveEphemeralSource
 import dev.inaki.app.ui.chat.LiveChatSource
 import dev.inaki.app.ui.instructions.SessionInstructionsScreen
+import dev.inaki.app.ui.library.LibraryScreen
+import dev.inaki.app.ui.library.LibraryViewModel
+import dev.inaki.app.ui.library.LiveLibrarySource
 import dev.inaki.app.ui.instructions.SessionInstructionsViewModel
 import dev.inaki.app.ui.servers.ServerFormScreen
 import dev.inaki.app.ui.servers.ServerFormViewModel
@@ -69,6 +72,10 @@ private data class ServerFormRoute(val serverId: String? = null, val scan: Boole
 
 @Serializable
 private data class ChatRoute(val serverId: String, val sessionId: String, val title: String? = null)
+
+/** The media library of [serverId]; locked to [sessionId] (its chat's files) when there is one. */
+@Serializable
+private data class LibraryRoute(val serverId: String, val sessionId: String? = null, val title: String? = null)
 
 @Serializable
 private data class InstructionsRoute(val serverId: String, val sessionId: String, val title: String)
@@ -156,6 +163,7 @@ fun InakiApp(
                             graph.viewSettings.lastMessagePreview,
                             graph.messages.observeLast(),
                             graph.ephemerals.observeLast(),
+                            graph.viewSettings.libraryServer,
                         )
                     }
                     SessionsScreen(
@@ -164,6 +172,7 @@ fun InakiApp(
                         onOpenEphemeral = { serverId, ephId -> nav.navigate(EphemeralRoute(serverId, ephId)) },
                         onServers = { nav.navigate(ServersRoute) },
                         onSettings = lock?.let { { nav.navigate(SettingsRoute) } },
+                        onLibrary = { serverId -> nav.navigate(LibraryRoute(serverId)) },
                     )
                 }
             }
@@ -303,7 +312,25 @@ fun InakiApp(
                 },
                 onBack = { nav.popBackStack() },
                 onDeleted = { nav.popBackStack(SessionsRoute, inclusive = false) },
+                onOpenLibrary = { nav.navigate(LibraryRoute(route.serverId, route.sessionId, session?.title)) },
             )
+        }
+        composable<LibraryRoute> { entry ->
+            val route = entry.toRoute<LibraryRoute>()
+            val viewModel = viewModel {
+                LibraryViewModel(
+                    serverId = route.serverId,
+                    lockedSession = route.sessionId,
+                    source = LiveLibrarySource(graph.servers, graph.manager),
+                    servers = graph.hub.servers,
+                    sessions = graph.sessions.observe(),
+                    media = graph.mediaCache,
+                    player = graph.audioPlayer,
+                    saver = ContentFileSaver(resolver),
+                    rememberServer = graph.viewSettings::setLibraryServer,
+                )
+            }
+            LibraryScreen(viewModel, onBack = { nav.popBackStack() }, lockedTitle = route.title)
         }
         composable<InstructionsRoute> { entry ->
             val route = entry.toRoute<InstructionsRoute>()

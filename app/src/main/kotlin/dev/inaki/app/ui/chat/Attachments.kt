@@ -384,7 +384,7 @@ internal fun typeLabel(file: Attachment): String? {
     return (ext ?: sub)?.uppercase(Locale.ROOT)
 }
 
-private val FileIcon: ImageVector by lazy {
+internal val FileIcon: ImageVector by lazy {
     ImageVector.Builder("File", 24.dp, 24.dp, 24f, 24f)
         .addPath(
             addPathNodes("M14,2H6C4.9,2 4,2.9 4,4v16c0,1.1 0.89,2 1.99,2H18c1.1,0 2,-0.9 2,-2V8L14,2zM18,20H6V4h7v5h5V20z"),

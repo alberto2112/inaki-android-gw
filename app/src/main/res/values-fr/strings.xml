@@ -359,4 +359,33 @@
     <string name="settings_last_message">Afficher le dernier message</string>
     <string name="settings_last_message_detail">Un extrait du dernier message de chaque session au lieu de son agent</string>
     <string name="preview_you">Vous</string>
+    <string name="library_title">Bibliothèque</string>
+    <string name="library_chat_title">Fichiers du chat</string>
+    <string name="library_search">Rechercher par nom</string>
+    <string name="library_search_hint">Rechercher des fichiers par nom</string>
+    <string name="library_switch_server">Changer de serveur</string>
+    <string name="library_chip_all">Tout</string>
+    <string name="library_chip_photos">Photos</string>
+    <string name="library_chip_videos">Vidéos</string>
+    <string name="library_chip_audio">Audio</string>
+    <string name="library_chip_documents">Documents</string>
+    <string name="library_chip_mine">Les miens</string>
+    <string name="library_chip_agent">De l\'agent</string>
+    <string name="library_chip_chat">Chat</string>
+    <string name="library_chip_locked">Limité à ce chat</string>
+    <string name="library_pick_chat">Filtrer par chat</string>
+    <string name="library_all_chats">Tous les chats</string>
+    <string name="library_today">Aujourd\'hui</string>
+    <string name="library_yesterday">Hier</string>
+    <string name="library_this_week">Cette semaine</string>
+    <plurals name="library_files_count">
+        <item quantity="one">%d fichier</item>
+        <item quantity="other">%d fichiers</item>
+    </plurals>
+    <string name="library_empty">Aucun fichier avec ces filtres</string>
+    <string name="library_clear_filters">Retirer les filtres</string>
+    <string name="library_load_failed">La bibliothèque n\'a pas pu être chargée.</string>
+    <string name="library_photo">Photo : %1$s</string>
+    <string name="library_video">Vidéo : %1$s</string>
+    <string name="library_play_failed">L\'audio n\'a pas pu être lu.</string>
 </resources>
