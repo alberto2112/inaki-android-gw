@@ -46,6 +46,16 @@ data class SessionsUiState(
     val searching: Boolean = false,
     /** Rows carry their server's avatar: only with the tabs switch off, where servers mix. */
     val serverAvatars: Boolean = true,
+    /** Servers are not in tabs: the list splits in two tabs by kind (chat-list-cards S3). */
+    val byKind: Boolean = true,
+    /** The kind tab on screen when [byKind]. */
+    val kind: SessionKind = SessionKind.PERSISTENT,
+    /** Unread messages of every persistent session, the inbox included (chat-list-cards S4). */
+    val persistentUnread: Int = 0,
+    /** Unread messages of the ephemerals (chat-list-cards S4). */
+    val ephemeralUnread: Int = 0,
+    /** The inbox group is folded to its header (chat-list-cards S3). */
+    val inboxFolded: Boolean = false,
 )
 
 /** The sessions screen: every server's cached sessions, filtered and searched. */
@@ -86,13 +96,18 @@ class SessionsViewModel(
                 val key = id to cached.session.id
                 controls.marking[key] ?: waiting[key] ?: (cached.session.unread > 0)
             }
-            ServerTab(id, view.server.alias, view.status, unread)
+            val count = sessions.filter { it.serverId == id }.sumOf { it.session.unread }
+            ServerTab(id, view.server.alias, view.status, unread, count)
         }
-        val sections = sessionSections(sessions, loaded, controls.filter, controls.query, ephemerals, onlyServer = selected)
+        // Without server tabs the kind tabs do the filter's work (chat-list-cards S3).
+        val filter = if (inTabs) controls.filter else SessionFilter.ALL
+        val sections = sessionSections(sessions, loaded, filter, controls.query, ephemerals, onlyServer = selected)
         val targets = loaded.filter { it.server.pairing != null && it.agents.isNotEmpty() }
         controls.copy(
             tabs = tabs,
             serverAvatars = !inTabs,
+            byKind = !inTabs,
+            persistentUnread = sections.inbox.sumOf { it.unread } + sections.persistent.sumOf { it.unread },
             selectedServer = selected,
             sections = sections.copy(
                 inbox = sections.inbox.map { it.withMarks() },
@@ -119,6 +134,10 @@ class SessionsViewModel(
         if (moved == ids) return
         viewModelScope.launch { saveServerOrder(moved) }
     }
+
+    fun selectKind(kind: SessionKind) = controls.update { it.copy(kind = kind) }
+
+    fun toggleInbox() = controls.update { it.copy(inboxFolded = !it.inboxFolded) }
 
     fun openSearch() = controls.update { it.copy(searching = true) }
 

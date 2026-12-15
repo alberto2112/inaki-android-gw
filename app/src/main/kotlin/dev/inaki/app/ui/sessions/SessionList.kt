@@ -4,9 +4,13 @@ import dev.inaki.app.ui.servers.ServerView
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.servers.CachedSession
 import dev.inaki.core.servers.ServerStatus
+import java.time.OffsetDateTime
 import java.util.Locale
 
 enum class SessionFilter { ALL, PERSISTENT, EPHEMERAL }
+
+/** The two tabs of the list when servers are not in tabs (chat-list-cards S3). */
+enum class SessionKind { PERSISTENT, EPHEMERAL }
 
 enum class OverallStatus { CONNECTED, CHECKING, OFFLINE, ATTENTION, UNPAIRED }
 
@@ -49,6 +53,8 @@ data class ServerTab(
     val status: ServerStatus?,
     /** Some session of this server is shown unread. */
     val unread: Boolean,
+    /** Unread messages of this server, as the server confirmed them (chat-list-cards S5). */
+    val count: Int = 0,
 )
 
 /** The servers in the user's saved tab order; those it does not name keep their order, last. */
@@ -111,6 +117,27 @@ fun sessionSections(
     val inbox = if (filter == SessionFilter.ALL) rows.filter { it.first }.map { it.second } else emptyList()
     return SessionSections(inbox, rows.filterNot { it.first }.map { it.second }, ephemeralRows)
 }
+
+/** One row of the list by date: a persistent session (the inbox pinned) or an ephemeral. */
+sealed interface ListEntry {
+    data class Persistent(val row: SessionRow, val inbox: Boolean) : ListEntry
+
+    data class Temporary(val row: EphemeralRow) : ListEntry
+}
+
+/**
+ * The list with servers in tabs (chat-list-cards S5): the inbox pinned first, then every other
+ * session and ephemeral newest first, without groups.
+ */
+fun SessionSections.byDate(): List<ListEntry> {
+    val dated = persistent.map { epochMillis(it.updatedAt) to ListEntry.Persistent(it, inbox = false) } +
+        ephemeral.map { it.updatedAt to ListEntry.Temporary(it) }
+    return inbox.map { ListEntry.Persistent(it, inbox = true) } + dated.sortedByDescending { it.first }.map { it.second }
+}
+
+/** A server time as milliseconds; one it sent in an unexpected shape sorts last. */
+private fun epochMillis(iso: String): Long =
+    runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrDefault(Long.MIN_VALUE)
 
 /**
  * One word for the header chip, over every loaded server. A server the person has to act on

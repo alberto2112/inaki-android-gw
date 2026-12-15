@@ -338,4 +338,14 @@
     <string name="lock_title">Inaki está bloqueada</string>
     <string name="lock_unlock">Desbloquear</string>
     <string name="lock_prompt_title">Desbloquear Inaki</string>
+    <string name="section_conversations">Conversaciones</string>
+    <string name="inbox_fold">Plegar la bandeja</string>
+    <string name="inbox_unfold">Desplegar la bandeja</string>
+    <string name="inbox_pinned">Bandeja fijada</string>
+    <string name="ephemeral_mark">Efímera</string>
+    <plurals name="tab_unread_count">
+        <item quantity="one">%1$s, %2$d mensaje sin leer</item>
+        <item quantity="many">%1$s, %2$d mensajes sin leer</item>
+        <item quantity="other">%1$s, %2$d mensajes sin leer</item>
+    </plurals>
 </resources>
