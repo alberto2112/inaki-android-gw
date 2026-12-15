@@ -66,7 +66,12 @@ data class Attachment(
     @SerialName("alto") val height: Int? = null,
     /** Audio and video only, and only when the server could tell. */
     @SerialName("duracion_ms") val durationMs: Long? = null,
-)
+    /** Who sent it, as the server spells it (`usuario` | `agente`); null when unknown or absent. */
+    @SerialName("origen") val origin: String? = null,
+) {
+    /** [origin] as a typed value; null when unknown. */
+    val fileOrigin: FileOrigin? get() = FileOrigin.fromAttachmentWire(origin)
+}
 
 /** Same shape in `GET .../messages`, `message.created` and the ephemeral `final`. */
 @Serializable
@@ -85,6 +90,11 @@ data class MessagePage(
     val messages: List<Message>,
     /** Cursor for the next (older) page; null when there are no more. */
     val next: Long?,
+    /**
+     * Cursor for the next newer page (pass it as `after`); null when the page reaches the newest
+     * message, and always null without `around`/`after`.
+     */
+    val recientes: Long? = null,
 )
 
 enum class SendState(val wire: String) {

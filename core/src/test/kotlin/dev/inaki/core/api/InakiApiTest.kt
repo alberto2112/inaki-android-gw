@@ -56,6 +56,204 @@ class InakiApiTest {
         return value
     }
 
+    // --- media library (files list, thumbnails, around/after) ----------------------------
+
+    @Test
+    fun `attachment parses origen and stays null when absent`() {
+        val withOrigin = InakiApi.JSON.decodeFromString<Attachment>(
+            """{"file_id":"f1","nombre":"a.jpg","mime":"image/jpeg","tamano":1,"origen":"agente"}""",
+        )
+        val without = InakiApi.JSON.decodeFromString<Attachment>(
+            """{"file_id":"f1","nombre":"a.jpg","mime":"image/jpeg","tamano":1}""",
+        )
+        assertEquals("agente", withOrigin.origin)
+        assertEquals(FileOrigin.AGENT, withOrigin.fileOrigin)
+        assertNull(without.origin)
+        assertNull(without.fileOrigin)
+    }
+
+    @Test
+    fun `listFiles with no filters sends no query parameters and parses the page`() = runTest {
+        respond(
+            200,
+            """{"ficheros":[
+                {"file_id":"f2","nombre":"b.png","mime":"image/png","tamano":20,"ancho":10,"alto":5,
+                 "origen":"usuario","session_id":"s1","mensaje_id":7,"creado":"2026-12-01T10:00:00+01:00"},
+                {"file_id":"f1","nombre":"a.pdf","mime":"application/pdf","tamano":10,
+                 "session_id":"s2","mensaje_id":null,"creado":"2026-11-30T23:30:00+00:00"}],
+               "siguiente":"abc123"}""",
+        )
+
+        val page = api.listFiles(FilesQuery()).ok()
+
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/v1/files", request.url.encodedPath)
+        assertNull(request.url.query)
+        assertEquals("Bearer device-token", request.headers["Authorization"])
+        assertEquals("abc123", page.next)
+        assertEquals(listOf("f2", "f1"), page.files.map { it.fileId })
+        val first = page.files[0]
+        assertEquals("b.png", first.name)
+        assertEquals("image/png", first.mime)
+        assertEquals(20L, first.size)
+        assertEquals(10, first.width)
+        assertEquals(5, first.height)
+        assertEquals("usuario", first.origin)
+        assertEquals("s1", first.sessionId)
+        assertEquals(7L, first.messageId)
+        assertEquals("2026-12-01T10:00:00+01:00", first.created)
+        assertEquals(java.time.Instant.parse("2026-12-01T09:00:00Z"), first.createdAt)
+        assertEquals(FileKind.IMAGE, first.kind)
+        val second = page.files[1]
+        assertNull(second.origin)
+        assertNull(second.messageId)
+        assertNull(second.width)
+        assertEquals(FileKind.DOCUMENT, second.kind)
+    }
+
+    @Test
+    fun `listFiles sends every set parameter with the server's names and values`() = runTest {
+        respond(200, """{"ficheros":[],"siguiente":null}""")
+
+        val page = api.listFiles(
+            FilesQuery(
+                sessionId = "s1",
+                kind = FileKind.AUDIO,
+                origin = FileOrigin.USER,
+                q = "ñandú 1",
+                before = "cur sor/+=",
+                limit = 30,
+            ),
+        ).ok()
+
+        val url = server.takeRequest().url
+        assertEquals("s1", url.queryParameter("session_id"))
+        assertEquals("audio", url.queryParameter("kind"))
+        assertEquals("user", url.queryParameter("origin"))
+        assertEquals("ñandú 1", url.queryParameter("q"))
+        assertEquals("cur sor/+=", url.queryParameter("before"))
+        assertEquals("30", url.queryParameter("limit"))
+        assertEquals(6, url.querySize)
+        assertTrue(page.files.isEmpty())
+        assertNull(page.next)
+    }
+
+    @Test
+    fun `listFiles omits blank q and maps each kind and origin wire value`() = runTest {
+        respond(200, """{"ficheros":[],"siguiente":null}""")
+        api.listFiles(FilesQuery(q = "  ")).ok()
+        assertNull(server.takeRequest().url.query)
+
+        for ((kind, wire) in listOf(FileKind.IMAGE to "image", FileKind.VIDEO to "video", FileKind.AUDIO to "audio", FileKind.DOCUMENT to "document")) {
+            respond(200, """{"ficheros":[],"siguiente":null}""")
+            api.listFiles(FilesQuery(kind = kind)).ok()
+            assertEquals(wire, server.takeRequest().url.queryParameter("kind"))
+        }
+        respond(200, """{"ficheros":[],"siguiente":null}""")
+        api.listFiles(FilesQuery(origin = FileOrigin.AGENT)).ok()
+        assertEquals("agent", server.takeRequest().url.queryParameter("origin"))
+    }
+
+    @Test
+    fun `listFiles rejects an invalid session id without a request and maps http errors`() = runTest {
+        assertEquals(ApiResult.INVALID_REQUEST, assertIs<ApiResult.HttpError>(api.listFiles(FilesQuery(sessionId = "../x"))).error)
+        assertEquals(0, server.requestCount)
+
+        respond(422, """{"error":"solicitud_invalida","detalle":"kind"}""")
+        assertEquals(422, assertIs<ApiResult.HttpError>(api.listFiles(FilesQuery())).status)
+    }
+
+    @Test
+    fun `downloadThumbnailTo streams the jpeg from the thumb path with the bearer`() = runTest {
+        server.enqueue(MockResponse.Builder().code(200).body("JPEG").addHeader("Content-Type", "image/jpeg").build())
+        val target = java.io.File.createTempFile("thumb", ".part").apply { deleteOnExit() }
+
+        val info = api.downloadThumbnailTo("f1", target).ok()
+
+        val request = server.takeRequest()
+        assertEquals("/v1/files/f1/thumb", request.url.encodedPath)
+        assertEquals("Bearer device-token", request.headers["Authorization"])
+        assertEquals(DownloadedFileInfo("image/jpeg", null, 4L), info)
+        assertEquals("JPEG", target.readText())
+    }
+
+    @Test
+    fun `downloadThumbnailTo treats 404 as no thumbnail and leaves the target untouched`() = runTest {
+        respond(404, """{"error":"miniatura_no_disponible","detalle":"x"}""")
+        respond(404, """{"error":"archivo_no_encontrado","detalle":"x"}""")
+        val target = java.io.File.createTempFile("thumb", ".part").apply { deleteOnExit() }
+
+        assertNull(api.downloadThumbnailTo("f1", target).ok())
+        assertNull(api.downloadThumbnailTo("f2", target).ok())
+        assertEquals(0L, target.length())
+    }
+
+    @Test
+    fun `downloadThumbnailTo keeps other errors and rejects invalid ids`() = runTest {
+        respond(500, """{"error":"interno","detalle":"x"}""")
+        val target = java.io.File.createTempFile("thumb", ".part").apply { deleteOnExit() }
+
+        assertEquals(500, assertIs<ApiResult.HttpError>(api.downloadThumbnailTo("f1", target)).status)
+        assertEquals(ApiResult.INVALID_REQUEST, assertIs<ApiResult.HttpError>(api.downloadThumbnailTo("../x", target)).error)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `messages with only before keeps the old query and recientes is null`() = runTest {
+        respond(200, """{"mensajes":[{"id":40,"role":"user","content":"x"}],"siguiente":40}""")
+
+        val page = api.messages("01J2", before = 43, limit = 3).ok()
+
+        val url = server.takeRequest().url
+        assertEquals(2, url.querySize)
+        assertEquals("43", url.queryParameter("before"))
+        assertEquals("3", url.queryParameter("limit"))
+        assertNull(url.queryParameter("around"))
+        assertNull(url.queryParameter("after"))
+        assertEquals(40L, page.next)
+        assertNull(page.recientes)
+    }
+
+    @Test
+    fun `messages around sends around and parses recientes`() = runTest {
+        respond(200, """{"mensajes":[{"id":12,"role":"user","content":"x"}],"siguiente":10,"recientes":12}""")
+
+        val page = api.messages("01J2", limit = 20, around = 11).ok()
+
+        val url = server.takeRequest().url
+        assertEquals("11", url.queryParameter("around"))
+        assertEquals("20", url.queryParameter("limit"))
+        assertNull(url.queryParameter("before"))
+        assertNull(url.queryParameter("after"))
+        assertEquals(10L, page.next)
+        assertEquals(12L, page.recientes)
+    }
+
+    @Test
+    fun `messages after sends after and a null recientes means the newest was reached`() = runTest {
+        respond(200, """{"mensajes":[],"siguiente":null,"recientes":null}""")
+
+        val page = api.messages("01J2", after = 50).ok()
+
+        val url = server.takeRequest().url
+        assertEquals("50", url.queryParameter("after"))
+        assertNull(url.queryParameter("before"))
+        assertNull(page.recientes)
+    }
+
+    @Test
+    fun `messages refuses before, around and after together without a request`() = runTest {
+        for (result in listOf(
+            api.messages("01J2", before = 1, around = 2),
+            api.messages("01J2", before = 1, after = 2),
+            api.messages("01J2", around = 1, after = 2),
+        )) {
+            assertEquals(ApiResult.INVALID_REQUEST, assertIs<ApiResult.HttpError>(result).error)
+        }
+        assertEquals(0, server.requestCount)
+    }
+
     // --- pairing and identity ---------------------------------------------------------
 
     @Test
