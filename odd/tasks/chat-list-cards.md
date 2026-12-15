@@ -18,14 +18,14 @@ Mockup: https://claude.ai/artifact/JPt9RFu4cSMBq5uXcDKkqU (variant "B · Tarjeta
 - **S6 — Inbox icon.** "quiero cambiar el iconito del pin por el de una bandeja de entrada. quiero reservarme el pin para un gesto que quiero implementar en otra sesión." The pinned inbox row shows an inbox icon, never a pin.
 - **S7 — Last message setting.** "añade una opcion en el modulo de configuración quemodificará la forma en que se muestran las sesiones en la llista: mostrar un pedazo del último mensaje". A Settings switch; on, a row's second line is the last message ("Agent: text" / "Tú: text"), from the device's message copy; off, today's "agent · server" line.
 - **S8 — Keep today's behaviour.** Swipe to toggle unread, long press to rename, search and filters, tab reordering by drag, FAB, empty states stay.
-- **S9 — Ephemeral unread (assumption, needed by S4/S5).** Ephemerals count, on this device, the agent replies that arrive while that ephemeral is not open; opening it clears the count.
+- **S9 — Ephemeral unread (dropped, L9).** Ephemerals count, on this device, the agent replies that arrive while that ephemeral is not open; opening it clears the count.
 
 ## Tasks
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
 | T1 | S1, S2, S3, S5, S6, S8 | inline | done | 829d0fe |
-| T2 | S4, S5 (counters), S9 | inline | counters done in T1; ephemeral unread blocked on L7 | |
+| T2 | S4, S5 (counters), S9 | inline | done (counters in T1); S9 dropped, L9 | 829d0fe |
 | T3 | S7 | inline | done | e65466f |
 
 ## Log
@@ -38,3 +38,4 @@ Mockup: https://claude.ai/artifact/JPt9RFu4cSMBq5uXcDKkqU (variant "B · Tarjeta
 - **L6 (2026-12-15, user):** "un momento, el nombre de las burbujas que no tienen mensajes sin leer no debe aparecer en negrita, perdona, no lo ví anteds" — read titles use normal weight (app and mockup).
 - **L7:** T1 (829d0fe): cards, kind tabs with counts, foldable inbox, separator, server tab counts, list by date with inbox pinned (inbox icon), dimmed ephemerals. Without server tabs the search filter chips hide (kind tabs filter); the old test of the filter with tabs off now runs with tabs on. RED observed (compile) for `byDate` and the VM counts; suite green. Risk: none.
 - **L8:** T3 (e65466f): `last_message_preview` setting (off by default), `observeNewest` queries (no window functions: minSdk 29), `lastShown` in core (skips tool rows), `previewLine` in UI. Tests written first but run only after the implementation (no separate RED run). Suite green, installed on the phone. Risk: none.
+- **L9 (2026-12-15, user):** "Dejarlo así" — ephemerals keep no unread count: the Ephemeral tab counter is wired but stays hidden, since a reply only arrives with the chat open (L5). Feature closed.
