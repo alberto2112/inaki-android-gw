@@ -24,9 +24,9 @@ Mockup: https://claude.ai/artifact/JPt9RFu4cSMBq5uXcDKkqU (variant "B · Tarjeta
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T1 | S1, S2, S3, S5, S6, S8 | inline | pending | |
-| T2 | S4, S5 (counters), S9 | inline | pending | |
-| T3 | S7 | inline | pending | |
+| T1 | S1, S2, S3, S5, S6, S8 | inline | done | 829d0fe |
+| T2 | S4, S5 (counters), S9 | inline | counters done in T1; ephemeral unread blocked on L7 | |
+| T3 | S7 | inline | done | e65466f |
 
 ## Log
 
@@ -34,3 +34,7 @@ Mockup: https://claude.ai/artifact/JPt9RFu4cSMBq5uXcDKkqU (variant "B · Tarjeta
 - **L2 (2026-12-15, user):** "la B me cierra bien, añade badge con contador en las pestañas (Persistentes y Efímeras) cuando el interruptor de mostrar servidores por pestañas esté apagado."
 - **L3 (2026-12-15, user):** "Sí, implementa la B. quiero cambiar el iconito del pin por el de una bandeja de entrada. quiero reservarme el pin para un gesto que quiero implementar en otra sesión."
 - **L4:** The server sends no last message in `GET /v1/sessions`; the device copy `session_messages` (offline-history S4) gets every `message.created` of every session, so S7 reads it. Ephemerals have no unread today (S9).
+- **L5:** Ephemeral turns run in `EphemeralChatViewModel`'s scope (`viewModelScope.launch { source.send(...) }`): leaving the chat cancels the turn, so a reply can never arrive while the ephemeral is closed. S9 as written would always count 0. Decision pending with the user.
+- **L6 (2026-12-15, user):** "un momento, el nombre de las burbujas que no tienen mensajes sin leer no debe aparecer en negrita, perdona, no lo ví anteds" — read titles use normal weight (app and mockup).
+- **L7:** T1 (829d0fe): cards, kind tabs with counts, foldable inbox, separator, server tab counts, list by date with inbox pinned (inbox icon), dimmed ephemerals. Without server tabs the search filter chips hide (kind tabs filter); the old test of the filter with tabs off now runs with tabs on. RED observed (compile) for `byDate` and the VM counts; suite green. Risk: none.
+- **L8:** T3 (e65466f): `last_message_preview` setting (off by default), `observeNewest` queries (no window functions: minSdk 29), `lastShown` in core (skips tool rows), `previewLine` in UI. Tests written first but run only after the implementation (no separate RED run). Suite green, installed on the phone. Risk: none.
