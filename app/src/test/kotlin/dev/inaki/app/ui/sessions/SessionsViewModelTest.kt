@@ -80,7 +80,13 @@ class SessionsViewModelTest {
 
         vm.setQuery("nada")
         assertEquals(emptyList(), vm.state.value.sections.persistent)
-        vm.setQuery("")
+    }
+
+    /** The filter applies with servers in tabs; without them the kind tabs replace it (chat-list-cards S3). */
+    @Test
+    fun `with servers in tabs the filter hides the other kinds`() {
+        val vm = tabbed()
+
         vm.setFilter(SessionFilter.EPHEMERAL)
         assertEquals(emptyList(), vm.state.value.sections.persistent)
         assertEquals(SessionFilter.EPHEMERAL, vm.state.value.filter)
@@ -319,6 +325,58 @@ class SessionsViewModelTest {
         assertEquals(listOf("s3"), vm.state.value.sections.persistent.map { it.sessionId })
         assertEquals(emptyList(), vm.state.value.sections.ephemeral)
         assertEquals("srv-3", vm.state.value.targets.first().server.id)
+    }
+
+    /** chat-list-cards S5: each server tab counts its unread messages. */
+    @Test
+    fun `server tabs count their unread messages`() {
+        val state = tabbed().state.value
+
+        assertEquals(listOf(0, 2), state.tabs.map { it.count })
+        assertFalse(state.byKind)
+    }
+
+    /** chat-list-cards S3, S4: without server tabs, two tabs by kind with their unread counts; the filter steps aside. */
+    @Test
+    fun `with the switch off the list splits by kind, counts unread and folds the inbox`() {
+        val vm = tabbed(inTabs = false)
+        vm.setFilter(SessionFilter.EPHEMERAL)
+
+        val state = vm.state.value
+        assertTrue(state.byKind)
+        assertEquals(SessionKind.PERSISTENT, state.kind)
+        assertEquals(2, state.persistentUnread)
+        assertEquals(listOf("s1", "s3"), state.sections.persistent.map { it.sessionId })
+        assertEquals(listOf("bbbbbbbb"), state.sections.ephemeral.map { it.ephId })
+
+        vm.selectKind(SessionKind.EPHEMERAL)
+        assertEquals(SessionKind.EPHEMERAL, vm.state.value.kind)
+
+        assertFalse(vm.state.value.inboxFolded)
+        vm.toggleInbox()
+        assertTrue(vm.state.value.inboxFolded)
+    }
+
+    /** chat-list-cards S7: with the switch on, rows carry their last message; off, they do not. */
+    @Test
+    fun `the last message preview follows its switch`() {
+        val preview = MutableStateFlow(false)
+        val last = MutableStateFlow(mapOf(("srv-1" to "s1") to dev.inaki.core.api.Message(4, "assistant", "lista hecha", null)))
+        val lastEphemeral = MutableStateFlow(mapOf(("srv-1" to "bbbbbbbb") to dev.inaki.core.api.Message(null, "user", "una duda", null)))
+        val vm = SessionsViewModel(
+            servers, sessions, {}, { s, _ -> ServerResult.Ok(CachedSession(s, session)) }, ephemerals,
+            { s, a -> Ephemeral(s, "aaaaaaaa", a, null, null, 1, 1) },
+            { s, _, t -> ServerResult.Ok(CachedSession(s, session.copy(title = t))) },
+            { _, _, _ -> ServerResult.Ok(Unit) },
+            lastMessagePreview = preview, lastMessages = last, lastEphemeralMessages = lastEphemeral,
+        )
+
+        assertNull(vm.state.value.sections.persistent.single().lastMessage)
+        assertNull(vm.state.value.sections.ephemeral.single().lastMessage)
+
+        preview.value = true
+        assertEquals("lista hecha", vm.state.value.sections.persistent.single().lastMessage?.content)
+        assertEquals("una duda", vm.state.value.sections.ephemeral.single().lastMessage?.content)
     }
 
     /** S2: a chosen server that goes away falls back to the first tab. */

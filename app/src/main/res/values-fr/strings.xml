@@ -346,4 +346,17 @@
     <string name="lock_title">Inaki est verrouillé</string>
     <string name="lock_unlock">Déverrouiller</string>
     <string name="lock_prompt_title">Déverrouiller Inaki</string>
+    <string name="section_conversations">Conversations</string>
+    <string name="inbox_fold">Replier la boîte de réception</string>
+    <string name="inbox_unfold">Déplier la boîte de réception</string>
+    <string name="inbox_pinned">Boîte de réception épinglée</string>
+    <string name="ephemeral_mark">Éphémère</string>
+    <plurals name="tab_unread_count">
+        <item quantity="one">%1$s, %2$d message non lu</item>
+        <item quantity="many">%1$s, %2$d messages non lus</item>
+        <item quantity="other">%1$s, %2$d messages non lus</item>
+    </plurals>
+    <string name="settings_last_message">Afficher le dernier message</string>
+    <string name="settings_last_message_detail">Un extrait du dernier message de chaque session au lieu de son agent</string>
+    <string name="preview_you">Vous</string>
 </resources>

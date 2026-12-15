@@ -70,6 +70,16 @@ class RoomEphemeralStoreTest {
     }
 
     /** S9: closing deletes the ephemeral and its history; others stay. */
+    /** chat-list-cards S7: each ephemeral's newest readable message. */
+    @Test
+    fun `observeLast gives each ephemeral its newest readable message`() = runTest {
+        store.create(eph("e1"))
+        store.create(eph("e2"))
+        store.appendTurn("srv-1", "e1", listOf(msg("user", "hola"), msg("assistant", "buenas"), msg("tool", "{}")), TurnState(), null, 200)
+
+        assertEquals(mapOf(("srv-1" to "e1") to msg("assistant", "buenas")), store.observeLast().first())
+    }
+
     @Test
     fun `deleting an ephemeral removes its history only`() = runTest {
         store.create(eph("aaaaaaaa"))

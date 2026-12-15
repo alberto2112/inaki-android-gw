@@ -120,6 +120,14 @@ interface SessionMessageDao {
     @Query("SELECT message FROM session_messages WHERE serverId = :serverId AND sessionId = :sessionId ORDER BY messageId")
     suspend fun messages(serverId: String, sessionId: String): List<String>
 
+    /** The newest [perSession] messages of every session, oldest first within each (chat-list-cards S7). */
+    @Query(
+        "SELECT * FROM session_messages m WHERE (SELECT COUNT(*) FROM session_messages n " +
+            "WHERE n.serverId = m.serverId AND n.sessionId = m.sessionId AND n.messageId > m.messageId) < :perSession " +
+            "ORDER BY serverId, sessionId, messageId",
+    )
+    fun observeNewest(perSession: Int): Flow<List<SessionMessageEntity>>
+
     @Upsert
     suspend fun upsert(messages: List<SessionMessageEntity>)
 
@@ -163,6 +171,14 @@ interface EphemeralDao {
 
     @Query("SELECT message FROM ephemeral_messages WHERE serverId = :serverId AND ephId = :ephId ORDER BY position")
     suspend fun messages(serverId: String, ephId: String): List<String>
+
+    /** The newest [perEphemeral] messages of every ephemeral, oldest first within each (chat-list-cards S7). */
+    @Query(
+        "SELECT * FROM ephemeral_messages m WHERE (SELECT COUNT(*) FROM ephemeral_messages n " +
+            "WHERE n.serverId = m.serverId AND n.ephId = m.ephId AND n.position > m.position) < :perEphemeral " +
+            "ORDER BY serverId, ephId, position",
+    )
+    fun observeNewest(perEphemeral: Int): Flow<List<EphemeralMessageEntity>>
 
     @Query("SELECT COALESCE(MAX(position) + 1, 0) FROM ephemeral_messages WHERE serverId = :serverId AND ephId = :ephId")
     suspend fun nextPosition(serverId: String, ephId: String): Int

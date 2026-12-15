@@ -1,12 +1,18 @@
 package dev.inaki.app.ui.sessions
 
+import dev.inaki.app.notifications.MessageNotifications
 import dev.inaki.app.ui.servers.ServerView
+import dev.inaki.core.api.Message
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.servers.CachedSession
 import dev.inaki.core.servers.ServerStatus
+import java.time.OffsetDateTime
 import java.util.Locale
 
 enum class SessionFilter { ALL, PERSISTENT, EPHEMERAL }
+
+/** The two tabs of the list when servers are not in tabs (chat-list-cards S3). */
+enum class SessionKind { PERSISTENT, EPHEMERAL }
 
 enum class OverallStatus { CONNECTED, CHECKING, OFFLINE, ATTENTION, UNPAIRED }
 
@@ -24,6 +30,8 @@ data class SessionRow(
     val wanted: Boolean? = null,
     /** The request is on its way right now: another swipe waits for it. */
     val sending: Boolean = false,
+    /** The newest message a person would read, when the list shows it (chat-list-cards S7). */
+    val lastMessage: Message? = null,
 ) {
     /** What the person asked for, shown at once as a bold title; the server's word otherwise. */
     val shownUnread: Boolean get() = wanted ?: (unread > 0)
@@ -40,6 +48,8 @@ data class EphemeralRow(
     val agentName: String,
     val serverAlias: String?,
     val updatedAt: Long,
+    /** The newest message a person would read, when the list shows it (chat-list-cards S7). */
+    val lastMessage: Message? = null,
 )
 
 /** One tab of the sessions screen when servers are shown in tabs (server-tabs S2). */
@@ -49,6 +59,8 @@ data class ServerTab(
     val status: ServerStatus?,
     /** Some session of this server is shown unread. */
     val unread: Boolean,
+    /** Unread messages of this server, as the server confirmed them (chat-list-cards S5). */
+    val count: Int = 0,
 )
 
 /** The servers in the user's saved tab order; those it does not name keep their order, last. */
@@ -111,6 +123,33 @@ fun sessionSections(
     val inbox = if (filter == SessionFilter.ALL) rows.filter { it.first }.map { it.second } else emptyList()
     return SessionSections(inbox, rows.filterNot { it.first }.map { it.second }, ephemeralRows)
 }
+
+/** A last message as one line said by its author: "Agent: text" or "[you]: text"; a file stands for no text. */
+fun previewLine(message: Message, agentName: String, you: String): String {
+    val text = MessageNotifications.preview(message.content).ifEmpty { message.attachments.joinToString(", ") { it.name } }
+    return (if (message.role == "user") you else agentName) + ": " + text
+}
+
+/** One row of the list by date: a persistent session (the inbox pinned) or an ephemeral. */
+sealed interface ListEntry {
+    data class Persistent(val row: SessionRow, val inbox: Boolean) : ListEntry
+
+    data class Temporary(val row: EphemeralRow) : ListEntry
+}
+
+/**
+ * The list with servers in tabs (chat-list-cards S5): the inbox pinned first, then every other
+ * session and ephemeral newest first, without groups.
+ */
+fun SessionSections.byDate(): List<ListEntry> {
+    val dated = persistent.map { epochMillis(it.updatedAt) to ListEntry.Persistent(it, inbox = false) } +
+        ephemeral.map { it.updatedAt to ListEntry.Temporary(it) }
+    return inbox.map { ListEntry.Persistent(it, inbox = true) } + dated.sortedByDescending { it.first }.map { it.second }
+}
+
+/** A server time as milliseconds; one it sent in an unexpected shape sorts last. */
+private fun epochMillis(iso: String): Long =
+    runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrDefault(Long.MIN_VALUE)
 
 /**
  * One word for the header chip, over every loaded server. A server the person has to act on

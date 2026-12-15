@@ -27,6 +27,15 @@ class ViewSettingsStoreTest {
         assertEquals(emptyList(), store().serverOrder.first())
     }
 
+    /** chat-list-cards S7: off until turned on, and it stays as set. */
+    @Test
+    fun `the last message preview is off by default and round trips`() = runTest {
+        val store = store()
+        assertEquals(false, store.lastMessagePreview.first())
+        store.setLastMessagePreview(true)
+        assertEquals(true, store.lastMessagePreview.first())
+    }
+
     @Test
     fun `the server order round trips`() = runTest {
         val store = store()

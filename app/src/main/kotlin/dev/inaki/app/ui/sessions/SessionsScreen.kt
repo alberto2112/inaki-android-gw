@@ -1,6 +1,18 @@
 package dev.inaki.app.ui.sessions
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.TabRow
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.unit.sp
+import dev.inaki.app.ui.common.InboxIcon
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.expandVertically
@@ -202,6 +214,8 @@ fun SessionsScreen(
             }
             if (state.tabs.isNotEmpty()) {
                 ServerTabs(state.tabs, state.selectedServer, onSelect = viewModel::selectServer, onMove = viewModel::moveServer)
+            } else if (state.byKind) {
+                KindTabs(state, onSelect = viewModel::selectKind)
             }
             PullToRefreshBox(
                 isRefreshing = state.refreshing,
@@ -214,6 +228,7 @@ fun SessionsScreen(
                     onOpenEphemeral = { row -> onOpenEphemeral(row.serverId, row.ephId) },
                     onRename = viewModel::askRename,
                     onToggleUnread = viewModel::toggleUnread,
+                    onToggleInbox = viewModel::toggleInbox,
                 )
             }
         }
@@ -244,7 +259,8 @@ private fun SearchPanel(state: SessionsUiState, onQuery: (String) -> Unit, onFil
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp).focusRequester(focus),
         )
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Without server tabs the kind tabs already filter (chat-list-cards S3).
+        if (!state.byKind) Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SessionFilter.entries.forEach { filter ->
                 FilterChip(
                     selected = state.filter == filter,
@@ -278,7 +294,11 @@ private fun ServerTabs(tabs: List<ServerTab>, selected: String?, onSelect: (Stri
     }
     ScrollableTabRow(selectedTabIndex = index, edgePadding = 16.dp) {
         tabs.forEachIndexed { i, tab ->
-            val description = if (tab.unread) stringResource(R.string.tab_unread, tab.alias) else tab.alias
+            val description = when {
+                tab.count > 0 -> pluralStringResource(R.plurals.tab_unread_count, tab.count, tab.alias, tab.count)
+                tab.unread -> stringResource(R.string.tab_unread, tab.alias)
+                else -> tab.alias
+            }
             val lifted = dragging == tab.serverId
             Tab(
                 selected = i == index,
@@ -337,7 +357,34 @@ private fun ServerTabs(tabs: List<ServerTab>, selected: String?, onSelect: (Stri
                             overflow = TextOverflow.Ellipsis,
                             fontWeight = if (tab.unread) FontWeight.Bold else null,
                         )
-                        if (tab.unread) Badge()
+                        // The count the server confirmed; a dot when only a mark waits to be sent (S5).
+                        when {
+                            tab.count > 0 -> Badge { Text(tab.count.toString()) }
+                            tab.unread -> Badge()
+                        }
+                    }
+                },
+            )
+        }
+    }
+}
+
+/** Persistent and ephemeral, each with its unread count, when servers are not in tabs (S3, S4). */
+@Composable
+private fun KindTabs(state: SessionsUiState, onSelect: (SessionKind) -> Unit) {
+    TabRow(selectedTabIndex = state.kind.ordinal) {
+        SessionKind.entries.forEach { kind ->
+            val count = if (kind == SessionKind.PERSISTENT) state.persistentUnread else state.ephemeralUnread
+            val label = stringResource(if (kind == SessionKind.PERSISTENT) R.string.filter_persistent else R.string.filter_ephemeral)
+            val description = if (count > 0) pluralStringResource(R.plurals.tab_unread_count, count, label, count) else label
+            Tab(
+                selected = state.kind == kind,
+                onClick = { onSelect(kind) },
+                modifier = Modifier.semantics { contentDescription = description },
+                text = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(label, fontWeight = if (count > 0) FontWeight.Bold else null)
+                        if (count > 0) Badge { Text(count.toString()) }
                     }
                 },
             )
@@ -380,55 +427,138 @@ private fun SessionList(
     onOpenEphemeral: (EphemeralRow) -> Unit,
     onRename: (SessionRow) -> Unit,
     onToggleUnread: (SessionRow) -> Unit,
+    onToggleInbox: () -> Unit,
 ) {
     val sections = state.sections
-    LazyColumn(Modifier.fillMaxSize()) {
-        if (sections.inbox.isEmpty() && sections.persistent.isEmpty() && sections.ephemeral.isEmpty()) {
+    val inboxTitle = stringResource(R.string.inbox_title)
+    val untitled = stringResource(R.string.session_untitled)
+    @Composable
+    fun Persistent(row: SessionRow, inbox: Boolean, pinned: Boolean = false) {
+        SwipeToToggleUnread(row, onToggleUnread) {
+            SessionCard(
+                row,
+                state.serverAvatars,
+                title = row.title ?: if (inbox) inboxTitle else untitled,
+                pinned = pinned,
+                onClick = { onOpen(row) },
+                onLongClick = if (inbox) null else ({ onRename(row) }),
+            )
+        }
+    }
+    // The kind tab decides what shows without server tabs; with them, one list by date (S3, S5).
+    val showInbox = state.byKind && state.kind == SessionKind.PERSISTENT
+    val showEphemeralOnly = state.byKind && state.kind == SessionKind.EPHEMERAL
+    val empty = when {
+        showInbox -> sections.inbox.isEmpty() && sections.persistent.isEmpty()
+        showEphemeralOnly -> sections.ephemeral.isEmpty()
+        else -> sections.inbox.isEmpty() && sections.persistent.isEmpty() && sections.ephemeral.isEmpty()
+    }
+    LazyColumn(
+        Modifier.fillMaxSize().background(ListTint),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (empty) {
             item {
-                val empty = when {
-                    state.filter == SessionFilter.EPHEMERAL -> R.string.ephemeral_empty
+                val text = when {
+                    showEphemeralOnly || state.filter == SessionFilter.EPHEMERAL && !state.byKind -> R.string.ephemeral_empty
                     state.query.isNotBlank() -> R.string.sessions_empty_search
                     state.overall == OverallStatus.UNPAIRED -> R.string.sessions_unpaired
                     else -> R.string.sessions_empty
                 }
                 Text(
-                    stringResource(empty),
+                    stringResource(text),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 48.dp),
                 )
             }
         }
-        if (sections.inbox.isNotEmpty()) {
-            item { SectionHeader(R.string.section_inbox) }
-            items(sections.inbox, key = { "inbox/${it.serverId}/${it.sessionId}" }) { row ->
-                SwipeToToggleUnread(row, onToggleUnread) {
-                    SessionRowItem(row, state.serverAvatars, title = row.title ?: stringResource(R.string.inbox_title), onClick = { onOpen(row) })
+        when {
+            showInbox -> {
+                if (sections.inbox.isNotEmpty()) {
+                    item(key = "inbox-header") {
+                        InboxHeader(
+                            count = sections.inbox.size,
+                            unread = sections.inbox.sumOf { it.unread },
+                            folded = state.inboxFolded,
+                            onToggle = onToggleInbox,
+                        )
+                    }
+                    if (!state.inboxFolded) {
+                        items(sections.inbox, key = { "inbox/${it.serverId}/${it.sessionId}" }) { row -> Persistent(row, inbox = true) }
+                    }
+                }
+                if (sections.persistent.isNotEmpty()) {
+                    if (sections.inbox.isNotEmpty()) item(key = "separator") { ListSeparator() }
+                    items(sections.persistent, key = { "${it.serverId}/${it.sessionId}" }) { row -> Persistent(row, inbox = false) }
+                }
+            }
+            showEphemeralOnly -> items(sections.ephemeral, key = { "eph/${it.serverId}/${it.ephId}" }) { row ->
+                EphemeralCard(row, state.serverAvatars, dimmed = false, onClick = { onOpenEphemeral(row) })
+            }
+            else -> items(sections.byDate(), key = { entry ->
+                when (entry) {
+                    is ListEntry.Persistent -> "${if (entry.inbox) "inbox/" else ""}${entry.row.serverId}/${entry.row.sessionId}"
+                    is ListEntry.Temporary -> "eph/${entry.row.serverId}/${entry.row.ephId}"
+                }
+            }) { entry ->
+                when (entry) {
+                    is ListEntry.Persistent -> Persistent(entry.row, inbox = entry.inbox, pinned = entry.inbox)
+                    // With servers in tabs ephemerals mix with the rest: a darker card and grey text (S5).
+                    is ListEntry.Temporary -> EphemeralCard(entry.row, state.serverAvatars, dimmed = true, onClick = { onOpenEphemeral(entry.row) })
                 }
             }
         }
-        if (sections.persistent.isNotEmpty()) {
-            item { SectionHeader(R.string.section_persistent) }
-            items(sections.persistent, key = { "${it.serverId}/${it.sessionId}" }) { row ->
-                SwipeToToggleUnread(row, onToggleUnread) {
-                    SessionRowItem(
-                        row,
-                        state.serverAvatars,
-                        title = row.title ?: stringResource(R.string.session_untitled),
-                        onClick = { onOpen(row) },
-                        onLongClick = { onRename(row) },
-                    )
-                }
-            }
-        }
-        if (sections.ephemeral.isNotEmpty()) {
-            item { SectionHeader(R.string.section_ephemeral) }
-            items(sections.ephemeral, key = { "eph/${it.serverId}/${it.ephId}" }) { row ->
-                EphemeralRowItem(row, state.serverAvatars, onClick = { onOpenEphemeral(row) })
-            }
-        }
-        item { Box(Modifier.size(88.dp)) } // room for the FAB
+    }
+}
+
+/** The inbox group's header: folds the group, and while folded carries its unread count (S3). */
+@Composable
+private fun InboxHeader(count: Int, unread: Int, folded: Boolean, onToggle: () -> Unit) {
+    val turn by animateFloatAsState(if (folded) -90f else 0f, label = "chevron")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClickLabel = stringResource(if (folded) R.string.inbox_unfold else R.string.inbox_fold), onClick = onToggle)
+            .padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 0.dp)
+            .heightIn(min = 36.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            stringResource(R.string.section_inbox).uppercase(),
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Text(count.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (folded && unread > 0) Badge { Text(unread.toString()) }
+        Box(Modifier.weight(1f))
+        Icon(
+            Icons.Default.KeyboardArrowDown,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp).rotate(turn),
+        )
+    }
+}
+
+/** Between the inbox group and the rest of the conversations (S3). */
+@Composable
+private fun ListSeparator() {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            stringResource(R.string.section_conversations).uppercase(),
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Box(Modifier.weight(1f).height(1.dp).background(SeparatorLine))
     }
 }
 
@@ -458,6 +588,8 @@ private fun SwipeToToggleUnread(row: SessionRow, onToggle: (SessionRow) -> Unit,
     Box(
         Modifier
             .onSizeChanged { width = it.width }
+            .shadow(1.dp, CardShape)
+            .clip(CardShape)
             .semantics { customActions = listOf(CustomAccessibilityAction(label) { onToggle(current); true }) },
     ) {
         if (drag < 0f) {
@@ -478,7 +610,7 @@ private fun SwipeToToggleUnread(row: SessionRow, onToggle: (SessionRow) -> Unit,
         Box(
             Modifier
                 .offset { IntOffset(drag.roundToInt(), 0) }
-                .background(MaterialTheme.colorScheme.surface)
+                .background(CardColor)
                 .draggable(
                     state = dragState,
                     orientation = Orientation.Horizontal,
@@ -496,106 +628,167 @@ private fun SwipeToToggleUnread(row: SessionRow, onToggle: (SessionRow) -> Unit,
 /** How far, as a share of the row's width, a swipe must go to count. */
 private const val SWIPE_THRESHOLD = 0.25f
 
+/** The card's two lines and right column, shared by sessions and ephemerals (S1). */
 @Composable
-private fun SectionHeader(text: Int) {
-    Text(
-        stringResource(text),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-    )
+private fun CardContent(
+    avatar: (@Composable () -> Unit)?,
+    leading: (@Composable () -> Unit)?,
+    title: String,
+    bold: Boolean,
+    titleColor: Color,
+    time: String,
+    timeAccent: Boolean,
+    detail: String,
+    detailColor: Color,
+    trailing: @Composable () -> Unit,
+    modifier: Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        avatar?.invoke()
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                leading?.invoke()
+                Text(
+                    title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    time,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (timeAccent) FontWeight.SemiBold else null,
+                    color = if (timeAccent) MaterialTheme.colorScheme.primary else DetailColor,
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = detailColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                trailing()
+            }
+        }
+    }
 }
 
 @Composable
-private fun SessionRowItem(row: SessionRow, avatar: Boolean, title: String, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .combinedClickable(
-                onLongClickLabel = onLongClick?.let { stringResource(R.string.chat_rename) },
-                onLongClick = onLongClick,
-                onClick = onClick,
-            )
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (avatar) ServerAvatarOf(row.serverId, row.serverAlias.orEmpty(), 40.dp)
-        Column(Modifier.weight(1f)) {
-            // Bold follows what the person asked for at once; the badge waits for the server.
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (row.shownUnread) FontWeight.Bold else null,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val detail = buildList {
-                add(row.agentName)
-                row.serverAlias?.let(::add)
-                if (row.working) add(stringResource(R.string.session_working))
-            }.joinToString(" · ")
-            Text(
-                detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (row.working) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(shortTime(row.updatedAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun SessionCard(
+    row: SessionRow,
+    avatar: Boolean,
+    title: String,
+    pinned: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
+    // The last message when the list shows it (S7); otherwise who answers and where.
+    val you = stringResource(R.string.preview_you)
+    val detail = row.lastMessage?.let { previewLine(it, row.agentName, you) } ?: buildList {
+        add(row.agentName)
+        row.serverAlias?.let(::add)
+        if (row.working) add(stringResource(R.string.session_working))
+    }.joinToString(" · ")
+    CardContent(
+        avatar = if (avatar) ({ ServerAvatarOf(row.serverId, row.serverAlias.orEmpty(), 44.dp) }) else null,
+        // The pinned inbox wears an inbox, not a pin: the pin is kept for a gesture of its own (S6).
+        leading = if (pinned) ({
+            Icon(InboxIcon, contentDescription = stringResource(R.string.inbox_pinned), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+        }) else null,
+        // Bold follows what the person asked for at once; the badge waits for the server.
+        title = title,
+        bold = row.shownUnread,
+        titleColor = MaterialTheme.colorScheme.onSurface,
+        time = shortTime(row.updatedAt),
+        timeAccent = row.unread > 0,
+        detail = detail,
+        detailColor = when {
+            row.working -> MaterialTheme.colorScheme.primary
+            row.unread > 0 -> MaterialTheme.colorScheme.onSurface
+            else -> DetailColor
+        },
+        trailing = {
             when {
                 // The server has not confirmed the new read state yet: say so, do not guess it.
                 row.confirming -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                 row.unread > 0 -> Badge { Text(row.unread.toString()) }
             }
-        }
-    }
+        },
+        modifier = Modifier.combinedClickable(
+            onLongClickLabel = onLongClick?.let { stringResource(R.string.chat_rename) },
+            onLongClick = onLongClick,
+            onClick = onClick,
+        ),
+    )
 }
 
-/** Mockup Main: amber lock on the server avatar, "agent · not kept on the server". */
+/**
+ * An ephemeral: with server avatars, the amber lock on the avatar (mockup Main); mixed with
+ * the persistent sessions under server tabs, a darker card, grey text and a lock (S5).
+ */
 @Composable
-private fun EphemeralRowItem(row: EphemeralRow, avatar: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+private fun EphemeralCard(row: EphemeralRow, avatar: Boolean, dimmed: Boolean, onClick: () -> Unit) {
+    val agent = listOfNotNull(row.agentName, row.serverAlias).joinToString(" · ")
+    Box(
+        Modifier
+            .then(if (dimmed) Modifier else Modifier.shadow(1.dp, CardShape))
+            .clip(CardShape)
+            .background(if (dimmed) DimmedCardColor else CardColor),
     ) {
-        // The server's avatar with a lock on its corner: kept on this device only.
-        if (avatar) Box {
-            ServerAvatarOf(row.serverId, row.serverAlias.orEmpty(), 40.dp)
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(EphemeralAvatar)
-                    .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.Lock, contentDescription = null, tint = EphemeralAvatarContent, modifier = Modifier.size(11.dp))
-            }
-        }
-        Column(Modifier.weight(1f)) {
-            Text(
-                row.title ?: stringResource(R.string.ephemeral_untitled),
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val agent = listOfNotNull(row.agentName, row.serverAlias).joinToString(" · ")
-            Text(
-                stringResource(R.string.ephemeral_row_detail, agent),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Text(shortTime(row.updatedAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        CardContent(
+            avatar = if (avatar) ({
+                // The server's avatar with a lock on its corner: kept on this device only.
+                Box {
+                    ServerAvatarOf(row.serverId, row.serverAlias.orEmpty(), 44.dp)
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(EphemeralAvatar)
+                            .border(1.5.dp, CardColor, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, tint = EphemeralAvatarContent, modifier = Modifier.size(11.dp))
+                    }
+                }
+            }) else null,
+            leading = if (dimmed) ({
+                Icon(Icons.Default.Lock, contentDescription = stringResource(R.string.ephemeral_mark), tint = DimmedDetail, modifier = Modifier.size(14.dp))
+            }) else null,
+            title = row.title ?: stringResource(R.string.ephemeral_untitled),
+            bold = false,
+            titleColor = if (dimmed) DimmedTitle else MaterialTheme.colorScheme.onSurface,
+            time = shortTime(row.updatedAt),
+            timeAccent = false,
+            detail = row.lastMessage?.let { previewLine(it, row.agentName, stringResource(R.string.preview_you)) }
+                ?: stringResource(R.string.ephemeral_row_detail, agent),
+            detailColor = if (dimmed) DimmedDetail else DetailColor,
+            trailing = {},
+            modifier = Modifier.clickable(onClick = onClick),
+        )
     }
 }
 
+/** Mockup "B · Tarjetas": cards on a tinted list, ephemerals darker under server tabs. */
+private val CardShape = RoundedCornerShape(18.dp)
+private val ListTint = Color(0xFFF0F0F6)
+private val CardColor = Color.White
+private val DimmedCardColor = Color(0xFFE6E5EC)
+private val DimmedTitle = Color(0xFF55545E)
+private val DimmedDetail = Color(0xFF62616C)
+private val DetailColor = Color(0xFF5B5C66)
+private val SeparatorLine = Color(0xFFDEDDE6)
 private val EphemeralAvatar = Color(0xFFFFE0A8)
 private val EphemeralAvatarContent = Color(0xFF5A3F00)
 

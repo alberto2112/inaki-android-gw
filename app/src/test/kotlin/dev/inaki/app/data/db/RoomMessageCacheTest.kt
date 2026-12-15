@@ -7,6 +7,7 @@ import dev.inaki.core.api.Message
 import dev.inaki.core.api.Session
 import dev.inaki.core.servers.MessageCache
 import dev.inaki.core.servers.Server
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -56,6 +57,18 @@ class RoomMessageCacheTest {
         cache.keep("srv-1", "s1", listOf(message(9), withFile, message(8)))
 
         assertEquals(listOf(withFile, message(8), message(9)), cache.recent("srv-1", "s1"))
+    }
+
+    /** chat-list-cards S7: the newest message a person would read, per session; tool rows are skipped. */
+    @Test
+    fun `observeLast gives each session its newest readable message`() = runTest {
+        val tool = Message(5, "tool", "{}", "2026-12-11T10:00:00+00:00", toolCallId = "c1")
+        cache.keep("srv-1", "s1", listOf(message(3), message(4), tool))
+        cache.keep("srv-2", "s1", listOf(message(1)))
+
+        val last = cache.observeLast().first()
+
+        assertEquals(mapOf(("srv-1" to "s1") to message(4), ("srv-2" to "s1") to message(1)), last)
     }
 
     @Test

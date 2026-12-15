@@ -3,6 +3,7 @@ package dev.inaki.app.ui.sessions
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.inaki.app.ui.servers.ServerView
+import dev.inaki.core.api.Message
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.servers.CachedSession
 import dev.inaki.core.servers.PendingUnread
@@ -46,6 +47,16 @@ data class SessionsUiState(
     val searching: Boolean = false,
     /** Rows carry their server's avatar: only with the tabs switch off, where servers mix. */
     val serverAvatars: Boolean = true,
+    /** Servers are not in tabs: the list splits in two tabs by kind (chat-list-cards S3). */
+    val byKind: Boolean = true,
+    /** The kind tab on screen when [byKind]. */
+    val kind: SessionKind = SessionKind.PERSISTENT,
+    /** Unread messages of every persistent session, the inbox included (chat-list-cards S4). */
+    val persistentUnread: Int = 0,
+    /** Unread messages of the ephemerals (chat-list-cards S4). */
+    val ephemeralUnread: Int = 0,
+    /** The inbox group is folded to its header (chat-list-cards S3). */
+    val inboxFolded: Boolean = false,
 )
 
 /** The sessions screen: every server's cached sessions, filtered and searched. */
@@ -62,18 +73,36 @@ class SessionsViewModel(
     serversInTabs: Flow<Boolean> = flowOf(false),
     serverOrder: Flow<List<String>> = flowOf(emptyList()),
     private val saveServerOrder: suspend (List<String>) -> Unit = {},
+    lastMessagePreview: Flow<Boolean> = flowOf(false),
+    lastMessages: Flow<Map<Pair<String, String>, Message>> = flowOf(emptyMap()),
+    lastEphemeralMessages: Flow<Map<Pair<String, String>, Message>> = flowOf(emptyMap()),
 ) : ViewModel() {
     private val controls = MutableStateFlow(SessionsUiState())
 
-    private val layout = combine(controls, serversInTabs, serverOrder, ::Triple)
+    /** The last messages to show, or none while the switch is off (chat-list-cards S7). */
+    private val previews = combine(lastMessagePreview, lastMessages, lastEphemeralMessages) { on, persistent, ephemeral ->
+        if (on) persistent to ephemeral else emptyMap<Pair<String, String>, Message>() to emptyMap()
+    }
 
-    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, layout, pendingUnreads) { servers, sessions, ephemerals, (controls, inTabs, order), pending ->
+    private val layout = combine(controls, serversInTabs, serverOrder, previews) { controls, inTabs, order, previews ->
+        Layout(controls, inTabs, order, previews.first, previews.second)
+    }
+
+    private data class Layout(
+        val controls: SessionsUiState,
+        val inTabs: Boolean,
+        val order: List<String>,
+        val last: Map<Pair<String, String>, Message>,
+        val lastEphemeral: Map<Pair<String, String>, Message>,
+    )
+
+    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, layout, pendingUnreads) { servers, sessions, ephemerals, (controls, inTabs, order, last, lastEphemeral), pending ->
         val loaded = servers.orEmpty().let { if (inTabs) it.inSavedOrder(order) else it }
         val waiting = pending.associate { (it.serverId to it.sessionId) to it.unread }
         fun SessionRow.withMarks(): SessionRow {
             val key = serverId to sessionId
             val sending = controls.marking[key]
-            return copy(wanted = sending ?: waiting[key], sending = sending != null)
+            return copy(wanted = sending ?: waiting[key], sending = sending != null, lastMessage = last[key])
         }
         // A search spans every server, so the tabs step aside while it is open (S3).
         val tabbed = inTabs && loaded.size > 1 && !controls.searching
@@ -86,17 +115,23 @@ class SessionsViewModel(
                 val key = id to cached.session.id
                 controls.marking[key] ?: waiting[key] ?: (cached.session.unread > 0)
             }
-            ServerTab(id, view.server.alias, view.status, unread)
+            val count = sessions.filter { it.serverId == id }.sumOf { it.session.unread }
+            ServerTab(id, view.server.alias, view.status, unread, count)
         }
-        val sections = sessionSections(sessions, loaded, controls.filter, controls.query, ephemerals, onlyServer = selected)
+        // Without server tabs the kind tabs do the filter's work (chat-list-cards S3).
+        val filter = if (inTabs) controls.filter else SessionFilter.ALL
+        val sections = sessionSections(sessions, loaded, filter, controls.query, ephemerals, onlyServer = selected)
         val targets = loaded.filter { it.server.pairing != null && it.agents.isNotEmpty() }
         controls.copy(
             tabs = tabs,
             serverAvatars = !inTabs,
+            byKind = !inTabs,
+            persistentUnread = sections.inbox.sumOf { it.unread } + sections.persistent.sumOf { it.unread },
             selectedServer = selected,
             sections = sections.copy(
                 inbox = sections.inbox.map { it.withMarks() },
                 persistent = sections.persistent.map { it.withMarks() },
+                ephemeral = sections.ephemeral.map { it.copy(lastMessage = lastEphemeral[it.serverId to it.ephId]) },
             ),
             overall = if (servers == null) OverallStatus.CHECKING else overallStatus(loaded),
             // The sheet starts on its first target: the tab's server when there is one (S2).
@@ -119,6 +154,10 @@ class SessionsViewModel(
         if (moved == ids) return
         viewModelScope.launch { saveServerOrder(moved) }
     }
+
+    fun selectKind(kind: SessionKind) = controls.update { it.copy(kind = kind) }
+
+    fun toggleInbox() = controls.update { it.copy(inboxFolded = !it.inboxFolded) }
 
     fun openSearch() = controls.update { it.copy(searching = true) }
 

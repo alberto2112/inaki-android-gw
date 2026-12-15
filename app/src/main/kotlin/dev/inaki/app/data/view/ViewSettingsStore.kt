@@ -22,6 +22,11 @@ interface ViewSettingsStore {
     val serverOrder: Flow<List<String>>
 
     suspend fun setServerOrder(ids: List<String>)
+
+    /** Session rows show a piece of their last message (chat-list-cards S7); off by default. */
+    val lastMessagePreview: Flow<Boolean>
+
+    suspend fun setLastMessagePreview(on: Boolean)
 }
 
 class DataStoreViewSettingsStore(private val store: DataStore<Preferences>) : ViewSettingsStore {
@@ -39,12 +44,19 @@ class DataStoreViewSettingsStore(private val store: DataStore<Preferences>) : Vi
         store.edit { it[SERVER_ORDER] = ids.joinToString(SEPARATOR) }
     }
 
+    override val lastMessagePreview: Flow<Boolean> = store.data.map { it[LAST_MESSAGE_PREVIEW] ?: false }
+
+    override suspend fun setLastMessagePreview(on: Boolean) {
+        store.edit { it[LAST_MESSAGE_PREVIEW] = on }
+    }
+
     companion object {
         fun create(scope: CoroutineScope, produceFile: () -> File): ViewSettingsStore =
             DataStoreViewSettingsStore(PreferenceDataStoreFactory.create(scope = scope, produceFile = produceFile))
 
         private val SERVERS_IN_TABS = booleanPreferencesKey("servers_in_tabs")
         private val SERVER_ORDER = stringPreferencesKey("server_order")
+        private val LAST_MESSAGE_PREVIEW = booleanPreferencesKey("last_message_preview")
         private const val SEPARATOR = "\n"
     }
 }

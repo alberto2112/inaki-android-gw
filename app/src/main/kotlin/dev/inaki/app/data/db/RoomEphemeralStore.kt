@@ -7,6 +7,7 @@ import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.ephemeral.EphemeralStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import dev.inaki.core.api.lastShown
 
 /** [EphemeralStore] on the encrypted Room database; messages and state are kept as JSON. */
 class RoomEphemeralStore(db: InakiDatabase) : EphemeralStore {
@@ -27,6 +28,13 @@ class RoomEphemeralStore(db: InakiDatabase) : EphemeralStore {
             ephemeral.updatedAt,
         ),
     )
+
+    /** Each ephemeral's newest message a person would read (chat-list-cards S7). */
+    fun observeLast(): Flow<Map<Pair<String, String>, Message>> = dao.observeNewest(LAST_WINDOW).map { rows ->
+        rows.groupBy { it.serverId to it.ephId }.mapNotNull { (key, kept) ->
+            lastShown(kept.mapNotNull { decodeOrNull(it.message) })?.let { key to it }
+        }.toMap()
+    }
 
     override suspend fun history(serverId: String, ephId: String): List<Message> =
         dao.messages(serverId, ephId).map { InakiApi.JSON.decodeFromString(Message.serializer(), it) }
@@ -59,3 +67,10 @@ private fun EphemeralEntity.toEphemeral() = Ephemeral(
     createdAt,
     updatedAt,
 )
+
+/** A kept message, or null for one that no longer decodes: a preview never breaks the list. */
+internal fun decodeOrNull(json: String): Message? =
+    runCatching { InakiApi.JSON.decodeFromString(Message.serializer(), json) }.getOrNull()
+
+/** How many newest messages per conversation are read to find one worth previewing. */
+internal const val LAST_WINDOW = 12
