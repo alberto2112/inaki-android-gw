@@ -106,6 +106,9 @@ fun SettingsScreen(
     onLanguage: ((String?) -> Unit)? = null,
     /** The media cache's limit, usage and "Clear cache"; no section when null. */
     storage: StorageSettings? = null,
+    /** "Play in cascade" (audio-cascade S1); no Audio category when null. */
+    audioCascade: Boolean? = null,
+    onAudioCascade: (Boolean) -> Unit = {},
 ) {
     var pickingLanguage by remember { mutableStateOf(false) }
     var confirmingClear by remember { mutableStateOf(false) }
@@ -212,6 +215,20 @@ fun SettingsScreen(
                                 title = stringResource(R.string.settings_last_message),
                                 detail = stringResource(R.string.settings_last_message_detail),
                                 modifier = Modifier.toggleable(on, role = Role.Switch, onValueChange = onLastMessagePreview),
+                            ) { Switch(checked = on, onCheckedChange = null) }
+                        }
+                    },
+                ),
+            )
+            Category(
+                R.string.settings_audio,
+                listOfNotNull(
+                    audioCascade?.let { on ->
+                        tile {
+                            SettingRow(
+                                title = stringResource(R.string.settings_audio_cascade),
+                                detail = stringResource(R.string.settings_audio_cascade_detail),
+                                modifier = Modifier.toggleable(on, role = Role.Switch, onValueChange = onAudioCascade),
                             ) { Switch(checked = on, onCheckedChange = null) }
                         }
                     },

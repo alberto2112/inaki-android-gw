@@ -20,6 +20,7 @@ import dev.inaki.core.api.Agent
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.DownloadedFileInfo
 import dev.inaki.core.api.FileKind
+import dev.inaki.core.api.FilesOrder
 import dev.inaki.core.api.FilesPage
 import dev.inaki.core.api.FilesQuery
 import dev.inaki.core.api.LibraryFile
@@ -170,6 +171,33 @@ class LibraryScreenTest {
         compose.onNodeWithText("plan.pdf").assertExists()
         compose.onNodeWithTag("play:a1").assertExists()
         compose.onNodeWithTag("play:d1").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a voice note shows a microphone and another audio the audio icon`() {
+        source.answer = page(file("v1", "audio/mp4", "voice.m4a").copy(voice = true), file("a1", "audio/mpeg", "nota.mp3"))
+        compose.setContent { LibraryScreen(vm(), onBack = {}) }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("icon:voice:v1", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("icon:audio:v1", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("icon:audio:a1", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("icon:voice:a1", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the sort button switches between newest and oldest first`() {
+        source.answer = page(file("a1", "audio/mpeg", "nota.mp3"))
+        compose.setContent { LibraryScreen(vm(), onBack = {}) }
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription(str(R.string.library_sort_newest)).performClick()
+        compose.waitForIdle()
+        assertEquals(FilesOrder.OLDEST, source.queries.last().second.order)
+
+        compose.onNodeWithContentDescription(str(R.string.library_sort_oldest)).performClick()
+        compose.waitForIdle()
+        assertEquals(FilesOrder.NEWEST, source.queries.last().second.order)
     }
 
     @Test

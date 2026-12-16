@@ -9,6 +9,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
@@ -21,7 +22,8 @@ import dev.inaki.app.notifications.AndroidMessageNotificationSurface
 import java.io.File
 
 /**
- * Plays the audio of the chats in the background (S7) with a media notification (S8): the
+ * Plays the audio of the chats in the background (S7) with a media notification (S8), one audio
+ * after another in a cascade (audio-cascade S2): the
  * [ExoPlayer] handles audio focus (a call or another app's stream pauses it, a notification sound
  * ducks it) and pauses when the headphones are unplugged.
  */
@@ -36,20 +38,33 @@ class PlaybackService : MediaSessionService() {
             .build()
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                // The track ended: nothing stays loaded, so the notification goes away.
-                if (playbackState == Player.STATE_ENDED) player.clearMediaItems()
+                // The track ended: nothing stays loaded, so the notification goes away. A cascade's
+                // waits for the next one, which the app appends or, if none comes, unloads it.
+                if (playbackState == Player.STATE_ENDED && unloadsWhenEnded(player.currentMediaItem)) player.clearMediaItems()
             }
+
+            // A next audio queued or dropped: the notification's next follows it.
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) = updateNotificationCommands()
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 // A voice note is speech, anything else music: the system ducks and pauses accordingly.
                 mediaItem?.let { player.setAudioAttributes(attributesFor(audioContentTypeOf(it)), /* handleAudioFocus = */ true) }
                 // Tapping the notification opens the chat of the track playing.
                 mediaItem?.chatTarget()?.let { session?.setSessionActivity(openChat(it)) }
+                updateNotificationCommands()
             }
         })
         session = MediaSession.Builder(this, player)
             .setCallback(Callback(File(cacheDir, "media")))
             .build()
+    }
+
+    /** Previous and next only while a cascade plays, next only when one is queued (audio-cascade S5, N2). */
+    private fun updateNotificationCommands() {
+        val current = session ?: return
+        val notification = current.mediaNotificationControllerInfo ?: return
+        val player = current.player
+        current.setAvailableCommands(notification, SessionCommands.EMPTY, notificationCommandsFor(player.currentMediaItem, player.hasNextMediaItem()))
     }
 
     private fun attributesFor(contentType: Int) =
@@ -83,11 +98,11 @@ class PlaybackService : MediaSessionService() {
             if (!session.isMediaNotificationController(controller)) {
                 return super.onConnectAsync(session, controller)
             }
-            // The notification may play and pause, nothing else: no previous, next or seek.
+            // The notification may play and pause, and skip only in a cascade: no seek.
             return Futures.immediateFuture(
                 MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                     .setAvailableSessionCommands(SessionCommands.EMPTY)
-                    .setAvailablePlayerCommands(NOTIFICATION_PLAYER_COMMANDS)
+                    .setAvailablePlayerCommands(notificationCommandsFor(session.player.currentMediaItem, session.player.hasNextMediaItem()))
                     .build(),
             )
         }

@@ -8,6 +8,8 @@ import dev.inaki.app.playback.AudioPlayback
 import dev.inaki.app.playback.AudioPlayer
 import dev.inaki.app.playback.AudioProgress
 import dev.inaki.app.playback.AudioTrack
+import dev.inaki.app.playback.CascadeFrom
+import dev.inaki.app.playback.TrackLabel
 import dev.inaki.app.ui.MainDispatcherRule
 import dev.inaki.app.ui.servers.ServerView
 import dev.inaki.core.api.Agent
@@ -15,6 +17,7 @@ import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.DownloadedFileInfo
 import dev.inaki.core.api.FileKind
 import dev.inaki.core.api.FileOrigin
+import dev.inaki.core.api.FilesOrder
 import dev.inaki.core.api.FilesPage
 import dev.inaki.core.api.FilesQuery
 import dev.inaki.core.api.LibraryFile
@@ -94,6 +97,17 @@ class LibraryViewModelTest {
         var resumes = 0
         private val state = MutableStateFlow<AudioPlayback?>(null)
         override val current: StateFlow<AudioPlayback?> = state
+
+        val afters = mutableListOf<CascadeFrom?>()
+
+        override suspend fun play(track: AudioTrack, after: CascadeFrom?): Boolean {
+            afters += after
+            return play(track)
+        }
+
+        fun moveTo(id: String) {
+            state.value = AudioPlayback(id, playing = true)
+        }
 
         override suspend fun play(track: AudioTrack): Boolean {
             tracks += track
@@ -288,6 +302,44 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun `the date sort asks oldest first, back to newest, and keeps the filters`() {
+        val vm = vm()
+        vm.setType(FileKind.AUDIO)
+
+        vm.toggleOrder()
+        assertEquals(FilesOrder.OLDEST, vm.state.value.order)
+        assertEquals(FilesQuery(kind = FileKind.AUDIO, order = FilesOrder.OLDEST), source.queries.last().second)
+
+        vm.toggleOrder()
+        assertEquals(FilesOrder.NEWEST, vm.state.value.order)
+        assertEquals(FilesQuery(kind = FileKind.AUDIO), source.queries.last().second)
+    }
+
+    @Test
+    fun `the date sort is not kept and a library opened again is newest first`() {
+        vm().toggleOrder()
+
+        val again = vm()
+
+        assertEquals(FilesOrder.NEWEST, again.state.value.order)
+        assertEquals(FilesQuery(), source.queries.last().second)
+    }
+
+    @Test
+    fun `paging oldest first keeps the order`() {
+        source.answers += page(file("a"), next = null)
+        source.answers += page(file("b"), next = "c1")
+        source.answers += page(file("c"), next = null)
+        val vm = vm()
+
+        vm.toggleOrder()
+        vm.loadMore()
+
+        assertEquals(FilesQuery(order = FilesOrder.OLDEST, before = "c1"), source.queries.last().second)
+        assertEquals(listOf("b", "c"), vm.state.value.list.files.map { it.fileId })
+    }
+
+    @Test
     fun `endless scroll asks for the next page with the cursor and stops at the end`() {
         source.answers += page(file("a"), next = "c1")
         source.answers += page(file("b"), next = null)
@@ -437,6 +489,44 @@ class LibraryViewModelTest {
         assertEquals(listOf("srv-1/m1"), source.downloads)
     }
 
+    /** Correction N1: the library plays every audio as music, as before; only its icon tells a voice note. */
+    @Test
+    fun `a voice note played from the library is played as music, as before`() {
+        val vm = vm()
+
+        vm.toggleAudio(song.copy(voice = true))
+
+        assertFalse(player.tracks.single().speech)
+    }
+
+    /** audio-cascade S3: the next audio is the one below in the list as shown, filters and sort included. */
+    @Test
+    fun `playing an audio asks to cascade down the list as shown`() {
+        val vm = vm()
+        vm.toggleOrigin(FileOrigin.AGENT)
+        vm.toggleOrder()
+
+        vm.toggleAudio(song)
+
+        val expected = CascadeFrom(
+            "srv-1",
+            FilesQuery(origin = FileOrigin.AGENT, order = FilesOrder.OLDEST),
+            mapOf("s1" to TrackLabel("Lisboa", "Lisboa"), "s2" to TrackLabel(null, "Iñaki")),
+        )
+        assertEquals(expected, player.afters.single())
+    }
+
+    /** audio-cascade S8: a cascade moving on to the next audio marks its row. */
+    @Test
+    fun `the audio the cascade moved on to shows as playing`() {
+        val vm = vm()
+        vm.toggleAudio(song)
+
+        player.moveTo("srv-1/s2/file:m2")
+
+        assertEquals("file:m2", vm.state.value.playing?.key)
+    }
+
     @Test
     fun `tapping the playing audio pauses it and again resumes it`() {
         val vm = vm()
@@ -527,6 +617,20 @@ class LibraryViewModelTest {
 
     private val photo = Attachment("n1", "nueva.jpg", "image/jpeg", 123, 800, 600)
     private fun ids(vm: LibraryViewModel) = vm.state.value.list.files.map { it.fileId }
+
+    @Test
+    fun `a voice note that arrives live is a voice note and an audio file is not`() {
+        source.answers += page(file("a"))
+        val vm = vm()
+
+        val note = Attachment("v1", "voice.m4a", "audio/mp4", 10)
+        emit(ServerEvent.MessageCreated("s1", Message(41, "user", "@audio voice.m4a (audio/mp4) at file:v1", null, listOf(note)), 78))
+        val song = Attachment("a1", "tema.mp3", "audio/mpeg", 10)
+        emit(ServerEvent.MessageCreated("s1", Message(42, "assistant", "@audio tema.mp3 (audio/mpeg) at file:a1", null, listOf(song)), 79))
+
+        val voice = vm.state.value.list.files.associate { it.fileId to it.voice }
+        assertEquals(mapOf("a1" to false, "v1" to true, "a" to false), voice)
+    }
 
     @Test
     fun `a message with attachments adds them at the top of the open library`() {

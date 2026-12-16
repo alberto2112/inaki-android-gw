@@ -369,6 +369,8 @@
     <string name="preview_you">Vous</string>
     <string name="library_title">Bibliothèque</string>
     <string name="library_chat_title">Fichiers du chat</string>
+    <string name="library_sort_newest">Plus récents d’abord</string>
+    <string name="library_sort_oldest">Plus anciens d’abord</string>
     <string name="library_search">Rechercher par nom</string>
     <string name="library_search_hint">Rechercher des fichiers par nom</string>
     <string name="library_switch_server">Changer de serveur</string>
@@ -404,6 +406,9 @@
     <string name="library_sent_by">Envoyé par %1$s</string>
     <string name="settings_chat_list">Liste des discussions</string>
     <string name="settings_general">Général</string>
+    <string name="settings_audio">Audio</string>
+    <string name="settings_audio_cascade">Lecture en cascade</string>
+    <string name="settings_audio_cascade_detail">Quand un audio se termine, le suivant de la session ou de la bibliothèque commence.</string>
     <string name="settings_privacy">Confidentialité et sécurité</string>
     <string name="settings_list_style">Style de la liste</string>
     <string name="list_style_air">Aéré</string>

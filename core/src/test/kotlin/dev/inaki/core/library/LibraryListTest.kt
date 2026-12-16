@@ -2,6 +2,7 @@ package dev.inaki.core.library
 
 import dev.inaki.core.api.FileKind
 import dev.inaki.core.api.FileOrigin
+import dev.inaki.core.api.FilesOrder
 import dev.inaki.core.api.FilesPage
 import dev.inaki.core.api.FilesQuery
 import dev.inaki.core.api.LibraryFile
@@ -116,6 +117,25 @@ class LibraryListTest {
             .append(page(file("a", "2026-12-10T10:00:00+00:00"), next = null))
 
         assertEquals(listOf("a", "old"), list.insertCreated(file("old", "2026-01-01T10:00:00+00:00")).ids())
+    }
+
+    @Test
+    fun `oldest first, insertCreated puts a new file last once the end was reached`() {
+        val list = LibraryList.empty(FilesQuery(order = FilesOrder.OLDEST))
+            .append(page(file("a", "2026-12-09T10:00:00+00:00"), file("b", "2026-12-10T10:00:00+00:00"), next = null))
+            .insertCreated(file("n", "2026-12-10T11:00:00+00:00"))
+            .insertCreated(file("mid", "2026-12-09T12:00:00+00:00"))
+            .insertCreated(file("same", "2026-12-10T10:00:00+00:00"))
+
+        assertEquals(listOf("a", "mid", "b", "same", "n"), list.ids())
+    }
+
+    @Test
+    fun `oldest first, insertCreated leaves a new file to paging while more pages exist`() {
+        val list = LibraryList.empty(FilesQuery(order = FilesOrder.OLDEST))
+            .append(page(file("a", "2026-12-09T10:00:00+00:00"), next = "more"))
+
+        assertSame(list, list.insertCreated(file("n", "2026-12-10T11:00:00+00:00")))
     }
 
     @Test

@@ -89,7 +89,7 @@ class InakiApi(
         call<MessagesBody>(request(url).get()).map { MessagePage(it.messages, it.next, it.newer) }
     }
 
-    /** `GET /v1/files`: one page of the library, newest first. Only the set parameters are sent. */
+    /** `GET /v1/files`: one page of the library, newest first unless asked otherwise. Only the set parameters are sent. */
     suspend fun listFiles(query: FilesQuery): ApiResult<FilesPage> = withIds(*listOfNotNull(query.sessionId).toTypedArray()) {
         val url = url("v1", "files").newBuilder().apply {
             query.sessionId?.let { addQueryParameter("session_id", it) }
@@ -98,6 +98,8 @@ class InakiApi(
             query.q?.takeIf { it.isNotBlank() }?.let { addQueryParameter("q", it) }
             query.before?.let { addQueryParameter("before", it) }
             query.limit?.let { addQueryParameter("limit", it.toString()) }
+            if (query.order != FilesOrder.NEWEST) addQueryParameter("order", query.order.wire)
+            query.afterFile?.let { addQueryParameter("after_file", it) }
         }.build()
         call<FilesBody>(request(url).get()).map { FilesPage(it.files, it.next) }
     }

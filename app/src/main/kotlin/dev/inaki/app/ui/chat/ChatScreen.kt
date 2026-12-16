@@ -627,7 +627,8 @@ internal fun UserMessage(
                     val playable = onVoice != null && note != null
                     VoiceNote(
                         bubble.transcription,
-                        playback = voice?.takeIf { it.key == bubble.key },
+                        // Marked by its file, also when a cascade started it (audio-cascade S8).
+                        playback = voice?.takeIf { note != null && it.key == "file:${note.fileId}" },
                         onToggle = if (playable) ({ onVoice?.invoke(bubble.key) }) else null,
                         controls = actions?.audio,
                         durationMs = note?.durationMs,

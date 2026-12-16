@@ -140,6 +140,36 @@ class InakiApiTest {
     }
 
     @Test
+    fun `listFiles sends oldest first and after_file, and parses whether an item is a voice note`() = runTest {
+        respond(
+            200,
+            """{"ficheros":[
+                {"file_id":"v1","nombre":"voice.m4a","mime":"audio/mp4","tamano":20,
+                 "session_id":"s1","mensaje_id":7,"creado":"2026-12-01T10:00:00+01:00","voz":true},
+                {"file_id":"a1","nombre":"tema.mp3","mime":"audio/mpeg","tamano":10,
+                 "session_id":"s1","mensaje_id":8,"creado":"2026-12-01T11:00:00+01:00"}],
+               "siguiente":null}""",
+        )
+
+        val page = api.listFiles(FilesQuery(sessionId = "s1", order = FilesOrder.OLDEST, afterFile = "f0")).ok()
+
+        val url = server.takeRequest().url
+        assertEquals("oldest", url.queryParameter("order"))
+        assertEquals("f0", url.queryParameter("after_file"))
+        assertEquals(3, url.querySize)
+        assertEquals(listOf(true, false), page.files.map { it.voice })
+    }
+
+    @Test
+    fun `listFiles leaves the default newest first order out of the query`() = runTest {
+        respond(200, """{"ficheros":[],"siguiente":null}""")
+
+        api.listFiles(FilesQuery(order = FilesOrder.NEWEST)).ok()
+
+        assertNull(server.takeRequest().url.query)
+    }
+
+    @Test
     fun `listFiles omits blank q and maps each kind and origin wire value`() = runTest {
         respond(200, """{"ficheros":[],"siguiente":null}""")
         api.listFiles(FilesQuery(q = "  ")).ok()

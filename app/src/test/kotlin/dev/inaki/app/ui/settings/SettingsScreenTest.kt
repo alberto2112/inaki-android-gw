@@ -100,6 +100,20 @@ class SettingsScreenTest {
         assertEquals(listOf(false), asked)
     }
 
+    /** audio-cascade S1: the cascade switch shows the stored value and asks for the opposite. */
+    @Test fun `the Play in cascade switch reports the value it is turned to`() {
+        val asked = mutableListOf<Boolean>()
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, audioCascade = false, onAudioCascade = { asked += it }) }
+        compose.onNodeWithText("When an audio ends, the next one of the session or the library starts.").assertExists()
+        compose.onNodeWithText("Play in cascade").assertIsOff().performClick()
+        assertEquals(listOf(true), asked)
+    }
+
+    @Test fun `without the cascade value there is no Audio category`() {
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}) }
+        compose.onNodeWithText("Audio").assertDoesNotExist()
+    }
+
     /** list-styles: one thumbnail per style, the current one selected; picking another reports it. */
     @Test fun `the list style thumbnails show the current style and report the one picked`() {
         val asked = mutableListOf<ListStyle>()
@@ -184,17 +198,20 @@ class SettingsScreenTest {
                 listStyle = ListStyle.AIR,
                 onLanguage = {},
                 storage = Storage().settings(),
+                audioCascade = false,
             )
         }
         val general = top("General")
         val chatList = top("Chat list")
+        val audio = top("Audio")
         val privacy = top("Privacy and security")
         val storage = top("Storage")
-        assertTrue(general < chatList && chatList < privacy && privacy < storage, "$general $chatList $privacy $storage")
+        assertTrue(general < chatList && chatList < audio && audio < privacy && privacy < storage, "$general $chatList $audio $privacy $storage")
+        assertTrue(top("Play in cascade") in audio..privacy)
         assertTrue(top("Language") in general..chatList)
         assertTrue(top("List style") in chatList..privacy)
         assertTrue(top("Servers in tabs") in chatList..privacy)
-        assertTrue(top("Show the last message") in chatList..privacy)
+        assertTrue(top("Show the last message") in chatList..audio)
         assertTrue(top("Lock with fingerprint or PIN") in privacy..storage)
         assertTrue(top("Device tools") in privacy..storage)
         assertTrue(top("Media cache limit") > storage)

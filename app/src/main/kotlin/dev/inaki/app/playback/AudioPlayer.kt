@@ -2,11 +2,38 @@ package dev.inaki.app.playback
 
 import androidx.media3.common.Player
 import dev.inaki.app.data.media.MediaPin
+import dev.inaki.core.api.FilesQuery
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 
 /** The chat a playing track belongs to: what tapping its notification opens. */
 data class ChatTarget(val serverId: String, val sessionId: String, val title: String?)
+
+/**
+ * The id of the track of a server's file: the chats and the library use the same one, so both show
+ * what plays (audio-cascade S8), whoever started it.
+ */
+fun audioTrackId(serverId: String, sessionId: String, fileId: String) = "$serverId/$sessionId$FILE_MARK$fileId"
+
+/** The file id of a track made by [audioTrackId]; null for any other id. */
+fun fileIdOfTrack(trackId: String): String? = trackId.substringAfterLast(FILE_MARK, "").ifEmpty { null }
+
+private const val FILE_MARK = "/file:"
+
+/** What the notification says of a chat: its title, and the text under the file's name. */
+data class TrackLabel(val title: String?, val subtitle: String?)
+
+/**
+ * Where a cascade takes the audios that follow the one played (audio-cascade S2, S3): the list as
+ * it is shown, of [serverId]. The cascade asks it for audio only, one past the last one queued.
+ */
+data class CascadeFrom(
+    val serverId: String,
+    /** The filters and the order of the list; paging fields are ignored. */
+    val query: FilesQuery,
+    /** By session id: how the notification names the chat of each audio. */
+    val chats: Map<String, TrackLabel> = emptyMap(),
+)
 
 /**
  * One audio file to play. [id] is unique across servers and chats. [pin] keeps [file] in the media
@@ -23,7 +50,12 @@ class AudioTrack(
     val pin: MediaPin,
     /** A voice note: the system handles it as speech (a call or a navigation prompt treats it differently from music). */
     val speech: Boolean = false,
-)
+    /** Part of a cascade: the notification offers previous and next (audio-cascade S5). */
+    val cascade: Boolean = false,
+) {
+    /** The same track, as part of a cascade. */
+    fun inCascade() = AudioTrack(id, file, title, subtitle, chat, pin, speech, cascade = true)
+}
 
 /** What is loaded in the player: the track, and whether it is playing or paused. */
 data class AudioPlayback(val trackId: String, val playing: Boolean)
@@ -32,8 +64,8 @@ data class AudioPlayback(val trackId: String, val playing: Boolean)
 data class AudioProgress(val positionMs: Long, val durationMs: Long?)
 
 /**
- * The one audio player of the app (S7, S8): all audio of the persistent chats goes through it, so
- * two sounds never compete. It plays in the background, with its own notification, and its state is
+ * The one audio player of the app (S7, S8): all audio of the persistent chats and the library goes
+ * through it, so two sounds never compete. It plays in the background, with its own notification, and its state is
  * what the chats show.
  */
 interface AudioPlayer {
@@ -45,6 +77,21 @@ interface AudioPlayer {
      * player owns the track's pin once this returns; if it is cancelled first, the caller closes it.
      */
     suspend fun play(track: AudioTrack): Boolean
+
+    /**
+     * Plays [track] and, while the cascade switch is on, the audios that follow it in [after], one
+     * after another (audio-cascade S2, S3). A player without cascades plays [track] alone.
+     */
+    suspend fun play(track: AudioTrack, after: CascadeFrom?): Boolean = play(track)
+
+    /**
+     * Queues [track] after the last one loaded, to start when the ones before it end. The player
+     * owns its pin from then on, also when it refuses: false when nothing is loaded to follow.
+     */
+    suspend fun append(track: AudioTrack): Boolean {
+        track.pin.close()
+        return false
+    }
 
     /** Continues a paused track. */
     fun resume()

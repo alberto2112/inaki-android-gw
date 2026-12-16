@@ -10,6 +10,9 @@ import dev.inaki.app.playback.AudioPlayback
 import dev.inaki.app.playback.AudioPlayer
 import dev.inaki.app.playback.AudioProgress
 import dev.inaki.app.playback.AudioTrack
+import dev.inaki.app.playback.audioTrackId
+import dev.inaki.app.playback.TrackLabel
+import dev.inaki.app.playback.CascadeFrom
 import dev.inaki.app.playback.ChatTarget
 import dev.inaki.app.ui.chat.FileSaver
 import dev.inaki.app.ui.chat.MediaImage
@@ -20,9 +23,11 @@ import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.api.DownloadedFileInfo
 import dev.inaki.core.api.FileKind
+import dev.inaki.core.api.FilesOrder
 import dev.inaki.core.api.FilesPage
 import dev.inaki.core.api.FilesQuery
 import dev.inaki.core.api.LibraryFile
+import dev.inaki.core.api.MessageBody
 import dev.inaki.core.library.LibraryList
 import dev.inaki.core.servers.CachedSession
 import kotlinx.coroutines.Job
@@ -91,7 +96,9 @@ data class LibraryState(
     val chat: String? = null,
     val searching: Boolean = false,
     val search: String = "",
-    /** The files loaded for [LibraryList.query], newest first. */
+    /** The date sort (S4): newest first unless the person turned it; not kept once the library closes. */
+    val order: FilesOrder = FilesOrder.NEWEST,
+    /** The files loaded for [LibraryList.query], in [order]. */
     val list: LibraryList = LibraryList.empty(FilesQuery()),
     /** The first page is on its way. */
     val loading: Boolean = true,
@@ -211,6 +218,8 @@ class LibraryViewModel(
             sessionId = sessionId,
             messageId = message.id,
             created = message.timestamp ?: OffsetDateTime.now().toString(),
+            // The event does not say it: a person's audio in a voice-note message, as the chat reads it.
+            voice = author == FileOrigin.USER && file.mime.startsWith("audio/") && MessageBody.parse(message.content).voice,
         )
     }
 
@@ -249,6 +258,11 @@ class LibraryViewModel(
 
     /** The type chip; null is "Todo". */
     fun setType(kind: FileKind?) = change { it.copy(type = kind) }
+
+    /** The date sort button: newest first and oldest first, in turn (audio-cascade S4). */
+    fun toggleOrder() = change {
+        it.copy(order = if (it.order == FilesOrder.NEWEST) FilesOrder.OLDEST else FilesOrder.NEWEST)
+    }
 
     /** "Míos" and "Del agente": tapping the one that is on turns it off. */
     fun toggleOrigin(origin: FileOrigin) = change { it.copy(origin = if (it.origin == origin) null else origin) }
@@ -303,6 +317,7 @@ class LibraryViewModel(
         kind = state.type,
         origin = state.origin,
         q = state.search.trim().ifEmpty { null },
+        order = state.order,
     )
 
     private fun reloadIfQueryChanged() {
@@ -320,7 +335,7 @@ class LibraryViewModel(
         loadJob = viewModelScope.launch { fetch(id, state.serverId, query) }
     }
 
-    /** The next older page, when the list is not at its end and nothing is on its way. */
+    /** The next page, when the list is not at its end and nothing is on its way. */
     fun loadMore() {
         val state = mutable.value
         val cursor = state.list.nextCursor
@@ -406,7 +421,7 @@ class LibraryViewModel(
     // --- audio ------------------------------------------------------------------------------
 
     /** The track id the chats use for an audio file, so a chat and the library agree on what plays. */
-    private fun trackId(serverId: String, file: LibraryFile) = "$serverId/${file.sessionId}/file:${file.fileId}"
+    private fun trackId(serverId: String, file: LibraryFile) = audioTrackId(serverId, file.sessionId, file.fileId)
 
     private fun onPlayback(playback: AudioPlayback?) = mutable.update { state ->
         val mine = playback?.takeIf { it.trackId.startsWith("${state.serverId}/") && FILE_MARK in it.trackId }
@@ -436,7 +451,8 @@ class LibraryViewModel(
             val audio = pinnedFileOf(file.toAttachment())
             var started = false
             if (audio != null) {
-                val chat = mutable.value.chats.firstOrNull { it.sessionId == file.sessionId }
+                val state = mutable.value
+                val chat = state.chats.firstOrNull { it.sessionId == file.sessionId }
                 try {
                     started = player.play(
                         AudioTrack(
@@ -446,6 +462,12 @@ class LibraryViewModel(
                             subtitle = chat?.title ?: chat?.agentName,
                             chat = ChatTarget(serverId, file.sessionId, chat?.title),
                             pin = audio.pin,
+                        ),
+                        // With the cascade on, the next one is the audio below in the list as shown (audio-cascade S3).
+                        after = CascadeFrom(
+                            serverId,
+                            queryOf(state),
+                            state.chats.associate { it.sessionId to TrackLabel(it.title, it.title ?: it.agentName) },
                         ),
                     )
                 } finally {

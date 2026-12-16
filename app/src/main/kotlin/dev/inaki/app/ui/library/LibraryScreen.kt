@@ -67,6 +67,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -92,6 +93,7 @@ import dev.inaki.app.ui.chat.ImageViewer
 import dev.inaki.app.ui.chat.ViewerOrigin
 import dev.inaki.app.ui.chat.typeLabel
 import dev.inaki.app.ui.chat.MediaImageLoader
+import dev.inaki.app.ui.chat.MicIcon
 import dev.inaki.app.ui.chat.PauseIcon
 import dev.inaki.app.ui.chat.formatDuration
 import dev.inaki.app.ui.chat.shareIntent
@@ -101,6 +103,7 @@ import dev.inaki.app.ui.common.ServerIcon
 import dev.inaki.app.ui.common.showTimed
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.api.FileKind
+import dev.inaki.core.api.FilesOrder
 import dev.inaki.core.api.FileOrigin
 import dev.inaki.core.api.LibraryFile
 import dev.inaki.core.library.DayBucket
@@ -211,6 +214,17 @@ fun LibraryScreen(
                 actions = {
                     if (locked == null && !state.searching && state.servers.size > 1) {
                         ServerSwitch(state.servers, state.serverId, viewModel::selectServer)
+                    }
+                    if (!state.searching) {
+                        val oldest = state.order == FilesOrder.OLDEST
+                        IconButton(onClick = viewModel::toggleOrder) {
+                            Icon(
+                                SortIcon,
+                                contentDescription = stringResource(if (oldest) R.string.library_sort_oldest else R.string.library_sort_newest),
+                                // Upside down: the short line (the oldest) on top.
+                                modifier = Modifier.graphicsLayer { scaleY = if (oldest) -1f else 1f },
+                            )
+                        }
                     }
                     IconButton(onClick = { if (state.searching) viewModel.closeSearch() else viewModel.openSearch() }) {
                         Icon(
@@ -667,8 +681,14 @@ private fun FileRow(
             shape = RoundedCornerShape(12.dp),
             color = if (audio) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.tertiaryContainer,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(if (audio) AudioIcon else FileIcon, contentDescription = null, Modifier.size(22.dp))
+            // A voice note is a microphone (audio-cascade S7); any other audio, a note.
+            val glyph = when {
+                audio && file.voice -> "voice" to MicIcon
+                audio -> "audio" to AudioIcon
+                else -> "file" to FileIcon
+            }
+            Box(Modifier.testTag("icon:${glyph.first}:${file.fileId}"), contentAlignment = Alignment.Center) {
+                Icon(glyph.second, contentDescription = null, Modifier.size(22.dp))
             }
         }
         Column(Modifier.weight(1f)) {

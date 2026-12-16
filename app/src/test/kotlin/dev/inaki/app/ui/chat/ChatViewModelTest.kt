@@ -13,6 +13,10 @@ import dev.inaki.app.playback.AudioPlayback
 import dev.inaki.app.playback.AudioPlayer
 import dev.inaki.app.playback.AudioProgress
 import dev.inaki.app.playback.AudioTrack
+import dev.inaki.app.playback.CascadeFrom
+import dev.inaki.app.playback.TrackLabel
+import dev.inaki.core.api.FilesOrder
+import dev.inaki.core.api.FilesQuery
 import java.io.File
 import dev.inaki.core.api.Message
 import dev.inaki.core.api.MessagePage
@@ -450,6 +454,13 @@ class ChatViewModelTest {
         private var held: MediaPin? = null
         override val current: StateFlow<AudioPlayback?> = state
 
+        val afters = mutableListOf<CascadeFrom?>()
+
+        override suspend fun play(track: AudioTrack, after: CascadeFrom?): Boolean {
+            afters += after
+            return play(track)
+        }
+
         override suspend fun play(track: AudioTrack): Boolean {
             connecting?.await()
             if (!accepts) {
@@ -515,7 +526,7 @@ class ChatViewModelTest {
         val key = vm.state.value.messages.single().key
 
         vm.toggleVoice(key)
-        assertEquals(VoicePlayback(key, loading = false), vm.state.value.voice)
+        assertEquals(VoicePlayback("file:f1", loading = false), vm.state.value.voice)
         player.end()
         assertNull(vm.state.value.voice, "it ended")
 
@@ -546,7 +557,7 @@ class ChatViewModelTest {
 
         vm.toggleVoice(key)
 
-        assertEquals(VoicePlayback(key, loading = false, paused = true), vm.state.value.voice)
+        assertEquals(VoicePlayback("file:f1", loading = false, paused = true), vm.state.value.voice)
         assertEquals(1, player.pauses)
         assertEquals(0, player.stops)
     }
@@ -601,7 +612,7 @@ class ChatViewModelTest {
 
         vm.toggleVoice(second)
 
-        assertEquals(VoicePlayback(second, loading = false), vm.state.value.voice)
+        assertEquals(VoicePlayback("file:f2", loading = false), vm.state.value.voice)
         assertEquals(listOf("f1", "f2"), source.downloads)
         player.end()
         assertNull(vm.state.value.voice)
@@ -615,12 +626,12 @@ class ChatViewModelTest {
         vm.toggleVoice(key)
 
         player.pause()
-        assertEquals(VoicePlayback(key, loading = false, paused = true), vm.state.value.voice)
+        assertEquals(VoicePlayback("file:f1", loading = false, paused = true), vm.state.value.voice)
         vm.toggleVoice(key)
 
         assertEquals(1, player.resumes)
         assertEquals(0, player.stops)
-        assertEquals(VoicePlayback(key, loading = false), vm.state.value.voice)
+        assertEquals(VoicePlayback("file:f1", loading = false), vm.state.value.voice)
         assertEquals(1, player.played.size, "resumed, not played again")
     }
 
@@ -645,7 +656,7 @@ class ChatViewModelTest {
         assertEquals("voz.m4a", track.title)
         assertEquals("Asturias trip", track.subtitle)
         assertEquals(dev.inaki.app.playback.ChatTarget("srv", "s1", "Asturias"), track.chat)
-        assertEquals("srv/s1/m1", track.id)
+        assertEquals("srv/s1/file:f1", track.id)
     }
 
     /** S7: a player that cannot play says so, and the file is not left pinned. */
@@ -687,6 +698,29 @@ class ChatViewModelTest {
 
         assertEquals(0, player.stops)
         assertNotNull(player.current.value)
+    }
+
+    /** audio-cascade S8: what a cascade plays in this chat shows on its bubble, by file. */
+    @Test
+    fun `a track of this chat started by the cascade shows as playing`() {
+        val vm = voiceVm(message(1, "user", noteContent, listOf(audio)))
+
+        player.loadOther("srv/s1/file:f1")
+
+        assertEquals(VoicePlayback("file:f1", loading = false), vm.state.value.voice)
+    }
+
+    /** audio-cascade S2: the chat asks the player to go on through the session's audios, oldest first. */
+    @Test
+    fun `playing an audio asks to cascade through the session's audios oldest first`() {
+        val vm = mediaVm(message(1, "user", noteContent, listOf(audio)), message(2, "assistant", "escuchá", listOf(song)))
+
+        vm.toggleVoice(vm.state.value.messages.first { it.id == 1L }.key, subtitle = "Asturias trip")
+        vm.toggleAudio(song)
+
+        val expected = CascadeFrom("srv", FilesQuery(sessionId = "s1", order = FilesOrder.OLDEST), mapOf("s1" to TrackLabel("Asturias", "Asturias trip")))
+        assertEquals(expected, player.afters.first())
+        assertEquals("srv/s1/file:${song.fileId}", player.tracks.last().id)
     }
 
     /** S11: the server kept the audio without a turn (`depositado` + `aviso`): say why. */
