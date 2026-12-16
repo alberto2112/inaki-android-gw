@@ -287,11 +287,11 @@ data class ChatState(
     /** The screen must scroll to the "new messages" line now; it answers with [ChatViewModel.unreadHandled]. */
     val unreadScroll: Boolean = false,
 ) {
-    /** The messages from the "new messages" line on, tool calls and unsent ones left out (first-unread S3). */
+    /** The agent's messages from the "new messages" line on: the person's own and tool calls are not new to read (first-unread S3). */
     fun newCount(): Int {
         val start = messages.indexOfFirst { it.key == newFromKey }
         if (newFromKey == null || start < 0) return 0
-        return messages.subList(start, messages.size).count { it.role != ChatRole.TOOLS && !it.pending }
+        return messages.subList(start, messages.size).count { it.role == ChatRole.AGENT }
     }
 
     /**
@@ -380,8 +380,9 @@ class ChatViewModel(
                 mark != null -> openOnUnread(mark)
                 else -> load()
             }
-            source.markOpened()
+            // Kept from now on: markOpened may wait on the network.
             readMark?.let(::keepReadMark)
+            source.markOpened()
         }
     }
 
@@ -397,9 +398,11 @@ class ChatViewModel(
         if (result is ApiResult.Ok) source.keep(result.value.messages)
         if (window != windowId) return
         val bubbles = (result as? ApiResult.Ok)?.value?.bubbles().orEmpty()
-        // The line goes right after the last bubble the mark covers, so tool calls made after it count as new.
+        // After the last bubble the mark covers, the first one the agent made: tool calls go below the line, and
+        // what the person wrote is not new to them (a message sent right before leaving has no id yet, so no mark).
         val lastRead = bubbles.indexOfLast { it.id != null && it.id <= mark }
-        val first = if (lastRead >= 0) bubbles.getOrNull(lastRead + 1) else bubbles.firstOrNull { it.id != null && it.id > mark }
+        val after = if (lastRead >= 0) bubbles.drop(lastRead + 1) else bubbles.filter { it.id != null && it.id > mark }
+        val first = after.firstOrNull { it.role != ChatRole.USER }
         if (result !is ApiResult.Ok || first == null) {
             windowId++
             return load()

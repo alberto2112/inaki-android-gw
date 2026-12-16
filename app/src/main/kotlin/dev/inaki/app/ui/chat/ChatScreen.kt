@@ -542,7 +542,9 @@ private fun Conversation(
             }
         }
     }
-    if (state.newerCursor != null || (state.anchored && awayFromNewest)) {
+    // Opened on a message or on the first unread one: the way down stays while the newest is out of sight,
+    // also once the newer pages are all in (they un-anchor the list).
+    if (state.newerCursor != null || ((state.anchored || state.newFromKey != null) && awayFromNewest)) {
         SmallFloatingActionButton(
             onClick = {
                 // The newest already loaded: scroll down to it; else the newest page replaces the window.

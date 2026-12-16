@@ -2683,4 +2683,31 @@ class ChatViewModelTest {
         assertEquals("m6", vm.state.value.newFromKey)
         assertTrue(source.pageCursors.isEmpty())
     }
+
+    @Test
+    fun `the person's own messages after the mark stay above the line and do not count`() {
+        source.unread = true
+        readMark.mark = 5
+        source.aroundPages += around(
+            message(9, "assistant", "i"), message(8, "user", "h"), message(7, "assistant", "g"), message(6, "user", "f"), message(5, "assistant", "e"),
+        )
+
+        val vm = vm()
+
+        assertEquals("m7", vm.state.value.newFromKey)
+        assertEquals(2, vm.state.value.newCount())
+    }
+
+    @Test
+    fun `only the person's own messages after the mark open at the newest without a line`() {
+        source.unread = true
+        readMark.mark = 5
+        source.aroundPages += around(message(6, "user", "f"), message(5, "assistant", "e"))
+        source.pages += page(message(6, "user", "f"), message(5, "assistant", "e"))
+
+        val vm = vm()
+
+        assertNull(vm.state.value.newFromKey)
+        assertFalse(vm.state.value.anchored)
+    }
 }
