@@ -21,7 +21,8 @@ import dev.inaki.app.notifications.AndroidMessageNotificationSurface
 import java.io.File
 
 /**
- * Plays the audio of the chats in the background (S7) with a media notification (S8): the
+ * Plays the audio of the chats in the background (S7) with a media notification (S8), one audio
+ * after another in a cascade (audio-cascade S2): the
  * [ExoPlayer] handles audio focus (a call or another app's stream pauses it, a notification sound
  * ducks it) and pauses when the headphones are unplugged.
  */
@@ -45,6 +46,12 @@ class PlaybackService : MediaSessionService() {
                 mediaItem?.let { player.setAudioAttributes(attributesFor(audioContentTypeOf(it)), /* handleAudioFocus = */ true) }
                 // Tapping the notification opens the chat of the track playing.
                 mediaItem?.chatTarget()?.let { session?.setSessionActivity(openChat(it)) }
+                // Previous and next only while a cascade plays (audio-cascade S5).
+                session?.let { current ->
+                    current.mediaNotificationControllerInfo?.let { notification ->
+                        current.setAvailableCommands(notification, SessionCommands.EMPTY, notificationCommandsFor(mediaItem))
+                    }
+                }
             }
         })
         session = MediaSession.Builder(this, player)
@@ -83,11 +90,11 @@ class PlaybackService : MediaSessionService() {
             if (!session.isMediaNotificationController(controller)) {
                 return super.onConnectAsync(session, controller)
             }
-            // The notification may play and pause, nothing else: no previous, next or seek.
+            // The notification may play and pause, and skip only in a cascade: no seek.
             return Futures.immediateFuture(
                 MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                     .setAvailableSessionCommands(SessionCommands.EMPTY)
-                    .setAvailablePlayerCommands(NOTIFICATION_PLAYER_COMMANDS)
+                    .setAvailablePlayerCommands(notificationCommandsFor(session.player.currentMediaItem))
                     .build(),
             )
         }

@@ -14,7 +14,8 @@ import java.io.File
 
 /**
  * What the media notification's controller may do (S8): play and pause, and read what it shows.
- * Without the seek-to-previous / next commands the notification draws no previous / next buttons.
+ * Without the seek-to-previous / next commands the notification draws no previous / next buttons:
+ * only a cascade adds them ([notificationCommandsFor]).
  */
 internal val NOTIFICATION_PLAYER_COMMANDS: Player.Commands = Player.Commands.Builder()
     .add(Player.COMMAND_PLAY_PAUSE)
@@ -27,6 +28,21 @@ private const val EXTRA_SERVER_ID = "server_id"
 private const val EXTRA_SESSION_ID = "session_id"
 private const val EXTRA_CHAT_TITLE = "chat_title"
 private const val EXTRA_SPEECH = "speech"
+private const val EXTRA_CASCADE = "cascade"
+
+/**
+ * What the notification may do while [item] is the current one: in a cascade it also skips to the
+ * previous and the next audio (audio-cascade S5); otherwise only play and pause, as before.
+ */
+internal fun notificationCommandsFor(item: MediaItem?): Player.Commands =
+    if (item?.mediaMetadata?.extras?.getBoolean(EXTRA_CASCADE) == true) {
+        NOTIFICATION_PLAYER_COMMANDS.buildUpon()
+            .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+            .add(Player.COMMAND_SEEK_TO_NEXT)
+            .build()
+    } else {
+        NOTIFICATION_PLAYER_COMMANDS
+    }
 
 /** The item the service plays for [this]: its title is the file name, its text the session or agent. */
 internal fun AudioTrack.toMediaItem(): MediaItem = MediaItem.Builder()
@@ -45,6 +61,7 @@ internal fun AudioTrack.toMediaItem(): MediaItem = MediaItem.Builder()
                     putString(EXTRA_SESSION_ID, chat.sessionId)
                     chat.title?.let { putString(EXTRA_CHAT_TITLE, it) }
                     putBoolean(EXTRA_SPEECH, speech)
+                    putBoolean(EXTRA_CASCADE, cascade)
                 },
             )
             .build(),

@@ -11,6 +11,10 @@ import dev.inaki.app.playback.AudioPlayback
 import dev.inaki.app.playback.AudioPlayer
 import dev.inaki.app.playback.AudioProgress
 import dev.inaki.app.playback.AudioTrack
+import dev.inaki.core.api.FilesQuery
+import dev.inaki.core.api.FilesOrder
+import dev.inaki.app.playback.TrackLabel
+import dev.inaki.app.playback.CascadeFrom
 import dev.inaki.app.playback.ChatTarget
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.AgentFileBody
@@ -259,7 +263,7 @@ data class ChatState(
     val markingUnread: Boolean = false,
     /** The session is gone (here or on another device): close the chat. */
     val deleted: Boolean = false,
-    /** The bubble whose voice note is playing, or being fetched to play. */
+    /** The audio of this chat playing, or being fetched to play, by its file: `file:<id>` (audio-cascade S8). */
     val voice: VoicePlayback? = null,
     /** The file id being fetched to open it in the system's app (S9). */
     val opening: String? = null,
@@ -900,20 +904,25 @@ class ChatViewModel(
     }
 
     /**
-     * Plays the bubble's voice note, or pauses it if it is the one playing (CA-9). One sound at a
-     * time, in the app-wide player. [subtitle] is the notification's text.
+     * Plays the voice note of the bubble [key], or pauses it if it is the one playing (CA-9). One
+     * sound at a time, in the app-wide player. [subtitle] is the notification's text.
      */
     fun toggleVoice(key: String, subtitle: String? = null) {
         val file = mutable.value.messages.firstOrNull { it.key == key }
             ?.attachments?.firstOrNull { it.mime.startsWith("audio/") } ?: return
-        togglePlayback(key, file, subtitle, speech = true)
+        togglePlayback(file, subtitle, speech = true)
     }
 
     /** Plays an audio file the agent sent (S18), or pauses it if it is the one playing. */
-    fun toggleAudio(file: Attachment, subtitle: String? = null) = togglePlayback("file:${file.fileId}", file, subtitle)
+    fun toggleAudio(file: Attachment, subtitle: String? = null) = togglePlayback(file, subtitle)
 
-    private fun togglePlayback(key: String, file: Attachment, subtitle: String?, speech: Boolean = false) {
+    /**
+     * Plays [file] and, with the cascade on, the session's later audios (audio-cascade S2). A voice
+     * note and an audio file are both tracked by their file (S8): `file:<id>` is what [ChatState.voice] says.
+     */
+    private fun togglePlayback(file: Attachment, subtitle: String?, speech: Boolean = false) {
         val player = player ?: return
+        val key = "file:${file.fileId}"
         val id = trackPrefix + key
         val current = player.current.value
         if (current?.trackId == id) {
@@ -929,6 +938,7 @@ class ChatViewModel(
             if (audio != null) {
                 val pin = audio.pin
                 try {
+                    val title = mutable.value.title
                     started = player.play(
                         AudioTrack(
                             id = id,
@@ -939,6 +949,11 @@ class ChatViewModel(
                             // The player owns it from here: the file stays while it is the track loaded.
                             pin = pin,
                             speech = speech,
+                        ),
+                        after = CascadeFrom(
+                            source.serverId,
+                            FilesQuery(sessionId = source.sessionId, order = FilesOrder.OLDEST),
+                            mapOf(source.sessionId to TrackLabel(title, subtitle ?: title)),
                         ),
                     )
                 } finally {

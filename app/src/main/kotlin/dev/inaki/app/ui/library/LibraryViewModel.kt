@@ -10,6 +10,9 @@ import dev.inaki.app.playback.AudioPlayback
 import dev.inaki.app.playback.AudioPlayer
 import dev.inaki.app.playback.AudioProgress
 import dev.inaki.app.playback.AudioTrack
+import dev.inaki.app.playback.audioTrackId
+import dev.inaki.app.playback.TrackLabel
+import dev.inaki.app.playback.CascadeFrom
 import dev.inaki.app.playback.ChatTarget
 import dev.inaki.app.ui.chat.FileSaver
 import dev.inaki.app.ui.chat.MediaImage
@@ -418,7 +421,7 @@ class LibraryViewModel(
     // --- audio ------------------------------------------------------------------------------
 
     /** The track id the chats use for an audio file, so a chat and the library agree on what plays. */
-    private fun trackId(serverId: String, file: LibraryFile) = "$serverId/${file.sessionId}/file:${file.fileId}"
+    private fun trackId(serverId: String, file: LibraryFile) = audioTrackId(serverId, file.sessionId, file.fileId)
 
     private fun onPlayback(playback: AudioPlayback?) = mutable.update { state ->
         val mine = playback?.takeIf { it.trackId.startsWith("${state.serverId}/") && FILE_MARK in it.trackId }
@@ -448,7 +451,8 @@ class LibraryViewModel(
             val audio = pinnedFileOf(file.toAttachment())
             var started = false
             if (audio != null) {
-                val chat = mutable.value.chats.firstOrNull { it.sessionId == file.sessionId }
+                val state = mutable.value
+                val chat = state.chats.firstOrNull { it.sessionId == file.sessionId }
                 try {
                     started = player.play(
                         AudioTrack(
@@ -458,6 +462,13 @@ class LibraryViewModel(
                             subtitle = chat?.title ?: chat?.agentName,
                             chat = ChatTarget(serverId, file.sessionId, chat?.title),
                             pin = audio.pin,
+                            speech = file.voice,
+                        ),
+                        // With the cascade on, the next one is the audio below in the list as shown (audio-cascade S3).
+                        after = CascadeFrom(
+                            serverId,
+                            queryOf(state),
+                            state.chats.associate { it.sessionId to TrackLabel(it.title, it.title ?: it.agentName) },
                         ),
                     )
                 } finally {

@@ -8,6 +8,8 @@ import dev.inaki.app.playback.AudioPlayback
 import dev.inaki.app.playback.AudioPlayer
 import dev.inaki.app.playback.AudioProgress
 import dev.inaki.app.playback.AudioTrack
+import dev.inaki.app.playback.CascadeFrom
+import dev.inaki.app.playback.TrackLabel
 import dev.inaki.app.ui.MainDispatcherRule
 import dev.inaki.app.ui.servers.ServerView
 import dev.inaki.core.api.Agent
@@ -95,6 +97,17 @@ class LibraryViewModelTest {
         var resumes = 0
         private val state = MutableStateFlow<AudioPlayback?>(null)
         override val current: StateFlow<AudioPlayback?> = state
+
+        val afters = mutableListOf<CascadeFrom?>()
+
+        override suspend fun play(track: AudioTrack, after: CascadeFrom?): Boolean {
+            afters += after
+            return play(track)
+        }
+
+        fun moveTo(id: String) {
+            state.value = AudioPlayback(id, playing = true)
+        }
 
         override suspend fun play(track: AudioTrack): Boolean {
             tracks += track
@@ -474,6 +487,34 @@ class LibraryViewModelTest {
         assertEquals("file:m1", vm.state.value.playing?.key)
         assertFalse(vm.state.value.playing!!.paused)
         assertEquals(listOf("srv-1/m1"), source.downloads)
+    }
+
+    /** audio-cascade S3: the next audio is the one below in the list as shown, filters and sort included. */
+    @Test
+    fun `playing an audio asks to cascade down the list as shown`() {
+        val vm = vm()
+        vm.toggleOrigin(FileOrigin.AGENT)
+        vm.toggleOrder()
+
+        vm.toggleAudio(song)
+
+        val expected = CascadeFrom(
+            "srv-1",
+            FilesQuery(origin = FileOrigin.AGENT, order = FilesOrder.OLDEST),
+            mapOf("s1" to TrackLabel("Lisboa", "Lisboa"), "s2" to TrackLabel(null, "Iñaki")),
+        )
+        assertEquals(expected, player.afters.single())
+    }
+
+    /** audio-cascade S8: a cascade moving on to the next audio marks its row. */
+    @Test
+    fun `the audio the cascade moved on to shows as playing`() {
+        val vm = vm()
+        vm.toggleAudio(song)
+
+        player.moveTo("srv-1/s2/file:m2")
+
+        assertEquals("file:m2", vm.state.value.playing?.key)
     }
 
     @Test

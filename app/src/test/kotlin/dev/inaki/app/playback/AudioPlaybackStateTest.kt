@@ -38,4 +38,13 @@ class AudioPlaybackStateTest {
         assertNull(audioPlaybackOf("a", true, Player.STATE_ENDED))
         assertNull(audioPlaybackOf("a", false, Player.STATE_ENDED))
     }
+
+    /** audio-cascade: the playlist keeps the one before the current (the notification's previous), no more. */
+    @Test
+    fun `the playlist drops what comes before the previous one`() {
+        assertEquals(0, staleBefore(0))
+        assertEquals(0, staleBefore(1))
+        assertEquals(1, staleBefore(2))
+        assertEquals(3, staleBefore(4))
+    }
 }

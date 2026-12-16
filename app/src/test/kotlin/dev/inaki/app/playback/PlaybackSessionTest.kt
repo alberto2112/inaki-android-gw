@@ -42,6 +42,34 @@ class PlaybackSessionTest {
         assertFalse(commands.contains(Player.COMMAND_STOP))
     }
 
+    private fun track(cascade: Boolean) = AudioTrack(
+        id = "srv/s1/file:f1",
+        file = File(folder.root, "f1.m4a"),
+        title = "f1.m4a",
+        subtitle = null,
+        chat = ChatTarget("srv", "s1", null),
+        pin = dev.inaki.app.data.media.MediaPin {},
+        cascade = cascade,
+    )
+
+    @Test
+    fun `in a cascade the notification also skips to the previous and the next audio`() {
+        val commands = notificationCommandsFor(track(cascade = true).toMediaItem())
+
+        assertTrue(commands.contains(Player.COMMAND_PLAY_PAUSE))
+        assertTrue(commands.contains(Player.COMMAND_GET_CURRENT_MEDIA_ITEM))
+        assertTrue(commands.contains(Player.COMMAND_SEEK_TO_NEXT))
+        assertTrue(commands.contains(Player.COMMAND_SEEK_TO_PREVIOUS))
+        assertFalse(commands.contains(Player.COMMAND_SEEK_BACK))
+        assertFalse(commands.contains(Player.COMMAND_STOP))
+    }
+
+    @Test
+    fun `without a cascade the notification only plays and pauses, as before`() {
+        assertEquals(NOTIFICATION_PLAYER_COMMANDS, notificationCommandsFor(track(cascade = false).toMediaItem()))
+        assertEquals(NOTIFICATION_PLAYER_COMMANDS, notificationCommandsFor(null))
+    }
+
     private fun cacheFile(name: String): File = File(folder.root, "media/srv/f1/$name").apply {
         parentFile!!.mkdirs()
         writeText("x")

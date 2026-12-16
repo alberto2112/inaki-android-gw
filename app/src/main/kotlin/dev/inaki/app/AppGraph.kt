@@ -25,7 +25,11 @@ import dev.inaki.app.data.media.MediaCacheSettings
 import dev.inaki.app.data.media.MediaDurations
 import dev.inaki.app.data.media.probeDuration
 import dev.inaki.app.playback.AudioPlayer
+import dev.inaki.app.playback.CascadePlayer
 import dev.inaki.app.playback.ControllerAudioPlayer
+import dev.inaki.app.playback.LiveCascadeSource
+import dev.inaki.app.data.audio.AudioSettingsStore
+import dev.inaki.app.data.audio.DataStoreAudioSettingsStore
 import dev.inaki.app.ui.chat.AttachmentPicker
 import dev.inaki.app.ui.chat.PickedGrants
 import dev.inaki.app.ui.servers.ServerActions
@@ -66,6 +70,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -116,8 +122,10 @@ class AppGraph private constructor(
     val mediaSettings: MediaCacheSettings,
     /** The length of audio and video in the media cache, learned on the device (media-library S10). */
     val mediaDurations: MediaDurations,
-    /** The one audio player: background playback with a media notification (S7, S8). */
+    /** The one audio player: background playback with a media notification (S7, S8), and the cascade (audio-cascade). */
     val audioPlayer: AudioPlayer,
+    /** How audio plays: the cascade switch (audio-cascade S1). */
+    val audioSettings: AudioSettingsStore,
     /** The database key could not be unwrapped: the old data was dropped (diseño §13.2). */
     val dataWasLost: Boolean,
 ) {
@@ -204,6 +212,17 @@ class AppGraph private constructor(
                 scope = CoroutineScope(scope.coroutineContext + Dispatchers.IO),
                 limitBytes = mediaSettings.limit.map { it.bytes },
             )
+            val audioSettings = DataStoreAudioSettingsStore.create(CoroutineScope(scope.coroutineContext + Dispatchers.IO)) {
+                context.preferencesDataStoreFile("audio")
+            }
+            // The player and its cascade live on the main thread, for the life of the process.
+            val main = CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate)
+            val audioPlayer = CascadePlayer(
+                player = ControllerAudioPlayer(context),
+                source = LiveCascadeSource(servers, manager, mediaCache, live.updates),
+                enabled = audioSettings.cascade.stateIn(main, SharingStarted.Eagerly, false),
+                scope = main,
+            )
             val journal = Journal(RoomJournalStore(database), Clock.systemUTC())
             val contacts = AndroidContactsLookup(context)
             val dispatcher = DeviceToolDispatcher(
@@ -243,7 +262,8 @@ class AppGraph private constructor(
                 mediaCache,
                 mediaSettings,
                 MediaDurations(mediaCache, ::probeDuration),
-                ControllerAudioPlayer(context),
+                audioPlayer,
+                audioSettings,
                 (key as? DatabaseKey.Loaded.Created)?.previousLost == true,
             )
         }
