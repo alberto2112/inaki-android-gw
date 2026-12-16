@@ -3,6 +3,7 @@ package dev.inaki.app.playback
 import dev.inaki.app.data.media.MediaCache
 import dev.inaki.app.data.media.MediaKey
 import dev.inaki.app.data.media.PinnedFile
+import dev.inaki.app.ui.chat.parseServerTime
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.api.FileOrigin
@@ -11,6 +12,7 @@ import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.servers.LiveUpdate
 import dev.inaki.core.servers.ServerManager
 import dev.inaki.core.servers.ServerRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -39,7 +41,8 @@ interface AutoPlaySource {
  * discreet auto-play holds them back (S6) they do not play at all.
  *
  * App-scoped, next to the player; [run] on the main thread, where the player lives. The stream is
- * never held up by a download: arrivals wait in a queue of their own.
+ * never held up by a download: arrivals wait in a queue of their own. One arrival that fails does
+ * not end auto-play: it is reported to [onError] and the next one is handled.
  */
 class AutoPlayer(
     private val source: AutoPlaySource,
@@ -47,13 +50,27 @@ class AutoPlayer(
     private val clock: () -> Long = System::currentTimeMillis,
     /** Discreet auto-play (S6): false while it holds the reply back; the message keeps its usual notification. */
     private val mayPlay: suspend () -> Boolean = { true },
+    private val onError: (Throwable) -> Unit = {},
 ) {
     private class Arrival(val serverId: String, val sessionId: String, val audios: List<Attachment>)
 
+    /** The audios already taken, newest last: a message that arrives again is not played twice. */
+    private val taken = LinkedHashSet<String>()
+
     suspend fun run() = coroutineScope {
         val arrivals = Channel<Arrival>(Channel.UNLIMITED)
-        launch { for (arrival in arrivals) play(arrival) }
-        source.events.collect { update -> arrivalOf(update)?.let { arrivals.send(it) } }
+        launch { for (arrival in arrivals) guarded { play(arrival) } }
+        source.events.collect { update -> guarded { arrivalOf(update)?.let { arrivals.send(it) } } }
+    }
+
+    private inline fun guarded(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onError(e)
+        }
     }
 
     /** An agent message with audio, in a session that is listening now; null for anything else. */
@@ -65,7 +82,25 @@ class AutoPlayer(
         if (audios.isEmpty()) return null
         val opened = source.opened(update.serverId, event.sessionId) ?: return null
         if (listeningMinutesLeft(opened, clock()) == 0) return null
-        return Arrival(update.serverId, event.sessionId, audios)
+        // Sent before the window opened: replayed on reconnect, it did not arrive now. The server's
+        // clock may lag the phone's by a little, so a reply right after the person's message still counts.
+        val sent = parseServerTime(event.message.timestamp)
+        if (sent != null && sent < opened - CLOCK_SKEW_MS) return null
+        val fresh = audios.filter { take(audioTrackId(update.serverId, event.sessionId, it.fileId)) }
+        if (fresh.isEmpty()) return null
+        return Arrival(update.serverId, event.sessionId, fresh)
+    }
+
+    private fun take(id: String): Boolean {
+        if (!taken.add(id)) return false
+        if (taken.size > TAKEN_KEPT) taken.remove(taken.first())
+        return true
+    }
+
+    /** Auto-play is still on in that session, its window open, and discreet auto-play lets it play. */
+    private suspend fun stillListening(arrival: Arrival): Boolean {
+        val opened = source.opened(arrival.serverId, arrival.sessionId) ?: return false
+        return listeningMinutesLeft(opened, clock()) > 0 && mayPlay()
     }
 
     private suspend fun play(arrival: Arrival) {
@@ -74,14 +109,16 @@ class AutoPlayer(
         if (!mayPlay()) return
         val title = source.title(arrival.serverId, arrival.sessionId)
         for (audio in arrival.audios) {
-            // Behind what is loaded (S4: an audio playing is not cut); alone when nothing is.
-            if (player.current.value != null) {
-                val pinned = source.fetch(arrival.serverId, audio) ?: continue
-                if (player.append(trackOf(arrival, audio, pinned, title))) continue
-                // It went while this one downloaded; the refused pin is closed, the file is still cached.
-            }
             val pinned = source.fetch(arrival.serverId, audio) ?: continue
-            player.play(trackOf(arrival, audio, pinned, title))
+            // Turned off, or the window closed, while it downloaded (S1).
+            if (!stillListening(arrival)) return pinned.pin.close()
+            // Behind what is loaded now, also what the person started while it downloaded (S4: not cut).
+            val loaded = player.current.value != null
+            if (loaded && player.append(trackOf(arrival, audio, pinned, title))) continue
+            // Alone when nothing is loaded. When what was loaded went meanwhile, the refused append
+            // let its pin go: the file is still cached.
+            val playing = if (loaded) source.fetch(arrival.serverId, audio) ?: continue else pinned
+            player.play(trackOf(arrival, audio, playing, title))
         }
     }
 
@@ -96,6 +133,8 @@ class AutoPlayer(
 
     private companion object {
         const val AGENT_ROLE = "assistant"
+        const val CLOCK_SKEW_MS = 60_000L
+        const val TAKEN_KEPT = 256
     }
 }
 

@@ -23,17 +23,23 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import android.os.Build
 import dev.inaki.app.R
 import dev.inaki.app.playback.AutoPlayStore
 import dev.inaki.app.playback.listeningMinutesLeft
 import dev.inaki.app.playback.untilNextListeningMinute
+import dev.inaki.app.ui.settings.DeviceToolPermissions
+import dev.inaki.app.ui.settings.DeviceToolSwitch
+import dev.inaki.core.devicetools.DeviceToolSettings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -44,24 +50,36 @@ data class AutoPlayState(
     val minutesLeft: Int = 0,
     /** The offer to turn background mode on is shown (S5). */
     val offering: Boolean = false,
+    /** The permissions the screen asks now for background mode, one system request; null when none. */
+    val asking: List<String>? = null,
+    /** Background location was refused: location works only while the app is open. */
+    val locationNote: Boolean = false,
 )
 
 /**
  * One chat's auto-play switch (S1). Turned on while background mode is off, it first offers that
- * mode (S5): without it no reply is heard with the screen locked.
+ * mode (S5): without it no reply is heard with the screen locked. Background mode is turned on as
+ * the Settings switch does it: its permissions asked first, and it stays off without notifications.
  */
 class AutoPlayViewModel(
     private val serverId: String,
     private val sessionId: String,
     private val store: AutoPlayStore,
-    /** Whether "Funcionar en segundo plano" is on. */
-    private val background: Flow<Boolean>,
+    /** The Device tools settings, "Funcionar en segundo plano" among them. */
+    settings: Flow<DeviceToolSettings>,
     /** Turns "Funcionar en segundo plano" on. */
     private val enableBackground: suspend () -> Unit,
+    private val permissions: DeviceToolPermissions = DeviceToolPermissions(Build.VERSION.SDK_INT),
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(AutoPlayState())
     val state: StateFlow<AutoPlayState> = mutable.asStateFlow()
+
+    private val settings = settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** The permission requests of "Activar" still to ask, and what the earlier ones granted. */
+    private var rounds: List<List<String>> = emptyList()
+    private var granted: Set<String> = emptySet()
 
     init {
         // The strip counts the window down by minutes, also while the chat is open (S2, S3).
@@ -85,7 +103,7 @@ class AutoPlayViewModel(
     fun toggle() {
         if (state.value.on) return turnOff()
         viewModelScope.launch {
-            if (background.first()) turnOn() else mutable.update { it.copy(offering = true) }
+            if (current().background) turnOn() else mutable.update { it.copy(offering = true) }
         }
     }
 
@@ -100,14 +118,43 @@ class AutoPlayViewModel(
         viewModelScope.launch { turnOn() }
     }
 
-    /** The offer's "Activar": background mode and auto-play on. */
+    /**
+     * The offer's "Activar": the permissions background mode needs are asked first, as in Settings
+     * (the screen asks each [AutoPlayState.asking] and answers with [permissionsAnswered]).
+     */
     fun playInBackground() {
         mutable.update { it.copy(offering = false) }
         viewModelScope.launch {
-            enableBackground()
-            turnOn()
+            rounds = permissions.plan(DeviceToolSwitch.BACKGROUND, current())
+            granted = emptySet()
+            nextRound()
         }
     }
+
+    /** The permission request shown last was answered; [result] holds what was granted. */
+    fun permissionsAnswered(result: Set<String>) {
+        granted = granted + result
+        rounds = rounds.drop(1)
+        viewModelScope.launch { nextRound() }
+    }
+
+    fun dismissLocationNote() = mutable.update { it.copy(locationNote = false) }
+
+    /**
+     * Asks the next request; with none left, background mode goes on as the Settings switch decides
+     * (not without notifications) and auto-play goes on anyway: at worst it plays with the app open.
+     */
+    private suspend fun nextRound() {
+        val round = rounds.firstOrNull()
+        mutable.update { it.copy(asking = round) }
+        if (round != null) return
+        val outcome = permissions.outcome(DeviceToolSwitch.BACKGROUND, current(), granted)
+        if (outcome.enable) enableBackground()
+        mutable.update { it.copy(locationNote = outcome.locationNote) }
+        turnOn()
+    }
+
+    private suspend fun current(): DeviceToolSettings = settings.first { it != null }!!
 
     /** The offer dismissed: nothing changes. */
     fun dismissOffer() = mutable.update { it.copy(offering = false) }

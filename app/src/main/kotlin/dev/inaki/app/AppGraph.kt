@@ -240,6 +240,7 @@ class AppGraph private constructor(
                     autoPlaySource,
                     audioPlayer,
                     mayPlay = { dev.inaki.app.playback.mayAutoPlay(audioSettings.discreetAutoPlay.first(), audioRoute) },
+                    onError = { Log.w("AutoPlayer", "An arrival could not be auto-played", it) },
                 ).run()
             }
             val journal = Journal(RoomJournalStore(database), Clock.systemUTC())

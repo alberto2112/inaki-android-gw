@@ -1,7 +1,10 @@
 package dev.inaki.app.ui.chat
 
+import dev.inaki.app.ui.settings.DeviceToolPermissions
+import dev.inaki.core.devicetools.DeviceToolSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -21,7 +24,11 @@ class AutoPlayViewModelTest {
     @After fun resetMain() = Dispatchers.resetMain()
 
     private val store = FakeAutoPlayStore()
-    private val background = MutableStateFlow(false)
+    private val settings = MutableStateFlow(DeviceToolSettings())
+    /** "Funcionar en segundo plano". */
+    private var background: Boolean
+        get() = settings.value.background
+        set(value) = settings.update { it.copy(background = value) }
     /** The clock follows the test's virtual time. */
     private val now get() = 1_000_000L + main.scheduler.currentTime
 
@@ -30,12 +37,13 @@ class AutoPlayViewModelTest {
         main.scheduler.runCurrent()
     }
 
-    private fun viewModel() = AutoPlayViewModel(
+    private fun viewModel(sdk: Int = 34) = AutoPlayViewModel(
         serverId = "srv",
         sessionId = "s1",
         store = store,
-        background = background,
-        enableBackground = { background.value = true },
+        settings = settings,
+        enableBackground = { background = true },
+        permissions = DeviceToolPermissions(sdk),
         clock = { now },
     )
 
@@ -49,7 +57,7 @@ class AutoPlayViewModelTest {
 
     @Test
     fun `with background mode on, the switch turns auto-play on at once`() {
-        background.value = true
+        background = true
         val model = viewModel()
 
         model.toggle()
@@ -79,19 +87,73 @@ class AutoPlayViewModelTest {
 
         assertTrue(model.state.value.on)
         assertFalse(model.state.value.offering)
-        assertFalse(background.value)
+        assertFalse(background)
     }
 
     @Test
-    fun `turning background mode on from the offer turns both on`() {
+    fun `turning background mode on from the offer asks the notifications first, like the Settings switch`() {
         val model = viewModel()
         model.toggle()
 
         model.playInBackground()
 
-        assertTrue(model.state.value.on)
         assertFalse(model.state.value.offering)
-        assertTrue(background.value)
+        assertEquals(listOf(NOTIFICATIONS), model.state.value.asking)
+        assertFalse(model.state.value.on)
+        assertFalse(background)
+
+        model.permissionsAnswered(setOf(NOTIFICATIONS))
+
+        assertEquals(null, model.state.value.asking)
+        assertTrue(model.state.value.on)
+        assertTrue(background)
+        assertFalse(model.state.value.locationNote)
+    }
+
+    @Test
+    fun `with the notifications refused background mode stays off and auto-play plays only with the app open`() {
+        val model = viewModel()
+        model.toggle()
+        model.playInBackground()
+
+        model.permissionsAnswered(emptySet())
+
+        assertFalse(background)
+        assertTrue(model.state.value.on)
+        assertEquals(null, model.state.value.asking)
+    }
+
+    @Test
+    fun `with get location on, background location is asked after the notifications and its refusal shows the location note`() {
+        settings.update { it.copy(getLocation = true) }
+        val model = viewModel()
+        model.toggle()
+        model.playInBackground()
+        model.permissionsAnswered(setOf(NOTIFICATIONS))
+
+        assertEquals(listOf(BACKGROUND_LOCATION), model.state.value.asking)
+        assertFalse(background)
+
+        model.permissionsAnswered(emptySet())
+
+        assertTrue(background)
+        assertTrue(model.state.value.on)
+        assertTrue(model.state.value.locationNote)
+
+        model.dismissLocationNote()
+        assertFalse(model.state.value.locationNote)
+    }
+
+    @Test
+    fun `before Android 13 with get location off there is nothing to ask and both turn on at once`() {
+        val model = viewModel(sdk = 32)
+        model.toggle()
+
+        model.playInBackground()
+
+        assertEquals(null, model.state.value.asking)
+        assertTrue(model.state.value.on)
+        assertTrue(background)
     }
 
     @Test
@@ -103,13 +165,13 @@ class AutoPlayViewModelTest {
 
         assertFalse(model.state.value.on)
         assertFalse(model.state.value.offering)
-        assertFalse(background.value)
+        assertFalse(background)
         assertEquals(emptyMap(), store.opened.value)
     }
 
     @Test
     fun `the switch and the strip's button turn auto-play off`() {
-        background.value = true
+        background = true
         store.opened.value = mapOf("srv/s1" to now, "srv/s2" to now)
         val model = viewModel()
         assertTrue(model.state.value.on)
@@ -126,7 +188,7 @@ class AutoPlayViewModelTest {
 
     @Test
     fun `the window counts down by minutes, also with the chat open, and pauses at zero`() {
-        background.value = true
+        background = true
         val model = viewModel()
         model.toggle()
         assertEquals(7, model.state.value.minutesLeft)
@@ -144,7 +206,7 @@ class AutoPlayViewModelTest {
 
     @Test
     fun `a message sent opens the window again`() {
-        background.value = true
+        background = true
         val model = viewModel()
         model.toggle()
         advanceMinutes(9.0)
@@ -166,5 +228,10 @@ class AutoPlayViewModelTest {
 
         assertFalse(model.state.value.on)
         assertEquals(emptyMap(), store.opened.value)
+    }
+
+    private companion object {
+        const val NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
+        const val BACKGROUND_LOCATION = "android.permission.ACCESS_BACKGROUND_LOCATION"
     }
 }

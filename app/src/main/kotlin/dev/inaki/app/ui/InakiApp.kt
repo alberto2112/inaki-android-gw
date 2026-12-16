@@ -27,7 +27,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.inaki.app.ui.chat.AutoPlayViewModel
 import dev.inaki.app.ui.chat.ChatScreen
-import kotlinx.coroutines.flow.map
 import dev.inaki.app.ui.chat.ContentFileSaver
 import dev.inaki.app.ui.chat.ContentPickedFiles
 import dev.inaki.app.ui.chat.ChatViewModel
@@ -331,7 +330,7 @@ fun InakiApp(
                     serverId = route.serverId,
                     sessionId = route.sessionId,
                     store = graph.autoPlay,
-                    background = graph.deviceToolSettings.settings.map { it.background },
+                    settings = graph.deviceToolSettings.settings,
                     enableBackground = { graph.deviceToolSettings.update { it.copy(background = true) } },
                 )
             }

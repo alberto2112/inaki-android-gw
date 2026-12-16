@@ -418,6 +418,7 @@
     <string name="chat_auto_play_offer_text">Para que las respuestas suenen con la pantalla bloqueada, Inaki tiene que funcionar en segundo plano. Verás una notificación permanente.</string>
     <string name="chat_auto_play_offer_app_only">Solo con la app abierta</string>
     <string name="chat_auto_play_offer_background">Activar</string>
+    <string name="chat_auto_play_location_ok">Entendido</string>
     <string name="settings_discreet_auto_play">Reproducción automática discreta</string>
     <string name="settings_discreet_auto_play_detail">Solo suena con auriculares conectados y el móvil sin silencio ni vibración.</string>
 </resources>

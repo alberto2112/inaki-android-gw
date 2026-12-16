@@ -69,14 +69,17 @@ class AutoPlayerTest {
         val fetched = mutableListOf<String>()
         val gates = mutableMapOf<String, CompletableDeferred<Unit>>()
         val failing = mutableSetOf<String>()
+        val throwing = mutableSetOf<String>()
+        var released = 0
 
         override suspend fun opened(serverId: String, sessionId: String): Long? = opened["$serverId/$sessionId"]
 
         override suspend fun fetch(serverId: String, file: Attachment): PinnedFile? {
             fetched += file.fileId
             gates[file.fileId]?.await()
+            if (file.fileId in throwing) throw java.io.IOException("cache broke")
             if (file.fileId in failing) return null
-            return PinnedFile(folder.newFile(), MediaPin {})
+            return PinnedFile(folder.newFile(), MediaPin { released++ })
         }
 
         override suspend fun title(serverId: String, sessionId: String): String? = "Lisboa"
@@ -92,8 +95,19 @@ class AutoPlayerTest {
     private fun audio(id: String, origin: String? = "agente", mime: String = "audio/ogg") =
         Attachment(id, "$id.ogg", mime, 10, origin = origin)
 
-    private suspend fun arrives(vararg files: Attachment, role: String = "assistant", session: String = "s1", serverId: String = "srv") =
-        source.events.emit(LiveUpdate(serverId, StreamUpdate.Event(ServerEvent.MessageCreated(session, Message(50, role, "", null, files.toList()), 90))))
+    private suspend fun arrives(
+        vararg files: Attachment,
+        role: String = "assistant",
+        session: String = "s1",
+        serverId: String = "srv",
+        id: Long = 50,
+        at: Long? = null,
+    ) = source.events.emit(
+        LiveUpdate(serverId, StreamUpdate.Event(ServerEvent.MessageCreated(session, Message(id, role, "", at?.let(::stamp), files.toList()), 90))),
+    )
+
+    /** A server timestamp, with its offset. */
+    private fun stamp(at: Long) = java.time.Instant.ofEpochMilli(at).atOffset(java.time.ZoneOffset.ofHours(1)).toString()
 
     private fun id(fileId: String, session: String = "s1") = audioTrackId("srv", session, fileId)
 
@@ -201,6 +215,69 @@ class AutoPlayerTest {
 
         assertEquals(emptyList(), player.calls)
         assertEquals(emptyList(), source.fetched)
+    }
+
+    @Test
+    fun `an audio the person starts while the reply downloads is not cut, the reply waits behind it`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        source.gates["a1"] = gate
+        backgroundScope.launch { autoPlayer().run() }
+
+        arrives(audio("a1"))
+        player.state.value = AudioPlayback("srv/s9/file:other", playing = true)
+        gate.complete(Unit)
+
+        assertEquals(listOf("append ${id("a1")}"), player.calls)
+    }
+
+    @Test
+    fun `an arrival that fails unexpectedly does not end auto-play, the next one still plays`() = runTest(UnconfinedTestDispatcher()) {
+        source.throwing += "a1"
+        backgroundScope.launch { autoPlayer().run() }
+
+        arrives(audio("a1"), id = 50)
+        arrives(audio("a2"), id = 51)
+
+        assertEquals(listOf("play ${id("a2")}"), player.calls)
+    }
+
+    @Test
+    fun `the same message arriving twice plays once`() = runTest(UnconfinedTestDispatcher()) {
+        backgroundScope.launch { autoPlayer().run() }
+
+        arrives(audio("a1"), at = NOW - 60_000L)
+        player.stop()
+        arrives(audio("a1"), at = NOW - 60_000L)
+
+        assertEquals(listOf("play ${id("a1")}"), player.calls)
+        assertEquals(listOf("a1"), source.fetched)
+    }
+
+    @Test
+    fun `an older reply replayed after a message was sent does not play, a fresh one does`() = runTest(UnconfinedTestDispatcher()) {
+        backgroundScope.launch { autoPlayer().run() }
+
+        // The window opened two minutes ago; this reply is from three hours back, replayed on reconnect.
+        arrives(audio("old"), id = 10, at = NOW - 3 * 3_600_000L)
+        // Stamped a few seconds before the window opened: the server's clock may lag the phone's.
+        arrives(audio("skew"), id = 11, at = NOW - 2 * 60_000L - 20_000L)
+
+        assertEquals(listOf("play ${id("skew")}"), player.calls)
+        assertEquals(listOf("skew"), source.fetched)
+    }
+
+    @Test
+    fun `turning auto-play off while a reply downloads stops it, and its file is let go`() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        source.gates["a1"] = gate
+        backgroundScope.launch { autoPlayer().run() }
+
+        arrives(audio("a1"))
+        source.opened.remove("srv/s1")
+        gate.complete(Unit)
+
+        assertEquals(emptyList(), player.calls)
+        assertEquals(1, source.released)
     }
 
     private companion object {

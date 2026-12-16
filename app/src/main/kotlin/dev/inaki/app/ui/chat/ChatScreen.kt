@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import dev.inaki.app.ui.share.ShareViewModel
 import dev.inaki.app.ui.share.SharedFile
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Switch
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -128,6 +129,11 @@ fun ChatScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val autoPlayState = autoPlay?.state?.collectAsStateWithLifecycle()?.value
+    // "Activar" asks what background mode needs, one system request at a time, as Settings does (S5).
+    val askPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        autoPlay?.permissionsAnswered(result.filterValues { it }.keys)
+    }
+    LaunchedEffect(autoPlayState?.asking) { autoPlayState?.asking?.let { askPermissions.launch(it.toTypedArray()) } }
     val picker = rememberAttachmentPicker()
     // A refused send gives its files back, like its text goes back to the draft (R3-003).
     LaunchedEffect(state.returnedFiles) {
@@ -325,6 +331,15 @@ fun ChatScreen(
             onOnlyInApp = autoPlay::playOnlyInApp,
             onBackground = autoPlay::playInBackground,
             onDismiss = autoPlay::dismissOffer,
+        )
+    }
+    if (autoPlay != null && autoPlayState?.locationNote == true) {
+        AlertDialog(
+            onDismissRequest = autoPlay::dismissLocationNote,
+            text = { Text(stringResource(R.string.device_tools_location_note)) },
+            confirmButton = {
+                TextButton(onClick = autoPlay::dismissLocationNote) { Text(stringResource(R.string.chat_auto_play_location_ok)) }
+            },
         )
     }
 
