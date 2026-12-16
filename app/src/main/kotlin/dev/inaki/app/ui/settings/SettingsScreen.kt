@@ -5,6 +5,13 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -157,90 +164,153 @@ fun SettingsScreen(
                 },
             )
         }
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
+        Column(
+            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+        ) {
+            // A category's rows are tiles of one block; a category with no rows is not shown (S1, S2).
+            Category(
+                R.string.settings_general,
+                listOfNotNull(
+                    onLanguage?.let { _ ->
+                        tile {
+                            SettingRow(
+                                title = stringResource(R.string.settings_language),
+                                detail = AppLanguage.CHOICES.firstOrNull { it.first == language }?.second
+                                    ?: stringResource(R.string.settings_language_system),
+                                modifier = Modifier.clickable { pickingLanguage = true },
+                            )
+                        }
+                    },
+                ),
+            )
             // Everything that changes how the chat list looks, together (list-styles).
-            if (listStyle != null || serversInTabs != null || lastMessagePreview != null) {
-                SectionTitle(R.string.settings_chat_list)
-            }
-            if (listStyle != null) {
-                ListStylePicker(
-                    selected = listStyle,
-                    avatars = serversInTabs != true,
-                    lastMessage = lastMessagePreview == true,
-                    onSelect = onListStyle,
-                )
-            }
-            if (serversInTabs != null) {
-                SettingRow(
-                    title = stringResource(R.string.settings_servers_tabs),
-                    detail = stringResource(R.string.settings_servers_tabs_detail),
-                    modifier = Modifier.toggleable(serversInTabs, role = Role.Switch, onValueChange = onServersInTabs),
-                ) { Switch(checked = serversInTabs, onCheckedChange = null) }
-            }
-            if (lastMessagePreview != null) {
-                SettingRow(
-                    title = stringResource(R.string.settings_last_message),
-                    detail = stringResource(R.string.settings_last_message_detail),
-                    modifier = Modifier.toggleable(lastMessagePreview, role = Role.Switch, onValueChange = onLastMessagePreview),
-                ) { Switch(checked = lastMessagePreview, onCheckedChange = null) }
-            }
-            if (storage != null) {
-                SectionTitle(R.string.settings_storage)
-                CacheLimitSlider(storage, onClear = { confirmingClear = true })
-            }
-            if (onLanguage != null) {
-                SettingRow(
-                    title = stringResource(R.string.settings_language),
-                    detail = AppLanguage.CHOICES.firstOrNull { it.first == language }?.second
-                        ?: stringResource(R.string.settings_language_system),
-                    modifier = Modifier.clickable { pickingLanguage = true },
-                )
-            }
-            if (onOpenDeviceTools != null) {
-                SettingRow(
-                    title = stringResource(R.string.settings_device_tools),
-                    detail = stringResource(R.string.settings_device_tools_detail),
-                    modifier = Modifier.clickable(onClick = onOpenDeviceTools),
-                )
-            }
-            SettingRow(
-                title = stringResource(R.string.settings_lock),
-                detail = stringResource(R.string.settings_lock_detail),
-                modifier = Modifier.toggleable(settings.enabled, role = Role.Switch) { on ->
-                    if (on) lock.enable(onNoDeviceLock) else lock.disable()
-                },
-            ) { Switch(checked = settings.enabled, onCheckedChange = null) }
-            // The timeouts unfold under the switch that brings them, as the search panel does.
-            AnimatedVisibility(visible = settings.enabled, enter = expandVertically(), exit = shrinkVertically()) {
-                Column {
-                    Text(
-                        stringResource(R.string.settings_lock_after),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-                    )
-                    LockSettings.TIMEOUT_CHOICES.forEach { minutes ->
-                        RadioRow(
-                            label = stringResource(R.string.settings_lock_minutes, minutes),
-                            selected = settings.timeoutMinutes == minutes,
-                            onSelect = { lock.setTimeout(minutes) },
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
-                    }
-                }
-            }
+            Category(
+                R.string.settings_chat_list,
+                listOfNotNull(
+                    listStyle?.let { style ->
+                        tile {
+                            ListStylePicker(
+                                selected = style,
+                                avatars = serversInTabs != true,
+                                lastMessage = lastMessagePreview == true,
+                                onSelect = onListStyle,
+                            )
+                        }
+                    },
+                    serversInTabs?.let { on ->
+                        tile {
+                            SettingRow(
+                                title = stringResource(R.string.settings_servers_tabs),
+                                detail = stringResource(R.string.settings_servers_tabs_detail),
+                                modifier = Modifier.toggleable(on, role = Role.Switch, onValueChange = onServersInTabs),
+                            ) { Switch(checked = on, onCheckedChange = null) }
+                        }
+                    },
+                    lastMessagePreview?.let { on ->
+                        tile {
+                            SettingRow(
+                                title = stringResource(R.string.settings_last_message),
+                                detail = stringResource(R.string.settings_last_message_detail),
+                                modifier = Modifier.toggleable(on, role = Role.Switch, onValueChange = onLastMessagePreview),
+                            ) { Switch(checked = on, onCheckedChange = null) }
+                        }
+                    },
+                ),
+            )
+            Category(
+                R.string.settings_privacy,
+                listOfNotNull(
+                    tile {
+                        Column {
+                            SettingRow(
+                                title = stringResource(R.string.settings_lock),
+                                detail = stringResource(R.string.settings_lock_detail),
+                                modifier = Modifier.toggleable(settings.enabled, role = Role.Switch) { on ->
+                                    if (on) lock.enable(onNoDeviceLock) else lock.disable()
+                                },
+                            ) { Switch(checked = settings.enabled, onCheckedChange = null) }
+                            // The timeouts unfold under the switch that brings them, inside its tile.
+                            AnimatedVisibility(visible = settings.enabled, enter = expandVertically(), exit = shrinkVertically()) {
+                                Column(Modifier.padding(bottom = 8.dp)) {
+                                    Text(
+                                        stringResource(R.string.settings_lock_after),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+                                    )
+                                    LockSettings.TIMEOUT_CHOICES.forEach { minutes ->
+                                        RadioRow(
+                                            label = stringResource(R.string.settings_lock_minutes, minutes),
+                                            selected = settings.timeoutMinutes == minutes,
+                                            onSelect = { lock.setTimeout(minutes) },
+                                            modifier = Modifier.padding(horizontal = 16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onOpenDeviceTools?.let { open ->
+                        tile {
+                            SettingRow(
+                                title = stringResource(R.string.settings_device_tools),
+                                detail = stringResource(R.string.settings_device_tools_detail),
+                                modifier = Modifier.clickable(onClick = open),
+                            )
+                        }
+                    },
+                ),
+            )
+            Category(
+                R.string.settings_storage,
+                listOfNotNull(storage?.let { cache -> tile { CacheLimitSlider(cache, onClear = { confirmingClear = true }) } }),
+            )
         }
     }
 }
+
+/** One row of a category's block. */
+private typealias Tile = @Composable () -> Unit
+
+/** Types a row's content as composable where it is built inside a `let`. */
+private fun tile(content: Tile): Tile = content
+
+/**
+ * A category (S2, variant C): its name in the accent color above a block whose rows are separate
+ * tiles 2 dp apart, rounded wide on the block's outer corners and narrow between tiles.
+ * Nothing at all when it has no rows.
+ */
+@Composable
+private fun Category(title: Int, tiles: List<Tile>) {
+    if (tiles.isEmpty()) return
+    SectionTitle(title)
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(TileGap)) {
+        tiles.forEachIndexed { i, tile ->
+            Box(Modifier.fillMaxWidth().clip(tileShape(i, tiles.size)).background(TileFill)) { tile() }
+        }
+    }
+}
+
+private fun tileShape(index: Int, count: Int): RoundedCornerShape {
+    val top = if (index == 0) OuterCorner else InnerCorner
+    val bottom = if (index == count - 1) OuterCorner else InnerCorner
+    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+}
+
+/** The tiles' fill: a constant of this screen, not a theme color, so other screens keep theirs (S2). */
+private val TileFill = Color(0xFFEEECF4)
+private val TileGap = 2.dp
+private val OuterCorner = 22.dp
+private val InnerCorner = 6.dp
 
 /** A group of settings: its name in the accent color. */
 @Composable
 private fun SectionTitle(text: Int) {
     Text(
         stringResource(text),
-        style = MaterialTheme.typography.titleSmall,
+        style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 8.dp),
     )
 }
 

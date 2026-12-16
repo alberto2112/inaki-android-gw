@@ -403,6 +403,8 @@
     <string name="library_sent_by_you">Envoyé par vous</string>
     <string name="library_sent_by">Envoyé par %1$s</string>
     <string name="settings_chat_list">Liste des discussions</string>
+    <string name="settings_general">Général</string>
+    <string name="settings_privacy">Confidentialité et sécurité</string>
     <string name="settings_list_style">Style de la liste</string>
     <string name="list_style_air">Aéré</string>
     <string name="list_style_cards">Cartes</string>
