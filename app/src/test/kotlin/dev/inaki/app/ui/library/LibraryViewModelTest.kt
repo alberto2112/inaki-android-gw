@@ -489,6 +489,16 @@ class LibraryViewModelTest {
         assertEquals(listOf("srv-1/m1"), source.downloads)
     }
 
+    /** Correction N1: the library plays every audio as music, as before; only its icon tells a voice note. */
+    @Test
+    fun `a voice note played from the library is played as music, as before`() {
+        val vm = vm()
+
+        vm.toggleAudio(song.copy(voice = true))
+
+        assertFalse(player.tracks.single().speech)
+    }
+
     /** audio-cascade S3: the next audio is the one below in the list as shown, filters and sort included. */
     @Test
     fun `playing an audio asks to cascade down the list as shown`() {

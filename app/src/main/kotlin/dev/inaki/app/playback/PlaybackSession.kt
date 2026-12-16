@@ -32,17 +32,25 @@ private const val EXTRA_CASCADE = "cascade"
 
 /**
  * What the notification may do while [item] is the current one: in a cascade it also skips to the
- * previous and the next audio (audio-cascade S5); otherwise only play and pause, as before.
+ * previous audio, and to the next one when [hasNext] is queued (audio-cascade S5); otherwise only
+ * play and pause, as before. Next follows the playlist, which is what the button acts on: once a
+ * cascade ends early nothing more is queued, so it goes away with the last queued one (N2).
  */
-internal fun notificationCommandsFor(item: MediaItem?): Player.Commands =
-    if (item?.mediaMetadata?.extras?.getBoolean(EXTRA_CASCADE) == true) {
-        NOTIFICATION_PLAYER_COMMANDS.buildUpon()
-            .add(Player.COMMAND_SEEK_TO_PREVIOUS)
-            .add(Player.COMMAND_SEEK_TO_NEXT)
-            .build()
-    } else {
-        NOTIFICATION_PLAYER_COMMANDS
-    }
+internal fun notificationCommandsFor(item: MediaItem?, hasNext: Boolean): Player.Commands {
+    if (item?.isCascade() != true) return NOTIFICATION_PLAYER_COMMANDS
+    val commands = NOTIFICATION_PLAYER_COMMANDS.buildUpon().add(Player.COMMAND_SEEK_TO_PREVIOUS)
+    if (hasNext) commands.add(Player.COMMAND_SEEK_TO_NEXT)
+    return commands.build()
+}
+
+/**
+ * Whether [item], having ended, is unloaded at once (and its notification with it). A cascade's
+ * stays loaded: the app may still be downloading the next one, which it appends and plays, or it
+ * unloads it when nothing comes (audio-cascade B1).
+ */
+internal fun unloadsWhenEnded(item: MediaItem?): Boolean = item?.isCascade() != true
+
+private fun MediaItem.isCascade(): Boolean = mediaMetadata.extras?.getBoolean(EXTRA_CASCADE) == true
 
 /** The item the service plays for [this]: its title is the file name, its text the session or agent. */
 internal fun AudioTrack.toMediaItem(): MediaItem = MediaItem.Builder()

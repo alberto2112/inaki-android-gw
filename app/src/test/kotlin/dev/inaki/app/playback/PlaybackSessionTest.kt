@@ -54,7 +54,7 @@ class PlaybackSessionTest {
 
     @Test
     fun `in a cascade the notification also skips to the previous and the next audio`() {
-        val commands = notificationCommandsFor(track(cascade = true).toMediaItem())
+        val commands = notificationCommandsFor(track(cascade = true).toMediaItem(), hasNext = true)
 
         assertTrue(commands.contains(Player.COMMAND_PLAY_PAUSE))
         assertTrue(commands.contains(Player.COMMAND_GET_CURRENT_MEDIA_ITEM))
@@ -64,10 +64,27 @@ class PlaybackSessionTest {
         assertFalse(commands.contains(Player.COMMAND_STOP))
     }
 
+    /** Correction N2: next only when there is one to skip to, so a cascade that ended early loses it. */
+    @Test
+    fun `in a cascade with nothing queued after the current one the notification has no next`() {
+        val commands = notificationCommandsFor(track(cascade = true).toMediaItem(), hasNext = false)
+
+        assertTrue(commands.contains(Player.COMMAND_SEEK_TO_PREVIOUS))
+        assertFalse(commands.contains(Player.COMMAND_SEEK_TO_NEXT))
+    }
+
     @Test
     fun `without a cascade the notification only plays and pauses, as before`() {
-        assertEquals(NOTIFICATION_PLAYER_COMMANDS, notificationCommandsFor(track(cascade = false).toMediaItem()))
-        assertEquals(NOTIFICATION_PLAYER_COMMANDS, notificationCommandsFor(null))
+        assertEquals(NOTIFICATION_PLAYER_COMMANDS, notificationCommandsFor(track(cascade = false).toMediaItem(), hasNext = true))
+        assertEquals(NOTIFICATION_PLAYER_COMMANDS, notificationCommandsFor(null, hasNext = false))
+    }
+
+    /** Correction B1: a cascade's track that ends waits loaded for the next one, which the app may still be downloading. */
+    @Test
+    fun `a track that ends is unloaded unless it is part of a cascade`() {
+        assertTrue(unloadsWhenEnded(track(cascade = false).toMediaItem()))
+        assertTrue(unloadsWhenEnded(null))
+        assertFalse(unloadsWhenEnded(track(cascade = true).toMediaItem()))
     }
 
     private fun cacheFile(name: String): File = File(folder.root, "media/srv/f1/$name").apply {

@@ -39,7 +39,11 @@ class CascadePlayerTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    /** A player with a playlist: [advance] is a track ending and the next one starting. */
+    /**
+     * A player with a playlist: [advance] is a track ending and the next one starting. As the
+     * service does, a cascade's last track that ends stays loaded (ended, nothing playing) until
+     * the app appends the next one, which then plays, or unloads it; any other track is unloaded.
+     */
     private class PlaylistPlayer : AudioPlayer {
         val playlist = mutableListOf<AudioTrack>()
         var index = 0
@@ -60,17 +64,30 @@ class CascadePlayerTest {
         }
 
         override suspend fun append(track: AudioTrack): Boolean {
-            if (state.value == null) {
+            if (playlist.isEmpty()) {
                 track.pin.close()
                 return false
             }
             playlist += track
+            if (state.value == null) {
+                // Ended at the last one: the new one plays at once.
+                index = playlist.lastIndex
+                state.value = AudioPlayback(track.id, playing = true)
+            }
             return true
         }
 
         fun advance() {
-            index++
-            state.value = playlist.getOrNull(index)?.let { AudioPlayback(it.id, playing = true) }
+            if (index < playlist.lastIndex) {
+                index++
+                state.value = AudioPlayback(playlist[index].id, playing = true)
+                return
+            }
+            if (!playlist[index].cascade) {
+                playlist.forEach { it.pin.close() }
+                playlist.clear()
+            }
+            state.value = null
         }
 
         override fun resume() = Unit
@@ -100,11 +117,16 @@ class CascadePlayerTest {
         val fetched = mutableListOf<String>()
         var fetchFails = false
         var fetchGate: CompletableDeferred<Unit>? = null
+        var filesGate: CompletableDeferred<Unit>? = null
         val pins = mutableMapOf<String, Boolean>()
         override val events = MutableSharedFlow<LiveUpdate>(extraBufferCapacity = 16)
 
         override suspend fun files(serverId: String, query: FilesQuery): ApiResult<FilesPage> {
             queries += serverId to query
+            filesGate?.let { gate ->
+                filesGate = null
+                gate.await()
+            }
             return answers.removeFirstOrNull() ?: ApiResult.Ok(FilesPage(emptyList(), null))
         }
 
@@ -320,6 +342,20 @@ class CascadePlayerTest {
     }
 
     @Test
+    fun `with the switch turned off the audio queued is unloaded when it ends`() {
+        source.answers += next(audio("a2"))
+        play(track("a1"))
+
+        enabled.value = false
+        inner.advance()
+        inner.advance()
+
+        assertEquals(1, inner.stops)
+        assertTrue(inner.ids().isEmpty())
+        assertEquals(true, source.pins["a2"], "its file is released")
+    }
+
+    @Test
     fun `an audio played without a list stops the cascade that was running`() {
         source.answers += next(audio("a2"))
         play(track("a1"))
@@ -345,6 +381,92 @@ class CascadePlayerTest {
         assertEquals(listOf("srv/s1/file:a1", "srv/s1/file:a2"), inner.ids())
         assertEquals(2, source.queries.size)
         assertEquals(null, source.pins["a1"], "not downloaded")
+    }
+
+    /** Correction B1: a short audio or a slow link must not end the cascade while the next one downloads. */
+    @Test
+    fun `a next audio still downloading when the current one ends plays when it arrives`() {
+        source.answers += next(audio("a2"))
+        source.fetchGate = CompletableDeferred()
+        play(track("a1"))
+
+        inner.advance()
+        assertEquals(listOf("srv/s1/file:a1"), inner.ids(), "the ended one stays loaded while the next downloads")
+        assertEquals(0, inner.stops)
+        source.fetchGate!!.complete(Unit)
+
+        assertEquals(listOf("srv/s1/file:a1", "srv/s1/file:a2"), inner.ids())
+        assertEquals(AudioPlayback("srv/s1/file:a2", playing = true), inner.current.value)
+        assertEquals(false, source.pins["a2"], "held by the player, not leaked or released")
+        assertEquals("a2", source.queries.last().second.afterFile, "and the one after it is looked for")
+    }
+
+    @Test
+    fun `a next audio still being looked for when the current one ends plays when it arrives`() {
+        source.answers += next(audio("a2"))
+        val gate = CompletableDeferred<Unit>()
+        source.filesGate = gate
+        play(track("a1"))
+
+        inner.advance()
+        gate.complete(Unit)
+
+        assertEquals(AudioPlayback("srv/s1/file:a2", playing = true), inner.current.value)
+    }
+
+    @Test
+    fun `when the last one ends with nothing on its way the player is unloaded`() {
+        play(track("a1"))
+
+        inner.advance()
+
+        assertEquals(1, inner.stops)
+        assertTrue(inner.ids().isEmpty())
+        assertEquals(1, pinsOfFirst, "the ended track's file is released")
+    }
+
+    @Test
+    fun `when the one looked for after the end turns out not to exist the player is unloaded`() {
+        val gate = CompletableDeferred<Unit>()
+        source.filesGate = gate
+        play(track("a1"))
+
+        inner.advance()
+        assertEquals(0, inner.stops)
+        gate.complete(Unit)
+
+        assertEquals(1, inner.stops)
+        assertTrue(inner.ids().isEmpty())
+    }
+
+    @Test
+    fun `when the next one fails to download after the end the player is unloaded`() {
+        source.answers += next(audio("a2"))
+        source.fetchGate = CompletableDeferred()
+        source.fetchFails = true
+        play(track("a1"))
+
+        inner.advance()
+        source.fetchGate!!.complete(Unit)
+
+        assertEquals(1, inner.stops)
+        assertTrue(inner.ids().isEmpty())
+    }
+
+    /** Correction N3: an audio that arrives while the list is being asked is not lost when the answer is empty. */
+    @Test
+    fun `an audio that arrives while the next one is being looked for is not lost`() {
+        val gate = CompletableDeferred<Unit>()
+        source.filesGate = gate
+        play(track("a1"))
+
+        arrives("s1")
+        source.answers.addFirst(next())
+        source.answers += next(audio("a2"))
+        gate.complete(Unit)
+
+        assertEquals(2, source.queries.size, "asked again after the empty answer")
+        assertEquals(listOf("srv/s1/file:a1", "srv/s1/file:a2"), inner.ids())
     }
 
     @Test

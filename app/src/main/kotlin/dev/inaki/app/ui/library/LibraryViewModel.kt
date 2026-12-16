@@ -462,7 +462,6 @@ class LibraryViewModel(
                             subtitle = chat?.title ?: chat?.agentName,
                             chat = ChatTarget(serverId, file.sessionId, chat?.title),
                             pin = audio.pin,
-                            speech = file.voice,
                         ),
                         // With the cascade on, the next one is the audio below in the list as shown (audio-cascade S3).
                         after = CascadeFrom(

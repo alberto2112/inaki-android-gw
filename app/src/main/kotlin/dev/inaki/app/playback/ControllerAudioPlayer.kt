@@ -75,6 +75,11 @@ class ControllerAudioPlayer(context: Context) : AudioPlayer {
         held.remove(track.id)?.close()
         held[track.id] = track.pin
         connected.addMediaItem(track.toMediaItem())
+        // A cascade's last one ended and waited loaded for this one (B1): it plays now.
+        if (connected.playbackState == Player.STATE_ENDED) {
+            connected.seekTo(connected.mediaItemCount - 1, 0)
+            connected.play()
+        }
         publish(connected)
         return true
     }
@@ -108,8 +113,9 @@ class ControllerAudioPlayer(context: Context) : AudioPlayer {
         if (stale > 0) player.removeMediaItems(0, stale)
         val state = audioPlaybackOf(player.currentMediaItem?.mediaId, player.playWhenReady, player.playbackState)
         mutableCurrent.value = state
-        // The file of a track no longer in the playlist (or of any, once it ended) can be evicted again.
-        val loaded = if (state == null) emptySet() else (0 until player.mediaItemCount).mapTo(HashSet()) { player.getMediaItemAt(it).mediaId }
+        // The file of a track no longer in the playlist can be evicted again. A cascade's track that
+        // ended stays in it, waiting for the next one, until it is unloaded.
+        val loaded = (0 until player.mediaItemCount).mapTo(HashSet()) { player.getMediaItemAt(it).mediaId }
         held.entries.removeAll { (id, pin) -> (id !in loaded).also { gone -> if (gone) pin.close() } }
     }
 
