@@ -74,7 +74,7 @@ private fun Thumbnail(style: ListStyle, selected: Boolean, avatars: Boolean, las
                 .fillMaxWidth()
                 .height(118.dp)
                 .clip(shape)
-                .border(2.dp, if (selected) accent else Outline, shape)
+                .border(2.dp, if (selected) accent else Unselected, shape)
                 .background(if (style == ListStyle.CARDS) CardsTint else AirGround)
                 .padding(if (style == ListStyle.CARDS) 7.dp else 2.dp)
                 .clearAndSetSemantics {},
@@ -136,5 +136,8 @@ private val Ink = Color(0xFF1B1B21)
 private val Muted = Color(0xFF8F8E99)
 private val Faint = Color(0xFFCFCED8)
 private val Outline = Color(0xFFE4E3EB)
+
+/** Darker than [Outline] so the unselected thumbnail stands out on the settings tile (settings-categories S3). */
+private val Unselected = Color(0xFFC6C5D0)
 private val CardsTint = Color(0xFFF0F0F6)
 private val AirGround = Color(0xFFFAF8FF)

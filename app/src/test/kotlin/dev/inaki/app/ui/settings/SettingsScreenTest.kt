@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
 import dev.inaki.app.data.devicetools.DeviceToolSettingsStore
@@ -36,6 +37,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -165,6 +167,55 @@ class SettingsScreenTest {
         }
         compose.onNodeWithText("find_contact").assertIsEnabled().assertIsOff()
         compose.onNodeWithText("Look up contacts by name", substring = true).assertExists()
+    }
+
+    // --- categories (settings-categories S1) ----------------------------------------------
+
+    private fun top(text: String): Float = compose.onNodeWithText(text).getUnclippedBoundsInRoot().top.value
+
+    @Test fun `the categories appear in order, each with its own rows`() {
+        compose.setContent {
+            SettingsScreen(
+                lock = FakeLock(),
+                onBack = {},
+                onOpenDeviceTools = {},
+                serversInTabs = false,
+                lastMessagePreview = false,
+                listStyle = ListStyle.AIR,
+                onLanguage = {},
+                storage = Storage().settings(),
+            )
+        }
+        val general = top("General")
+        val chatList = top("Chat list")
+        val privacy = top("Privacy and security")
+        val storage = top("Storage")
+        assertTrue(general < chatList && chatList < privacy && privacy < storage, "$general $chatList $privacy $storage")
+        assertTrue(top("Language") in general..chatList)
+        assertTrue(top("List style") in chatList..privacy)
+        assertTrue(top("Servers in tabs") in chatList..privacy)
+        assertTrue(top("Show the last message") in chatList..privacy)
+        assertTrue(top("Lock with fingerprint or PIN") in privacy..storage)
+        assertTrue(top("Device tools") in privacy..storage)
+        assertTrue(top("Media cache limit") > storage)
+    }
+
+    @Test fun `without a language callback there is no General category`() {
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, serversInTabs = false) }
+        compose.onNodeWithText("General").assertDoesNotExist()
+        compose.onNodeWithText("Chat list").assertExists()
+    }
+
+    @Test fun `the lock timeouts unfold inside Privacy and security`() {
+        val lock = FakeLock(LockSettings(enabled = true))
+        compose.setContent { SettingsScreen(lock = lock, onBack = {}, storage = Storage().settings()) }
+        val privacy = top("Privacy and security")
+        val storage = top("Storage")
+        assertTrue(top("Lock with fingerprint or PIN") in privacy..storage)
+        assertTrue(top("Ask again after") in top("Lock with fingerprint or PIN")..storage)
+        compose.onNodeWithText("15 min in the background").performClick()
+        assertEquals(15, lock.timeout)
+        assertTrue(top("15 min in the background") in privacy..storage)
     }
 
     // --- storage (agent file delivery S5) ------------------------------------------------
