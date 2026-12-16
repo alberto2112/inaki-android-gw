@@ -1,5 +1,6 @@
 package dev.inaki.core.library
 
+import dev.inaki.core.api.FilesOrder
 import dev.inaki.core.api.FilesPage
 import dev.inaki.core.api.FilesQuery
 import dev.inaki.core.api.LibraryFile
@@ -9,18 +10,18 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /**
- * The library list for one [query]: pages accumulated newest first, no duplicates. Immutable:
- * every operation returns the new list.
+ * The library list for one [query]: pages accumulated in its order (newest first unless it asks
+ * for oldest first), no duplicates. Immutable: every operation returns the new list.
  */
 class LibraryList private constructor(
     val query: FilesQuery,
     val files: List<LibraryFile>,
-    /** Cursor for the next (older) page; null before the first page and at the end. */
+    /** Cursor for the next page; null before the first page and at the end. */
     val nextCursor: String?,
     /** True once a page came back without a next cursor. */
     val endReached: Boolean,
 ) {
-    /** Adds an older page after what is loaded, skipping files already present. */
+    /** Adds the following page after what is loaded, skipping files already present. */
     fun append(page: FilesPage): LibraryList {
         val seen = files.mapTo(HashSet()) { it.fileId }
         val fresh = page.files.filter { seen.add(it.fileId) }
@@ -33,13 +34,17 @@ class LibraryList private constructor(
 
     /**
      * Adds a file created while the list is open, at its place by date, when it matches [query]
-     * and is not there yet. A file older than everything loaded is left to paging while more
+     * and is not there yet: a tie goes where the server puts the later row (first when newest
+     * first, last when oldest first). A file past everything loaded is left to paging while more
      * pages exist.
      */
     fun insertCreated(file: LibraryFile): LibraryList {
         if (!matches(query, file) || files.any { it.fileId == file.fileId }) return this
         val at = file.createdAt
-        val index = files.indexOfFirst { it.createdAt <= at }.let { if (it < 0) files.size else it }
+        val index = when (query.order) {
+            FilesOrder.NEWEST -> files.indexOfFirst { it.createdAt <= at }
+            FilesOrder.OLDEST -> files.indexOfFirst { it.createdAt > at }
+        }.let { if (it < 0) files.size else it }
         if (index == files.size && !endReached) return this
         return LibraryList(query, files.toMutableList().apply { add(index, file) }, nextCursor, endReached)
     }

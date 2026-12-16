@@ -44,6 +44,11 @@ internal val AudioIcon: ImageVector by lazy {
     glyph("MusicNote", "M12,3v10.55c-0.59,-0.34 -1.27,-0.55 -2,-0.55 -2.21,0 -4,1.79 -4,4s1.79,4 4,4 4,-1.79 4,-4V7h4V3h-6z")
 }
 
+/** Material's "sort" glyph (Apache 2.0): the date sort button. */
+internal val SortIcon: ImageVector by lazy {
+    glyph("Sort", "M3,18h6v-2H3v2z M3,6v2h18V6H3z M3,13h12v-2H3v2z")
+}
+
 /** Material's "chat_bubble" glyph (Apache 2.0): "go to the message". */
 internal val MessageIcon: ImageVector by lazy {
     glyph("ChatBubble", "M20,2H4c-1.1,0 -2,0.9 -2,2v18l4,-4h14c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2z")

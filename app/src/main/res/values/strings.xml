@@ -368,6 +368,8 @@
     <string name="preview_you">You</string>
     <string name="library_title">Library</string>
     <string name="library_chat_title">Chat files</string>
+    <string name="library_sort_newest">Newest first</string>
+    <string name="library_sort_oldest">Oldest first</string>
     <string name="library_search">Search by name</string>
     <string name="library_search_hint">Search files by name</string>
     <string name="library_switch_server">Change server</string>

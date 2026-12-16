@@ -361,6 +361,8 @@
     <string name="preview_you">Tú</string>
     <string name="library_title">Biblioteca</string>
     <string name="library_chat_title">Archivos del chat</string>
+    <string name="library_sort_newest">Más recientes primero</string>
+    <string name="library_sort_oldest">Más antiguos primero</string>
     <string name="library_search">Buscar por nombre</string>
     <string name="library_search_hint">Buscar archivos por nombre</string>
     <string name="library_switch_server">Cambiar de servidor</string>

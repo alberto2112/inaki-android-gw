@@ -20,9 +20,11 @@ import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.api.DownloadedFileInfo
 import dev.inaki.core.api.FileKind
+import dev.inaki.core.api.FilesOrder
 import dev.inaki.core.api.FilesPage
 import dev.inaki.core.api.FilesQuery
 import dev.inaki.core.api.LibraryFile
+import dev.inaki.core.api.MessageBody
 import dev.inaki.core.library.LibraryList
 import dev.inaki.core.servers.CachedSession
 import kotlinx.coroutines.Job
@@ -91,7 +93,9 @@ data class LibraryState(
     val chat: String? = null,
     val searching: Boolean = false,
     val search: String = "",
-    /** The files loaded for [LibraryList.query], newest first. */
+    /** The date sort (S4): newest first unless the person turned it; not kept once the library closes. */
+    val order: FilesOrder = FilesOrder.NEWEST,
+    /** The files loaded for [LibraryList.query], in [order]. */
     val list: LibraryList = LibraryList.empty(FilesQuery()),
     /** The first page is on its way. */
     val loading: Boolean = true,
@@ -211,6 +215,8 @@ class LibraryViewModel(
             sessionId = sessionId,
             messageId = message.id,
             created = message.timestamp ?: OffsetDateTime.now().toString(),
+            // The event does not say it: a person's audio in a voice-note message, as the chat reads it.
+            voice = author == FileOrigin.USER && file.mime.startsWith("audio/") && MessageBody.parse(message.content).voice,
         )
     }
 
@@ -249,6 +255,11 @@ class LibraryViewModel(
 
     /** The type chip; null is "Todo". */
     fun setType(kind: FileKind?) = change { it.copy(type = kind) }
+
+    /** The date sort button: newest first and oldest first, in turn (audio-cascade S4). */
+    fun toggleOrder() = change {
+        it.copy(order = if (it.order == FilesOrder.NEWEST) FilesOrder.OLDEST else FilesOrder.NEWEST)
+    }
 
     /** "Míos" and "Del agente": tapping the one that is on turns it off. */
     fun toggleOrigin(origin: FileOrigin) = change { it.copy(origin = if (it.origin == origin) null else origin) }
@@ -303,6 +314,7 @@ class LibraryViewModel(
         kind = state.type,
         origin = state.origin,
         q = state.search.trim().ifEmpty { null },
+        order = state.order,
     )
 
     private fun reloadIfQueryChanged() {
@@ -320,7 +332,7 @@ class LibraryViewModel(
         loadJob = viewModelScope.launch { fetch(id, state.serverId, query) }
     }
 
-    /** The next older page, when the list is not at its end and nothing is on its way. */
+    /** The next page, when the list is not at its end and nothing is on its way. */
     fun loadMore() {
         val state = mutable.value
         val cursor = state.list.nextCursor

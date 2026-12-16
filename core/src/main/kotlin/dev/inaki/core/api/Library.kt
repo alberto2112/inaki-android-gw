@@ -36,6 +36,12 @@ enum class FileOrigin(val queryWire: String, val attachmentWire: String) {
     }
 }
 
+/** `order` of `GET /v1/files`: by date, newest first (the server's default) or oldest first. */
+enum class FilesOrder(val wire: String) {
+    NEWEST("newest"),
+    OLDEST("oldest"),
+}
+
 /** Filters and paging of `GET /v1/files`; every field is optional and only set ones are sent. */
 data class FilesQuery(
     val sessionId: String? = null,
@@ -43,12 +49,16 @@ data class FilesQuery(
     val origin: FileOrigin? = null,
     /** Case-insensitive substring of the file name; blank is "no search". */
     val q: String? = null,
-    /** The opaque `siguiente` of the previous page. */
+    /** The opaque `siguiente` of the previous page, in the same [order]. */
     val before: String? = null,
     val limit: Int? = null,
+    /** Newest first is the default and is not sent. */
+    val order: FilesOrder = FilesOrder.NEWEST,
+    /** Start right after this file, in [order] (`after_file`); never together with [before]. */
+    val afterFile: String? = null,
 )
 
-/** One page of the library; [next] is the opaque cursor for the older page, null at the end. */
+/** One page of the library; [next] is the opaque cursor for the following page, null at the end. */
 data class FilesPage(
     val files: List<LibraryFile>,
     val next: String?,
@@ -70,6 +80,8 @@ data class LibraryFile(
     @SerialName("mensaje_id") val messageId: Long? = null,
     /** ISO-8601 with offset, exactly as the server stored it. */
     @SerialName("creado") val created: String,
+    /** It came as a voice note (`voz`); an older server does not say, and it is then an audio file. */
+    @SerialName("voz") val voice: Boolean = false,
 ) {
     val kind: FileKind get() = FileKind.fromMime(mime)
 
