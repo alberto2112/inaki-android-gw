@@ -267,6 +267,15 @@ interface DraftDao {
 }
 
 @Dao
+interface ReadMarkDao {
+    @Query("SELECT messageId FROM read_marks WHERE serverId = :serverId AND sessionId = :sessionId")
+    suspend fun messageId(serverId: String, sessionId: String): Long?
+
+    @Upsert
+    suspend fun upsert(mark: ReadMarkEntity)
+}
+
+@Dao
 interface PendingRenameDao {
     @Upsert
     suspend fun upsert(rename: PendingRenameEntity)
