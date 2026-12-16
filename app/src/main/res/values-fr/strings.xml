@@ -183,6 +183,10 @@
     <string name="chat_tool_copy_call">Copier l\'appel</string>
     <string name="chat_tool_copy_result">Copier le résultat</string>
     <string name="chat_tool_open_detail">Voir le détail de l\'appel</string>
+    <plurals name="chat_new_messages">
+        <item quantity="one">%1$d nouveau message</item>
+        <item quantity="other">%1$d nouveaux messages</item>
+    </plurals>
     <plurals name="chat_tool_calls">
         <item quantity="one">%1$d appel d\'outil</item>
         <item quantity="other">%1$d appels d\'outils</item>

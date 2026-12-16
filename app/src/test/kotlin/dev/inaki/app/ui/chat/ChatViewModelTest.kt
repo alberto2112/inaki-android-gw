@@ -66,6 +66,9 @@ class ChatViewModelTest {
         override suspend fun markOpened() {
             opened++
         }
+        /** Whether the session reads as unread when the chat opens (first-unread S2). */
+        var unread = false
+        override suspend fun readsUnread() = unread
         override suspend fun markUnread(): Boolean {
             unreadMarks++
             markUnreadGate?.await()
@@ -211,8 +214,19 @@ class ChatViewModelTest {
 
     private val picked = FakePickedFiles()
 
+    private class FakeReadMark(var mark: Long? = null) : ReadMark {
+        val written = mutableListOf<Long>()
+        override suspend fun read() = mark
+        override suspend fun write(messageId: Long) {
+            written += messageId
+            mark = messageId
+        }
+    }
+
+    private val readMark = FakeReadMark()
+
     private fun vm(title: String? = "Asturias", focus: Long? = null) =
-        ChatViewModel(title, source, clock = { now }, picked = picked, focus = focus)
+        ChatViewModel(title, source, clock = { now }, picked = picked, focus = focus, readMark = readMark)
 
     private fun ChatViewModel.texts() = state.value.messages.map { it.text }
 
@@ -2515,5 +2529,158 @@ class ChatViewModelTest {
         assertFalse(vm.state.value.anchored)
         assertNull(vm.state.value.focusId)
         assertEquals("e", vm.texts().last())
+    }
+
+    // --- opened on the first unread message (first-unread S2-S4) ----------------------------
+
+    private fun toolCall(id: Long) =
+        Message(id, "assistant", "", "2026-12-03T10:00:00+00:00", toolCalls = listOf(call("c$id", "buscar", "{}")))
+
+    @Test
+    fun `an unread session with a read mark opens on the page around the mark, with the line on the first newer message`() {
+        source.unread = true
+        readMark.mark = 5
+        source.aroundPages += around(
+            message(8, "assistant", "h"), message(7, "assistant", "g"), message(6, "assistant", "f"), message(5, "user", "e"), message(4, "assistant", "d"),
+            next = 4,
+        )
+
+        val vm = vm()
+
+        assertEquals(listOf(5L), source.arounds)
+        assertTrue(source.pageCursors.isEmpty())
+        assertEquals(listOf("d", "e", "f", "g", "h"), vm.texts())
+        assertEquals("m6", vm.state.value.newFromKey)
+        assertEquals(3, vm.state.value.newCount())
+        assertTrue(vm.state.value.unreadScroll)
+        assertTrue(vm.state.value.anchored)
+        assertNull(vm.state.value.focusId)
+        assertNull(vm.state.value.highlightId)
+        assertFalse(vm.state.value.loading)
+        assertEquals(1, source.opened)
+    }
+
+    @Test
+    fun `the line goes above tool calls made after the mark, and they do not count as messages`() {
+        source.unread = true
+        readMark.mark = 5
+        source.aroundPages += around(message(7, "assistant", "g"), toolCall(6), message(5, "user", "e"))
+
+        val vm = vm()
+
+        assertEquals(ChatRole.TOOLS, vm.state.value.messages[1].role)
+        assertEquals(vm.state.value.messages[1].key, vm.state.value.newFromKey)
+        assertEquals(1, vm.state.value.newCount())
+    }
+
+    @Test
+    fun `a session read already opens at the newest even with a read mark`() {
+        readMark.mark = 5
+        source.pages += page(message(6, "assistant", "f"), message(5, "user", "e"))
+
+        val vm = vm()
+
+        assertTrue(source.arounds.isEmpty())
+        assertEquals(listOf<Long?>(null), source.pageCursors)
+        assertNull(vm.state.value.newFromKey)
+        assertFalse(vm.state.value.unreadScroll)
+        assertFalse(vm.state.value.anchored)
+    }
+
+    @Test
+    fun `an unread session without a read mark opens at the newest`() {
+        source.unread = true
+        source.pages += page(message(6, "assistant", "f"), message(5, "user", "e"))
+
+        val vm = vm()
+
+        assertTrue(source.arounds.isEmpty())
+        assertNull(vm.state.value.newFromKey)
+        assertFalse(vm.state.value.anchored)
+    }
+
+    @Test
+    fun `nothing newer than the mark opens at the newest without a line`() {
+        source.unread = true
+        readMark.mark = 6
+        source.aroundPages += around(message(6, "assistant", "f"), message(5, "user", "e"))
+        source.pages += page(message(6, "assistant", "f"), message(5, "user", "e"))
+
+        val vm = vm()
+
+        assertEquals(listOf<Long?>(null), source.pageCursors)
+        assertNull(vm.state.value.newFromKey)
+        assertFalse(vm.state.value.anchored)
+        assertFalse(vm.state.value.unreadScroll)
+    }
+
+    @Test
+    fun `a mark whose message is gone opens at the newest with no error`() {
+        source.unread = true
+        readMark.mark = 5
+        source.aroundPages += missing()
+        source.pages += page(message(9, "assistant", "i"))
+
+        val vm = vm()
+
+        assertEquals(listOf("i"), vm.texts())
+        assertNull(vm.state.value.newFromKey)
+        assertNull(vm.state.value.problem)
+        assertFalse(vm.state.value.anchored)
+    }
+
+    @Test
+    fun `the scroll to the line is asked once`() {
+        source.unread = true
+        readMark.mark = 5
+        source.aroundPages += around(message(6, "assistant", "f"), message(5, "user", "e"))
+        val vm = vm()
+
+        vm.unreadHandled()
+
+        assertFalse(vm.state.value.unreadScroll)
+        assertEquals("m6", vm.state.value.newFromKey)
+    }
+
+    @Test
+    fun `the newest message shown becomes the read mark, and new ones move it`() {
+        source.pages += page(message(6, "assistant", "f"), message(5, "user", "e"))
+        val vm = vm()
+
+        assertEquals(6L, readMark.mark)
+        emit(ServerEvent.MessageCreated("s1", message(7, "assistant", "g"), 3))
+
+        assertEquals(listOf("e", "f", "g"), vm.texts())
+        assertEquals(7L, readMark.mark)
+    }
+
+    @Test
+    fun `the read mark waits while newer history is still to be paged in`() {
+        source.unread = true
+        readMark.mark = 5
+        source.aroundPages += around(message(7, "assistant", "g"), message(6, "assistant", "f"), message(5, "user", "e"), newer = 7)
+        source.afterPages += around(message(9, "assistant", "i"), message(8, "assistant", "h"))
+        val vm = vm()
+
+        assertTrue(readMark.written.isEmpty())
+        vm.loadNewer()
+
+        assertEquals(listOf(9L), readMark.written)
+        assertEquals(4, vm.state.value.newCount())
+    }
+
+    @Test
+    fun `following the newest after opening on the first unread lets the list follow new messages again`() {
+        source.unread = true
+        readMark.mark = 5
+        source.aroundPages += around(message(6, "assistant", "f"), message(5, "user", "e"))
+        val vm = vm()
+
+        vm.goToNewest()
+
+        assertFalse(vm.state.value.anchored)
+        assertEquals(listOf("e", "f"), vm.texts())
+        assertEquals("m6", vm.state.value.newFromKey)
+        assertTrue(source.pageCursors.isEmpty())
     }
 }

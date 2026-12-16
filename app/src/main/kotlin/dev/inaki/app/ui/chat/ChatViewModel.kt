@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
@@ -110,6 +112,9 @@ interface ChatSource {
 
     /** The session was opened: if it reads as unread (confirmed or waiting for network), mark it read. */
     suspend fun markOpened()
+
+    /** Whether the session reads as unread right now, by the same rule [markOpened] uses (first-unread S2). */
+    suspend fun readsUnread(): Boolean = false
 }
 
 enum class ChatRole {
@@ -277,7 +282,18 @@ data class ChatState(
     val highlightId: Long? = null,
     /** The highlight is lit; it goes off a couple of seconds after the message was focused. */
     val highlightOn: Boolean = false,
+    /** Opened on the first unread message: the key of the bubble the "new messages" line sits above (first-unread S3). */
+    val newFromKey: String? = null,
+    /** The screen must scroll to the "new messages" line now; it answers with [ChatViewModel.unreadHandled]. */
+    val unreadScroll: Boolean = false,
 ) {
+    /** The messages from the "new messages" line on, tool calls and unsent ones left out (first-unread S3). */
+    fun newCount(): Int {
+        val start = messages.indexOfFirst { it.key == newFromKey }
+        if (newFromKey == null || start < 0) return 0
+        return messages.subList(start, messages.size).count { it.role != ChatRole.TOOLS && !it.pending }
+    }
+
     /**
      * Whether [bubble] can be rewound to (S1): the person's own message that has a server id and is
      * not pending, while no turn runs, nothing waits for the network and no rewind is open.
@@ -326,6 +342,8 @@ class ChatViewModel(
     private val media: MediaCache? = null,
     /** Opens on this message (media-library S9): the page around it instead of the newest page. */
     private val focus: Long? = null,
+    /** The newest message read in this chat on this device: an unread chat opens right after it (first-unread S1, S2). */
+    private val readMark: ReadMark? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatState(title))
     val state: StateFlow<ChatState> = mutable.asStateFlow()
@@ -355,8 +373,66 @@ class ChatViewModel(
         viewModelScope.launch {
             val session = source.session()
             if (session?.working == true) mutable.update { it.copy(turn = it.newTurn()) }
-            if (focus != null) loadAround(focus) else load()
+            // Read before markOpened, which marks the session read.
+            val mark = if (focus == null && readMark != null && source.readsUnread()) readMark.read() else null
+            when {
+                focus != null -> loadAround(focus)
+                mark != null -> openOnUnread(mark)
+                else -> load()
+            }
             source.markOpened()
+            readMark?.let(::keepReadMark)
+        }
+    }
+
+    /**
+     * Opens on the first message after [mark] (first-unread S2): the page around the mark, with the
+     * "new messages" line above what follows it. With the mark's message gone, the server out of reach
+     * or nothing after it, the chat opens at the newest, as it would without a mark.
+     */
+    private suspend fun openOnUnread(mark: Long) {
+        val window = ++windowId
+        mutable.update { it.copy(loading = true, problem = null) }
+        val result = source.pageAround(mark)
+        if (result is ApiResult.Ok) source.keep(result.value.messages)
+        if (window != windowId) return
+        val bubbles = (result as? ApiResult.Ok)?.value?.bubbles().orEmpty()
+        // The line goes right after the last bubble the mark covers, so tool calls made after it count as new.
+        val lastRead = bubbles.indexOfLast { it.id != null && it.id <= mark }
+        val first = if (lastRead >= 0) bubbles.getOrNull(lastRead + 1) else bubbles.firstOrNull { it.id != null && it.id > mark }
+        if (result !is ApiResult.Ok || first == null) {
+            windowId++
+            return load()
+        }
+        held.clear()
+        mutable.update { state ->
+            state.copy(
+                messages = bubbles + state.messages.filter { it.pending },
+                olderCursor = result.value.next,
+                newerCursor = result.value.recientes,
+                loading = false,
+                loadingNewer = false,
+                loadingOlder = false,
+                anchored = true,
+                newFromKey = first.key,
+                unreadScroll = true,
+            )
+        }
+    }
+
+    /** The screen scrolled to the "new messages" line. */
+    fun unreadHandled() = mutable.update { it.copy(unreadScroll = false) }
+
+    /**
+     * Keeps the newest message shown as read while the chat is open (first-unread S1): only once the
+     * newest end of the history is loaded, as the server marks the whole session read meanwhile.
+     */
+    private fun keepReadMark(mark: ReadMark) {
+        viewModelScope.launch {
+            state.map { if (it.newerCursor == null) it.messages.mapNotNull { bubble -> bubble.id }.maxOrNull() else null }
+                .filterNotNull()
+                .distinctUntilChanged()
+                .collect { withContext(NonCancellable) { mark.write(it) } }
         }
     }
 
@@ -417,10 +493,18 @@ class ChatViewModel(
         }
     }
 
-    /** Back to the normal chat: the newest page replaces the window opened on a message. */
+    /**
+     * Back to the normal chat: the newest page replaces the window opened on a message. When that
+     * window already reaches the newest, it stays and the list follows new messages again.
+     */
     fun goToNewest() {
         val state = mutable.value
         if (!state.anchored && state.newerCursor == null) return
+        if (state.newerCursor == null) {
+            highlightJob?.cancel()
+            mutable.update { it.copy(anchored = false, focusId = null, highlightOn = false, unreadScroll = false) }
+            return
+        }
         windowId++
         held.clear()
         highlightJob?.cancel()

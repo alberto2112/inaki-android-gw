@@ -15,8 +15,8 @@ Design canvas: https://claude.ai/artifact/Trr7pbBCwSZiYuNtqagGua (chosen: varian
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T1 | S1 | inline | pending | |
-| T2 | S2, S3, S4 | inline | pending | |
+| T1 | S1 | inline | done | `7edeeb5` |
+| T2 | S2, S3, S4 | inline | in progress | |
 
 Risk: T1 item 1 (Room migration 11 → 12, only adds a table); T2 none.
 
@@ -25,3 +25,4 @@ Risk: T1 item 1 (Room migration 11 → 12, only adds a table); T2 none.
 - **L1 (2026-12-16, user):** "sesiones, mensajes no leidos: cuando llegan nuevos turnos, éstos se notifican al usuario. bien desde la notificacion, o bien desde la lista de sesiones, la aplicacion debería llevar al usuario al primer mensaje no leido al abrir una sesion que contiene mensajes sin leer. es esto posible de hacer sin modificar el servidor ?"
 - **L2 (2026-12-16):** Analysis: `no_leidos` comes from `eventos` (`sessions.py:unread_items`) and a manual unread mark points at no message, so counting back from it is unreliable. Reused pieces: `pageAround`/`pageAfter` and the anchored window from media-library S9; notification taps open the same `ChatRoute`. Proposed a local read mark; per-device only (another device does not know what was read here).
 - **L3 (2026-12-16, user):** "Antes una propuesta visual" → canvas with variants A (line), B (pill like the day marks), C (highlight + toast). User: "La A".
+- **L4 (2026-12-16):** T1 done (`7edeeb5`): RED `RoomReadMarksTest` (unresolved `RoomReadMarks`) → GREEN with `RoomServerAvatarsTest`; Room exported `12.json` and validated the migrated table on open. Native assess: `medium`, `review_due: false` (`under_budget`). The migration names risk item 1: one independent verifier at the feature end.

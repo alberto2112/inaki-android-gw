@@ -186,6 +186,10 @@
     <string name="chat_tool_copy_call">Copy call</string>
     <string name="chat_tool_copy_result">Copy result</string>
     <string name="chat_tool_open_detail">Show call details</string>
+    <plurals name="chat_new_messages">
+        <item quantity="one">%1$d new message</item>
+        <item quantity="other">%1$d new messages</item>
+    </plurals>
     <plurals name="chat_tool_calls">
         <item quantity="one">%1$d tool call</item>
         <item quantity="other">%1$d tool calls</item>

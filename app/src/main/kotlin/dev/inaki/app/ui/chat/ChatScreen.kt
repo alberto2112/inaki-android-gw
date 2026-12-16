@@ -65,6 +65,8 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +92,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.clickable
 import dev.inaki.core.api.Upload
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -268,22 +271,15 @@ fun ChatScreen(
                     agentName,
                     onOlder = viewModel::loadOlder,
                     onNewer = viewModel::loadNewer,
+                    onNewest = viewModel::goToNewest,
                     onFocusHandled = viewModel::focusHandled,
+                    onUnreadHandled = viewModel::unreadHandled,
                     onCancelQueued = viewModel::cancelQueued,
                     onRetryQueued = viewModel::retryQueued,
                     onVoice = { viewModel.toggleVoice(it, subtitle) },
                     actions = actions,
                     onRewind = viewModel::startRewind,
                 )
-            }
-            // Opened on a message with newer history left: one tap back to the normal chat.
-            if (state.newerCursor != null) {
-                SmallFloatingActionButton(
-                    onClick = viewModel::goToNewest,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                ) {
-                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = stringResource(R.string.chat_go_newest))
-                }
             }
         }
     }
@@ -396,10 +392,24 @@ private const val FOCUS_SETTLE_MS = 1_500L
  */
 internal fun focusItemIndex(state: ChatState, marks: Map<String, TimeMark>): Int? {
     val id = state.focusId ?: return null
+    return itemIndex(state, marks) { it.id == id }
+}
+
+/**
+ * Where the "new messages" line sits in the reversed conversation list (first-unread S3): right
+ * after the bubble it goes above. Null when there is no line.
+ */
+internal fun newLineItemIndex(state: ChatState, marks: Map<String, TimeMark>): Int? {
+    val key = state.newFromKey ?: return null
+    return itemIndex(state, marks) { it.key == key }?.plus(1)
+}
+
+/** The list index of the first bubble [match] takes, counting what [Conversation] emits before and around each bubble. */
+private fun itemIndex(state: ChatState, marks: Map<String, TimeMark>, match: (ChatBubble) -> Boolean): Int? {
     var index = state.queued.size + (state.turn?.let { 1 + it.items.size } ?: 0) + if (state.newerCursor != null) 1 else 0
     for (bubble in state.messages.asReversed()) {
-        if (bubble.id == id) return index
-        index += if (marks[bubble.key] != null) 2 else 1
+        if (match(bubble)) return index
+        index += 1 + (if (marks[bubble.key] != null) 1 else 0) + if (bubble.key == state.newFromKey) 1 else 0
     }
     return null
 }
@@ -414,7 +424,9 @@ private fun Conversation(
     agentName: String,
     onOlder: () -> Unit,
     onNewer: () -> Unit,
+    onNewest: () -> Unit,
     onFocusHandled: () -> Unit,
+    onUnreadHandled: () -> Unit,
     onCancelQueued: (Long) -> Unit,
     onRetryQueued: (Long) -> Unit,
     onVoice: (String) -> Unit,
@@ -453,7 +465,25 @@ private fun Conversation(
         }
         onFocusHandled()
     }
+    // Opened on the first unread message: its line just under the top edge, what was read before it above.
+    LaunchedEffect(state.unreadScroll) {
+        if (!state.unreadScroll) return@LaunchedEffect
+        newLineItemIndex(state, marks)?.let { index ->
+            list.scrollToItem(index)
+            val viewport = list.layoutInfo.viewportSize.height
+            val size = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.size ?: 0
+            // Reversed list: the offset moves the item's bottom edge; this puts its top an eighth of the screen down.
+            list.scrollToItem(index, size - viewport + viewport / 8)
+        }
+        onUnreadHandled()
+    }
+    val scope = rememberCoroutineScope()
+    // The newest is out of sight after opening on a message: newer history still to be paged in, or scrolled up from it.
+    val awayFromNewest by remember {
+        derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 0 }
+    }
 
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = list,
         reverseLayout = true,
@@ -496,7 +526,8 @@ private fun Conversation(
             }
             }
         }
-            // Reversed list: emitted after the bubble, the mark shows above it.
+            // Reversed list: emitted after the bubble, the line and the mark show above it.
+            if (bubble.key == state.newFromKey) item(key = "new-messages") { NewMessagesLine(state.newCount()) }
             marks[bubble.key]?.let { mark -> item(key = "mark-${bubble.key}") { TimeMarkRow(mark) } }
         }
         if (state.olderCursor != null) {
@@ -510,6 +541,36 @@ private fun Conversation(
                 }
             }
         }
+    }
+    if (state.newerCursor != null || (state.anchored && awayFromNewest)) {
+        SmallFloatingActionButton(
+            onClick = {
+                // The newest already loaded: scroll down to it; else the newest page replaces the window.
+                if (state.newerCursor == null) scope.launch { list.animateScrollToItem(0) }
+                onNewest()
+            },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        ) {
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = stringResource(R.string.chat_go_newest))
+        }
+    }
+    }
+}
+
+/** Above the first unread message the chat opened on (first-unread S3): a line in the primary color with how many are new. */
+@Composable
+internal fun NewMessagesLine(count: Int) {
+    val color = MaterialTheme.colorScheme.primary
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        HorizontalDivider(Modifier.weight(1f), thickness = 1.dp, color = color.copy(alpha = 0.45f))
+        Text(
+            pluralStringResource(R.plurals.chat_new_messages, count, count).uppercase(),
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 10.dp),
+        )
+        HorizontalDivider(Modifier.weight(1f), thickness = 1.dp, color = color.copy(alpha = 0.45f))
     }
 }
 
