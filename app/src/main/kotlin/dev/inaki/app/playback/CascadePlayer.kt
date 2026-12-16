@@ -138,6 +138,12 @@ class CascadePlayer(
                 run.exhausted = true
                 return@launch
             }
+            // Already in the cascade: a server that does not know `after_file` answers from the
+            // top of the list. Going on would loop or play out of order: it ends here.
+            if (audioTrackId(run.from.serverId, file.sessionId, file.fileId) in run.ids) {
+                run.failed = true
+                return@launch
+            }
             val pinned = source.fetch(run.from.serverId, file)
             if (this@CascadePlayer.run !== run) {
                 pinned?.pin?.close()

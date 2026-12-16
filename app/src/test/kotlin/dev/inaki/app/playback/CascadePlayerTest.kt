@@ -332,6 +332,21 @@ class CascadePlayerTest {
         assertEquals(1, source.queries.size)
     }
 
+    /** A server without `after_file` answers from the top of the list: an audio already queued ends the cascade. */
+    @Test
+    fun `an answer with an audio already in the cascade ends it instead of looping`() {
+        source.answers += next(audio("a2"))
+        source.answers += next(audio("a1"))
+        play(track("a1"))
+
+        inner.advance()
+        arrives("s1")
+
+        assertEquals(listOf("srv/s1/file:a1", "srv/s1/file:a2"), inner.ids())
+        assertEquals(2, source.queries.size)
+        assertEquals(null, source.pins["a1"], "not downloaded")
+    }
+
     @Test
     fun `the file id of a track is read back from its id`() {
         assertEquals("srv/s1/file:f9", audioTrackId("srv", "s1", "f9"))
