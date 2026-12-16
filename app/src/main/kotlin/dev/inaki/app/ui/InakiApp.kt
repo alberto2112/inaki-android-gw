@@ -342,6 +342,7 @@ fun InakiApp(
             }
             LaunchedEffect(route) {
                 graph.shares.take(ShareTarget.Session(route.serverId, route.sessionId, route.title))?.let { handoff ->
+                    autoPlay.messageSent()
                     viewModel.sendShared(handoff.text, handoff.files)
                 }
             }

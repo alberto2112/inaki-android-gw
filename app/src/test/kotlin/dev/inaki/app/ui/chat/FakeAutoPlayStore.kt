@@ -18,4 +18,9 @@ class FakeAutoPlayStore(initial: Map<String, Long> = emptyMap()) : AutoPlayStore
     override suspend fun turnOff(serverId: String, sessionId: String) {
         opened.value = opened.value - "$serverId/$sessionId"
     }
+
+    override suspend fun reopen(serverId: String, sessionId: String, at: Long) {
+        val key = "$serverId/$sessionId"
+        if (key in opened.value) opened.value = opened.value + (key to at)
+    }
 }

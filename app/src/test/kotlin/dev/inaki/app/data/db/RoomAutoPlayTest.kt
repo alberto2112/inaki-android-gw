@@ -112,4 +112,22 @@ class RoomAutoPlayTest {
             db.close()
         }
     }
+
+    @Test
+    fun `a message sent opens the window again only where auto-play is on`() = runTest {
+        createVersion12()
+        val db = open()
+        try {
+            val autoPlay = RoomAutoPlay(db)
+            autoPlay.turnOn("srv-1", "s1", at = 1_000)
+
+            autoPlay.reopen("srv-1", "s1", at = 5_000)
+            autoPlay.reopen("srv-1", "s2", at = 5_000)
+
+            assertEquals(5_000L, autoPlay.opened("srv-1", "s1").first())
+            assertNull(autoPlay.opened("srv-1", "s2").first())
+        } finally {
+            db.close()
+        }
+    }
 }

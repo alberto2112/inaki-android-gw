@@ -25,6 +25,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.inaki.app.R
 import dev.inaki.app.playback.AutoPlayStore
+import dev.inaki.app.playback.listeningMinutesLeft
+import dev.inaki.app.playback.untilNextListeningMinute
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,11 +64,21 @@ class AutoPlayViewModel(
     val state: StateFlow<AutoPlayState> = mutable.asStateFlow()
 
     init {
+        // The strip counts the window down by minutes, also while the chat is open (S2, S3).
         viewModelScope.launch {
-            store.opened(serverId, sessionId).collect { opened ->
-                mutable.update { it.copy(on = opened != null, minutesLeft = opened?.let(::minutesLeft) ?: 0) }
+            store.opened(serverId, sessionId).collectLatest { opened ->
+                if (opened == null) return@collectLatest mutable.update { it.copy(on = false, minutesLeft = 0) }
+                while (true) {
+                    mutable.update { it.copy(on = true, minutesLeft = listeningMinutesLeft(opened, clock())) }
+                    delay(untilNextListeningMinute(opened, clock()) ?: break)
+                }
             }
         }
+    }
+
+    /** The person sent a message in this chat (text, voice or shared files): the window opens again (S3). */
+    fun messageSent() {
+        viewModelScope.launch { store.reopen(serverId, sessionId, at = clock()) }
     }
 
     /** The menu's switch. */
@@ -98,20 +112,9 @@ class AutoPlayViewModel(
     /** The offer dismissed: nothing changes. */
     fun dismissOffer() = mutable.update { it.copy(offering = false) }
 
+    /** Turning it on opens the window (S3). */
     private suspend fun turnOn() = store.turnOn(serverId, sessionId, at = clock())
-
-    private fun minutesLeft(opened: Long): Int = listeningMinutesLeft(opened, clock())
 }
-
-/** Whole minutes left of a listening window opened at [opened], at [now]; 0 once it ran out (S3). */
-internal fun listeningMinutesLeft(opened: Long, now: Long): Int {
-    val left = opened + LISTENING_WINDOW_MS - now
-    return if (left <= 0) 0 else ((left + MINUTE_MS - 1) / MINUTE_MS).toInt()
-}
-
-/** The listening window (S3): 7 minutes after the person's last message. */
-internal const val LISTENING_WINDOW_MS = 7 * 60_000L
-private const val MINUTE_MS = 60_000L
 
 /** Under the top bar while auto-play is on (S2): how long the window has left, and a way to turn it off. */
 @Composable

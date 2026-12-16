@@ -13,4 +13,6 @@ class RoomAutoPlay(db: InakiDatabase) : AutoPlayStore {
     override suspend fun turnOn(serverId: String, sessionId: String, at: Long) = dao.upsert(AutoPlayEntity(serverId, sessionId, at))
 
     override suspend fun turnOff(serverId: String, sessionId: String) = dao.delete(serverId, sessionId)
+
+    override suspend fun reopen(serverId: String, sessionId: String, at: Long) = dao.reopen(serverId, sessionId, at)
 }

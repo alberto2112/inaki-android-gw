@@ -14,13 +14,21 @@ import kotlin.test.assertTrue
 
 /** The chat's auto-play switch (audio-autoplay S1) and the background mode offered with it (S5). */
 class AutoPlayViewModelTest {
-    @Before fun setMain() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    private val main = UnconfinedTestDispatcher()
+
+    @Before fun setMain() = Dispatchers.setMain(main)
 
     @After fun resetMain() = Dispatchers.resetMain()
 
     private val store = FakeAutoPlayStore()
     private val background = MutableStateFlow(false)
-    private var now = 1_000_000L
+    /** The clock follows the test's virtual time. */
+    private val now get() = 1_000_000L + main.scheduler.currentTime
+
+    private fun advanceMinutes(minutes: Double) {
+        main.scheduler.advanceTimeBy((minutes * 60_000).toLong())
+        main.scheduler.runCurrent()
+    }
 
     private fun viewModel() = AutoPlayViewModel(
         serverId = "srv",
@@ -114,5 +122,49 @@ class AutoPlayViewModelTest {
         assertFalse(model.state.value.on)
         // Another session keeps its own.
         assertEquals(mapOf("srv/s2" to now), store.opened.value)
+    }
+
+    @Test
+    fun `the window counts down by minutes, also with the chat open, and pauses at zero`() {
+        background.value = true
+        val model = viewModel()
+        model.toggle()
+        assertEquals(7, model.state.value.minutesLeft)
+
+        advanceMinutes(0.5)
+        assertEquals(7, model.state.value.minutesLeft)
+        advanceMinutes(0.5)
+        assertEquals(6, model.state.value.minutesLeft)
+        advanceMinutes(5.5)
+        assertEquals(1, model.state.value.minutesLeft)
+        advanceMinutes(0.5)
+        assertEquals(0, model.state.value.minutesLeft)
+        assertTrue(model.state.value.on)
+    }
+
+    @Test
+    fun `a message sent opens the window again`() {
+        background.value = true
+        val model = viewModel()
+        model.toggle()
+        advanceMinutes(9.0)
+        assertEquals(0, model.state.value.minutesLeft)
+
+        model.messageSent()
+
+        assertEquals(7, model.state.value.minutesLeft)
+        assertEquals(mapOf("srv/s1" to now), store.opened.value)
+        advanceMinutes(2.0)
+        assertEquals(5, model.state.value.minutesLeft)
+    }
+
+    @Test
+    fun `a message sent with auto-play off opens nothing`() {
+        val model = viewModel()
+
+        model.messageSent()
+
+        assertFalse(model.state.value.on)
+        assertEquals(emptyMap(), store.opened.value)
     }
 }

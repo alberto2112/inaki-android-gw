@@ -256,12 +256,17 @@ fun ChatScreen(
                 working = state.turn != null,
                 onDraft = viewModel::setDraft,
                 onSend = {
+                    // A message sent opens the listening window again (audio-autoplay S3).
+                    autoPlay?.messageSent()
                     // A rewind is text only: the picked files stay out of it.
                     if (state.rewind != null) viewModel.send()
                     else picker.send(state.draft, viewModel::send, viewModel::sendShared, viewModel::setDraft)
                 },
                 onStop = viewModel::stop,
-                onVoice = viewModel::sendVoice,
+                onVoice = {
+                    autoPlay?.messageSent()
+                    viewModel.sendVoice(it)
+                },
                 attachments = if (state.rewind != null) emptyList() else picker.files,
                 onAttach = picker::pick.takeIf { state.rewind == null },
                 onDetach = picker::remove,
