@@ -126,6 +126,8 @@ class AppGraph private constructor(
     val audioPlayer: AudioPlayer,
     /** How audio plays: the cascade switch (audio-cascade S1). */
     val audioSettings: AudioSettingsStore,
+    /** Each session's auto-play switch and listening window, on this device only (audio-autoplay S1, S3). */
+    val autoPlay: dev.inaki.app.data.db.RoomAutoPlay,
     /** The database key could not be unwrapped: the old data was dropped (diseño §13.2). */
     val dataWasLost: Boolean,
 ) {
@@ -223,6 +225,24 @@ class AppGraph private constructor(
                 enabled = audioSettings.cascade.stateIn(main, SharingStarted.Eagerly, false),
                 scope = main,
             )
+            // The agent's audio replies that play by themselves (audio-autoplay S4), next to the player.
+            val autoPlay = dev.inaki.app.data.db.RoomAutoPlay(database)
+            val autoPlaySource = dev.inaki.app.playback.LiveAutoPlaySource(
+                servers, manager, mediaCache, autoPlay,
+                titles = { serverId, sessionId ->
+                    sessions.observe().first().find { it.serverId == serverId && it.session.id == sessionId }?.session?.title
+                },
+                events = live.updates,
+            )
+            val audioRoute = dev.inaki.app.playback.AndroidAudioRoute(context)
+            main.launch {
+                dev.inaki.app.playback.AutoPlayer(
+                    autoPlaySource,
+                    audioPlayer,
+                    mayPlay = { dev.inaki.app.playback.mayAutoPlay(audioSettings.discreetAutoPlay.first(), audioRoute) },
+                    onError = { Log.w("AutoPlayer", "An arrival could not be auto-played", it) },
+                ).run()
+            }
             val journal = Journal(RoomJournalStore(database), Clock.systemUTC())
             val contacts = AndroidContactsLookup(context)
             val dispatcher = DeviceToolDispatcher(
@@ -264,6 +284,7 @@ class AppGraph private constructor(
                 MediaDurations(mediaCache, ::probeDuration),
                 audioPlayer,
                 audioSettings,
+                autoPlay,
                 (key as? DatabaseKey.Loaded.Created)?.previousLost == true,
             )
         }

@@ -109,6 +109,17 @@ class SettingsScreenTest {
         assertEquals(listOf(true), asked)
     }
 
+    /** audio-autoplay S6: the discreet auto-play switch, in the Audio category, shows the stored value and asks for the opposite. */
+    @Test fun `the Discreet auto-play switch reports the value it is turned to`() {
+        val asked = mutableListOf<Boolean>()
+        compose.setContent {
+            SettingsScreen(lock = FakeLock(), onBack = {}, audioCascade = false, discreetAutoPlay = true, onDiscreetAutoPlay = { asked += it })
+        }
+        compose.onNodeWithText("Only plays with headphones connected and the phone not silenced or on vibrate.").assertExists()
+        compose.onNodeWithText("Discreet auto-play").assertIsOn().performClick()
+        assertEquals(listOf(false), asked)
+    }
+
     @Test fun `without the cascade value there is no Audio category`() {
         compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}) }
         compose.onNodeWithText("Audio").assertDoesNotExist()
@@ -199,6 +210,7 @@ class SettingsScreenTest {
                 onLanguage = {},
                 storage = Storage().settings(),
                 audioCascade = false,
+                discreetAutoPlay = true,
             )
         }
         val general = top("General")
@@ -208,6 +220,7 @@ class SettingsScreenTest {
         val storage = top("Storage")
         assertTrue(general < chatList && chatList < audio && audio < privacy && privacy < storage, "$general $chatList $audio $privacy $storage")
         assertTrue(top("Play in cascade") in audio..privacy)
+        assertTrue(top("Discreet auto-play") in top("Play in cascade")..privacy)
         assertTrue(top("Language") in general..chatList)
         assertTrue(top("List style") in chatList..privacy)
         assertTrue(top("Servers in tabs") in chatList..privacy)

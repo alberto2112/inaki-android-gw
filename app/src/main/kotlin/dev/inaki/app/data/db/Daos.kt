@@ -276,6 +276,22 @@ interface ReadMarkDao {
 }
 
 @Dao
+interface AutoPlayDao {
+    @Query("SELECT opened FROM auto_play WHERE serverId = :serverId AND sessionId = :sessionId")
+    fun opened(serverId: String, sessionId: String): Flow<Long?>
+
+    @Upsert
+    suspend fun upsert(entry: AutoPlayEntity)
+
+    @Query("DELETE FROM auto_play WHERE serverId = :serverId AND sessionId = :sessionId")
+    suspend fun delete(serverId: String, sessionId: String)
+
+    /** Only a session whose auto-play is on has a row to update. */
+    @Query("UPDATE auto_play SET opened = :at WHERE serverId = :serverId AND sessionId = :sessionId")
+    suspend fun reopen(serverId: String, sessionId: String, at: Long)
+}
+
+@Dao
 interface PendingRenameDao {
     @Upsert
     suspend fun upsert(rename: PendingRenameEntity)

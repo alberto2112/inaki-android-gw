@@ -267,3 +267,22 @@ data class ServerAvatarEntity(
     val color: Int?,
     @androidx.room.ColumnInfo(typeAffinity = androidx.room.ColumnInfo.BLOB) val photo: ByteArray?,
 )
+
+/**
+ * A session whose agent's audio replies play by themselves (audio-autoplay S1): a row while the
+ * switch is on, none while it is off. [opened] is when its listening window last opened (S3).
+ * It references the server, not the session, like [ReadMarkEntity].
+ */
+@Entity(
+    tableName = "auto_play",
+    primaryKeys = ["serverId", "sessionId"],
+    foreignKeys = [
+        ForeignKey(ServerEntity::class, ["id"], ["serverId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("serverId")],
+)
+data class AutoPlayEntity(
+    val serverId: String,
+    val sessionId: String,
+    val opened: Long,
+)

@@ -3,6 +3,8 @@ package dev.inaki.app.playback
 import dev.inaki.app.data.media.PinnedFile
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.FileKind
+import dev.inaki.core.api.FileOrigin
+import dev.inaki.core.api.FilesOrder
 import dev.inaki.core.api.FilesPage
 import dev.inaki.core.api.FilesQuery
 import dev.inaki.core.api.LibraryFile
@@ -86,6 +88,14 @@ class CascadePlayer(
     }
 
     override suspend fun append(track: AudioTrack): Boolean = player.append(track)
+
+    override fun follows(serverId: String, sessionId: String): Boolean {
+        val run = run ?: return false
+        val query = run.from.query
+        // A chat's cascade, or a library walking one chat oldest first and showing the agent's audio.
+        return !run.failed && run.from.serverId == serverId && query.sessionId == sessionId &&
+            query.order == FilesOrder.OLDEST && query.origin != FileOrigin.USER && query.q.isNullOrBlank()
+    }
 
     override fun resume() = player.resume()
 

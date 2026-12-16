@@ -25,6 +25,7 @@ import dev.inaki.app.R
 import dev.inaki.app.data.view.ListStyle
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
+import dev.inaki.app.ui.chat.AutoPlayViewModel
 import dev.inaki.app.ui.chat.ChatScreen
 import dev.inaki.app.ui.chat.ContentFileSaver
 import dev.inaki.app.ui.chat.ContentPickedFiles
@@ -209,6 +210,7 @@ fun InakiApp(
                 val mediaLimit by graph.mediaSettings.limit.collectAsStateWithLifecycle(MediaCacheLimit.DEFAULT)
                 val mediaUsage by graph.mediaCache.usage.collectAsStateWithLifecycle()
                 val cascade by graph.audioSettings.cascade.collectAsStateWithLifecycle(null)
+                val discreetAutoPlay by graph.audioSettings.discreetAutoPlay.collectAsStateWithLifecycle(null)
                 SettingsScreen(
                     lock = it,
                     onBack = { nav.popBackStack() },
@@ -227,6 +229,8 @@ fun InakiApp(
                     ),
                     audioCascade = cascade,
                     onAudioCascade = { on -> scope.launch { graph.audioSettings.setCascade(on) } },
+                    discreetAutoPlay = discreetAutoPlay,
+                    onDiscreetAutoPlay = { on -> scope.launch { graph.audioSettings.setDiscreetAutoPlay(on) } },
                     language = AppLanguage.current(context),
                     onLanguage = { tag -> (context as? Activity)?.let { act -> AppLanguage.set(act, tag) } },
                 )
@@ -321,6 +325,15 @@ fun InakiApp(
                     readMark = graph.readMarks.session(route.serverId, route.sessionId),
                 )
             }
+            val autoPlay = viewModel {
+                AutoPlayViewModel(
+                    serverId = route.serverId,
+                    sessionId = route.sessionId,
+                    store = graph.autoPlay,
+                    settings = graph.deviceToolSettings.settings,
+                    enableBackground = { graph.deviceToolSettings.update { it.copy(background = true) } },
+                )
+            }
             // "Ir al mensaje" from a library opened over this chat: it pops back here and says which message.
             val focusRequest by entry.savedStateHandle.getStateFlow<Long?>(FOCUS_MESSAGE, null).collectAsStateWithLifecycle()
             LaunchedEffect(focusRequest) {
@@ -331,6 +344,7 @@ fun InakiApp(
             }
             LaunchedEffect(route) {
                 graph.shares.take(ShareTarget.Session(route.serverId, route.sessionId, route.title))?.let { handoff ->
+                    autoPlay.messageSent()
                     viewModel.sendShared(handoff.text, handoff.files)
                 }
             }
@@ -352,6 +366,7 @@ fun InakiApp(
                 onBack = { nav.popBackStack() },
                 onDeleted = { nav.popBackStack(SessionsRoute, inclusive = false) },
                 onOpenLibrary = { nav.navigate(LibraryRoute(route.serverId, route.sessionId, session?.title)) },
+                autoPlay = autoPlay,
             )
         }
         composable<LibraryRoute> { entry ->

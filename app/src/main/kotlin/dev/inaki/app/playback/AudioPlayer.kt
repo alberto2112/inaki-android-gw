@@ -93,6 +93,12 @@ interface AudioPlayer {
         return false
     }
 
+    /**
+     * A cascade walks the audios of [sessionId] of [serverId] oldest first: a new audio of that chat
+     * joins it by itself (audio-cascade S2), so nobody else should queue it (audio-autoplay S4).
+     */
+    fun follows(serverId: String, sessionId: String): Boolean = false
+
     /** Continues a paused track. */
     fun resume()
 

@@ -109,6 +109,9 @@ fun SettingsScreen(
     /** "Play in cascade" (audio-cascade S1); no Audio category when null. */
     audioCascade: Boolean? = null,
     onAudioCascade: (Boolean) -> Unit = {},
+    /** Discreet auto-play (audio-autoplay S6); no row without it. */
+    discreetAutoPlay: Boolean? = null,
+    onDiscreetAutoPlay: (Boolean) -> Unit = {},
 ) {
     var pickingLanguage by remember { mutableStateOf(false) }
     var confirmingClear by remember { mutableStateOf(false) }
@@ -229,6 +232,15 @@ fun SettingsScreen(
                                 title = stringResource(R.string.settings_audio_cascade),
                                 detail = stringResource(R.string.settings_audio_cascade_detail),
                                 modifier = Modifier.toggleable(on, role = Role.Switch, onValueChange = onAudioCascade),
+                            ) { Switch(checked = on, onCheckedChange = null) }
+                        }
+                    },
+                    discreetAutoPlay?.let { on ->
+                        tile {
+                            SettingRow(
+                                title = stringResource(R.string.settings_discreet_auto_play),
+                                detail = stringResource(R.string.settings_discreet_auto_play_detail),
+                                modifier = Modifier.toggleable(on, role = Role.Switch, onValueChange = onDiscreetAutoPlay),
                             ) { Switch(checked = on, onCheckedChange = null) }
                         }
                     },

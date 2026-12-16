@@ -475,4 +475,20 @@ class CascadePlayerTest {
         assertEquals("f9", fileIdOfTrack("srv/s1/file:f9"))
         assertEquals(null, fileIdOfTrack("srv/s1/m4"))
     }
+
+    @Test
+    fun `a chat's cascade follows the new audios of its session, other cascades do not`() {
+        assertFalse(cascade.follows("srv", "s1"), "nothing plays")
+
+        play(track("a1"))
+        assertTrue(cascade.follows("srv", "s1"))
+        assertFalse(cascade.follows("srv", "s2"))
+        assertFalse(cascade.follows("other", "s1"))
+
+        play(track("b1", session = "s2"), from = CascadeFrom("srv", FilesQuery(sessionId = "s2", order = FilesOrder.NEWEST)))
+        assertFalse(cascade.follows("srv", "s2"), "newest first, a new audio is never after the one playing")
+
+        play(track("a1"), from = null)
+        assertFalse(cascade.follows("srv", "s1"), "a track played alone is no cascade")
+    }
 }
