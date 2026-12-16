@@ -15,7 +15,7 @@ Design canvas: https://claude.ai/artifact/PfY5MxJo7dLVFyYC15JGN2 (chosen: varian
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T1 | S1, S2, S3, S4 | inline | done | see L5 (commit on `feat/settings-categories`) |
+| T1 | S1, S2, S3, S4 | inline | done | a331036 |
 
 Risk: none expected (the settings screen only; `SettingRow`, `SectionTitle` and `RadioRow` are private to `SettingsScreen.kt`). Re-check at the end that no other screen uses what changes.
 
