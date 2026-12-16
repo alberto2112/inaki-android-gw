@@ -25,7 +25,9 @@ import dev.inaki.app.R
 import dev.inaki.app.data.view.ListStyle
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
+import dev.inaki.app.ui.chat.AutoPlayViewModel
 import dev.inaki.app.ui.chat.ChatScreen
+import kotlinx.coroutines.flow.map
 import dev.inaki.app.ui.chat.ContentFileSaver
 import dev.inaki.app.ui.chat.ContentPickedFiles
 import dev.inaki.app.ui.chat.ChatViewModel
@@ -321,6 +323,15 @@ fun InakiApp(
                     readMark = graph.readMarks.session(route.serverId, route.sessionId),
                 )
             }
+            val autoPlay = viewModel {
+                AutoPlayViewModel(
+                    serverId = route.serverId,
+                    sessionId = route.sessionId,
+                    store = graph.autoPlay,
+                    background = graph.deviceToolSettings.settings.map { it.background },
+                    enableBackground = { graph.deviceToolSettings.update { it.copy(background = true) } },
+                )
+            }
             // "Ir al mensaje" from a library opened over this chat: it pops back here and says which message.
             val focusRequest by entry.savedStateHandle.getStateFlow<Long?>(FOCUS_MESSAGE, null).collectAsStateWithLifecycle()
             LaunchedEffect(focusRequest) {
@@ -352,6 +363,7 @@ fun InakiApp(
                 onBack = { nav.popBackStack() },
                 onDeleted = { nav.popBackStack(SessionsRoute, inclusive = false) },
                 onOpenLibrary = { nav.navigate(LibraryRoute(route.serverId, route.sessionId, session?.title)) },
+                autoPlay = autoPlay,
             )
         }
         composable<LibraryRoute> { entry ->

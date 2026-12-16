@@ -18,6 +18,12 @@ import androidx.compose.foundation.rememberScrollState
 import dev.inaki.app.ui.share.ShareViewModel
 import dev.inaki.app.ui.share.SharedFile
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Switch
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -117,8 +123,11 @@ fun ChatScreen(
     onDeleted: () -> Unit,
     /** Opens this chat's media library (media-library S7); no button without it. */
     onOpenLibrary: (() -> Unit)? = null,
+    /** The session's auto-play (audio-autoplay S1, S2, S5); none without it. */
+    autoPlay: AutoPlayViewModel? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val autoPlayState = autoPlay?.state?.collectAsStateWithLifecycle()?.value
     val picker = rememberAttachmentPicker()
     // A refused send gives its files back, like its text goes back to the draft (R3-003).
     LaunchedEffect(state.returnedFiles) {
@@ -190,7 +199,7 @@ fun ChatScreen(
     }
 
     Scaffold(
-        topBar = {
+        topBar = { Column {
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -231,10 +240,15 @@ fun ChatScreen(
                         onInstructions = onOpenInstructions,
                         onMarkUnread = viewModel::markUnread,
                         onDelete = viewModel::askDelete,
+                        autoPlay = autoPlayState?.on,
+                        onAutoPlay = { autoPlay?.toggle() },
                     )
                 },
             )
-        },
+            if (autoPlay != null && autoPlayState?.on == true) {
+                AutoPlayStrip(autoPlayState.minutesLeft, onTurnOff = autoPlay::turnOff)
+            }
+        } },
         snackbarHost = { DismissibleSnackbarHost(snackbar) },
         bottomBar = {
             Composer(
@@ -301,6 +315,14 @@ fun ChatScreen(
         )
     }
 
+    if (autoPlay != null && autoPlayState?.offering == true) {
+        BackgroundOfferDialog(
+            onOnlyInApp = autoPlay::playOnlyInApp,
+            onBackground = autoPlay::playInBackground,
+            onDismiss = autoPlay::dismissOffer,
+        )
+    }
+
     state.rename?.let { dialog ->
         RenameSessionDialog(
             current = state.title,
@@ -327,11 +349,14 @@ fun ChatScreen(
 }
 
 @Composable
-private fun ChatMenu(
+internal fun ChatMenu(
     onRename: (() -> Unit)?,
     onInstructions: () -> Unit,
     onMarkUnread: () -> Unit,
     onDelete: () -> Unit,
+    /** The session's auto-play switch (audio-autoplay S1); no item without it. */
+    autoPlay: Boolean? = null,
+    onAutoPlay: () -> Unit = {},
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -339,6 +364,21 @@ private fun ChatMenu(
             Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.chat_more))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            autoPlay?.let { on ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.chat_auto_play), style = MaterialTheme.typography.bodyLarge) },
+                    leadingIcon = { Icon(HeadphonesIcon, contentDescription = null) },
+                    trailingIcon = { Switch(checked = on, onCheckedChange = null) },
+                    modifier = Modifier.semantics {
+                        role = Role.Switch
+                        toggleableState = ToggleableState(on)
+                    },
+                    onClick = {
+                        open = false
+                        onAutoPlay()
+                    },
+                )
+            }
             onRename?.let { rename ->
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.chat_rename), style = MaterialTheme.typography.bodyLarge) },

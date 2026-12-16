@@ -412,4 +412,16 @@
     <string name="settings_list_style">List style</string>
     <string name="list_style_air">Airy</string>
     <string name="list_style_cards">Cards</string>
+    <!-- audio-autoplay -->
+    <string name="chat_auto_play">Auto-play</string>
+    <plurals name="chat_auto_play_left">
+        <item quantity="one">Automatic audio replies · %d min left</item>
+        <item quantity="other">Automatic audio replies · %d min left</item>
+    </plurals>
+    <string name="chat_auto_play_paused">Automatic audio replies · paused until your next message</string>
+    <string name="chat_auto_play_off">Turn off</string>
+    <string name="chat_auto_play_offer_title">Listen with the screen locked?</string>
+    <string name="chat_auto_play_offer_text">For replies to play with the screen locked, Inaki has to run in the background. You will see a permanent notification.</string>
+    <string name="chat_auto_play_offer_app_only">Only with the app open</string>
+    <string name="chat_auto_play_offer_background">Turn on</string>
 </resources>

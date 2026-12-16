@@ -126,6 +126,8 @@ class AppGraph private constructor(
     val audioPlayer: AudioPlayer,
     /** How audio plays: the cascade switch (audio-cascade S1). */
     val audioSettings: AudioSettingsStore,
+    /** Each session's auto-play switch and listening window, on this device only (audio-autoplay S1, S3). */
+    val autoPlay: dev.inaki.app.data.db.RoomAutoPlay,
     /** The database key could not be unwrapped: the old data was dropped (diseño §13.2). */
     val dataWasLost: Boolean,
 ) {
@@ -264,6 +266,7 @@ class AppGraph private constructor(
                 MediaDurations(mediaCache, ::probeDuration),
                 audioPlayer,
                 audioSettings,
+                dev.inaki.app.data.db.RoomAutoPlay(database),
                 (key as? DatabaseKey.Loaded.Created)?.previousLost == true,
             )
         }

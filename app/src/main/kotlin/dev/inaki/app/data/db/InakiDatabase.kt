@@ -26,8 +26,9 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         SessionInstructionsEntity::class,
         ServerAvatarEntity::class,
         ReadMarkEntity::class,
+        AutoPlayEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
 )
 abstract class InakiDatabase : RoomDatabase() {
@@ -44,6 +45,7 @@ abstract class InakiDatabase : RoomDatabase() {
     abstract fun sessionInstructionsDao(): SessionInstructionsDao
     abstract fun serverAvatarDao(): ServerAvatarDao
     abstract fun readMarkDao(): ReadMarkDao
+    abstract fun autoPlayDao(): AutoPlayDao
 
     companion object {
         const val FILE_NAME = "inaki.db"
@@ -185,8 +187,20 @@ abstract class InakiDatabase : RoomDatabase() {
             }
         }
 
+        /** 12 → 13: each session's auto-play switch, only on this device (audio-autoplay S1). Only adds a table. */
+        private val ADD_AUTO_PLAY = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `auto_play` (`serverId` TEXT NOT NULL, `sessionId` TEXT NOT NULL, `opened` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`serverId`, `sessionId`), " +
+                        "FOREIGN KEY(`serverId`) REFERENCES `servers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_auto_play_serverId` ON `auto_play` (`serverId`)")
+            }
+        }
+
         /** Every schema step, oldest first: an installed database is migrated, never dropped. */
-        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS)
+        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS, ADD_AUTO_PLAY)
 
         /** The [DatabaseKey] for this database: a new passphrase drops the old file first. */
         fun key(context: Context, keyFile: java.io.File, cipher: AesGcmCipher): DatabaseKey =

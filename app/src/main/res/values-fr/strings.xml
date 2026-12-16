@@ -413,4 +413,17 @@
     <string name="settings_list_style">Style de la liste</string>
     <string name="list_style_air">Aéré</string>
     <string name="list_style_cards">Cartes</string>
+    <!-- audio-autoplay -->
+    <string name="chat_auto_play">Lecture automatique</string>
+    <plurals name="chat_auto_play_left">
+        <item quantity="one">Réponses audio automatiques · encore %d min</item>
+        <item quantity="many">Réponses audio automatiques · encore %d min</item>
+        <item quantity="other">Réponses audio automatiques · encore %d min</item>
+    </plurals>
+    <string name="chat_auto_play_paused">Réponses audio automatiques · en pause jusqu’à votre prochain message</string>
+    <string name="chat_auto_play_off">Désactiver</string>
+    <string name="chat_auto_play_offer_title">Écouter avec l’écran verrouillé ?</string>
+    <string name="chat_auto_play_offer_text">Pour que les réponses se lisent avec l’écran verrouillé, Inaki doit travailler en arrière-plan. Vous verrez une notification permanente.</string>
+    <string name="chat_auto_play_offer_app_only">Seulement avec l’application ouverte</string>
+    <string name="chat_auto_play_offer_background">Activer</string>
 </resources>
