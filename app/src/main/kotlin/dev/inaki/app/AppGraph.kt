@@ -104,6 +104,8 @@ class AppGraph private constructor(
     val smsBroker: SmsConfirmationBroker,
     /** Unsent composer text per chat: only on this device. */
     val drafts: dev.inaki.app.data.db.RoomDraftStore,
+    /** The newest message read in each session, on this device only (first-unread S1). */
+    val readMarks: dev.inaki.app.data.db.RoomReadMarks,
     /** How screens are laid out (server-tabs S1). */
     val viewSettings: dev.inaki.app.data.view.ViewSettingsStore,
     /** How each server looks on this device: photo or color. */
@@ -235,7 +237,7 @@ class AppGraph private constructor(
             return AppGraph(
                 servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database), messages,
                 outbox, sender, scheduleOutbox, onlineFlow(context.applicationContext),
-                deviceToolSettings, journal, streams, smsBroker, dev.inaki.app.data.db.RoomDraftStore(database),
+                deviceToolSettings, journal, streams, smsBroker, dev.inaki.app.data.db.RoomDraftStore(database), dev.inaki.app.data.db.RoomReadMarks(database),
                 viewSettings,
                 avatars,
                 mediaCache,

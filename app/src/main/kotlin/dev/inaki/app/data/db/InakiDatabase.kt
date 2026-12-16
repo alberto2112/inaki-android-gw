@@ -25,8 +25,9 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         PendingUnreadEntity::class,
         SessionInstructionsEntity::class,
         ServerAvatarEntity::class,
+        ReadMarkEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
 )
 abstract class InakiDatabase : RoomDatabase() {
@@ -42,6 +43,7 @@ abstract class InakiDatabase : RoomDatabase() {
     abstract fun pendingUnreadDao(): PendingUnreadDao
     abstract fun sessionInstructionsDao(): SessionInstructionsDao
     abstract fun serverAvatarDao(): ServerAvatarDao
+    abstract fun readMarkDao(): ReadMarkDao
 
     companion object {
         const val FILE_NAME = "inaki.db"
@@ -171,8 +173,20 @@ abstract class InakiDatabase : RoomDatabase() {
             }
         }
 
+        /** 11 → 12: the newest message read in each session, only on this device (first-unread S1). Only adds a table. */
+        private val ADD_READ_MARKS = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `read_marks` (`serverId` TEXT NOT NULL, `sessionId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`serverId`, `sessionId`), " +
+                        "FOREIGN KEY(`serverId`) REFERENCES `servers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_read_marks_serverId` ON `read_marks` (`serverId`)")
+            }
+        }
+
         /** Every schema step, oldest first: an installed database is migrated, never dropped. */
-        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS)
+        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS)
 
         /** The [DatabaseKey] for this database: a new passphrase drops the old file first. */
         fun key(context: Context, keyFile: java.io.File, cipher: AesGcmCipher): DatabaseKey =

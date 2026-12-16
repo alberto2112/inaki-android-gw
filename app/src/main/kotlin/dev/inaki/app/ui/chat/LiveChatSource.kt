@@ -121,9 +121,13 @@ class LiveChatSource(
      * network it waits too and replaces the unread mark instead of being lost.
      */
     override suspend fun markOpened() {
+        if (readsUnread()) setUnread(serverId, sessionId, false)
+    }
+
+    /** A mark waiting for network decides over the cached count, as in [markOpened]. */
+    override suspend fun readsUnread(): Boolean {
         val waiting = pendingUnreads.first().firstOrNull { it.serverId == serverId && it.sessionId == sessionId }?.unread
-        val unread = waiting ?: ((session()?.unread ?: 0) > 0)
-        if (unread) setUnread(serverId, sessionId, false)
+        return waiting ?: ((session()?.unread ?: 0) > 0)
     }
 
     /** A server no longer paired (or removed) has no device token to call with. */

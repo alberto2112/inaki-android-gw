@@ -42,4 +42,20 @@ class FocusItemIndexTest {
         assertNull(focusItemIndex(state(9, 1, 2), emptyMap()))
         assertNull(focusItemIndex(state(null, 1, 2), emptyMap()))
     }
+
+    @Test
+    fun `the new messages line sits right after the bubble it goes above, and counts for older bubbles`() {
+        val opened = state(1, 1, 2, 3).copy(newFromKey = "m2")
+        val marks = mapOf("m2" to TimeMark.Day(0L))
+
+        // m3, m2, the line, the mark of m2, then m1
+        assertEquals(2, newLineItemIndex(opened, marks))
+        assertEquals(4, focusItemIndex(opened, marks))
+    }
+
+    @Test
+    fun `no line without a bubble to go above`() {
+        assertNull(newLineItemIndex(state(null, 1, 2), emptyMap()))
+        assertNull(newLineItemIndex(state(null, 1, 2).copy(newFromKey = "m9"), emptyMap()))
+    }
 }

@@ -180,6 +180,25 @@ data class DraftEntity(
 )
 
 /**
+ * The newest message the person had on screen in one session (first-unread S1): opening it again with
+ * unread messages starts right after this one. Only on this device. It references the server, not the
+ * session, like [PendingRenameEntity]: a refreshed session list rewrites every session row.
+ */
+@Entity(
+    tableName = "read_marks",
+    primaryKeys = ["serverId", "sessionId"],
+    foreignKeys = [
+        ForeignKey(ServerEntity::class, ["id"], ["serverId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("serverId")],
+)
+data class ReadMarkEntity(
+    val serverId: String,
+    val sessionId: String,
+    val messageId: Long,
+)
+
+/**
  * A session title given without network, waiting to reach the server: one per session, the
  * last one given. It references the server, not the session, like [SessionMessageEntity]: a
  * refreshed session list rewrites every session row.

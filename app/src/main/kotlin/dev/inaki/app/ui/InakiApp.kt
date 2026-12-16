@@ -315,6 +315,7 @@ fun InakiApp(
                     draft = graph.drafts.session(route.serverId, route.sessionId),
                     media = graph.mediaCache,
                     focus = route.focus,
+                    readMark = graph.readMarks.session(route.serverId, route.sessionId),
                 )
             }
             // "Ir al mensaje" from a library opened over this chat: it pops back here and says which message.

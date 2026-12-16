@@ -224,4 +224,21 @@ class LiveChatSourceTest {
 
         assertEquals(emptyList(), unreadSent)
     }
+
+    @Test
+    fun `a session reads as unread by its cached count, and a mark waiting for network decides over it`() = runTest {
+        cachedWith(unread = 3)
+        assertEquals(true, source().readsUnread())
+
+        pendingUnreads.value = listOf(dev.inaki.core.servers.PendingUnread("srv-1", "s1", false))
+        assertEquals(false, source().readsUnread())
+
+        store.upsert("srv-1", Session("s1", "inaki", Session.KIND_PERSISTENT, "T", "a", "a", unread = 0))
+        pendingUnreads.value = listOf(dev.inaki.core.servers.PendingUnread("srv-1", "s1", true))
+        assertEquals(true, source().readsUnread())
+
+        pendingUnreads.value = emptyList()
+        assertEquals(false, source().readsUnread())
+        assertEquals(emptyList(), unreadSent)
+    }
 }
