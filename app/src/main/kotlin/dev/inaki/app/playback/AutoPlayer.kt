@@ -35,7 +35,8 @@ interface AutoPlaySource {
 /**
  * Plays the agent's audio replies by themselves (audio-autoplay S4): each audio of an agent
  * message that arrives in a session whose auto-play is on, while its listening window is open.
- * One already playing is not cut: they are queued behind it, in the order they arrived.
+ * One already playing is not cut: they are queued behind it, in the order they arrived. While
+ * discreet auto-play holds them back (S6) they do not play at all.
  *
  * App-scoped, next to the player; [run] on the main thread, where the player lives. The stream is
  * never held up by a download: arrivals wait in a queue of their own.
@@ -44,6 +45,8 @@ class AutoPlayer(
     private val source: AutoPlaySource,
     private val player: AudioPlayer,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Discreet auto-play (S6): false while it holds the reply back; the message keeps its usual notification. */
+    private val mayPlay: suspend () -> Boolean = { true },
 ) {
     private class Arrival(val serverId: String, val sessionId: String, val audios: List<Attachment>)
 
@@ -68,6 +71,7 @@ class AutoPlayer(
     private suspend fun play(arrival: Arrival) {
         // A cascade of that chat plays its new audios already: queuing them too would play them twice.
         if (player.follows(arrival.serverId, arrival.sessionId)) return
+        if (!mayPlay()) return
         val title = source.title(arrival.serverId, arrival.sessionId)
         for (audio in arrival.audios) {
             // Behind what is loaded (S4: an audio playing is not cut); alone when nothing is.

@@ -211,6 +211,7 @@ fun InakiApp(
                 val mediaLimit by graph.mediaSettings.limit.collectAsStateWithLifecycle(MediaCacheLimit.DEFAULT)
                 val mediaUsage by graph.mediaCache.usage.collectAsStateWithLifecycle()
                 val cascade by graph.audioSettings.cascade.collectAsStateWithLifecycle(null)
+                val discreetAutoPlay by graph.audioSettings.discreetAutoPlay.collectAsStateWithLifecycle(null)
                 SettingsScreen(
                     lock = it,
                     onBack = { nav.popBackStack() },
@@ -229,6 +230,8 @@ fun InakiApp(
                     ),
                     audioCascade = cascade,
                     onAudioCascade = { on -> scope.launch { graph.audioSettings.setCascade(on) } },
+                    discreetAutoPlay = discreetAutoPlay,
+                    onDiscreetAutoPlay = { on -> scope.launch { graph.audioSettings.setDiscreetAutoPlay(on) } },
                     language = AppLanguage.current(context),
                     onLanguage = { tag -> (context as? Activity)?.let { act -> AppLanguage.set(act, tag) } },
                 )

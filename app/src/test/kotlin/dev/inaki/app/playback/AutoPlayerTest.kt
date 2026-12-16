@@ -85,7 +85,9 @@ class AutoPlayerTest {
     private val player = RecordingPlayer()
     private val source = FakeSource()
 
-    private fun autoPlayer() = AutoPlayer(source, player, clock = { NOW })
+    private var allowed = true
+
+    private fun autoPlayer() = AutoPlayer(source, player, clock = { NOW }, mayPlay = { allowed })
 
     private fun audio(id: String, origin: String? = "agente", mime: String = "audio/ogg") =
         Attachment(id, "$id.ogg", mime, 10, origin = origin)
@@ -188,6 +190,17 @@ class AutoPlayerTest {
 
         assertEquals(listOf("play ${id("a2")}"), player.calls)
         assertTrue("a1" in source.fetched)
+    }
+
+    @Test
+    fun `when discreet auto-play holds it back nothing is downloaded or played`() = runTest(UnconfinedTestDispatcher()) {
+        allowed = false
+        backgroundScope.launch { autoPlayer().run() }
+
+        arrives(audio("a1"))
+
+        assertEquals(emptyList(), player.calls)
+        assertEquals(emptyList(), source.fetched)
     }
 
     private companion object {

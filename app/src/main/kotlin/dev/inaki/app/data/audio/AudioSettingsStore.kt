@@ -16,6 +16,14 @@ interface AudioSettingsStore {
     val cascade: Flow<Boolean>
 
     suspend fun setCascade(on: Boolean)
+
+    /**
+     * Auto-play only sounds with headphones connected and the ringer in normal mode
+     * (audio-autoplay S6); on by default.
+     */
+    val discreetAutoPlay: Flow<Boolean>
+
+    suspend fun setDiscreetAutoPlay(on: Boolean)
 }
 
 class DataStoreAudioSettingsStore(private val store: DataStore<Preferences>) : AudioSettingsStore {
@@ -25,10 +33,17 @@ class DataStoreAudioSettingsStore(private val store: DataStore<Preferences>) : A
         store.edit { it[CASCADE] = on }
     }
 
+    override val discreetAutoPlay: Flow<Boolean> = store.data.map { it[DISCREET_AUTO_PLAY] ?: true }
+
+    override suspend fun setDiscreetAutoPlay(on: Boolean) {
+        store.edit { it[DISCREET_AUTO_PLAY] = on }
+    }
+
     companion object {
         fun create(scope: CoroutineScope, produceFile: () -> File): AudioSettingsStore =
             DataStoreAudioSettingsStore(PreferenceDataStoreFactory.create(scope = scope, produceFile = produceFile))
 
         private val CASCADE = booleanPreferencesKey("cascade")
+        private val DISCREET_AUTO_PLAY = booleanPreferencesKey("discreet_auto_play")
     }
 }

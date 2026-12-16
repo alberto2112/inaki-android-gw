@@ -234,7 +234,14 @@ class AppGraph private constructor(
                 },
                 events = live.updates,
             )
-            main.launch { dev.inaki.app.playback.AutoPlayer(autoPlaySource, audioPlayer).run() }
+            val audioRoute = dev.inaki.app.playback.AndroidAudioRoute(context)
+            main.launch {
+                dev.inaki.app.playback.AutoPlayer(
+                    autoPlaySource,
+                    audioPlayer,
+                    mayPlay = { dev.inaki.app.playback.mayAutoPlay(audioSettings.discreetAutoPlay.first(), audioRoute) },
+                ).run()
+            }
             val journal = Journal(RoomJournalStore(database), Clock.systemUTC())
             val contacts = AndroidContactsLookup(context)
             val dispatcher = DeviceToolDispatcher(

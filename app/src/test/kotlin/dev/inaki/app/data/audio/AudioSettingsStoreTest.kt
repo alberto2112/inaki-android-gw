@@ -32,4 +32,17 @@ class AudioSettingsStoreTest {
         store.setCascade(false)
         assertEquals(false, store.cascade.first())
     }
+
+    /** audio-autoplay S6: discreet auto-play is on until turned off, and it stays as set. */
+    @Test
+    fun `discreet auto-play is on by default and round trips`() = runTest {
+        val store = store()
+        assertEquals(true, store.discreetAutoPlay.first())
+
+        store.setDiscreetAutoPlay(false)
+        assertEquals(false, store.discreetAutoPlay.first())
+
+        store.setDiscreetAutoPlay(true)
+        assertEquals(true, store.discreetAutoPlay.first())
+    }
 }

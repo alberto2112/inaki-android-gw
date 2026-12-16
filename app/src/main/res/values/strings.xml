@@ -424,4 +424,6 @@
     <string name="chat_auto_play_offer_text">For replies to play with the screen locked, Inaki has to run in the background. You will see a permanent notification.</string>
     <string name="chat_auto_play_offer_app_only">Only with the app open</string>
     <string name="chat_auto_play_offer_background">Turn on</string>
+    <string name="settings_discreet_auto_play">Discreet auto-play</string>
+    <string name="settings_discreet_auto_play_detail">Only plays with headphones connected and the phone not silenced or on vibrate.</string>
 </resources>
