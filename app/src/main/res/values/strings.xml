@@ -405,6 +405,9 @@
     <string name="library_sent_by">Sent by %1$s</string>
     <string name="settings_chat_list">Chat list</string>
     <string name="settings_general">General</string>
+    <string name="settings_audio">Audio</string>
+    <string name="settings_audio_cascade">Play in cascade</string>
+    <string name="settings_audio_cascade_detail">When an audio ends, the next one of the session or the library starts.</string>
     <string name="settings_privacy">Privacy and security</string>
     <string name="settings_list_style">List style</string>
     <string name="list_style_air">Airy</string>
