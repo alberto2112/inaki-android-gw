@@ -108,6 +108,8 @@ class LiveChatSource(
 
     override suspend fun cancel(): ApiResult<Boolean> = call { it.cancel(sessionId) }
 
+    override suspend fun role(): String? = (call { it.me() } as? ApiResult.Ok)?.value?.user?.role
+
     override suspend fun delete(consolidate: Boolean?): ApiResult<Boolean> = call { it.deleteSession(sessionId, consolidate) }
 
     override suspend fun rename(title: String): Session? =

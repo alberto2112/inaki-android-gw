@@ -119,6 +119,9 @@ interface ChatSource {
 
     /** Whether the session reads as unread right now, by the same rule [markOpened] uses (first-unread S2). */
     suspend fun readsUnread(): Boolean = false
+
+    /** The user's role on this server (`GET /v1/me`), or null if it cannot be asked now. */
+    suspend fun role(): String? = null
 }
 
 enum class ChatRole {
@@ -290,6 +293,8 @@ data class ChatState(
     val newFromKey: String? = null,
     /** The screen must scroll to the "new messages" line now; it answers with [ChatViewModel.unreadHandled]. */
     val unreadScroll: Boolean = false,
+    /** The slash commands this user may run here; empty while the role is unknown (gateway-slash-commands S6). */
+    val commands: List<SlashCommand> = emptyList(),
 ) {
     /** The agent's messages from the "new messages" line on: the person's own and tool calls are not new to read (first-unread S3). */
     fun newCount(): Int {
@@ -371,6 +376,10 @@ class ChatViewModel(
             mutable.update { if (it.draft.isEmpty()) it.copy(draft = saved) else it }
         }
         viewModelScope.launch { source.events.collect(::onEvent) }
+        viewModelScope.launch {
+            val commands = SlashCommands.forRole(source.role())
+            mutable.update { it.copy(commands = commands) }
+        }
         viewModelScope.launch { source.reconnected.collect { load() } }
         viewModelScope.launch { source.queued.collect { queued -> mutable.update { it.copy(queued = queued) } } }
         player?.let { audio -> viewModelScope.launch { audio.current.collect(::onPlayback) } }
