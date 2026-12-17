@@ -583,17 +583,18 @@ private fun Conversation(
     // one in place: a reply taller than the screen would carry the person's last message out the top, showing the
     // reply's end. So while following, every change of what is said places the list before it is drawn: the last
     // user message at the top edge, or the end when what follows it fits (the list cannot go past its end).
-    val placed = remember { arrayOf<ChatState?>(null) }
-    if (placed[0] !== state) {
+    val said = state.messages to state.turn?.items
+    val placed = remember { arrayOf<Any?>(null) }
+    if (placed[0] != said) {
         val changed = placed[0] != null
-        placed[0] = state
+        placed[0] = said
         if (changed && follow && !dragging) {
             val key = state.lastUserKey()
             val info = Snapshot.withoutReadObservation { list.layoutInfo }
             // Only while the message is on screen: one already out of sight above stays where the person left it.
             val shown = info.visibleItemsInfo.firstOrNull { it.key == key }
             val index = key?.let { userItemIndex(state, marks, it) }
-            if (shown != null && index != null) list.requestScrollToItem(index, shown.size - info.viewportSize.height + margin)
+            if (shown != null && index != null) list.requestScrollToItem(index, shown.size - info.viewportEndOffset + margin)
         }
     }
     // A message sent from here: down to it, following again.
