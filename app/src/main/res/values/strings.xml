@@ -427,4 +427,10 @@
     <string name="chat_auto_play_location_ok">Got it</string>
     <string name="settings_discreet_auto_play">Discreet auto-play</string>
     <string name="settings_discreet_auto_play_detail">Only plays with headphones connected and the phone not silenced or on vibrate.</string>
+    <string name="slash_model">See or change the LLM model</string>
+    <string name="slash_effort">See or change the reasoning effort</string>
+    <string name="slash_temperature">See or change the temperature</string>
+    <string name="slash_scheduler">Manage scheduled tasks</string>
+    <string name="slash_reload">Restart the server</string>
+    <string name="slash_help">List the commands</string>
 </resources>

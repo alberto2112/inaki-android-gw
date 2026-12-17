@@ -293,6 +293,7 @@ fun ChatScreen(
                 onDetach = picker::remove,
                 rewindCount = state.rewind?.let { state.rewindCount() },
                 onCancelRewind = viewModel::cancelRewind,
+                commands = state.commands,
             )
         },
     ) { padding ->
@@ -959,6 +960,8 @@ internal fun Composer(
     /** How many messages an open rewind erases (S2); null when none is open. Attach and voice are hidden then. */
     rewindCount: Int? = null,
     onCancelRewind: () -> Unit = {},
+    /** The slash commands offered while a `/` is being typed (gateway-slash-commands S6). */
+    commands: List<SlashCommand> = emptyList(),
 ) {
     var recording by remember { mutableStateOf(false) }
     // RF-I8: the server takes up to 50 MB a file; a bigger one is caught before it is sent.
@@ -985,6 +988,33 @@ internal fun Composer(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 attachments.forEach { file -> PickedChip(file, onRemove = { onDetach(file) }) }
+            }
+        }
+        val suggestions = SlashCommands.suggestions(draft, commands)
+        if (suggestions.isNotEmpty() && !recording) {
+            Surface(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+            ) {
+                Column {
+                    suggestions.forEach { command ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onDraft("${command.name} ") }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(command.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                stringResource(command.description),
+                                Modifier.padding(start = 12.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
         if (tooLarge.isNotEmpty()) {

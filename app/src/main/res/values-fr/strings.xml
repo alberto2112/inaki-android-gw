@@ -429,4 +429,10 @@
     <string name="chat_auto_play_location_ok">Compris</string>
     <string name="settings_discreet_auto_play">Lecture automatique discrète</string>
     <string name="settings_discreet_auto_play_detail">Ne se lit qu’avec des écouteurs connectés et le téléphone ni en silencieux ni en vibreur.</string>
+    <string name="slash_model">Voir ou changer le modèle du LLM</string>
+    <string name="slash_effort">Voir ou changer l\'effort de raisonnement</string>
+    <string name="slash_temperature">Voir ou changer la température</string>
+    <string name="slash_scheduler">Gérer les tâches planifiées</string>
+    <string name="slash_reload">Redémarrer le serveur</string>
+    <string name="slash_help">Lister les commandes</string>
 </resources>
