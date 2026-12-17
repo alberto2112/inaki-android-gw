@@ -73,4 +73,30 @@ class FollowScrollTest {
         val after = ChatState("t", turn = TurnActivity(0, items = listOf(bubble("local-4", ChatRole.USER)))).sentMark()
         assertTrue(after.sentSince(before))
     }
+
+    @Test
+    fun `the last user message in the conversation is found past the newer replies, their time marks and the live trail`() {
+        val state = ChatState(
+            title = null,
+            messages = listOf(bubble("u1", ChatRole.USER), bubble("a1", ChatRole.AGENT), bubble("a2", ChatRole.AGENT)),
+            turn = TurnActivity(0),
+        )
+
+        // turn status, then a2, its time mark, a1, then u1
+        assertEquals(4, userItemIndex(state, mapOf("a2" to TimeMark.Hour(0L)), "u1"))
+    }
+
+    @Test
+    fun `a user message sent during the turn is found in the live trail`() {
+        val state = ChatState(
+            title = null,
+            messages = listOf(bubble("a1", ChatRole.AGENT)),
+            turn = TurnActivity(0, items = listOf(bubble("u2", ChatRole.USER), bubble("a3", ChatRole.AGENT))),
+            newerCursor = 9,
+        )
+
+        // newer row, turn status, a3, then u2
+        assertEquals(3, userItemIndex(state, emptyMap<String, TimeMark>(), "u2"))
+        assertNull(userItemIndex(state, emptyMap<String, TimeMark>(), "zz"))
+    }
 }

@@ -114,6 +114,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.clickable
 import dev.inaki.core.api.Upload
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -499,6 +500,18 @@ private fun itemIndex(state: ChatState, marks: Map<String, TimeMark>, match: (Ch
     return null
 }
 
+/**
+ * Where the person's message [key] sits in the reversed conversation list: in the live trail, after the
+ * turn's status, or among the conversation's bubbles. Null when it is not shown.
+ */
+internal fun userItemIndex(state: ChatState, marks: Map<String, TimeMark>, key: String): Int? {
+    state.turn?.let { turn ->
+        val inTrail = turn.items.asReversed().indexOfFirst { it.key == key }
+        if (inTrail >= 0) return state.queued.size + (if (state.newerCursor != null) 1 else 0) + 1 + inTrail
+    }
+    return itemIndex(state, marks) { it.key == key }
+}
+
 /** What the person has sent from this screen so far: the newest bubble sent from here, and how many wait for the network. */
 internal data class SentMark(val lastLocalKey: String?, val queued: Int)
 
@@ -567,6 +580,24 @@ private fun Conversation(
     var dragging by remember { mutableStateOf(false) }
     val userKey by rememberUpdatedState(state.lastUserKey())
     val margin = with(LocalDensity.current) { FOLLOW_TOP_MARGIN.roundToPx() }
+    // What the agent says lands above the bottom item (the turn's status while it runs), and the list keeps that
+    // one in place: a reply taller than the screen would carry the person's last message out the top, showing the
+    // reply's end. So while following, every change of what is said places the list before it is drawn: the last
+    // user message at the top edge, or the end when what follows it fits (the list cannot go past its end).
+    val said = state.messages to state.turn?.items
+    val placed = remember { arrayOf<Any?>(null) }
+    if (placed[0] != said) {
+        val changed = placed[0] != null
+        placed[0] = said
+        if (changed && follow && !dragging) {
+            val key = state.lastUserKey()
+            val info = Snapshot.withoutReadObservation { list.layoutInfo }
+            // Only while the message is on screen: one already out of sight above stays where the person left it.
+            val shown = info.visibleItemsInfo.firstOrNull { it.key == key }
+            val index = key?.let { userItemIndex(state, marks, it) }
+            if (shown != null && index != null) list.requestScrollToItem(index, shown.size - info.viewportEndOffset + margin)
+        }
+    }
     // A message sent from here: down to it, following again.
     val sent = state.sentMark()
     var sentBefore by remember { mutableStateOf(sent) }
