@@ -1,6 +1,6 @@
 # Iñaki Android
 
-Native Android client for the [Iñaki](https://github.com/alberto2112) agent harness. Chat with your agents from your phone, over one or several servers, with live updates.
+Native Android client for the [Iñaki](https://github.com/alberto2112/inaki) agent harness. Chat with your agents from your phone, over one or several servers, with live updates.
 
 ## Highlights
 
