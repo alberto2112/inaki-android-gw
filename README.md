@@ -1,0 +1,54 @@
+# Iñaki Android
+
+Native Android client for the [Iñaki](https://github.com/alberto2112) agent harness. Chat with your agents from your phone, over one or several servers, with live updates.
+
+## Highlights
+
+- **Several servers, one app.** Pair the phone with each harness and switch between them with draggable tabs.
+- **Live chat.** Replies, thinking and tool calls stream in as they happen (SSE), with automatic reconnection that picks up where it left off.
+- **Persistent and ephemeral sessions.** Keep sessions on the server, or open an ephemeral one whose history only lives on the device.
+- **Voice, files and media.** Send voice notes and attachments, browse each chat's media library, and play audio replies one after another, even hands-free.
+- **The phone as a tool.** The agent can notify you, ask for your location or send an SMS, each behind its own switch, with an SMS policy and a journal.
+- **Works offline.** Read your history without a connection; unread messages open where you left off.
+- **Built for comfort.** Slash command suggestions, copyable code blocks, tool call details and settings grouped by category.
+
+## Tech stack
+
+Kotlin, Jetpack Compose and Material 3. Requires Android 10 (API 29) or later.
+
+The project has two modules:
+
+- `core`: the typed `/v1` client and the domain logic, with no Android UI.
+- `app`: the Compose app.
+
+## Build
+
+You need JDK 17 and the Android SDK.
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+The APK is written to `app/build/outputs/apk/debug/`. To install it on a connected device:
+
+```bash
+./gradlew :app:installDebug
+```
+
+Run the tests:
+
+```bash
+./gradlew :core:test :app:testDebugUnitTest
+```
+
+## Using it
+
+1. Start an Iñaki harness with the Android channel enabled.
+2. Get a pairing token from the harness.
+3. Open the app, add the server and paste the token.
+
+## License
+
+Copyright 2026 alberto2112.
+
+Licensed under the [Apache License 2.0](LICENSE). You may use, build, modify and share this project. If you redistribute it or a derivative work, keep the copyright notice and the [NOTICE](NOTICE) file, and state which files you changed, so the original source stays credited.
