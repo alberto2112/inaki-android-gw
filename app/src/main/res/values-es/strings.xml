@@ -435,4 +435,24 @@
     <string name="artifact_close">Cerrar</string>
     <string name="artifact_invalid">No se puede mostrar este artifact: el paquete está dañado o no es un artifact de Iñaki.</string>
     <string name="artifact_viewer_label">Artifact de Iñaki</string>
+    <string name="agent_on_server">En %1$s</string>
+    <string name="agent_phone_tools">Herramientas del teléfono</string>
+    <string name="agent_phone_tools_hint">%1$s solo ve y usa lo que actives.</string>
+    <string name="agent_operators">Operadores</string>
+    <string name="agent_share_detail">Los demás operadores del servidor pueden pedirle a %1$s que use las herramientas activadas aquí. Los invitados nunca.</string>
+    <string name="agent_share_notice">Los demás operadores del servidor podrán pedirle a %1$s que use todas las herramientas que tenga activadas: ver dónde estás, mostrar notificaciones, buscar en tus contactos y enviar SMS desde tu número.\n\nSi “Enviar sin preguntar” está activado, podrán enviar SMS desde tu número sin que confirmes nada.\n\nCada llamada queda en el Diario con quién la pidió.</string>
+    <string name="agent_footer">El segundo plano, los permisos de Android y el diario son de todo el teléfono.</string>
+    <string name="agent_open_device_tools">Abrir ajustes de herramientas del dispositivo</string>
+    <string name="agent_not_listed">El servidor ya no muestra este agente.</string>
+    <string name="agent_server_outdated">%1$s necesita una actualización para que este agente pueda usar las herramientas del teléfono.</string>
+    <string name="servers_agents">Agentes</string>
+    <string name="servers_edit">Editar servidor</string>
+    <string name="servers_outdated">Necesita una actualización para las herramientas del teléfono</string>
+    <string name="servers_agent_tools_none">Sin herramientas del teléfono</string>
+    <plurals name="servers_agent_tools">
+        <item quantity="one">%d herramienta del teléfono activa</item>
+        <item quantity="many">%d herramientas del teléfono activas</item>
+        <item quantity="other">%d herramientas del teléfono activas</item>
+    </plurals>
+    <string name="chat_open_agent">Abrir %1$s</string>
 </resources>

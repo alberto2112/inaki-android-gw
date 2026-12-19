@@ -32,6 +32,8 @@ data class SessionRow(
     val sending: Boolean = false,
     /** The newest message a person would read, when the list shows it (chat-list-cards S7). */
     val lastMessage: Message? = null,
+    /** The session's agent, whose avatar the row shows (per-agent-device-tools S13). */
+    val agentId: String = "",
 ) {
     /** What the person asked for, shown at once as a bold title; the server's word otherwise. */
     val shownUnread: Boolean get() = wanted ?: (unread > 0)
@@ -50,6 +52,8 @@ data class EphemeralRow(
     val updatedAt: Long,
     /** The newest message a person would read, when the list shows it (chat-list-cards S7). */
     val lastMessage: Message? = null,
+    /** The ephemeral's agent, whose avatar the row shows (per-agent-device-tools S13). */
+    val agentId: String = "",
 )
 
 /** One tab of the sessions screen when servers are shown in tabs (server-tabs S2). */
@@ -100,7 +104,7 @@ fun sessionSections(
         val view = byId[eph.serverId] ?: return@mapNotNull null
         val agentName = agentName(view, eph.agentId)
         if (!matches(eph.title, agentName)) return@mapNotNull null
-        EphemeralRow(eph.serverId, eph.ephId, eph.title, agentName, if (showAlias) view.server.alias else null, eph.updatedAt)
+        EphemeralRow(eph.serverId, eph.ephId, eph.title, agentName, if (showAlias) view.server.alias else null, eph.updatedAt, agentId = eph.agentId)
     }
     if (filter == SessionFilter.EPHEMERAL) return SessionSections(emptyList(), emptyList(), ephemeralRows)
 
@@ -118,6 +122,7 @@ fun sessionSections(
             updatedAt = session.updatedAt,
             unread = session.unread,
             working = session.working,
+            agentId = session.agentId,
         )
     }
     val inbox = if (filter == SessionFilter.ALL) rows.filter { it.first }.map { it.second } else emptyList()

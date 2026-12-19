@@ -255,17 +255,21 @@ data class SessionInstructionsEntity(
 )
 
 /**
- * How a server looks on this device only: a photo picked by the person, or a color for its
- * initial (null = the one derived from its id). The harness never sees it.
+ * How an agent of a server looks on this device only (per-agent-device-tools S13): a photo picked
+ * by the person, or a color for its initial (null = the one derived from its key). The server
+ * never sees it.
  */
 @Entity(
-    tableName = "server_avatars",
+    tableName = "agent_avatars",
+    primaryKeys = ["serverId", "agentId"],
     foreignKeys = [
         ForeignKey(ServerEntity::class, ["id"], ["serverId"], onDelete = ForeignKey.CASCADE),
     ],
+    indices = [Index("serverId")],
 )
-data class ServerAvatarEntity(
-    @PrimaryKey val serverId: String,
+data class AgentAvatarEntity(
+    val serverId: String,
+    val agentId: String,
     val color: Int?,
     @androidx.room.ColumnInfo(typeAffinity = androidx.room.ColumnInfo.BLOB) val photo: ByteArray?,
 )

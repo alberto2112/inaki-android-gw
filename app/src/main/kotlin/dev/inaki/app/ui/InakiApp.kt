@@ -6,7 +6,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
-import dev.inaki.app.ui.servers.LocalServerAvatars
+import dev.inaki.app.ui.agents.AgentInfo
+import dev.inaki.app.ui.agents.AgentScreen
+import dev.inaki.app.ui.agents.AgentViewModel
+import dev.inaki.app.ui.agents.LocalAgentAvatars
+import dev.inaki.core.devicetools.AgentKey
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -24,6 +28,7 @@ import dev.inaki.app.AppGraph
 import dev.inaki.app.R
 import dev.inaki.app.data.view.ListStyle
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.inaki.app.ui.chat.AutoPlayViewModel
@@ -104,6 +109,10 @@ private data object DeviceToolsRoute
 @Serializable
 private data object JournalRoute
 
+/** One agent of one server (per-agent-device-tools S13). */
+@Serializable
+private data class AgentRoute(val serverId: String, val agentId: String)
+
 /**
  * [share] is what another app shared with this one (S12), until it is sent or dismissed:
  * [onShareHandled] says it was handed to a chat, [onShareClosed] that the person gave up.
@@ -161,7 +170,7 @@ fun InakiApp(
     val avatarsFlow = remember(graph) { graph.avatars.observe() }
     val avatars by avatarsFlow.collectAsStateWithLifecycle(emptyMap())
 
-    CompositionLocalProvider(LocalServerAvatars provides avatars) {
+    CompositionLocalProvider(LocalAgentAvatars provides avatars) {
     NavHost(nav, startDestination = SessionsRoute) {
         composable<SessionsRoute> {
             when {
@@ -252,12 +261,42 @@ fun InakiApp(
             JournalScreen(viewModel, onBack = { nav.popBackStack() })
         }
         composable<ServersRoute> {
+            val grants by graph.agentToolGrants.grants.collectAsStateWithLifecycle(emptyMap())
+            val outdated by graph.deviceToolsOutdated.collectAsStateWithLifecycle()
             ServersScreen(
                 servers = servers.orEmpty(),
                 onBack = { nav.popBackStack() },
                 onAdd = { nav.navigate(ServerFormRoute()) },
                 onEdit = { id -> nav.navigate(ServerFormRoute(serverId = id)) },
                 onPair = { id -> nav.navigate(ServerFormRoute(serverId = id, pair = true)) },
+                onOpenAgent = { key -> nav.navigate(AgentRoute(key.serverId, key.agentId)) },
+                grants = grants,
+                outdated = outdated,
+            )
+        }
+        composable<AgentRoute> { entry ->
+            val route = entry.toRoute<AgentRoute>()
+            val key = AgentKey(route.serverId, route.agentId)
+            val viewModel = viewModel {
+                AgentViewModel(
+                    key = key,
+                    info = graph.hub.servers.map { views ->
+                        val view = views?.firstOrNull { it.server.id == key.serverId }
+                        view?.agents?.firstOrNull { it.id == key.agentId }?.let { AgentInfo(it.name, it.description, view.server.alias) }
+                    },
+                    grants = graph.agentToolGrants,
+                    phone = graph.deviceToolSettings.settings,
+                    avatar = graph.avatars.observe().map { it[key] },
+                    saveAvatar = graph.avatars::put,
+                    outdated = graph.deviceToolsOutdated.map { key.serverId in it },
+                )
+            }
+            AgentScreen(
+                key = key,
+                viewModel = viewModel,
+                onBack = { nav.popBackStack() },
+                onOpenDeviceTools = { nav.navigate(DeviceToolsRoute) },
+                confirmSharing = { onNoDeviceLock -> lock?.confirmSharing(key, onNoDeviceLock) ?: onNoDeviceLock() },
             )
         }
         composable<ServerFormRoute> { entry ->
@@ -370,6 +409,8 @@ fun InakiApp(
                 onDeleted = { nav.popBackStack(SessionsRoute, inclusive = false) },
                 onOpenLibrary = { nav.navigate(LibraryRoute(route.serverId, route.sessionId, session?.title)) },
                 autoPlay = autoPlay,
+                agent = agentId?.let { AgentKey(route.serverId, it) },
+                onOpenAgent = { agentId?.let { nav.navigate(AgentRoute(route.serverId, it)) } },
             )
         }
         composable<LibraryRoute> { entry ->

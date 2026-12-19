@@ -1,0 +1,135 @@
+package dev.inaki.app.ui.agents
+
+import android.os.Build
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.inaki.app.data.db.AgentAvatar
+import dev.inaki.app.data.devicetools.AgentToolGrantStore
+import dev.inaki.app.ui.settings.DeviceToolPermissions
+import dev.inaki.app.ui.settings.DeviceToolSwitch
+import dev.inaki.app.ui.settings.PermissionState
+import dev.inaki.core.devicetools.AgentKey
+import dev.inaki.core.devicetools.AgentToolGrant
+import dev.inaki.core.devicetools.DeviceTool
+import dev.inaki.core.devicetools.DeviceToolSettings
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/** What the server says about an agent, and where it lives. */
+data class AgentInfo(val name: String, val description: String?, val serverAlias: String)
+
+/** The agent screen (per-agent-device-tools S13). */
+data class AgentScreenState(
+    /** Null until loaded, or when the server no longer lists this agent. */
+    val info: AgentInfo? = null,
+    val grant: AgentToolGrant = AgentToolGrant(),
+    val avatar: AgentAvatar? = null,
+    /** The server is too old for per-agent grants: nothing turned on here reaches it yet (S11). */
+    val outdated: Boolean = false,
+)
+
+/**
+ * One agent of one server: its avatar on this phone, and which phone tools it may use
+ * (per-agent-device-tools S1, S2). Every change is stored at once; the runtime announces it.
+ */
+class AgentViewModel(
+    private val key: AgentKey,
+    info: Flow<AgentInfo?>,
+    private val grants: AgentToolGrantStore,
+    phone: Flow<DeviceToolSettings>,
+    avatar: Flow<AgentAvatar?>,
+    private val saveAvatar: suspend (AgentAvatar) -> Unit,
+    outdated: Flow<Boolean>,
+    private val permissions: DeviceToolPermissions = DeviceToolPermissions(Build.VERSION.SDK_INT),
+) : ViewModel() {
+    val state: StateFlow<AgentScreenState> =
+        combine(info, grants.grants, avatar, outdated) { agent, all, picture, old ->
+            AgentScreenState(agent, all[key] ?: AgentToolGrant(), picture, old)
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, AgentScreenState())
+
+    /** What the location permissions depend on: background mode, and whether any agent uses location. */
+    private val permissionState: StateFlow<PermissionState> = combine(phone, grants.grants, PermissionState::of)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, PermissionState())
+
+    private val _locationNote = MutableStateFlow(false)
+
+    /** Background location was refused: location works only while the app is open. */
+    val locationNote: StateFlow<Boolean> = _locationNote
+
+    /**
+     * A tool switch was flipped. Turning off applies at once; turning on returns the permission
+     * groups to ask (the screen launches them, then calls [resolved]). Empty: already applied.
+     */
+    fun toggle(switch: DeviceToolSwitch, on: Boolean): List<List<String>> {
+        val tool = switch.tool() ?: return emptyList()
+        if (!on) {
+            update { it.with(tool, false) }
+            return emptyList()
+        }
+        val plan = permissions.plan(switch, permissionState.value)
+        if (plan.isEmpty()) resolved(switch, emptySet())
+        return plan
+    }
+
+    /** The permission rounds of [switch] finished with [granted] permissions. */
+    fun resolved(switch: DeviceToolSwitch, granted: Set<String>) {
+        val tool = switch.tool() ?: return
+        val outcome = permissions.outcome(switch, permissionState.value, granted)
+        if (!outcome.enable) return
+        _locationNote.value = outcome.locationNote
+        update { it.with(tool, true) }
+    }
+
+    fun setSmsSilent(value: Boolean) = update { it.copy(smsSilent = value) }
+
+    fun setSmsContactsOnly(value: Boolean) = update { it.copy(smsContactsOnly = value) }
+
+    private val _shareNotice = MutableStateFlow(false)
+
+    /** The risk notice shown each time "Share with operators" is turned on (operator-sharing S2). */
+    val shareNotice: StateFlow<Boolean> = _shareNotice
+
+    /** Off applies at once; on only shows the notice. */
+    fun toggleSharing(on: Boolean) {
+        if (on) _shareNotice.value = true else update { it.copy(sharedWithOperators = false) }
+    }
+
+    fun dismissShareNotice() {
+        _shareNotice.value = false
+    }
+
+    /** The notice was accepted: the screen now asks the device lock (S3), then calls [shareConfirmed]. */
+    fun acceptShareNotice() {
+        _shareNotice.value = false
+    }
+
+    /** The device lock was passed, or the device has none. */
+    fun shareConfirmed() = update { it.copy(sharedWithOperators = true) }
+
+    fun setAvatarPhoto(photo: ByteArray) = avatar { AgentAvatar(key, it?.color, photo) }
+
+    fun removeAvatarPhoto() = avatar { AgentAvatar(key, it?.color, null) }
+
+    fun setAvatarColor(color: Int) = avatar { AgentAvatar(key, color, it?.photo) }
+
+    private fun avatar(next: (AgentAvatar?) -> AgentAvatar) {
+        viewModelScope.launch { saveAvatar(next(state.value.avatar)) }
+    }
+
+    private fun update(transform: (AgentToolGrant) -> AgentToolGrant) {
+        viewModelScope.launch { grants.update(key, transform) }
+    }
+
+    private fun DeviceToolSwitch.tool(): DeviceTool? = when (this) {
+        DeviceToolSwitch.NOTIFY -> DeviceTool.NOTIFY
+        DeviceToolSwitch.GET_LOCATION -> DeviceTool.GET_LOCATION
+        DeviceToolSwitch.SEND_SMS -> DeviceTool.SEND_SMS
+        DeviceToolSwitch.FIND_CONTACT -> DeviceTool.FIND_CONTACT
+        DeviceToolSwitch.BACKGROUND -> null
+    }
+}

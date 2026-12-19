@@ -24,11 +24,11 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         PendingRenameEntity::class,
         PendingUnreadEntity::class,
         SessionInstructionsEntity::class,
-        ServerAvatarEntity::class,
+        AgentAvatarEntity::class,
         ReadMarkEntity::class,
         AutoPlayEntity::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = true,
 )
 abstract class InakiDatabase : RoomDatabase() {
@@ -43,7 +43,7 @@ abstract class InakiDatabase : RoomDatabase() {
     abstract fun pendingRenameDao(): PendingRenameDao
     abstract fun pendingUnreadDao(): PendingUnreadDao
     abstract fun sessionInstructionsDao(): SessionInstructionsDao
-    abstract fun serverAvatarDao(): ServerAvatarDao
+    abstract fun agentAvatarDao(): AgentAvatarDao
     abstract fun readMarkDao(): ReadMarkDao
     abstract fun autoPlayDao(): AutoPlayDao
 
@@ -207,8 +207,24 @@ abstract class InakiDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 14 → 15: the avatar belongs to the agent, not the server (per-agent-device-tools S13).
+         * The server avatars are dropped without migration (S12).
+         */
+        private val AGENT_AVATARS = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `server_avatars`")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `agent_avatars` (`serverId` TEXT NOT NULL, `agentId` TEXT NOT NULL, " +
+                        "`color` INTEGER, `photo` BLOB, PRIMARY KEY(`serverId`, `agentId`), " +
+                        "FOREIGN KEY(`serverId`) REFERENCES `servers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_agent_avatars_serverId` ON `agent_avatars` (`serverId`)")
+            }
+        }
+
         /** Every schema step, oldest first: an installed database is migrated, never dropped. */
-        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS, ADD_AUTO_PLAY, ADD_JOURNAL_AGENT)
+        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS, ADD_AUTO_PLAY, ADD_JOURNAL_AGENT, AGENT_AVATARS)
 
         /** The [DatabaseKey] for this database: a new passphrase drops the old file first. */
         fun key(context: Context, keyFile: java.io.File, cipher: AesGcmCipher): DatabaseKey =

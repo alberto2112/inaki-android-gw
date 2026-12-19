@@ -116,7 +116,9 @@ import dev.inaki.app.ui.common.detail
 import dev.inaki.app.ui.common.label
 import dev.inaki.app.ui.common.needsServers
 import dev.inaki.app.ui.common.tone
-import dev.inaki.app.ui.servers.ServerAvatarOf
+import dev.inaki.app.ui.agents.AgentAvatarOf
+import dev.inaki.app.ui.servers.ServerIcon
+import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.core.servers.ServerStatus
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -358,17 +360,8 @@ private fun ServerTabs(tabs: List<ServerTab>, selected: String?, onSelect: (Stri
                     .semantics { contentDescription = description },
                 text = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        // The avatar, with the status as a dot on its corner, like a presence mark.
-                        Box {
-                            ServerAvatarOf(tab.serverId, tab.alias, 22.dp)
-                            Box(
-                                Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .size(9.dp)
-                                    .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
-                                    .background(tab.status.toneColor(), CircleShape),
-                            )
-                        }
+                        // The generic server mark, with the status as a dot on its corner (per-agent-device-tools S13).
+                        ServerIcon(tab.status, 22.dp)
                         Text(
                             tab.alias,
                             maxLines = 1,
@@ -408,13 +401,6 @@ private fun KindTabs(state: SessionsUiState, onSelect: (SessionKind) -> Unit) {
             )
         }
     }
-}
-
-@Composable
-private fun ServerStatus?.toneColor(): Color = when (tone()) {
-    Tone.GOOD -> ConnectionColors.connected
-    Tone.BAD -> MaterialTheme.colorScheme.error
-    Tone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 /** The long press on the status icon: what the state means and what to do (S6). */
@@ -740,7 +726,7 @@ private fun SessionCard(
         if (row.working) add(stringResource(R.string.session_working))
     }.joinToString(" · ")
     CardContent(
-        avatar = if (avatar) ({ ServerAvatarOf(row.serverId, row.serverAlias.orEmpty(), avatarSize()) }) else null,
+        avatar = if (avatar) ({ AgentAvatarOf(AgentKey(row.serverId, row.agentId), row.agentName, avatarSize()) }) else null,
         // The pinned inbox wears an inbox, not a pin: the pin is kept for a gesture of its own (S6).
         leading = if (pinned) ({
             Icon(InboxIcon, contentDescription = stringResource(R.string.inbox_pinned), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
@@ -792,9 +778,9 @@ private fun EphemeralCard(row: EphemeralRow, avatar: Boolean, dimmed: Boolean, o
     ) {
         CardContent(
             avatar = if (avatar) ({
-                // The server's avatar with a lock on its corner: kept on this device only.
+                // The agent's avatar with a lock on its corner: kept on this device only.
                 Box {
-                    ServerAvatarOf(row.serverId, row.serverAlias.orEmpty(), avatarSize())
+                    AgentAvatarOf(AgentKey(row.serverId, row.agentId), row.agentName, avatarSize())
                     Box(
                         Modifier
                             .align(Alignment.BottomEnd)

@@ -121,8 +121,8 @@ class AppGraph private constructor(
     val readMarks: dev.inaki.app.data.db.RoomReadMarks,
     /** How screens are laid out (server-tabs S1). */
     val viewSettings: dev.inaki.app.data.view.ViewSettingsStore,
-    /** How each server looks on this device: photo or color. */
-    val avatars: dev.inaki.app.data.db.RoomServerAvatars,
+    /** How each agent looks on this device: photo or color (per-agent-device-tools S13). */
+    val avatars: dev.inaki.app.data.db.RoomAgentAvatars,
     /** Media downloaded from the servers, kept on disk under a size limit (agent file delivery S5). */
     val mediaCache: MediaCache,
     /** How much the media cache may take. */
@@ -187,8 +187,8 @@ class AppGraph private constructor(
                     SessionDirectory.statusOf(update.update)?.let { hub.observed(update.serverId, it) }
                 }
             }
-            val avatars = dev.inaki.app.data.db.RoomServerAvatars(database)
-            val actions = ManagerActions(servers, manager, hub, avatars, scope, deviceName = Build.MODEL.orEmpty())
+            val avatars = dev.inaki.app.data.db.RoomAgentAvatars(database)
+            val actions = ManagerActions(servers, manager, hub, scope, deviceName = Build.MODEL.orEmpty())
             val outbox = RoomOutbox(database, AttachmentVault(File(context.noBackupFilesDir, "outbox")))
             // Files left by a removed server or a run cut between sealing and saving. Any newer
             // than a minute before this start may belong to a message being queued right now
@@ -307,7 +307,6 @@ private class ManagerActions(
     private val servers: RoomServerRepository,
     private val manager: ServerManager,
     private val hub: ServerHub,
-    private val avatars: dev.inaki.app.data.db.RoomServerAvatars,
     private val scope: CoroutineScope,
     private val deviceName: String,
 ) : ServerActions {
@@ -326,8 +325,4 @@ private class ManagerActions(
     override suspend fun remove(id: String) = manager.remove(id)
 
     override suspend fun check(id: String): ServerStatus = hub.refresh(id)
-
-    override suspend fun avatar(id: String) = avatars.get(id)
-
-    override suspend fun setAvatar(avatar: dev.inaki.app.data.db.ServerAvatar) = avatars.put(avatar)
 }
