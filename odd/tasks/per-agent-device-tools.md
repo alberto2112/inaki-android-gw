@@ -1,7 +1,7 @@
 # per-agent-device-tools
 
 Objective: device tools are granted per agent instead of globally; each agent only sees and can call the tools the user enabled for it, default off. Spans the app (this repo) and the server (`inaki`, gateway channel). The avatar moves from the server to the agent, and a new agent screen holds the avatar and the switches.
-Status: in progress (T1–T4 done; T5 pending). Branches: `feature/per-agent-device-tools` in both repos. The user waived commit-message approval for this feature (L12). Delivery: `ask-on-risk`. Test runner: `./gradlew :core:test :app:testDebugUnitTest` (app), pytest (server).
+Status: done (T1–T5). Push, PR and merge are the user's decision. Branches: `feature/per-agent-device-tools` in both repos. The user waived commit-message approval for this feature (L12). Delivery: `ask-on-risk`. Test runner: `./gradlew :core:test :app:testDebugUnitTest` (app), pytest (server).
 
 ## Specs
 
@@ -57,7 +57,7 @@ Status: in progress (T1–T4 done; T5 pending). Branches: `feature/per-agent-dev
 - T2 (S6, server) — per-turn schema filter for ungranted device tools in the kernel tool selection, plus execution refusal tests. Route: inline. Risk: re-assessed as none (see L15). Done: server `82a1fb8`; 11 new tests (RED, then GREEN); full suite 5738 passed.
 - T3 (S5, S9, S10, S11, S12, S14, S15, app core and runtime) — wire format, per-agent grant storage, dispatcher checks, pruning, skew handling, journal and SMS attribution. Route: inline. Risk: item 3 (wire contract), item 2 (phone-side refusal). Done: app `ac78c31`; core and app suites green (see L16). Independent verifier: no blockers (see L17).
 - T4 (S12, S13, app UI) — agent screen with the per-agent switches (tools, SMS flags, sharing with its notice and device-lock step), servers screen, avatar keyed by (server, agent). The global screen was already reduced to background in T3. Route: inline. Risk: none beyond T3's (UI over the T3 store; the dispatcher still decides). Done: app `a2dbb50`; suites green (see L18).
-- T5 — end-to-end check: two agents on one server, an operator, a guest, Telegram and scheduler turns, old and new versions. Pending.
+- T5 — end-to-end check: two agents on one server, an operator, a guest, Telegram and scheduler turns, old and new versions. Route: delegated (independent verifier, high-risk items 2 and 3 across both repos). Done: no blockers (see L19).
 
 ## Log
 
@@ -121,4 +121,10 @@ Status: in progress (T1–T4 done; T5 pending). Branches: `feature/per-agent-dev
   - Servers screen: one card per server with `ServerIcon` and its status dot, an edit pencil, "Paired as", the pair button, an outdated note, and one row per agent with its avatar and "N phone tools on" leading to the agent screen. The chat top bar shows the agent avatar, which opens the same screen.
   - Avatars are keyed by (server, agent): Room 14→15 drops `server_avatars` and creates `agent_avatars` (FK to servers, cascade). The server form no longer edits an avatar.
   - Evidence: `./gradlew :core:test :app:testDebugUnitTest` exit 0. New: `AgentViewModelTest` 17, `AgentScreensTest` 7 (Robolectric Compose), `RoomAgentAvatarsTest` 2 (migration from the exported 14 schema). Both screens rendered to PNG under Robolectric and checked by eye; the server URL now ellipsizes.
-
+- L19 (2026-12-19) — T5, independent end-to-end verifier: no blockers.
+  - Run: the real gateway (`create_app`, `DeviceHub`, real `ToolRegistry` and device tools) against a simulated phone that sends the JSON shapes of `InakiApi.kt` and reads events with the fields of `ServerEvents.kt`.
+  - PASS: S1, S3, S4, S5, S6, S8, S11 (server side). S2 PARTIAL: only `shared_with_operators` is server-side; the SMS flags and background are covered by the app suites. S9, S10, S12–S15 are phone-side and covered by the app suites only.
+  - Operators and guests: no sharing gives `not_shared`; sharing reaches the owner's phone with `requested_by`; a guest naming an owner gets `not_operator`; a guest's announce of an agent they may not use ends in `ignored`.
+  - Version skew: `main` answers 404 on `PUT /v1/device/agent-tools` (the app's fallback trigger) and 200 on `PUT /v1/device/tools {"tools":[]}`; the feature branch answers 410 on the old route and clears that device's grants.
+  - S7 corrects L13: a Telegram chat linked to a gateway user and a scheduler task with a stored gateway identity both reach the phone with the agent. Unlinked Telegram chats and scheduler tasks with no identity have no user, so `device_unavailable`; `main` behaves the same, so this is not new.
+  - Suites: gateway `5738 passed`; app `./gradlew :core:test :app:testDebugUnitTest` exit 0. Parent spot check: the e2e script re-run gave `11 passed`.
