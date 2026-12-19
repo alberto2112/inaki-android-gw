@@ -43,6 +43,7 @@ import dev.inaki.app.ui.lock.UnlockRoute
 import dev.inaki.app.ui.lock.unlockRoute
 import dev.inaki.app.ui.settings.LockControl
 import dev.inaki.app.ui.share.SharedContent
+import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.app.ui.theme.InakiTheme
 import kotlinx.coroutines.launch
 
@@ -61,6 +62,9 @@ class MainActivity : FragmentActivity() {
     private lateinit var autoPrompt: AutoPrompt
     private lateinit var requests: PromptRequests
 
+    /** The agent whose "Share with operators" waits on the device lock; kept across a rotation. */
+    private var shareTarget: AgentKey? = null
+
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(dev.inaki.app.ui.settings.AppLanguage.wrap(newBase))
     }
@@ -75,13 +79,22 @@ class MainActivity : FragmentActivity() {
         val graph = app.graph
         prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), promptCallback)
         autoPrompt = ViewModelProvider(this)[LockPromptModel::class.java].autoPrompt
+        shareTarget = savedInstanceState?.let { state ->
+            val server = state.getString(SHARE_SERVER)
+            val agent = state.getString(SHARE_AGENT)
+            if (server != null && agent != null) AgentKey(server, agent) else null
+        }
         requests = PromptRequests(
             enableRequested = savedInstanceState?.getBoolean(ENABLE_REQUESTED) == true,
             isLocked = { app.lock.locked.value },
             unlock = app.lock::unlocked,
             enable = { app.appScope.launch { app.lockSettings.setEnabled(true) } },
             shareRequested = savedInstanceState?.getBoolean(SHARE_REQUESTED) == true,
-            share = { app.appScope.launch { graph.await().deviceToolSettings.update { it.copy(shareWithOperators = true) } } },
+            share = {
+                val key = shareTarget
+                shareTarget = null
+                if (key != null) app.appScope.launch { graph.await().agentToolGrants.update(key) { it.copy(sharedWithOperators = true) } }
+            },
         )
         lifecycleScope.launch { app.lock.locked.collect { if (!it) autoPrompt.unlocked() } }
         // With the lock on, the recent apps list shows no snapshot of what was on screen.
@@ -155,10 +168,11 @@ class MainActivity : FragmentActivity() {
             }
         }
 
-        override fun confirmSharing(onNoDeviceLock: () -> Unit) {
+        override fun confirmSharing(key: AgentKey, onNoDeviceLock: () -> Unit) {
             when (val route = unlockRoute()) {
                 UnlockRoute.LetIn -> onNoDeviceLock()
                 is UnlockRoute.Ask -> {
+                    shareTarget = key
                     requests.requestShare()
                     authenticate(route.authenticators, R.string.device_tools_share_prompt)
                 }
@@ -223,6 +237,10 @@ class MainActivity : FragmentActivity() {
         outState.putBoolean(SHARE_HANDLED, share == null)
         outState.putBoolean(ENABLE_REQUESTED, requests.enableRequested)
         outState.putBoolean(SHARE_REQUESTED, requests.shareRequested)
+        shareTarget?.let {
+            outState.putString(SHARE_SERVER, it.serverId)
+            outState.putString(SHARE_AGENT, it.agentId)
+        }
     }
 
     /** Giving up a share goes back to the app it came from. */
@@ -235,6 +253,8 @@ class MainActivity : FragmentActivity() {
         const val SHARE_HANDLED = "share_handled"
         const val ENABLE_REQUESTED = "lock_enable_requested"
         const val SHARE_REQUESTED = "share_tools_requested"
+        const val SHARE_SERVER = "share_tools_server"
+        const val SHARE_AGENT = "share_tools_agent"
 
         /** D-22. Android 10 cannot combine a strong biometric with the device credential. */
         val AUTHENTICATORS = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

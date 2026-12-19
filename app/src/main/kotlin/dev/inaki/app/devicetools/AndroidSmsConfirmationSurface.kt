@@ -31,8 +31,9 @@ class AndroidSmsConfirmationSurface(private val context: Context) : SmsNotificat
             .setContentTitle(title)
             .setContentText(context.getString(R.string.sms_confirm_public_text))
             .build()
-        // Another operator's SMS says who asked first (operator-sharing S8).
+        // Which agent asks (per-agent-device-tools S14), then another operator who asked (operator-sharing S8).
         val body = listOfNotNull(
+            request.agent?.let { context.getString(R.string.device_tools_asking_agent, it.name) },
             request.requestedBy?.let { context.getString(R.string.device_tools_requested_by, it.name) },
             context.getString(R.string.sms_confirm_notification_text, request.recipients.joinToString(", "), request.text),
         ).joinToString("\n")

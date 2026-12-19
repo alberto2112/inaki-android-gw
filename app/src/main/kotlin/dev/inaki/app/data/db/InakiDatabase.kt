@@ -28,7 +28,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         ReadMarkEntity::class,
         AutoPlayEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 abstract class InakiDatabase : RoomDatabase() {
@@ -199,8 +199,16 @@ abstract class InakiDatabase : RoomDatabase() {
             }
         }
 
+        /** 13 → 14: which agent made each journal entry (per-agent-device-tools S14). Older rows have none. */
+        private val ADD_JOURNAL_AGENT = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `journal` ADD COLUMN `agentId` TEXT")
+                db.execSQL("ALTER TABLE `journal` ADD COLUMN `agentName` TEXT")
+            }
+        }
+
         /** Every schema step, oldest first: an installed database is migrated, never dropped. */
-        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS, ADD_AUTO_PLAY)
+        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS, ADD_AUTO_PLAY, ADD_JOURNAL_AGENT)
 
         /** The [DatabaseKey] for this database: a new passphrase drops the old file first. */
         fun key(context: Context, keyFile: java.io.File, cipher: AesGcmCipher): DatabaseKey =

@@ -1,9 +1,23 @@
 package dev.inaki.app.ui.settings
 
+import dev.inaki.core.devicetools.AgentKey
+import dev.inaki.core.devicetools.AgentToolGrant
+import dev.inaki.core.devicetools.DeviceTool
 import dev.inaki.core.devicetools.DeviceToolSettings
 
-/** The switches of the Device tools page that may need an Android permission (S12). */
+/** The switches that may need an Android permission (S12): an agent's tools, and background mode. */
 enum class DeviceToolSwitch { NOTIFY, GET_LOCATION, SEND_SMS, FIND_CONTACT, BACKGROUND }
+
+/**
+ * What the permission plan depends on, for the whole phone: background mode, and whether any
+ * agent of any server uses location (background location is asked once for the phone).
+ */
+data class PermissionState(val background: Boolean = false, val locationUsed: Boolean = false) {
+    companion object {
+        fun of(settings: DeviceToolSettings, grants: Map<AgentKey, AgentToolGrant>) =
+            PermissionState(settings.background, grants.values.any { it.isEnabled(DeviceTool.GET_LOCATION) })
+    }
+}
 
 /** What a permission round decided: whether the switch goes on, and whether to show the location note. */
 data class PermissionOutcome(val enable: Boolean, val locationNote: Boolean = false)
@@ -14,17 +28,17 @@ data class PermissionOutcome(val enable: Boolean, val locationNote: Boolean = fa
  */
 class DeviceToolPermissions(private val sdk: Int) {
     /** Permission groups to ask in order; each group is one system request. Empty: nothing to ask. */
-    fun plan(switch: DeviceToolSwitch, settings: DeviceToolSettings): List<List<String>> = when (switch) {
+    fun plan(switch: DeviceToolSwitch, settings: PermissionState): List<List<String>> = when (switch) {
         DeviceToolSwitch.NOTIFY -> listOfNotNull(notifications())
         DeviceToolSwitch.GET_LOCATION ->
             listOfNotNull(listOf(FINE, COARSE), if (settings.background) listOf(BACKGROUND_LOCATION) else null)
         DeviceToolSwitch.SEND_SMS -> listOf(listOf(SMS, CONTACTS))
         DeviceToolSwitch.FIND_CONTACT -> listOf(listOf(CONTACTS))
         // Android wants background location asked on its own, after the foreground one.
-        DeviceToolSwitch.BACKGROUND -> listOfNotNull(notifications(), if (settings.getLocation) listOf(BACKGROUND_LOCATION) else null)
+        DeviceToolSwitch.BACKGROUND -> listOfNotNull(notifications(), if (settings.locationUsed) listOf(BACKGROUND_LOCATION) else null)
     }
 
-    fun outcome(switch: DeviceToolSwitch, settings: DeviceToolSettings, granted: Set<String>): PermissionOutcome =
+    fun outcome(switch: DeviceToolSwitch, settings: PermissionState, granted: Set<String>): PermissionOutcome =
         when (switch) {
             DeviceToolSwitch.NOTIFY -> PermissionOutcome(notificationsOk(granted))
             DeviceToolSwitch.GET_LOCATION -> {
@@ -35,7 +49,7 @@ class DeviceToolPermissions(private val sdk: Int) {
             DeviceToolSwitch.FIND_CONTACT -> PermissionOutcome(CONTACTS in granted)
             DeviceToolSwitch.BACKGROUND -> PermissionOutcome(
                 enable = notificationsOk(granted),
-                locationNote = notificationsOk(granted) && settings.getLocation && BACKGROUND_LOCATION !in granted,
+                locationNote = notificationsOk(granted) && settings.locationUsed && BACKGROUND_LOCATION !in granted,
             )
         }
 

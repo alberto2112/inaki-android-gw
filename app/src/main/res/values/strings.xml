@@ -333,6 +333,7 @@
     <string name="device_tools_title">Device tools</string>
     <string name="device_tools_journal">Journal</string>
     <string name="device_tools_hint">Let Inaki use features of this phone. Each tool asks Android for its own permission.</string>
+    <string name="device_tools_phone_hint">Settings for this whole phone. Which tools each agent may use is set on that agent\'s screen, from Servers.</string>
     <string name="device_tools_location_detail">Share the current position</string>
     <string name="device_tools_notify_detail">Show notifications from Inaki</string>
     <string name="device_tools_sms_detail">Send text messages</string>
@@ -351,6 +352,7 @@
     <string name="device_tools_share_accept">Share</string>
     <string name="device_tools_share_prompt">Confirm it is you to share your phone</string>
     <string name="device_tools_requested_by">Requested by %1$s</string>
+    <string name="device_tools_asking_agent">Agent: %1$s</string>
     <string name="lock_title">Inaki is locked</string>
     <string name="lock_unlock">Unlock</string>
     <string name="lock_prompt_title">Unlock Inaki</string>

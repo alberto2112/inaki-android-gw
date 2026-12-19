@@ -333,6 +333,7 @@
     <string name="device_tools_title">Outils de l’appareil</string>
     <string name="device_tools_journal">Journal</string>
     <string name="device_tools_hint">Autorisez Inaki à utiliser des fonctions de ce téléphone. Chaque outil demande sa propre autorisation à Android.</string>
+    <string name="device_tools_phone_hint">Réglages pour tout le téléphone. Les outils que chaque agent peut utiliser se choisissent sur l\'écran de cet agent, depuis Serveurs.</string>
     <string name="device_tools_location_detail">Partager la position actuelle</string>
     <string name="device_tools_notify_detail">Afficher les notifications d’Inaki</string>
     <string name="device_tools_sms_detail">Envoyer des SMS</string>
@@ -351,6 +352,7 @@
     <string name="device_tools_share_accept">Partager</string>
     <string name="device_tools_share_prompt">Confirmez que c’est vous pour partager votre téléphone</string>
     <string name="device_tools_requested_by">Demandé par %1$s</string>
+    <string name="device_tools_asking_agent">Agent : %1$s</string>
     <string name="lock_title">Inaki est verrouillé</string>
     <string name="lock_unlock">Déverrouiller</string>
     <string name="lock_prompt_title">Déverrouiller Inaki</string>

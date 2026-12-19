@@ -33,6 +33,22 @@ class DeviceToolJournalTest {
         DeviceToolJournal.entry(call, outcome, serverName = "Home", at = at)
 
     @Test
+    fun `the journal records which agent made the call, refusals included`() {
+        val call = DeviceToolCall("c1", "notify", JsonObject(emptyMap()), null, agent = CallAgent("dev", "Dev"))
+
+        val done = entry(call, DeviceToolOutcome.Ok(buildJsonObject { put("shown", true) }))
+        val refused = entry(call, DeviceToolOutcome.Error(DeviceToolErrors.TOOL_DISABLED))
+        val unknown = entry(call.copy(agent = null), DeviceToolOutcome.Error(DeviceToolErrors.TOOL_DISABLED))
+
+        assertEquals("dev" to "Dev", done.agentId to done.agentName)
+        assertEquals("dev" to "Dev", refused.agentId to refused.agentName)
+        assertEquals(JournalOutcome.REFUSED, refused.outcome)
+        assertTrue(refused.detail.lines().contains("Agent: Dev"), refused.detail)
+        assertEquals(null to null, unknown.agentId to unknown.agentName)
+        assertTrue(unknown.detail.lines().contains("Agent: unknown"), unknown.detail)
+    }
+
+    @Test
     fun `the journal says who asked for the call`() {
         val location = DeviceToolCall("c1", "get_location", JsonObject(emptyMap()), null)
         val ok = DeviceToolOutcome.Ok(buildJsonObject { put("lat", 1.0) })
@@ -129,11 +145,11 @@ class DeviceToolJournalTest {
         val ok = entry(call, found)
         assertEquals(JournalOutcome.DONE, ok.outcome)
         assertEquals("Contacts \"isabelle\"", ok.summary)
-        assertEquals("Requested by: you\nQuery: isabelle\nResult: {\"contacts\":[]}", ok.detail)
+        assertEquals("Requested by: you\nAgent: unknown\nQuery: isabelle\nResult: {\"contacts\":[]}", ok.detail)
 
         val denied = entry(call, DeviceToolOutcome.Error(DeviceToolErrors.PERMISSION_DENIED))
         assertEquals(JournalOutcome.REFUSED, denied.outcome)
         assertEquals("Contacts \"isabelle\": permission_denied", denied.summary)
-        assertEquals("Requested by: you\nQuery: isabelle\nError: permission_denied", denied.detail)
+        assertEquals("Requested by: you\nAgent: unknown\nQuery: isabelle\nError: permission_denied", denied.detail)
     }
 }

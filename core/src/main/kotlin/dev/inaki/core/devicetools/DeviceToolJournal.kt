@@ -34,6 +34,8 @@ object DeviceToolJournal {
                 is DeviceToolOutcome.Error -> "$subject: ${outcome.error}"
             },
             detail = detail(call, outcome, sms, recipients, statuses),
+            agentId = call.agent?.id,
+            agentName = call.agent?.name,
         )
     }
 
@@ -62,6 +64,7 @@ object DeviceToolJournal {
         statuses: List<Pair<String, String>>,
     ): String = buildList {
         add("Requested by: ${call.requestedBy?.name ?: "you"}")
+        add("Agent: ${call.agent?.name ?: "unknown"}")
         when {
             sms -> {
                 add("Text: ${text(call.args, "text").orEmpty()}")

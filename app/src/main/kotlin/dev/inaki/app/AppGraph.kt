@@ -50,7 +50,9 @@ import android.util.Log
 import androidx.datastore.preferences.preferencesDataStoreFile
 import dev.inaki.app.data.db.RoomJournalStore
 import dev.inaki.app.data.devicetools.DataStoreDeviceToolSettingsStore
+import dev.inaki.app.data.devicetools.AgentToolGrantStore
 import dev.inaki.app.data.devicetools.DeviceToolSettingsStore
+import dev.inaki.core.devicetools.AgentToolGrant
 import dev.inaki.app.devicetools.AppPresence
 import dev.inaki.app.devicetools.DeviceToolsRuntime
 import dev.inaki.app.devicetools.InakiDeviceToolsApi
@@ -68,6 +70,7 @@ import java.time.Clock
 import java.time.Instant
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -100,8 +103,12 @@ class AppGraph private constructor(
     val scheduleOutbox: () -> Unit,
     /** Whether the device has a network now, and whenever that changes. */
     val online: kotlinx.coroutines.flow.Flow<Boolean>,
-    /** The device tool switches (S7). */
+    /** The per-phone device tool settings: background mode (per-agent-device-tools S2). */
     val deviceToolSettings: DeviceToolSettingsStore,
+    /** What each agent of each server was granted on this phone (per-agent-device-tools S1). */
+    val agentToolGrants: AgentToolGrantStore,
+    /** Servers too old for per-agent grants: they need an update (per-agent-device-tools S11). */
+    val deviceToolsOutdated: kotlinx.coroutines.flow.StateFlow<Set<String>>,
     /** The device tools journal (S10). */
     val journal: Journal,
     /** Follows the event streams and the device tools runtime while [StreamPolicy] says so. */
@@ -246,7 +253,7 @@ class AppGraph private constructor(
             val journal = Journal(RoomJournalStore(database), Clock.systemUTC())
             val contacts = AndroidContactsLookup(context)
             val dispatcher = DeviceToolDispatcher(
-                settings = { deviceToolSettings.settings.first() },
+                grant = { key -> deviceToolSettings.grants.first()[key] ?: AgentToolGrant() },
                 notifier = AndroidDeviceNotifier(context),
                 locator = AndroidDeviceLocator(context),
                 contacts = contacts,
@@ -257,7 +264,12 @@ class AppGraph private constructor(
             )
             val runtime = DeviceToolsRuntime(
                 updates = live.updates,
-                settings = deviceToolSettings.settings,
+                grants = deviceToolSettings.grants,
+                // Paired servers only: an unpaired one lists nothing, and must not lose its grants for that.
+                agents = hub.servers.filterNotNull().map { views ->
+                    views.filter { it.server.pairing != null }.associate { view -> view.server.id to view.agents.map { it.id }.toSet() }
+                },
+                prune = deviceToolSettings::prune,
                 apiFor = { id -> servers.get(id)?.let(manager::api)?.let(::InakiDeviceToolsApi) },
                 serverName = { id -> servers.get(id)?.alias },
                 dispatch = dispatcher::handle,
@@ -276,7 +288,7 @@ class AppGraph private constructor(
             return AppGraph(
                 servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database), messages,
                 outbox, sender, scheduleOutbox, onlineFlow(context.applicationContext),
-                deviceToolSettings, journal, streams, smsBroker, dev.inaki.app.data.db.RoomDraftStore(database), dev.inaki.app.data.db.RoomReadMarks(database),
+                deviceToolSettings, deviceToolSettings, runtime.outdated, journal, streams, smsBroker, dev.inaki.app.data.db.RoomDraftStore(database), dev.inaki.app.data.db.RoomReadMarks(database),
                 viewSettings,
                 avatars,
                 mediaCache,

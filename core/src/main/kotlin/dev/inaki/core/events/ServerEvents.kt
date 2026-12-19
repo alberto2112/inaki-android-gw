@@ -3,6 +3,7 @@ package dev.inaki.core.events
 import dev.inaki.core.api.InakiApi
 import dev.inaki.core.api.Message
 import dev.inaki.core.api.Session
+import dev.inaki.core.devicetools.CallAgent
 import dev.inaki.core.devicetools.DeviceToolCall
 import dev.inaki.core.devicetools.Requester
 import kotlinx.serialization.KSerializer
@@ -53,6 +54,7 @@ object ServerEvents {
                             it.args,
                             parseInstant(it.expires),
                             it.requestedBy?.let { r -> Requester(r.id, r.name) },
+                            it.agent?.let { a -> CallAgent(a.id, a.name) },
                         ),
                     )
                 }
@@ -107,8 +109,9 @@ object ServerEvents {
         @SerialName("call_id") val callId: String,
         val tool: String,
         val args: JsonObject = JsonObject(emptyMap()),
-        @SerialName("expira") val expires: String? = null,
+        @SerialName("expires_at") val expires: String? = null,
         @SerialName("requested_by") val requestedBy: RequestedBy? = null,
+        val agent: RequestedBy? = null,
     )
 
     @Serializable

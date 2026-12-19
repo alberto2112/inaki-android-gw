@@ -170,6 +170,8 @@ data class JournalEntity(
     val outcome: String,
     val summary: String,
     val detail: String,
+    val agentId: String? = null,
+    val agentName: String? = null,
 )
 
 /** What the person started writing in a chat and has not sent: only on this device, encrypted. */

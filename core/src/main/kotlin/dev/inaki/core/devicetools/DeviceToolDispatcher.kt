@@ -11,11 +11,11 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * Runs a [DeviceToolCall] on this device (S5). The switches are read again on every call
- * (S6): the server's view of them is never trusted.
+ * Runs a [DeviceToolCall] on this device (S5). The calling agent's grant is read again on every
+ * call (S6): the server's view of it is never trusted (per-agent-device-tools S9).
  */
 class DeviceToolDispatcher(
-    private val settings: suspend () -> DeviceToolSettings,
+    private val grant: suspend (AgentKey) -> AgentToolGrant,
     private val notifier: DeviceNotifier,
     private val locator: DeviceLocator,
     private val contacts: ContactsLookup,
@@ -24,10 +24,19 @@ class DeviceToolDispatcher(
     private val smsConfirmer: SmsConfirmer,
     private val clock: () -> Instant,
 ) {
-    suspend fun handle(call: DeviceToolCall): DeviceToolOutcome {
+    /**
+     * Runs [call] from server [serverId]. Refused with `tool_disabled` when the call names no
+     * agent, when that agent was not granted the tool on that server, or when another user asks
+     * and that agent does not share (per-agent-device-tools S9).
+     */
+    suspend fun handle(serverId: String, call: DeviceToolCall): DeviceToolOutcome {
         val tool = DeviceTool.fromWire(call.tool) ?: return invalid("Unknown tool `${call.tool}`.")
-        val current = settings()
-        if (!current.isEnabled(tool)) return DeviceToolOutcome.Error(DeviceToolErrors.TOOL_DISABLED)
+        val agent = call.agent ?: return disabled("The call does not say which agent asks for it.")
+        val current = grant(AgentKey(serverId, agent.id))
+        if (!current.isEnabled(tool)) return disabled("The user has not enabled this tool for this agent in the app.")
+        if (call.requestedBy != null && !current.sharedWithOperators) {
+            return disabled("The user does not share this agent's tools with operators.")
+        }
         return when (tool) {
             DeviceTool.NOTIFY -> notify(call.args)
             DeviceTool.GET_LOCATION -> location()
@@ -84,7 +93,7 @@ class DeviceToolDispatcher(
         LocationResult.Unavailable -> DeviceToolOutcome.Error(DeviceToolErrors.LOCATION_UNAVAILABLE)
     }
 
-    private suspend fun sendSms(call: DeviceToolCall, settings: DeviceToolSettings): DeviceToolOutcome {
+    private suspend fun sendSms(call: DeviceToolCall, settings: AgentToolGrant): DeviceToolOutcome {
         val request = when (val parsed = SmsPolicy.parse(call.args)) {
             is SmsParse.Invalid -> return invalid(parsed.detail)
             is SmsParse.Valid -> parsed.request
@@ -103,7 +112,7 @@ class DeviceToolDispatcher(
         if (split.allowed.isEmpty()) return DeviceToolOutcome.Ok(SmsPolicy.result(request.to, split.refused, emptyMap()))
 
         if (!settings.smsSilent) {
-            val asked = SmsConfirmationRequest(split.allowed, split.refused, request.text, call.expiresAt, call.requestedBy)
+            val asked = SmsConfirmationRequest(split.allowed, split.refused, request.text, call.expiresAt, call.requestedBy, call.agent)
             when (confirm(asked)) {
                 SmsConfirmationOutcome.APPROVED -> Unit
                 SmsConfirmationOutcome.REJECTED -> return DeviceToolOutcome.Error(
@@ -144,6 +153,8 @@ class DeviceToolDispatcher(
     }
 
     private fun invalid(detail: String) = DeviceToolOutcome.Error(DeviceToolErrors.INVALID_ARGS, detail)
+
+    private fun disabled(detail: String) = DeviceToolOutcome.Error(DeviceToolErrors.TOOL_DISABLED, detail)
 
     private fun denied() = DeviceToolOutcome.Error(
         DeviceToolErrors.PERMISSION_DENIED,

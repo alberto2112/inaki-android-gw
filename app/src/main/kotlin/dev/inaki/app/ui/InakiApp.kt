@@ -23,6 +23,7 @@ import androidx.navigation.toRoute
 import dev.inaki.app.AppGraph
 import dev.inaki.app.R
 import dev.inaki.app.data.view.ListStyle
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.inaki.app.ui.chat.AutoPlayViewModel
@@ -53,6 +54,7 @@ import dev.inaki.app.ui.settings.AppLanguage
 import dev.inaki.app.ui.settings.DeviceToolsScreen
 import dev.inaki.app.ui.settings.DeviceToolsViewModel
 import dev.inaki.app.ui.settings.LockControl
+import dev.inaki.app.ui.settings.PermissionState
 import dev.inaki.app.ui.settings.SettingsScreen
 import dev.inaki.app.ui.settings.StorageSettings
 import dev.inaki.app.data.media.MediaCacheLimit
@@ -238,12 +240,11 @@ fun InakiApp(
             }
         }
         composable<DeviceToolsRoute> {
-            val viewModel = viewModel { DeviceToolsViewModel(graph.deviceToolSettings) }
+            val viewModel = viewModel { DeviceToolsViewModel(graph.deviceToolSettings, graph.agentToolGrants.grants) }
             DeviceToolsScreen(
                 viewModel,
                 onBack = { nav.popBackStack() },
                 onOpenJournal = { nav.navigate(JournalRoute) },
-                confirmSharing = { onNoDeviceLock -> lock?.confirmSharing(onNoDeviceLock) ?: onNoDeviceLock() },
             )
         }
         composable<JournalRoute> {
@@ -332,7 +333,7 @@ fun InakiApp(
                     serverId = route.serverId,
                     sessionId = route.sessionId,
                     store = graph.autoPlay,
-                    settings = graph.deviceToolSettings.settings,
+                    settings = combine(graph.deviceToolSettings.settings, graph.agentToolGrants.grants, PermissionState::of),
                     enableBackground = { graph.deviceToolSettings.update { it.copy(background = true) } },
                 )
             }

@@ -18,4 +18,7 @@ data class JournalEntry(
     val summary: String,
     /** Full detail: the whole SMS text and every recipient with its status, or the error class. */
     val detail: String,
+    /** The agent that made the call (per-agent-device-tools S14); null when the call named none. */
+    val agentId: String? = null,
+    val agentName: String? = null,
 )

@@ -54,6 +54,8 @@ data class SmsConfirmationRequest(
     val expiresAt: Instant?,
     /** Another operator who asked for this SMS (operator-sharing S8); null for the owner's own. */
     val requestedBy: Requester? = null,
+    /** The agent asking (per-agent-device-tools S14). */
+    val agent: CallAgent? = null,
 )
 
 enum class SmsConfirmation { APPROVED, REJECTED }

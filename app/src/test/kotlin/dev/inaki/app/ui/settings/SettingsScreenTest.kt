@@ -157,41 +157,22 @@ class SettingsScreenTest {
         assertEquals(1, opened)
     }
 
+    private fun deviceTools(store: FakeStore = FakeStore()) =
+        DeviceToolsViewModel(store, MutableStateFlow(emptyMap()), DeviceToolPermissions(34))
+
     @Test fun `the Journal button calls onOpenJournal`() {
         var opened = 0
-        compose.setContent {
-            DeviceToolsScreen(DeviceToolsViewModel(FakeStore(), DeviceToolPermissions(34)), onBack = {}, onOpenJournal = { opened++ })
-        }
+        compose.setContent { DeviceToolsScreen(deviceTools(), onBack = {}, onOpenJournal = { opened++ }) }
         compose.onNodeWithText("Journal").performClick()
         assertEquals(1, opened)
     }
 
-    @Test fun `sms sub-switches are not clickable while send_sms is off and keep their values`() {
-        val store = FakeStore(DeviceToolSettings(sendSms = false, smsSilent = true, smsContactsOnly = false))
-        compose.setContent {
-            DeviceToolsScreen(DeviceToolsViewModel(store, DeviceToolPermissions(34)), onBack = {}, onOpenJournal = {})
+    @Test fun `the phone-wide page shows background mode and no per-agent switch`() {
+        compose.setContent { DeviceToolsScreen(deviceTools(), onBack = {}, onOpenJournal = {}) }
+        compose.onNodeWithText("Which tools each agent may use", substring = true).assertExists()
+        for (perAgent in listOf("notify", "get_location", "send_sms", "find_contact", "Send without asking", "Contacts only")) {
+            compose.onNodeWithText(perAgent).assertDoesNotExist()
         }
-        compose.onNodeWithText("Send without asking").assertIsNotEnabled()
-        compose.onNodeWithText("Contacts only").assertIsNotEnabled()
-        compose.onNodeWithText("Send without asking").performClick()
-        assertEquals(DeviceToolSettings(sendSms = false, smsSilent = true, smsContactsOnly = false), store.state.value)
-    }
-
-    @Test fun `sms sub-switches work once send_sms is on`() {
-        val store = FakeStore(DeviceToolSettings(sendSms = true))
-        compose.setContent {
-            DeviceToolsScreen(DeviceToolsViewModel(store, DeviceToolPermissions(34)), onBack = {}, onOpenJournal = {})
-        }
-        compose.onNodeWithText("Send without asking").assertIsEnabled().performClick()
-        assertEquals(true, store.state.value.smsSilent)
-    }
-
-    @Test fun `the find_contact switch is shown off by default`() {
-        compose.setContent {
-            DeviceToolsScreen(DeviceToolsViewModel(FakeStore(), DeviceToolPermissions(34)), onBack = {}, onOpenJournal = {})
-        }
-        compose.onNodeWithText("find_contact").assertIsEnabled().assertIsOff()
-        compose.onNodeWithText("Look up contacts by name", substring = true).assertExists()
     }
 
     // --- categories (settings-categories S1) ----------------------------------------------
