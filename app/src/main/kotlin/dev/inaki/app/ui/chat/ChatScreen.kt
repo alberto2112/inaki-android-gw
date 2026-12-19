@@ -17,15 +17,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.DragInteraction
-import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.runtime.rememberUpdatedState
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -108,6 +103,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
 import dev.inaki.app.ui.library.LibraryIcon
 import dev.inaki.core.outbox.QueuedFile
+import dev.inaki.core.outbox.QueuedMessage
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
 import androidx.compose.ui.res.pluralStringResource
@@ -465,8 +461,11 @@ private const val FOCUS_SETTLE_MS = 1_500L
 /** How close to the newest the list counts as at the end: within it the way down hides. */
 private val NEAR_END = 96.dp
 
-/** Room kept above the person's last message when following stops at it. */
+/** Room kept above the first new item when following stops at it. */
 private val FOLLOW_TOP_MARGIN = 8.dp
+
+/** Space between two items of the conversation. */
+private val ITEM_SPACING = 14.dp
 
 /** Above this many unread messages the badge shows "99+". */
 private const val MAX_BADGE = 99
@@ -501,10 +500,10 @@ private fun itemIndex(state: ChatState, marks: Map<String, TimeMark>, match: (Ch
 }
 
 /**
- * Where the person's message [key] sits in the reversed conversation list: in the live trail, after the
+ * Where the bubble [key] sits in the reversed conversation list: in the live trail, after the
  * turn's status, or among the conversation's bubbles. Null when it is not shown.
  */
-internal fun userItemIndex(state: ChatState, marks: Map<String, TimeMark>, key: String): Int? {
+internal fun bubbleItemIndex(state: ChatState, marks: Map<String, TimeMark>, key: String): Int? {
     state.turn?.let { turn ->
         val inTrail = turn.items.asReversed().indexOfFirst { it.key == key }
         if (inTrail >= 0) return state.queued.size + (if (state.newerCursor != null) 1 else 0) + 1 + inTrail
@@ -522,19 +521,48 @@ internal fun ChatState.sentMark() =
 private fun ChatState.newestFirst(): Sequence<ChatBubble> =
     (turn?.items.orEmpty().asReversed().asSequence()) + messages.asReversed().asSequence()
 
-/** The newest message of the person, in the live trail or the conversation: following stops when it reaches the top. */
-internal fun ChatState.lastUserKey(): String? = newestFirst().firstOrNull { it.role == ChatRole.USER }?.key
+/** The newest bubble on screen, in the live trail or the conversation. */
+internal fun ChatState.newestKey(): String? = newestFirst().firstOrNull()?.key
+
+/** The bubble just older than [key]: the floor when [key] is what was just sent, so following stops with it at the top. */
+internal fun ChatState.keyBefore(key: String): String? {
+    val bubbles = newestFirst().toList()
+    val at = bubbles.indexOfFirst { it.key == key }
+    return if (at < 0) null else bubbles.getOrNull(at + 1)?.key
+}
 
 /**
- * How many pixels the list may still move down to follow new content before the last user message
- * ([userKey]) would rise past the top edge (the reversed list's [viewportEnd], less [margin]).
- * None when that message is out of sight; no limit without one.
+ * Where the list goes when new content comes: plain holders, read when content changes and written by the
+ * person's gestures, so nothing here recomposes.
  */
-internal fun followRoom(userKey: String?, visible: List<LazyListItemInfo>, viewportEnd: Int, margin: Int): Int {
-    if (userKey == null) return Int.MAX_VALUE
-    val item = visible.firstOrNull { it.key == userKey } ?: return 0
-    // Reversed list: offsets grow upwards from the bottom, so the item's top is its offset plus its size.
-    return (viewportEnd - margin - (item.offset + item.size)).coerceAtLeast(0)
+internal class Follower {
+    /** New content moves the list down, up to the [floor]. */
+    var following = true
+
+    /** The newest bubble already read: what comes after it may not rise past the top edge unseen. Null: no limit. */
+    var floor: String? = null
+
+    /** A finger is on the list: nothing moves it but the finger. */
+    var dragging = false
+
+    /** The person moved the list (a drag, its fling, or the way down): reaching the end from there is reading it all. */
+    var byHand = false
+
+    /** What was said when the list last placed itself, and what had been sent then. */
+    var said: Triple<List<ChatBubble>, List<ChatBubble>?, List<QueuedMessage>>? = null
+    var sent: SentMark? = null
+
+    fun follow(floor: String?) {
+        following = true
+        this.floor = floor
+        byHand = false
+    }
+
+    fun takenByHand() {
+        dragging = true
+        following = false
+        byHand = true
+    }
 }
 
 /** The agent's messages after the newest one that came into view: the badge on the way down. */
@@ -556,7 +584,7 @@ internal fun ChatState.showsEmptyHint() =
     messages.isEmpty() && turn == null && problem == null && queued.isEmpty()
 
 @Composable
-private fun Conversation(
+internal fun Conversation(
     state: ChatState,
     agentName: String,
     onOlder: () -> Unit,
@@ -574,71 +602,54 @@ private fun Conversation(
     // Newest at the bottom: the list is reversed, so item 0 is the last thing said.
     val newestFirst = state.messages.asReversed()
     val marks = remember(state.messages) { timeMarks(state.messages, java.time.ZoneId.systemDefault()) }
-    // Following: at the end, new content moves the list down with it, until the person's last message reaches
-    // the top edge. Past that point the list stays still and what keeps coming waits below, unread.
-    var follow by remember { mutableStateOf(true) }
-    var dragging by remember { mutableStateOf(false) }
-    val userKey by rememberUpdatedState(state.lastUserKey())
-    val margin = with(LocalDensity.current) { FOLLOW_TOP_MARGIN.roundToPx() }
-    // What the agent says lands above the bottom item (the turn's status while it runs), and the list keeps that
-    // one in place: a reply taller than the screen would carry the person's last message out the top, showing the
-    // reply's end. So while following, every change of what is said places the list before it is drawn: the last
-    // user message at the top edge, or the end when what follows it fits (the list cannot go past its end).
-    val said = state.messages to state.turn?.items
-    val placed = remember { arrayOf<Any?>(null) }
-    if (placed[0] != said) {
-        val changed = placed[0] != null
-        placed[0] = said
-        if (changed && follow && !dragging) {
-            val key = state.lastUserKey()
+    // One rule: while following, the list goes as far down as it can, but nothing new rises past the top edge
+    // unseen. "New" is what came after the floor: the newest bubble already read. Only one place moves the list
+    // for new content, before it is drawn; it never moves the list up.
+    val follower = remember { Follower() }
+    val current by rememberUpdatedState(state)
+    val topRoom = with(LocalDensity.current) { (FOLLOW_TOP_MARGIN - ITEM_SPACING).roundToPx() }
+    val said = Triple(state.messages, state.turn?.items, state.queued)
+    if (follower.said != said) {
+        val before = follower.said
+        follower.said = said
+        val sent = state.sentMark()
+        val sentNow = follower.sent?.let { sent.sentSince(it) } == true
+        follower.sent = sent
+        when {
+            // Sent from here: following until what was sent reaches the top (one waiting for the network: the end).
+            sentNow -> follower.follow(sent.lastLocalKey?.let(state::keyBefore) ?: state.newestKey())
+            // Opened: what shows is read.
+            before == null || before.first.isEmpty() -> follower.floor = state.newestKey()
+        }
+        if (before != null && follower.following && !follower.dragging) {
             val info = Snapshot.withoutReadObservation { list.layoutInfo }
-            // Only while the message is on screen: one already out of sight above stays where the person left it.
-            val shown = info.visibleItemsInfo.firstOrNull { it.key == key }
-            val index = key?.let { userItemIndex(state, marks, it) }
-            if (shown != null && index != null) list.requestScrollToItem(index, shown.size - info.viewportEndOffset + margin)
+            val floor = follower.floor?.let { bubbleItemIndex(state, marks, it) }
+            when {
+                info.viewportSize.height == 0 -> Unit
+                // The floor's bottom at the top edge, so what came after it starts there; the list stops at its
+                // end when that all fits.
+                floor != null -> list.requestScrollToItem(floor, topRoom - info.viewportEndOffset)
+                else -> list.requestScrollToItem(0)
+            }
         }
     }
-    // A message sent from here: down to it, following again.
-    val sent = state.sentMark()
-    var sentBefore by remember { mutableStateOf(sent) }
-    LaunchedEffect(sent) {
-        val sentNow = sent.sentSince(sentBefore)
-        sentBefore = sent
-        if (sentNow) {
-            follow = true
-            list.animateScrollToItem(0)
-        }
-    }
-    // The person takes the list by hand: following again only if they leave it at the end.
+    // The person takes the list by hand: it stays where they leave it, following again only at the end.
     LaunchedEffect(list) {
         list.interactionSource.interactions.collect { interaction ->
             when (interaction) {
-                is DragInteraction.Start -> dragging = true
+                is DragInteraction.Start -> follower.takenByHand()
                 is DragInteraction.Stop, is DragInteraction.Cancel -> {
-                    dragging = false
-                    follow = !list.canScrollBackward
+                    follower.dragging = false
+                    if (!list.canScrollBackward) follower.follow(current.newestKey())
                 }
             }
         }
     }
-    // Back at the end, however it got there: following again.
-    LaunchedEffect(list) { snapshotFlow { list.canScrollBackward }.collect { if (!it) follow = true } }
-    // Content below while following: down with it, as far as the last user message lets the list go.
+    // A fling or the way down that ends at the end: everything on screen is read, following again.
     LaunchedEffect(list) {
-        snapshotFlow { Triple(list.layoutInfo.totalItemsCount, list.canScrollBackward, follow && !dragging) }
-            .collect { (_, below, following) ->
-                if (!following || !below) return@collect
-                val info = list.layoutInfo
-                val room = followRoom(userKey, info.visibleItemsInfo, info.viewportEndOffset, margin)
-                try {
-                    if (room > 0) list.animateScrollBy(-room.toFloat())
-                } catch (interrupted: CancellationException) {
-                    // A drag took over: it decides. Only a real cancellation ends this effect.
-                    currentCoroutineContext().ensureActive()
-                    return@collect
-                }
-                if (list.canScrollBackward) follow = false
-            }
+        snapshotFlow { list.canScrollBackward }.collect { below ->
+            if (!below && follower.byHand && !follower.dragging) follower.follow(current.newestKey())
+        }
     }
     // What came into view: the agent's messages after the newest one seen are the unread ones.
     var seen by remember { mutableStateOf(emptySet<Any>()) }
@@ -651,7 +662,7 @@ private fun Conversation(
     // sits at the top of the bubble, and that is what the user came for.
     LaunchedEffect(state.focusId) {
         val id = state.focusId ?: return@LaunchedEffect
-        follow = false
+        follower.following = false
         focusItemIndex(state, marks)?.let { index ->
             val viewport = list.layoutInfo.viewportSize.height
             list.scrollToItem(index, -(viewport / 3))
@@ -674,7 +685,7 @@ private fun Conversation(
     // Opened on the first unread message: its line just under the top edge, what was read before it above.
     LaunchedEffect(state.unreadScroll) {
         if (!state.unreadScroll) return@LaunchedEffect
-        follow = false
+        follower.following = false
         newLineItemIndex(state, marks)?.let { index ->
             list.scrollToItem(index)
             val viewport = list.layoutInfo.viewportSize.height
@@ -697,7 +708,7 @@ private fun Conversation(
         reverseLayout = true,
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom),
+        verticalArrangement = Arrangement.spacedBy(ITEM_SPACING, Alignment.Bottom),
     ) {
         // Opened on a message: newer history is still to be paged in below the last one shown.
         if (state.newerCursor != null) {
@@ -766,7 +777,7 @@ private fun Conversation(
                 onClick = {
                     // The newest already loaded: scroll down to it; else the newest page replaces the window.
                     if (state.newerCursor == null) scope.launch { list.animateScrollToItem(0) }
-                    follow = true
+                    follower.byHand = true
                     onNewest()
                 },
                 shape = CircleShape,
