@@ -7,6 +7,8 @@ import dev.inaki.app.data.media.MediaCache
 import dev.inaki.app.data.media.MediaKey
 import dev.inaki.app.data.media.MediaPin
 import dev.inaki.app.data.media.PinnedFile
+import dev.inaki.core.artifacts.ArtifactResult
+import dev.inaki.core.artifacts.ArtifactStore
 import dev.inaki.app.playback.AudioPlayback
 import dev.inaki.app.playback.AudioPlayer
 import dev.inaki.app.playback.AudioProgress
@@ -40,6 +42,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import java.io.File
@@ -353,6 +356,8 @@ class ChatViewModel(
     private val focus: Long? = null,
     /** The newest message read in this chat on this device: an unread chat opens right after it (first-unread S1, S2). */
     private val readMark: ReadMark? = null,
+    /** Where artifacts are unpacked to show (artifacts-iart); without it they show as file cards. */
+    private val artifacts: ArtifactStore? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatState(title))
     val state: StateFlow<ChatState> = mutable.asStateFlow()
@@ -895,6 +900,16 @@ class ChatViewModel(
         }
 
     /** [file] as Coil's model: loaded from the cache, downloaded into it first if needed (S6). */
+    /** An artifact attachment unpacked to show (artifacts-iart); null when its file cannot be fetched now. */
+    suspend fun artifact(file: Attachment): ArtifactResult? {
+        val store = artifacts ?: return null
+        val zip = attachmentFile(file) ?: return null
+        return withContext(Dispatchers.IO) { store.open("${source.serverId}/${file.fileId}", zip) }
+    }
+
+    /** Whether artifacts can be shown inline here. */
+    val showsArtifacts: Boolean get() = artifacts != null && media != null
+
     fun mediaImage(file: Attachment): MediaImage = MediaImage("${source.serverId}/${file.fileId}") { attachmentFile(file) }
 
     /** Keeps [file] in the cache while it is on screen or playing; close the pin when it is not. */

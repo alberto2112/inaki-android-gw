@@ -98,6 +98,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
@@ -106,6 +107,7 @@ import dev.inaki.core.outbox.QueuedFile
 import dev.inaki.core.outbox.QueuedMessage
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
+import dev.inaki.core.artifacts.isArtifact
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.clickable
 import dev.inaki.core.api.Upload
@@ -193,6 +195,7 @@ fun ChatScreen(
         onOpen = viewModel::openAttachment,
         opening = state.opening,
         onShare = viewModel::shareAttachment,
+        artifact = viewModel::artifact.takeIf { viewModel.showsArtifacts },
     )
     // S9: the cached file is handed to the system's default app; if there is none, the person is told.
     LaunchedEffect(state.openRequest) {
@@ -928,7 +931,9 @@ internal fun QueuedMessageItem(
 
 @Composable
 internal fun AgentMessage(bubble: ChatBubble, actions: AttachmentActions? = null) {
-    Column(Modifier.widthIn(max = 330.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // An artifact takes the whole width of the chat (artifacts-iart); the rest keeps the bubble's.
+    val wide = actions?.artifact != null && bubble.attachments.any { it.fileId.isNotEmpty() && it.isArtifact }
+    Column(Modifier.widthIn(max = if (wide) Dp.Infinity else 330.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Attachments(bubble.attachments, actions, bubble.caption)
         if (bubble.text.isNotBlank()) MarkdownText(bubble.text)
     }

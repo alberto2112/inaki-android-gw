@@ -427,4 +427,10 @@
     <string name="slash_scheduler">Gestionar tareas programadas</string>
     <string name="slash_reload">Reiniciar el servidor</string>
     <string name="slash_help">Listar los comandos</string>
+
+    <!-- Artifacts (artifacts-iart) -->
+    <string name="artifact_fullscreen">Ver a pantalla completa</string>
+    <string name="artifact_close">Cerrar</string>
+    <string name="artifact_invalid">No se puede mostrar este artifact: el paquete está dañado o no es un artifact de Iñaki.</string>
+    <string name="artifact_viewer_label">Artifact de Iñaki</string>
 </resources>

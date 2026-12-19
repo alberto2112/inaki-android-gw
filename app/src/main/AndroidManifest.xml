@@ -44,6 +44,40 @@
             </intent-filter>
         </activity>
 
+        <!--
+            An `.iart` opened from another app (artifacts-iart): by its mime, by a plain zip or
+            binary mime (Telegram may lose ours; the package is shown only if it has
+            index.html at its root), or by its extension when the URI path keeps it.
+            content:// only: the activity is exported, and a file:// URI would make it read
+            the app's private files on another app's behalf.
+        -->
+        <activity
+            android:name=".ui.artifact.ArtifactActivity"
+            android:exported="true"
+            android:label="@string/artifact_viewer_label"
+            android:taskAffinity=""
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/vnd.inaki.artifact+zip" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.iart" />
+                <data android:pathPattern=".*\\..*\\.iart" />
+                <data android:pathPattern=".*\\..*\\..*\\.iart" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.iart" />
+            </intent-filter>
+        </activity>
+
         <!-- Background mode (S11): keeps the process, and so the event streams, alive. -->
         <service
             android:name=".devicetools.DeviceToolsService"

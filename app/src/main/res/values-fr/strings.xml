@@ -435,4 +435,10 @@
     <string name="slash_scheduler">Gérer les tâches planifiées</string>
     <string name="slash_reload">Redémarrer le serveur</string>
     <string name="slash_help">Lister les commandes</string>
+
+    <!-- Artifacts (artifacts-iart) -->
+    <string name="artifact_fullscreen">Afficher en plein écran</string>
+    <string name="artifact_close">Fermer</string>
+    <string name="artifact_invalid">Impossible d’afficher cet artifact : le paquet est endommagé ou n’est pas un artifact d’Iñaki.</string>
+    <string name="artifact_viewer_label">Artifact Iñaki</string>
 </resources>
