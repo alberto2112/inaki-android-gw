@@ -325,7 +325,7 @@ class InakiApiTest {
     fun `me sends the device bearer and parses user and agents`() = runTest {
         respond(
             200,
-            """{"usuario":{"id":"op","nombre":"Operador","rol":"operador"},
+            """{"usuario":{"id":"op","nombre":"Operador","rol":"operator"},
                "agentes":[{"id":"a","nombre":"A","descripcion":""},{"id":"b","nombre":"B","descripcion":"bee"}]}""",
         )
 
@@ -335,7 +335,7 @@ class InakiApiTest {
         assertEquals("GET", request.method)
         assertEquals("/v1/me", request.url.encodedPath)
         assertEquals("Bearer device-token", request.headers["Authorization"])
-        assertEquals("operador", me.user.role)
+        assertEquals("operator", me.user.role)
         assertEquals(listOf("a", "b"), me.agents.map { it.id })
     }
 

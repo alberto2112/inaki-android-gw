@@ -10,13 +10,13 @@ class SlashCommandsTest {
     fun `an operator gets the six commands`() {
         assertEquals(
             listOf("/model", "/effort", "/temperature", "/scheduler", "/reload", "/help"),
-            names(SlashCommands.forRole("operador")),
+            names(SlashCommands.forRole("operator")),
         )
     }
 
     @Test
     fun `a guest gets the three read commands and help`() {
-        assertEquals(listOf("/model", "/effort", "/temperature", "/help"), names(SlashCommands.forRole("invitado")))
+        assertEquals(listOf("/model", "/effort", "/temperature", "/help"), names(SlashCommands.forRole("guest")))
     }
 
     @Test
@@ -26,7 +26,7 @@ class SlashCommandsTest {
 
     @Test
     fun `suggestions follow the slash being typed`() {
-        val all = SlashCommands.forRole("operador")
+        val all = SlashCommands.forRole("operator")
         assertEquals(6, SlashCommands.suggestions("/", all).size)
         assertEquals(listOf("/model"), names(SlashCommands.suggestions("/mo", all)))
         assertEquals(listOf("/reload"), names(SlashCommands.suggestions("/RE", all)))
@@ -34,7 +34,7 @@ class SlashCommandsTest {
 
     @Test
     fun `no suggestions once the command is complete, has arguments, or is not a slash`() {
-        val all = SlashCommands.forRole("operador")
+        val all = SlashCommands.forRole("operator")
         assertEquals(emptyList<String>(), names(SlashCommands.suggestions("/model", all)))
         assertEquals(emptyList<String>(), names(SlashCommands.suggestions("/model gpt", all)))
         assertEquals(emptyList<String>(), names(SlashCommands.suggestions("hola /", all)))

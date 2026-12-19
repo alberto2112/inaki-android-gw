@@ -7,7 +7,8 @@ import dev.inaki.app.R
 data class SlashCommand(val name: String, @StringRes val description: Int)
 
 object SlashCommands {
-    private const val OPERATOR = "operador"
+    /** The operator role exactly as `GET /v1/me` sends it (`usuario.rol`). */
+    private const val OPERATOR = "operator"
 
     private val READ = listOf(
         SlashCommand("/model", R.string.slash_model),
