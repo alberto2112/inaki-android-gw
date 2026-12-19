@@ -78,6 +78,11 @@
             </intent-filter>
         </activity>
 
+        <!-- A chat's artifact full screen (artifacts-iart); only the app opens it. -->
+        <activity
+            android:name=".ui.artifact.ArtifactViewerActivity"
+            android:exported="false" />
+
         <!-- Background mode (S11): keeps the process, and so the event streams, alive. -->
         <service
             android:name=".devicetools.DeviceToolsService"

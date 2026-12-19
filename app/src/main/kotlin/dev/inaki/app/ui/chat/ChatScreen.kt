@@ -108,6 +108,7 @@ import dev.inaki.core.outbox.QueuedMessage
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.artifacts.isArtifact
+import dev.inaki.app.ui.artifact.ChatViewportBox
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.clickable
 import dev.inaki.core.api.Upload
@@ -297,7 +298,7 @@ fun ChatScreen(
             )
         },
     ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
+        ChatViewportBox(Modifier.padding(padding).fillMaxSize()) {
             when {
                 state.loading && state.messages.isEmpty() ->
                     CircularProgressIndicator(Modifier.align(Alignment.Center))

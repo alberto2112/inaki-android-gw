@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewConfiguration
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -11,6 +14,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,29 +32,38 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollDispatcher
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -61,7 +74,10 @@ import dev.inaki.app.ui.chat.MediaShape
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.artifacts.ArtifactResult
 import dev.inaki.core.artifacts.ArtifactStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import java.io.File
+import kotlin.math.abs
 
 /** Where artifacts are unpacked (artifacts-iart): the app's cache, which the system may clear. */
 fun artifactStore(context: Context): ArtifactStore = ArtifactStore(File(context.cacheDir, "artifacts"))
@@ -74,38 +90,165 @@ fun artifactStore(context: Context): ArtifactStore = ArtifactStore(File(context.
 internal const val ArtifactHost = WebViewAssetLoader.DEFAULT_DOMAIN
 internal const val ArtifactStartUrl = "https://$ArtifactHost/index.html"
 
+/** The height of the chat list's visible area, keyboard closed; unspecified outside a chat. */
+internal val LocalChatViewport = staticCompositionLocalOf { Dp.Unspecified }
+
+/**
+ * The chat's message area: a box that tells the artifacts in it how tall the visible list is. The
+ * tallest height seen (per orientation) counts, so the keyboard opening does not resize them.
+ */
+@Composable
+internal fun ChatViewportBox(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    val density = LocalDensity.current
+    val orientation = LocalConfiguration.current.orientation
+    var tallest by remember(orientation) { mutableStateOf(Dp.Unspecified) }
+    Box(
+        modifier.onSizeChanged { size ->
+            val height = with(density) { size.height.toDp() }
+            if (tallest == Dp.Unspecified || height > tallest) tallest = height
+        },
+    ) {
+        CompositionLocalProvider(LocalChatViewport provides tallest) { content() }
+    }
+}
+
+/** An inline artifact's height: 2/3 of the chat's visible area; half the screen when that is unknown. */
+internal fun artifactInlineHeight(viewport: Dp, screenHeight: Dp): Dp =
+    if (viewport == Dp.Unspecified || viewport <= 0.dp) screenHeight / 2 else viewport * 2f / 3f
+
+/**
+ * How much of a finger's move ([dx], [dy], in pixels, down positive) goes on to scroll the chat: all
+ * of [dy] when the move is vertical and the page cannot scroll that way any more; none otherwise.
+ */
+internal fun chainedDelta(dx: Float, dy: Float, pageCanScroll: (direction: Int) -> Boolean): Float {
+    if (dy == 0f || abs(dx) > abs(dy)) return 0f
+    // A finger moving up scrolls the page down (+1), and the other way round.
+    val direction = if (dy < 0f) 1 else -1
+    return if (pageCanScroll(direction)) 0f else dy
+}
+
 /**
  * An artifact's page in a WebView, its files served from [root] by a [WebViewAssetLoader].
  * Hardened as the plan says, the price of letting the page reach the network: no JavaScript
  * interface, no file or content access, no mixed content, and nothing of the app's (token,
  * cookies) inside. The view lives while this is composed: in the chat, while its message is on
  * screen; it is destroyed when it leaves.
+ *
+ * A drag on the page scrolls the page; where the page can scroll no further that way, it goes on
+ * to the list around it (the chat), fling included.
  */
 @Composable
 internal fun ArtifactWebView(root: File, modifier: Modifier = Modifier) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var view by remember { mutableStateOf<WebView?>(null) }
-    // Timers and media stop while the app is in the background.
-    DisposableEffect(lifecycle, view) {
-        val web = view ?: return@DisposableEffect onDispose {}
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_PAUSE -> web.onPause()
-                Lifecycle.Event.ON_RESUME -> web.onResume()
-                else -> Unit
-            }
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
+    val dispatcher = remember { NestedScrollDispatcher() }
+    val scope = rememberCoroutineScope()
+    // Plain holder, not state: the view is made during layout, where state writes do not belong.
+    val observer = remember { arrayOfNulls<LifecycleEventObserver>(1) }
     AndroidView(
-        factory = { context -> artifactWebView(context, root).also { view = it } },
-        onRelease = { it.destroy() },
-        modifier = modifier,
+        factory = { context ->
+            artifactWebView(context, root).also { web ->
+                web.setOnTouchListener(EdgeChainer(context, dispatcher, scope))
+                // Timers and media stop while the app is in the background.
+                observer[0] = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_PAUSE -> web.onPause()
+                        Lifecycle.Event.ON_RESUME -> web.onResume()
+                        else -> Unit
+                    }
+                }.also(lifecycle::addObserver)
+            }
+        },
+        onRelease = { web ->
+            observer[0]?.let(lifecycle::removeObserver)
+            observer[0] = null
+            web.destroy()
+        },
+        modifier = modifier.nestedScroll(NoConnection, dispatcher),
     )
 }
 
-@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+private object NoConnection : NestedScrollConnection
+
+/**
+ * Owns a gesture that starts on the page (the list does not take it over), and hands the chat the
+ * part of it the page cannot use: [chainedDelta] past the touch slop, and the fling at the end.
+ * Screen coordinates: the page moves with the list it scrolls.
+ */
+private class EdgeChainer(
+    context: Context,
+    private val dispatcher: NestedScrollDispatcher,
+    private val scope: CoroutineScope,
+) : View.OnTouchListener {
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private var lastX = 0f
+    private var lastY = 0f
+    private var travelled = 0f
+    private var chained = false
+    private var tracker: VelocityTracker? = null
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouch(v: View, event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                v.parent?.requestDisallowInterceptTouchEvent(true)
+                lastX = event.rawX
+                lastY = event.rawY
+                travelled = 0f
+                chained = false
+                tracker?.recycle()
+                tracker = VelocityTracker.obtain()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = event.rawX - lastX
+                val dy = event.rawY - lastY
+                lastX = event.rawX
+                lastY = event.rawY
+                travelled += abs(dy)
+                if (travelled > slop) {
+                    val delta = chainedDelta(dx, dy) { v.canScrollVertically(it) }
+                    if (delta != 0f) {
+                        chained = true
+                        dispatcher.dispatchPostScroll(Offset.Zero, Offset(0f, delta), NestedScrollSource.UserInput)
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                track(event)
+                val velocity = tracker?.let {
+                    it.computeCurrentVelocity(1000)
+                    it.yVelocity
+                } ?: 0f
+                if (chained && velocity != 0f) {
+                    scope.launch { dispatcher.dispatchPostFling(Velocity.Zero, Velocity(0f, velocity)) }
+                }
+                release()
+                return false
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                release()
+                return false
+            }
+        }
+        track(event)
+        return false
+    }
+
+    /** The velocity on screen, as the moves were counted. */
+    private fun track(event: MotionEvent) {
+        val tracker = tracker ?: return
+        val onScreen = MotionEvent.obtain(event).apply { setLocation(event.rawX, event.rawY) }
+        tracker.addMovement(onScreen)
+        onScreen.recycle()
+    }
+
+    private fun release() {
+        tracker?.recycle()
+        tracker = null
+        chained = false
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
 private fun artifactWebView(context: Context, root: File): WebView {
     val loader = WebViewAssetLoader.Builder()
         .setDomain(ArtifactHost)
@@ -123,12 +266,6 @@ private fun artifactWebView(context: Context, root: File): WebView {
             setSupportMultipleWindows(false)
         }
         webViewClient = ArtifactClient(loader)
-        // A gesture that starts on the page is the page's: the chat list does not take it over
-        // halfway (the list scrolls from outside the artifact; 1/4 of the screen at least is left).
-        setOnTouchListener { v, event ->
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) v.parent?.requestDisallowInterceptTouchEvent(true)
-            false
-        }
         loadUrl(ArtifactStartUrl)
     }
 }
@@ -153,17 +290,17 @@ private class ArtifactClient(private val loader: WebViewAssetLoader) : WebViewCl
 }
 
 /**
- * An artifact in a chat bubble: as wide as there is room, up to 3/4 of the screen's height, with
- * a button to open it full screen. Fetched and unpacked by [open]; a package that cannot be shown
- * says so instead.
+ * An artifact in a chat bubble: as wide as there is room, 2/3 of the chat's visible height, with a
+ * button that opens it full screen in its own screen. Fetched and unpacked by [open]; a package
+ * that cannot be shown says so instead.
  */
 @Composable
 internal fun ArtifactAttachment(file: Attachment, open: suspend (Attachment) -> ArtifactResult?) {
     val state by produceState<Loaded<ArtifactResult>>(Loaded.Loading, file.fileId) {
         value = open(file)?.let { Loaded.Ready(it) } ?: Loaded.Failed
     }
-    var fullscreen by rememberSaveable(file.fileId) { mutableStateOf(false) }
-    val height = (LocalConfiguration.current.screenHeightDp * 3 / 4).dp
+    val context = LocalContext.current
+    val height = artifactInlineHeight(LocalChatViewport.current, LocalConfiguration.current.screenHeightDp.dp)
     val ready = ((state as? Loaded.Ready)?.value as? ArtifactResult.Ready)?.root
     Surface(
         Modifier.fillMaxWidth().height(height).testTag("artifact:${file.fileId}"),
@@ -179,27 +316,17 @@ internal fun ArtifactAttachment(file: Attachment, open: suspend (Attachment) -> 
                     overflow = TextOverflow.MiddleEllipsis,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = { fullscreen = true }, enabled = ready != null) {
+                IconButton(
+                    onClick = { ready?.let { context.startActivity(ArtifactViewerActivity.intent(context, it, file.name)) } },
+                    enabled = ready != null,
+                ) {
                     Icon(FullscreenIcon, contentDescription = stringResource(R.string.artifact_fullscreen))
                 }
             }
             Box(Modifier.fillMaxWidth().weight(1f).clip(MediaShape).background(Color.White)) {
-                // Full screen, the dialog has the page: one WebView alive for it, not two.
-                ArtifactContent(state, file.name, show = { if (!fullscreen) ArtifactWebView(it, Modifier.fillMaxSize()) })
+                ArtifactContent(state, file.name)
             }
         }
-    }
-    if (fullscreen && ready != null) ArtifactViewer(file.name, ready, onClose = { fullscreen = false })
-}
-
-/** The artifact [root] full screen over the chat; back or the close button leave it. */
-@Composable
-internal fun ArtifactViewer(title: String, root: File, onClose: () -> Unit) {
-    Dialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        ArtifactScreen(title, Loaded.Ready(ArtifactResult.Ready(root)), onClose)
     }
 }
 
@@ -221,7 +348,7 @@ internal fun ArtifactScreen(title: String, state: Loaded<ArtifactResult>, onClos
                 )
             }
             Box(Modifier.fillMaxWidth().weight(1f).background(Color.White).testTag("artifact:screen")) {
-                ArtifactContent(state, title, show = { ArtifactWebView(it, Modifier.fillMaxSize()) })
+                ArtifactContent(state, title)
             }
         }
     }
@@ -229,14 +356,14 @@ internal fun ArtifactScreen(title: String, state: Loaded<ArtifactResult>, onClos
 
 /** The page once it is unpacked; a spinner before, a message when it cannot be fetched or shown. */
 @Composable
-private fun ArtifactContent(state: Loaded<ArtifactResult>, name: String, show: @Composable (File) -> Unit) {
+private fun ArtifactContent(state: Loaded<ArtifactResult>, name: String) {
     when (state) {
         Loaded.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
         }
         Loaded.Failed -> ArtifactMessage(stringResource(R.string.chat_media_unavailable, name))
         is Loaded.Ready -> when (val result = state.value) {
-            is ArtifactResult.Ready -> show(result.root)
+            is ArtifactResult.Ready -> ArtifactWebView(result.root, Modifier.fillMaxSize())
             is ArtifactResult.Invalid -> ArtifactMessage(stringResource(R.string.artifact_invalid))
         }
     }
