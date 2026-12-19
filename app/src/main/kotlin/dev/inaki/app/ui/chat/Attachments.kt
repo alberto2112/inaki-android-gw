@@ -58,7 +58,10 @@ import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
 import dev.inaki.app.R
 import dev.inaki.app.data.media.MediaPin
+import dev.inaki.app.ui.artifact.ArtifactAttachment
 import dev.inaki.core.api.Attachment
+import dev.inaki.core.artifacts.ArtifactResult
+import dev.inaki.core.artifacts.isArtifact
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -88,6 +91,8 @@ class AttachmentActions(
     val onShare: (Attachment) -> Unit = {},
     /** The loaded track's position, seek and stop; null where there is no player to ask. */
     val audio: AudioControls? = null,
+    /** An artifact fetched and unpacked to show inline (artifacts-iart); null shows it as a file card. */
+    val artifact: (suspend (Attachment) -> ArtifactResult?)? = null,
 )
 
 internal val MediaWidth = 260.dp
@@ -101,7 +106,7 @@ internal fun captionOwner(files: List<Attachment>): Attachment? {
 
 /**
  * A bubble's files (RF-O2): photos inline, several as an album; a player for audio and video;
- * a download card for anything else. Without [actions], or without a file id (an ephemeral
+ * an artifact's page (artifacts-iart); a download card for anything else. Without [actions], or without a file id (an ephemeral
  * chat's files cannot be fetched), each is shown by its name. Each fetchable file gets its
  * details strip, with [caption] on the [captionOwner]'s.
  */
@@ -139,7 +144,9 @@ internal fun Attachments(files: List<Attachment>, actions: AttachmentActions?, c
         (fetchable - photos.toSet()).forEach { file ->
             WithDetails({
                 Box(Modifier.testTag("media:${file.fileId}")) {
+                    val artifact = actions.artifact
                     when {
+                        artifact != null && file.isArtifact -> ArtifactAttachment(file, artifact)
                         file.mime.startsWith("audio/") -> AudioRow(file, actions)
                         file.mime.startsWith("video/") -> VideoAttachment(file, actions)
                         else -> DownloadCard(file, opening = actions.opening == file.fileId, onOpen = { actions.onOpen(file) }, onSave = { actions.onSave(file) })

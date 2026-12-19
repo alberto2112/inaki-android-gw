@@ -433,4 +433,10 @@
     <string name="slash_scheduler">Manage scheduled tasks</string>
     <string name="slash_reload">Restart the server</string>
     <string name="slash_help">List the commands</string>
+
+    <!-- Artifacts (artifacts-iart) -->
+    <string name="artifact_fullscreen">Open in full screen</string>
+    <string name="artifact_close">Close</string>
+    <string name="artifact_invalid">This artifact cannot be shown: the package is damaged or is not an Iñaki artifact.</string>
+    <string name="artifact_viewer_label">Iñaki artifact</string>
 </resources>

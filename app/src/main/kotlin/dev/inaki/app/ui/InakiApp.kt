@@ -30,6 +30,7 @@ import dev.inaki.app.ui.chat.ChatScreen
 import dev.inaki.app.ui.chat.ContentFileSaver
 import dev.inaki.app.ui.chat.ContentPickedFiles
 import dev.inaki.app.ui.chat.ChatViewModel
+import dev.inaki.app.ui.artifact.artifactStore
 import dev.inaki.app.ui.chat.EphemeralChatScreen
 import dev.inaki.app.ui.chat.EphemeralChatViewModel
 import dev.inaki.app.ui.chat.LiveEphemeralSource
@@ -323,6 +324,7 @@ fun InakiApp(
                     media = graph.mediaCache,
                     focus = route.focus,
                     readMark = graph.readMarks.session(route.serverId, route.sessionId),
+                    artifacts = artifactStore(context),
                 )
             }
             val autoPlay = viewModel {

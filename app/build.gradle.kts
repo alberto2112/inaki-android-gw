@@ -81,6 +81,7 @@ dependencies {
     implementation(libs.androidx.media3.session)
     implementation(libs.telephoto.zoomable.image.coil3)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.webkit)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)
