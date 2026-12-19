@@ -1,7 +1,7 @@
 # per-agent-device-tools
 
 Objective: device tools are granted per agent instead of globally; each agent only sees and can call the tools the user enabled for it, default off. Spans the app (this repo) and the server (`inaki`, gateway channel). The avatar moves from the server to the agent, and a new agent screen holds the avatar and the switches.
-Status: in progress (T1, T2, T3 done). Branches: `feature/per-agent-device-tools` in both repos. The user waived commit-message approval for this feature (L12). Delivery: `ask-on-risk`. Test runner: `./gradlew :core:test :app:testDebugUnitTest` (app), pytest (server).
+Status: in progress (T1–T4 done; T5 pending). Branches: `feature/per-agent-device-tools` in both repos. The user waived commit-message approval for this feature (L12). Delivery: `ask-on-risk`. Test runner: `./gradlew :core:test :app:testDebugUnitTest` (app), pytest (server).
 
 ## Specs
 
@@ -55,8 +55,8 @@ Status: in progress (T1, T2, T3 done). Branches: `feature/per-agent-device-tools
 
 - T1 (S3, S4, S5, S7, S8, server) — contract, per (device, agent) storage, targeting, `not_granted`, English keys, docs `canal-gateway.md`. Route: inline. Risk: item 3 (contract), item 2 (access boundary). Done: server `01e8ab9`; 31 new tests in `tests/channels/gateway/test_device_agent_grants.py` (RED at import, then GREEN), full suite 5727 passed. Independent verifier: S3, S4, S5, S7 PASS; S6 execution PASS; S8 PARTIAL (see L14).
 - T2 (S6, server) — per-turn schema filter for ungranted device tools in the kernel tool selection, plus execution refusal tests. Route: inline. Risk: re-assessed as none (see L15). Done: server `82a1fb8`; 11 new tests (RED, then GREEN); full suite 5738 passed.
-- T3 (S5, S9, S10, S11, S12, S14, S15, app core and runtime) — wire format, per-agent grant storage, dispatcher checks, pruning, skew handling, journal and SMS attribution. Route: inline. Risk: item 3 (wire contract), item 2 (phone-side refusal). Done: app commit recorded in L16; core and app suites green (see L16).
-- T4 (S12, S13, app UI) — agent screen with the per-agent switches (tools, SMS flags, sharing with its notice and device-lock step), servers screen, avatar keyed by (server, agent). The global screen was already reduced to background in T3. Starts with the visual design session. Route: inline. Pending.
+- T3 (S5, S9, S10, S11, S12, S14, S15, app core and runtime) — wire format, per-agent grant storage, dispatcher checks, pruning, skew handling, journal and SMS attribution. Route: inline. Risk: item 3 (wire contract), item 2 (phone-side refusal). Done: app `ac78c31`; core and app suites green (see L16). Independent verifier: no blockers (see L17).
+- T4 (S12, S13, app UI) — agent screen with the per-agent switches (tools, SMS flags, sharing with its notice and device-lock step), servers screen, avatar keyed by (server, agent). The global screen was already reduced to background in T3. Route: inline. Risk: none beyond T3's (UI over the T3 store; the dispatcher still decides). Done: app `a2dbb50`; suites green (see L18).
 - T5 — end-to-end check: two agents on one server, an operator, a guest, Telegram and scheduler turns, old and new versions. Pending.
 
 ## Log
@@ -114,5 +114,11 @@ Status: in progress (T1, T2, T3 done). Branches: `feature/per-agent-device-tools
   - `PermissionState(background, locationUsed)` replaces the settings in the permission planner. Background location is asked when any agent uses location.
   - `LockControl.confirmSharing(key, ...)` names the agent. `MainActivity` keeps the target across a rotation.
   - Gap until T4: no screen can grant tools yet, so the phone refuses every call, which fails closed.
-  - Evidence: core and app tests were RED first (compile against the new API), then GREEN. `./gradlew :core:test :app:testDebugUnitTest` exit 0. New or rewritten test classes: dispatcher 31, runtime 13, store 6, journal 10, journal agent migration 1.
+  - Evidence: core and app tests were RED first (compile against the new API), then GREEN. `./gradlew :core:test :app:testDebugUnitTest` exit 0. New or rewritten test classes: dispatcher 31, runtime 13, store 6, journal 10, journal agent migration 1. Commit `ac78c31`.
+- L17 (2026-12-19) — Independent verifier on `ac78c31`: no blockers. S5, S9, S11, S12, S14, S15 PASS; no fail-open path found; 1225 tests, 0 failures. Notes kept as follow-ups, not blockers: grants of a deleted or unpaired server stay stored (orphaned, never sent); an announce that fails for another reason waits for the next connect; `ignoredAgents` of the answer is unused; no test covers the paired-only filter in `AppGraph`.
+- L18 (2026-12-19) — T4 done, app `a2dbb50`.
+  - Agent screen (`ui/agents/AgentScreen.kt`, design L10): editable avatar (photo or color), name, description, "On <server>", the four tools with the SMS sub-switches disabled while `send_sms` is off, "Share with operators" with a notice naming the agent and the device-lock step, an outdated-server note, a not-listed note, and a footer to the phone-wide settings.
+  - Servers screen: one card per server with `ServerIcon` and its status dot, an edit pencil, "Paired as", the pair button, an outdated note, and one row per agent with its avatar and "N phone tools on" leading to the agent screen. The chat top bar shows the agent avatar, which opens the same screen.
+  - Avatars are keyed by (server, agent): Room 14→15 drops `server_avatars` and creates `agent_avatars` (FK to servers, cascade). The server form no longer edits an avatar.
+  - Evidence: `./gradlew :core:test :app:testDebugUnitTest` exit 0. New: `AgentViewModelTest` 17, `AgentScreensTest` 7 (Robolectric Compose), `RoomAgentAvatarsTest` 2 (migration from the exported 14 schema). Both screens rendered to PNG under Robolectric and checked by eye; the server URL now ellipsizes.
 
