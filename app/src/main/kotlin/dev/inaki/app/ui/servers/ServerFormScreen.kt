@@ -97,7 +97,7 @@ fun ServerFormScreen(
     val scan = {
         scanQr(
             context,
-            onCode = { code -> viewModel.update { it.copy(code = code.trim()) } },
+            onCode = viewModel::scanned,
             onUnavailable = { scanUnavailable = true },
         )
     }

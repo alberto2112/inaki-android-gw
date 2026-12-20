@@ -225,4 +225,59 @@ class ServerFormViewModelTest {
         assertFalse(vm.state.value.checking)
         assertEquals(ServerStatus.ONLINE, vm.state.value.status)
     }
+
+    @Test
+    fun `scanning a QR that carries the address adds the server and pairs it with nothing typed`() {
+        actions.pairAnswers += paired()
+        val qr = "inaki://pair?token=ABCD-EFGH&addr=https%3A%2F%2F192.168.1.42%3A6510"
+        val form = ServerFormViewModel(null, actions)
+
+        form.scanned(" $qr\n")
+
+        val server = actions.servers.getValue("new-1")
+        assertEquals("https://192.168.1.42", server.url)
+        assertEquals(6510, server.port)
+        assertEquals("192.168.1.42", server.alias)
+        assertEquals(listOf(Triple("new-1", qr, null as Fingerprint?)), actions.pairCalls)
+        assertTrue(form.state.value.done)
+    }
+
+    @Test
+    fun `scanning keeps the alias the person already typed`() {
+        actions.pairAnswers += paired()
+        val form = ServerFormViewModel(null, actions)
+        form.update { it.copy(alias = "Casa") }
+
+        form.scanned("inaki://pair?token=ABCD-EFGH&addr=https%3A%2F%2Finaki.example")
+
+        val server = actions.servers.getValue("new-1")
+        assertEquals("Casa", server.alias)
+        assertEquals("https://inaki.example", server.url)
+        assertNull(server.port)
+    }
+
+    @Test
+    fun `scanning a QR without an address only fills the code`() {
+        val form = ServerFormViewModel(null, actions)
+        form.update { it.copy(url = "https://casa") }
+
+        form.scanned(" inaki://pair?token=ABCD-EFGH ")
+
+        assertEquals("inaki://pair?token=ABCD-EFGH", form.state.value.code)
+        assertEquals("https://casa", form.state.value.url)
+        assertTrue(actions.servers.isEmpty())
+        assertFalse(form.state.value.done)
+    }
+
+    @Test
+    fun `scanning for a server that already exists never moves it to the address in the QR`() {
+        actions.servers["s1"] = Server("s1", "Casa", "https://casa", 6510, null)
+        val form = ServerFormViewModel("s1", actions)
+
+        form.scanned("inaki://pair?token=ABCD-EFGH&addr=https%3A%2F%2Fother.example")
+
+        assertEquals("https://casa", form.state.value.url)
+        assertEquals("6510", form.state.value.port)
+        assertTrue(actions.pairCalls.isEmpty())
+    }
 }

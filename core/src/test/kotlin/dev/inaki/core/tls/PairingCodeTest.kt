@@ -41,4 +41,30 @@ class PairingCodeTest {
         assertEquals("ABCD-EFGH", PairingCode.parse("INAKI://pair?token=ABCD-EFGH")?.token)
         assertNull(PairingCode.parse("inaki://pair?token=ABCD-EFGH&pin=$pin".uppercase()))
     }
+
+    @Test
+    fun `the QR of the browser first run carries the server address`() {
+        val code = assertNotNull(
+            PairingCode.parse("inaki://pair?token=ABCD-EFGH&pin=$pin&addr=https%3A%2F%2F192.168.1.42%3A6510"),
+        )
+
+        assertEquals("ABCD-EFGH", code.token)
+        assertEquals("https://192.168.1.42", code.address)
+        assertEquals(6510, code.port)
+        assertEquals(PairingCode("ABCD-EFGH", null, "https://inaki.example", null), PairingCode.parse("inaki://pair?token=ABCD-EFGH&addr=https%3A%2F%2Finaki.example"))
+        assertEquals("https://[fd00::1]", PairingCode.parse("inaki://pair?token=A&addr=https%3A%2F%2F%5Bfd00%3A%3A1%5D%3A6510")?.address)
+    }
+
+    @Test
+    fun `a QR whose address is not a plain https server is refused, not paired somewhere else`() {
+        for (addr in listOf("http%3A%2F%2F192.168.1.42%3A6510", "https%3A%2F%2Fuser%3Apw%40host", "https%3A%2F%2Fhost%2Fpath", "https%3A%2F%2Fhost%3Fq%3D1", "nonsense", "")) {
+            assertNull(PairingCode.parse("inaki://pair?token=ABCD-EFGH&pin=$pin&addr=$addr"), addr)
+        }
+    }
+
+    @Test
+    fun `a QR without an address has none`() {
+        assertNull(PairingCode.parse("inaki://pair?token=ABCD-EFGH&pin=$pin")?.address)
+        assertNull(PairingCode.parse("ABCD-EFGH")?.address)
+    }
 }
