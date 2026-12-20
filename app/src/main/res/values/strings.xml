@@ -410,6 +410,8 @@
     <string name="library_sent_by">Sent by %1$s</string>
     <string name="settings_chat_list">Chat list</string>
     <string name="settings_general">General</string>
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_notification_sound">Notification sound</string>
     <string name="settings_audio">Audio</string>
     <string name="settings_audio_cascade">Play in cascade</string>
     <string name="settings_audio_cascade_detail">When an audio ends, the next one of the session or the library starts.</string>
@@ -452,6 +454,9 @@
     <string name="agent_share_notice">Other operators of the server will be able to ask %1$s to use every tool turned on for it: see where you are, show notifications, look up your contacts and send SMS from your number.\n\nIf “Send without asking” is on, they can send SMS from your number without you confirming anything.\n\nEvery call is recorded in the Journal with who asked for it.</string>
     <string name="agent_footer">Background mode, Android permissions and the journal are for the whole phone.</string>
     <string name="agent_open_device_tools">Open device tools settings</string>
+    <string name="agent_notifications">Notifications</string>
+    <string name="agent_notification_sound_global">Same as global (%1$s)</string>
+    <string name="agent_notification_sound_use_global">Use global</string>
     <string name="agent_export">Export…</string>
     <string name="agent_export_detail">Make a copy on the server and receive it in the Inbox.</string>
     <string name="export_title">Export</string>

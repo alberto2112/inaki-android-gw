@@ -59,7 +59,10 @@ import dev.inaki.app.data.lock.LockSettings
 import dev.inaki.app.data.view.ListStyle
 import dev.inaki.app.data.view.SessionGrouping
 import dev.inaki.app.data.media.MediaCacheLimit
+import dev.inaki.app.notifications.NotificationSound
+import dev.inaki.app.notifications.soundLabel
 import dev.inaki.app.ui.common.DismissibleSnackbarHost
+import dev.inaki.app.ui.notifications.rememberSoundPicker
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
@@ -118,7 +121,11 @@ fun SettingsScreen(
     /** Discreet auto-play (audio-autoplay S6); no row without it. */
     discreetAutoPlay: Boolean? = null,
     onDiscreetAutoPlay: (Boolean) -> Unit = {},
+    /** The sound of message notifications, unless an agent has its own; no Notifications category when null. */
+    notificationSound: NotificationSound? = null,
+    onNotificationSound: (NotificationSound) -> Unit = {},
 ) {
+    val pickSound = rememberSoundPicker(onNotificationSound)
     var pickingLanguage by remember { mutableStateOf(false) }
     var confirmingClear by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -221,6 +228,21 @@ fun SettingsScreen(
                                 detail = stringResource(R.string.settings_last_message_detail),
                                 modifier = Modifier.toggleable(on, role = Role.Switch, onValueChange = onLastMessagePreview),
                             ) { Switch(checked = on, onCheckedChange = null) }
+                        }
+                    },
+                ),
+            )
+            Category(
+                R.string.settings_notifications,
+                listOfNotNull(
+                    notificationSound?.let { sound ->
+                        tile {
+                            val label = remember(sound) { soundLabel(context, sound) }
+                            SettingRow(
+                                title = stringResource(R.string.settings_notification_sound),
+                                detail = label,
+                                modifier = Modifier.clickable { pickSound(sound) },
+                            )
                         }
                     },
                 ),

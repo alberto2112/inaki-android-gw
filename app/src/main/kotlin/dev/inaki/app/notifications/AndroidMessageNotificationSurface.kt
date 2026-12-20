@@ -9,6 +9,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -18,8 +19,14 @@ import dev.inaki.app.MainActivity
 import dev.inaki.app.R
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Received messages as notifications: tapping one opens its chat; text hidden on the lock screen. */
-class AndroidMessageNotificationSurface(private val context: Context) : MessageNotificationSurface {
+/**
+ * Received messages as notifications: tapping one opens its chat; text hidden on the lock screen.
+ * Each notification goes to the channel of its agent's sound, from [sounds].
+ */
+class AndroidMessageNotificationSurface(
+    private val context: Context,
+    private val sounds: () -> NotificationSounds = { NotificationSounds() },
+) : MessageNotificationSurface {
     private val manager get() = context.getSystemService(NotificationManager::class.java)
 
     @SuppressLint("MissingPermission")
@@ -27,13 +34,13 @@ class AndroidMessageNotificationSurface(private val context: Context) : MessageN
         val granted = Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         if (!granted) return
-        ensureChannel()
+        val channel = ensureChannel(sounds().soundFor(message.serverId, message.agentId))
         val title = message.title?.takeIf { it.isNotBlank() } ?: context.getString(R.string.message_notification_untitled)
-        val public = NotificationCompat.Builder(context, CHANNEL)
+        val public = NotificationCompat.Builder(context, channel)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle(context.getString(R.string.message_notification_public))
             .build()
-        val notification = NotificationCompat.Builder(context, CHANNEL)
+        val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle(title)
             .setContentText(message.text)
@@ -57,14 +64,41 @@ class AndroidMessageNotificationSurface(private val context: Context) : MessageN
     private fun openChat(message: IncomingMessage, title: String): PendingIntent =
         openChatIntent(context, message.serverId, message.sessionId, title)
 
-    private fun ensureChannel() {
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, context.getString(R.string.message_notification_channel), NotificationManager.IMPORTANCE_HIGH),
-        )
+    /**
+     * Deletes the sound channels no setting uses any more, so the system settings list only the
+     * sounds in use. The `messages` channel of the system default is never deleted.
+     */
+    fun syncChannels(sounds: NotificationSounds) {
+        val keep = sounds.channelsInUse
+        manager.notificationChannels
+            .filter { it.id.startsWith(NotificationSounds.CHANNEL_PREFIX) && it.id !in keep }
+            .forEach { manager.deleteNotificationChannel(it.id) }
+    }
+
+    /** The channel of [sound], created the first time it is needed: its sound can never change after. */
+    private fun ensureChannel(sound: NotificationSound): String {
+        val id = NotificationSounds.channelIdFor(sound)
+        // The default channel is created every time so its name follows the app language.
+        if (sound != NotificationSound.SystemDefault && manager.getNotificationChannel(id) != null) return id
+        val name = when (sound) {
+            NotificationSound.SystemDefault -> context.getString(R.string.message_notification_channel)
+            else -> context.getString(R.string.message_notification_channel_sound, soundLabel(context, sound))
+        }
+        val channel = NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH)
+        when (sound) {
+            NotificationSound.SystemDefault -> Unit
+            NotificationSound.Silent -> channel.setSound(null, null)
+            is NotificationSound.Tone -> channel.setSound(sound.uri.toUri(), TONE_ATTRIBUTES)
+        }
+        manager.createNotificationChannel(channel)
+        return id
     }
 
     companion object {
-        private const val CHANNEL = "messages"
+        private val TONE_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
         const val ACTION_OPEN_CHAT = "dev.inaki.app.OPEN_CHAT"
         const val EXTRA_SERVER_ID = "server_id"
         const val EXTRA_SESSION_ID = "session_id"

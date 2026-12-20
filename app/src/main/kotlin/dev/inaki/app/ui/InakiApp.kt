@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import dev.inaki.app.ui.agents.AgentInfo
+import dev.inaki.app.ui.agents.AgentNotificationSound
 import dev.inaki.app.ui.agents.AgentScreen
 import dev.inaki.app.ui.agents.AgentViewModel
 import dev.inaki.app.ui.agents.AvatarError
@@ -242,6 +243,7 @@ fun InakiApp(
                 val mediaUsage by graph.mediaCache.usage.collectAsStateWithLifecycle()
                 val cascade by graph.audioSettings.cascade.collectAsStateWithLifecycle(null)
                 val discreetAutoPlay by graph.audioSettings.discreetAutoPlay.collectAsStateWithLifecycle(null)
+                val sounds by graph.notificationSounds.sounds.collectAsStateWithLifecycle(null)
                 SettingsScreen(
                     lock = it,
                     onBack = { nav.popBackStack() },
@@ -262,6 +264,8 @@ fun InakiApp(
                     onAudioCascade = { on -> scope.launch { graph.audioSettings.setCascade(on) } },
                     discreetAutoPlay = discreetAutoPlay,
                     onDiscreetAutoPlay = { on -> scope.launch { graph.audioSettings.setDiscreetAutoPlay(on) } },
+                    notificationSound = sounds?.global,
+                    onNotificationSound = { sound -> scope.launch { graph.notificationSounds.setGlobal(sound) } },
                     language = AppLanguage.current(context),
                     onLanguage = { tag -> (context as? Activity)?.let { act -> AppLanguage.set(act, tag) } },
                 )
@@ -318,6 +322,8 @@ fun InakiApp(
             }
             val export = remember(key) { LiveBackupExport(key.serverId, key.agentId, graph.servers, graph.manager, graph.sessions) }
             val operator by produceState(false, key) { value = export.isOperator() }
+            val sounds by graph.notificationSounds.sounds.collectAsStateWithLifecycle(null)
+            val soundScope = rememberCoroutineScope()
             AgentScreen(
                 key = key,
                 viewModel = viewModel,
@@ -325,6 +331,8 @@ fun InakiApp(
                 onOpenDeviceTools = { nav.navigate(DeviceToolsRoute) },
                 confirmSharing = { onNoDeviceLock -> lock?.confirmSharing(key, onNoDeviceLock) ?: onNoDeviceLock() },
                 onExport = if (operator) ({ nav.navigate(ExportRoute(key.serverId, key.agentId)) }) else null,
+                notificationSound = sounds?.let { AgentNotificationSound(it.agents[key], it.global) },
+                onNotificationSound = { sound -> soundScope.launch { graph.notificationSounds.setAgent(key, sound) } },
             )
         }
         composable<ExportRoute> { entry ->

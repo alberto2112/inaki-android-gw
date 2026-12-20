@@ -14,6 +14,10 @@
     <string name="device_service_title">Inaki está disponible</string>
     <string name="device_service_text">Tu agente puede usar las herramientas del dispositivo que has activado.</string>
     <string name="message_notification_channel">Mensajes</string>
+    <string name="message_notification_channel_sound">Mensajes · %1$s</string>
+    <string name="notification_sound_default">Predeterminado</string>
+    <string name="notification_sound_silent">Silencio</string>
+    <string name="notification_sound_unknown">Tono desconocido</string>
     <string name="message_notification_public">Mensaje nuevo</string>
     <string name="message_notification_untitled">Conversación</string>
 </resources>

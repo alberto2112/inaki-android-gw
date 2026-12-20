@@ -138,6 +138,8 @@ class AppGraph private constructor(
     val audioSettings: AudioSettingsStore,
     /** Each session's auto-play switch and listening window, on this device only (audio-autoplay S1, S3). */
     val autoPlay: dev.inaki.app.data.db.RoomAutoPlay,
+    /** The message notification sounds: the global one and each agent's own. */
+    val notificationSounds: dev.inaki.app.data.notifications.NotificationSoundStore,
     /** The database key could not be unwrapped: the old data was dropped (diseño §13.2). */
     val dataWasLost: Boolean,
 ) {
@@ -227,6 +229,9 @@ class AppGraph private constructor(
                 scope = CoroutineScope(scope.coroutineContext + Dispatchers.IO),
                 limitBytes = mediaSettings.limit.map { it.bytes },
             )
+            val notificationSounds = dev.inaki.app.data.notifications.DataStoreNotificationSoundStore.create(CoroutineScope(scope.coroutineContext + Dispatchers.IO)) {
+                context.preferencesDataStoreFile("notification-sounds")
+            }
             val audioSettings = DataStoreAudioSettingsStore.create(CoroutineScope(scope.coroutineContext + Dispatchers.IO)) {
                 context.preferencesDataStoreFile("audio")
             }
@@ -275,7 +280,10 @@ class AppGraph private constructor(
                 agents = hub.servers.filterNotNull().map { views ->
                     views.filter { it.server.pairing != null }.associate { view -> view.server.id to view.agents.map { it.id }.toSet() }
                 },
-                prune = deviceToolSettings::prune,
+                prune = { serverId, keep ->
+                    deviceToolSettings.prune(serverId, keep)
+                    notificationSounds.prune(serverId, keep)
+                },
                 apiFor = { id -> servers.get(id)?.let(manager::api)?.let(::InakiDeviceToolsApi) },
                 serverName = { id -> servers.get(id)?.alias },
                 dispatch = dispatcher::handle,
@@ -304,6 +312,7 @@ class AppGraph private constructor(
                 audioPlayer,
                 audioSettings,
                 autoPlay,
+                notificationSounds,
                 (key as? DatabaseKey.Loaded.Created)?.previousLost == true,
             )
         }

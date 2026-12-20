@@ -412,6 +412,8 @@
     <string name="library_sent_by">Envoyé par %1$s</string>
     <string name="settings_chat_list">Liste des discussions</string>
     <string name="settings_general">Général</string>
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_notification_sound">Son des notifications</string>
     <string name="settings_audio">Audio</string>
     <string name="settings_audio_cascade">Lecture en cascade</string>
     <string name="settings_audio_cascade_detail">Quand un audio se termine, le suivant de la session ou de la bibliothèque commence.</string>
@@ -455,6 +457,9 @@
     <string name="agent_share_notice">Les autres opérateurs du serveur pourront demander à %1$s d’utiliser tous les outils activés pour lui : voir où vous êtes, afficher des notifications, chercher dans vos contacts et envoyer des SMS depuis votre numéro.\n\nSi « Envoyer sans demander » est activé, ils pourront envoyer des SMS depuis votre numéro sans aucune confirmation de votre part.\n\nChaque appel est noté dans le Journal avec qui l’a demandé.</string>
     <string name="agent_footer">Le mode arrière-plan, les autorisations Android et le journal valent pour tout le téléphone.</string>
     <string name="agent_open_device_tools">Ouvrir les réglages des outils de l’appareil</string>
+    <string name="agent_notifications">Notifications</string>
+    <string name="agent_notification_sound_global">Comme le réglage général (%1$s)</string>
+    <string name="agent_notification_sound_use_global">Utiliser le général</string>
     <string name="agent_export">Exporter…</string>
     <string name="agent_export_detail">Faire une copie sur le serveur et la recevoir dans la boîte de réception.</string>
     <string name="export_title">Exporter</string>

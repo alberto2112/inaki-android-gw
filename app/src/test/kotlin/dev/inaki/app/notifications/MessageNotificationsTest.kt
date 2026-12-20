@@ -24,7 +24,7 @@ class MessageNotificationsTest {
         override fun clear(serverId: String, sessionId: String) { cleared += serverId to sessionId }
     }
 
-    private fun notifications() = MessageNotifications(updates, onScreen, { _, sessionId -> "Title $sessionId" }, surface)
+    private fun notifications() = MessageNotifications(updates, onScreen, { _, sessionId -> SessionLabel("Title $sessionId", "agent-$sessionId") }, surface)
 
     private suspend fun emit(event: ServerEvent) = updates.emit(LiveUpdate("srv", StreamUpdate.Event(event)))
 
@@ -40,8 +40,8 @@ class MessageNotificationsTest {
 
         assertEquals(
             listOf(
-                IncomingMessage("srv", "s1", 1, "Title s1", "First answer"),
-                IncomingMessage("srv", "s1", 2, "Title s1", "Second answer"),
+                IncomingMessage("srv", "s1", 1, "Title s1", "agent-s1", "First answer"),
+                IncomingMessage("srv", "s1", 2, "Title s1", "agent-s1", "Second answer"),
             ),
             shown,
         )

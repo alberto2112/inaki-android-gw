@@ -41,7 +41,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.layout.Row
 import dev.inaki.app.R
+import dev.inaki.app.notifications.NotificationSound
+import dev.inaki.app.notifications.soundLabel
+import dev.inaki.app.ui.notifications.rememberSoundPicker
 import dev.inaki.app.ui.settings.DeviceToolSwitch
 import dev.inaki.app.ui.settings.ToolCard
 import dev.inaki.app.ui.settings.ToolRow
@@ -78,7 +82,12 @@ fun AgentScreen(
     confirmSharing: (onNoDeviceLock: () -> Unit) -> Unit = { it() },
     // Opens the export screen; null hides it: only operators export (backup-export-screen S5).
     onExport: (() -> Unit)? = null,
+    // This agent's notification sound and the global one; no section when null.
+    notificationSound: AgentNotificationSound? = null,
+    // Null takes the agent back to the global sound.
+    onNotificationSound: (NotificationSound?) -> Unit = {},
 ) {
+    val pickSound = rememberSoundPicker(onNotificationSound)
     val state by viewModel.state.collectAsStateWithLifecycle()
     val shareNotice by viewModel.shareNotice.collectAsStateWithLifecycle()
     val locationNote by viewModel.locationNote.collectAsStateWithLifecycle()
@@ -256,6 +265,32 @@ fun AgentScreen(
                 )
             }
 
+            notificationSound?.let { sound ->
+                Text(stringResource(R.string.agent_notifications), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                ToolCard {
+                    val own = remember(sound.own) { sound.own?.let { soundLabel(context, it) } }
+                    val global = remember(sound.global) { soundLabel(context, sound.global) }
+                    val label = own ?: stringResource(R.string.agent_notification_sound_global, global)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { pickSound(sound.own ?: sound.global) }
+                            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_notification_sound), style = MaterialTheme.typography.bodyLarge)
+                            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (sound.own != null) {
+                            TextButton(onClick = { onNotificationSound(null) }) {
+                                Text(stringResource(R.string.agent_notification_sound_use_global))
+                            }
+                        }
+                    }
+                }
+            }
+
             if (onExport != null) {
                 ToolCard {
                     Column(
@@ -286,6 +321,9 @@ fun AgentScreen(
         }
     }
 }
+
+/** An agent's own notification sound, null when it uses [global]. */
+data class AgentNotificationSound(val own: NotificationSound?, val global: NotificationSound)
 
 @Composable
 private fun Note(text: String) {

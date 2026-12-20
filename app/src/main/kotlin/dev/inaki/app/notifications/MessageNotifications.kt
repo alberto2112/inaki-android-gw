@@ -13,9 +13,14 @@ data class IncomingMessage(
     val sessionId: String,
     val messageId: Long?,
     val title: String?,
+    /** The agent of the session, which picks the sound; null when the session is not known yet. */
+    val agentId: String?,
     /** Already truncated to [MessageNotifications.PREVIEW_CHARS]. */
     val text: String,
 )
+
+/** What the session list knows about a session. */
+data class SessionLabel(val title: String?, val agentId: String?)
 
 /** Where a received message shows up while the app is not on screen. */
 interface MessageNotificationSurface {
@@ -33,7 +38,7 @@ interface MessageNotificationSurface {
 class MessageNotifications(
     private val updates: Flow<LiveUpdate>,
     private val onScreen: Flow<Boolean>,
-    private val titleOf: suspend (serverId: String, sessionId: String) -> String?,
+    private val sessionOf: suspend (serverId: String, sessionId: String) -> SessionLabel?,
     private val surface: MessageNotificationSurface,
 ) {
     suspend fun run() = coroutineScope {
@@ -45,7 +50,8 @@ class MessageNotifications(
                     if (visible.value || message.role != AGENT_ROLE) return@collect
                     val text = preview(message.content)
                     if (text.isEmpty()) return@collect
-                    surface.show(IncomingMessage(live.serverId, event.sessionId, message.id, titleOf(live.serverId, event.sessionId), text))
+                    val session = sessionOf(live.serverId, event.sessionId)
+                    surface.show(IncomingMessage(live.serverId, event.sessionId, message.id, session?.title, session?.agentId, text))
                 }
                 is ServerEvent.UnreadChanged -> if (event.unread == 0) surface.clear(live.serverId, event.sessionId)
                 is ServerEvent.SessionDeleted -> surface.clear(live.serverId, event.sessionId)
