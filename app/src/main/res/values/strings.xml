@@ -237,7 +237,12 @@
     <string name="chat_voice_too_long">The voice note is too long to transcribe.</string>
     <string name="chat_voice_not_transcribed">The voice note could not be transcribed.</string>
     <string name="chat_record">Hold to record a voice note</string>
-    <string name="chat_recording">Recording… release to send, slide left to cancel</string>
+    <string name="chat_record_hint">Hold to record. Slide up to lock.</string>
+    <string name="chat_slide_cancel">Slide to cancel</string>
+    <string name="chat_record_pause">Pause recording</string>
+    <string name="chat_record_resume">Resume recording</string>
+    <string name="chat_record_discard">Discard voice note</string>
+    <string name="chat_send_voice">Send voice note</string>
     <string name="chat_mic_needed">Voice notes need the microphone.</string>
     <string name="chat_turn_failed">%1$s could not answer (%2$s).</string>
     <string name="chat_turn_failed_unknown">%1$s could not answer.</string>

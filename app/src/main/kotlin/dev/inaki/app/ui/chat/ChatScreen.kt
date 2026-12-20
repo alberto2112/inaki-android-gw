@@ -1,6 +1,7 @@
 package dev.inaki.app.ui.chat
 
 import android.annotation.SuppressLint
+import android.widget.Toast
 import dev.inaki.app.ui.agents.AgentAvatarOf
 import dev.inaki.core.devicetools.AgentKey
 import androidx.compose.ui.draw.clip
@@ -29,6 +30,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import dev.inaki.app.ui.share.ShareViewModel
 import dev.inaki.app.ui.share.SharedFile
@@ -107,6 +109,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
+import dev.inaki.app.data.voice.NoteRecorder
 import dev.inaki.app.ui.library.LibraryIcon
 import dev.inaki.core.outbox.QueuedFile
 import dev.inaki.core.outbox.QueuedMessage
@@ -1030,8 +1033,11 @@ internal fun Composer(
     onCancelRewind: () -> Unit = {},
     /** The slash commands offered while a `/` is being typed (gateway-slash-commands S6). */
     commands: List<SlashCommand> = emptyList(),
+    /** Records voice notes; the device's microphone unless a test gives another. */
+    recorder: NoteRecorder? = null,
 ) {
-    var recording by remember { mutableStateOf(false) }
+    val note = rememberVoiceNote(recorder)
+    val recording = note.active
     // RF-I8: the server takes up to 50 MB a file; a bigger one is caught before it is sent.
     val tooLarge = attachments.filter { (it.size ?: 0) > ShareViewModel.MAX_UPLOAD_BYTES }.map { it.name }
     val hasContent = draft.isNotBlank() || attachments.isNotEmpty()
@@ -1098,38 +1104,57 @@ internal fun Composer(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (recording) {
-                Text(
-                    stringResource(R.string.chat_recording),
-                    Modifier.weight(1f).padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            } else {
-                if (onAttach != null) AttachMenu(onAttach)
-                TextField(
-                    value = draft,
-                    onValueChange = onDraft,
-                    placeholder = { Text(hint) },
-                    shape = RoundedCornerShape(24.dp),
-                    maxLines = 5,
-                    colors = TextFieldDefaults.colors(
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                    ),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            if (working && !hasContent) {
-                FilledIconButton(onClick = onStop, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.chat_stop))
+            if (!recording && onAttach != null) AttachMenu(onAttach)
+            // The field: the draft, or the note being recorded. The mic sits inside it, at the end,
+            // and stays the same node through the swap so a held press is not lost.
+            Row(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 56.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(24.dp)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (recording) {
+                    RecordingBar(note, Modifier.weight(1f))
+                } else {
+                    TextField(
+                        value = draft,
+                        onValueChange = onDraft,
+                        placeholder = { Text(hint) },
+                        shape = RoundedCornerShape(24.dp),
+                        maxLines = 5,
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            disabledContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-            } else if (!hasContent && rewindCount == null) {
-                // Nothing written: the button records a voice note instead (mockup Chat.dc.html).
-                VoiceButton(onVoice = onVoice, onRecording = { recording = it })
-            } else {
-                FilledIconButton(onClick = onSend, enabled = tooLarge.isEmpty() && hasContent, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.chat_send))
+                // A note goes alone: with text or files in the draft, or a rewind open, there is no mic.
+                if (recording || (!hasContent && rewindCount == null)) VoiceMic(note, onVoice, Modifier.padding(end = 4.dp))
+            }
+            Box(Modifier.size(48.dp)) {
+                when {
+                    note.mode == VoiceMode.HOLDING -> Unit
+                    note.locked -> {
+                        val context = LocalContext.current
+                        val tapHint = stringResource(R.string.chat_record_hint)
+                        FilledIconButton(
+                            onClick = { note.finish()?.let(onVoice) ?: Toast.makeText(context, tapHint, Toast.LENGTH_SHORT).show() },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.chat_send_voice))
+                        }
+                    }
+                    working && !hasContent -> FilledIconButton(onClick = onStop, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.chat_stop))
+                    }
+                    else -> FilledIconButton(onClick = onSend, enabled = tooLarge.isEmpty() && hasContent, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.chat_send))
+                    }
                 }
             }
         }

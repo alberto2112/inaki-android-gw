@@ -235,7 +235,12 @@
     <string name="chat_voice_too_long">Le message vocal est trop long pour être transcrit.</string>
     <string name="chat_voice_not_transcribed">Le message vocal n’a pas pu être transcrit.</string>
     <string name="chat_record">Maintenez pour enregistrer un message vocal</string>
-    <string name="chat_recording">Enregistrement… relâchez pour envoyer, glissez vers la gauche pour annuler</string>
+    <string name="chat_record_hint">Maintenez pour enregistrer. Glissez vers le haut pour verrouiller.</string>
+    <string name="chat_slide_cancel">Glissez pour annuler</string>
+    <string name="chat_record_pause">Mettre l’enregistrement en pause</string>
+    <string name="chat_record_resume">Reprendre l’enregistrement</string>
+    <string name="chat_record_discard">Supprimer le message vocal</string>
+    <string name="chat_send_voice">Envoyer le message vocal</string>
     <string name="chat_mic_needed">Les messages vocaux nécessitent le microphone.</string>
     <string name="chat_turn_failed">%1$s n’a pas pu répondre (%2$s).</string>
     <string name="chat_turn_failed_unknown">%1$s n’a pas pu répondre.</string>

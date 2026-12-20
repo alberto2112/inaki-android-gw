@@ -229,7 +229,12 @@
     <string name="chat_voice_too_long">La nota de voz es demasiado larga para transcribirla.</string>
     <string name="chat_voice_not_transcribed">No se pudo transcribir la nota de voz.</string>
     <string name="chat_record">Mantén pulsado para grabar una nota de voz</string>
-    <string name="chat_recording">Grabando… suelta para enviar, desliza a la izquierda para cancelar</string>
+    <string name="chat_record_hint">Mantén pulsado para grabar. Desliza hacia arriba para bloquear.</string>
+    <string name="chat_slide_cancel">Desliza para cancelar</string>
+    <string name="chat_record_pause">Pausar la grabación</string>
+    <string name="chat_record_resume">Reanudar la grabación</string>
+    <string name="chat_record_discard">Descartar la nota de voz</string>
+    <string name="chat_send_voice">Enviar la nota de voz</string>
     <string name="chat_mic_needed">Para las notas de voz hace falta el micrófono.</string>
     <string name="chat_turn_failed">%1$s no pudo responder (%2$s).</string>
     <string name="chat_turn_failed_unknown">%1$s no pudo responder.</string>
