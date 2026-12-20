@@ -1,5 +1,7 @@
 package dev.inaki.app.ui.chat
 
+import androidx.core.net.toUri
+import androidx.compose.ui.platform.LocalWindowInfo
 import android.media.MediaPlayer
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -172,7 +174,7 @@ private fun InlineImage(file: Attachment, actions: AttachmentActions, width: Dp,
         onDispose { pin.close() }
     }
     // Half the viewport's height at most (S6); the space is reserved from the server's size when it sent one.
-    val maxHeight = (LocalConfiguration.current.screenHeightDp / 2).dp
+    val maxHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } / 2
     var aspect by remember(file.fileId) { mutableStateOf(file.aspectRatio) }
     var loading by remember(file.fileId) { mutableStateOf(true) }
     var failed by remember(file.fileId) { mutableStateOf(false) }
@@ -280,8 +282,8 @@ internal fun InlineVideo(
     video: File,
     name: String,
     onEnd: () -> Unit,
-    /** How wide it is; a bubble's by default. */
-    modifier: Modifier = Modifier.width(MediaWidth),
+    /** As wide as its container (the library's viewer) instead of a bubble's width. */
+    fillWidth: Boolean = false,
     /** A tap on the picture stops it (the bubble); the library's viewer has its own controls. */
     tapToStop: Boolean = true,
 ) {
@@ -313,7 +315,7 @@ internal fun InlineVideo(
                     })
                 }
             },
-            modifier = modifier.aspectRatio(aspect).clip(MediaShape).let { if (tapToStop) it.clickable { onEnd() } else it },
+            modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(MediaWidth)).aspectRatio(aspect).clip(MediaShape).let { if (tapToStop) it.clickable { onEnd() } else it },
         )
         Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -411,7 +413,7 @@ internal val FileIcon: ImageVector by lazy {
 /** Copies a downloaded file to where the system's save dialog put it. */
 class ContentFileSaver(private val resolver: android.content.ContentResolver) : FileSaver {
     override suspend fun write(target: String, source: File) = withContext(Dispatchers.IO) {
-        val out = resolver.openOutputStream(android.net.Uri.parse(target)) ?: throw java.io.IOException("Cannot write $target")
+        val out = resolver.openOutputStream(target.toUri()) ?: throw java.io.IOException("Cannot write $target")
         out.use { sink -> source.inputStream().use { it.copyTo(sink) } }
         Unit
     }

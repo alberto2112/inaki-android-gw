@@ -4,13 +4,12 @@
     <!-- Common -->
     <string name="back">Back</string>
     <string name="cancel">Cancel</string>
-    <string name="loading">Opening…</string>
     <string name="data_lost">The local data could not be decrypted and was reset. Pair your servers again.</string>
 
     <!-- Welcome -->
     <string name="welcome_title">Welcome to Inaki</string>
     <string name="welcome_body">Connect this phone to your harness. Ask its operator for a registration token, or create one on the server with:</string>
-    <string name="welcome_command">inaki users add &lt;id&gt; --qr</string>
+    <string name="welcome_command" translatable="false">inaki users add &lt;id&gt; --qr</string>
     <string name="welcome_scan">Add a server and scan the token</string>
     <string name="welcome_paste">Paste the token by hand</string>
 
@@ -20,7 +19,6 @@
     <string name="filter_persistent">Persistent</string>
     <string name="filter_ephemeral">Ephemeral</string>
     <string name="section_inbox">Inbox</string>
-    <string name="section_persistent">Persistent</string>
     <string name="inbox_title">Inbox</string>
     <string name="session_untitled">New session</string>
     <string name="session_working">Working…</string>
@@ -276,7 +274,6 @@
     <string name="new_session_persistent_body">Kept on the server, seen from every device, and feeds Inaki\'s memory.</string>
     <string name="new_session_ephemeral">Ephemeral</string>
     <string name="new_session_ephemeral_body">Lives only on this phone. Inaki looks things up in its memory but keeps nothing said here. Gone once closed.</string>
-    <string name="section_ephemeral">Ephemeral · this device only</string>
     <string name="ephemeral_row_detail">%1$s · not kept on the server</string>
     <string name="ephemeral_untitled">Ephemeral session</string>
     <string name="ephemeral_kind">Ephemeral · this device only</string>
@@ -336,7 +333,6 @@
     <!-- Device tools -->
     <string name="device_tools_title">Device tools</string>
     <string name="device_tools_journal">Journal</string>
-    <string name="device_tools_hint">Let Inaki use features of this phone. Each tool asks Android for its own permission.</string>
     <string name="device_tools_phone_hint">Settings for this whole phone. Which tools each agent may use is set on that agent\'s screen, from Servers.</string>
     <string name="device_tools_location_detail">Share the current position</string>
     <string name="device_tools_notify_detail">Show notifications from Inaki</string>
@@ -350,9 +346,7 @@
     <string name="device_tools_background_detail">Keep Inaki reachable when the app is closed. Shows a permanent notification.</string>
     <string name="device_tools_location_note">Location works only while the app is open.</string>
     <string name="device_tools_share">Share with operators</string>
-    <string name="device_tools_share_detail">Other operators of the server can use the tools enabled here. Guests never can.</string>
     <string name="device_tools_share_notice_title">Share your phone with operators?</string>
-    <string name="device_tools_share_notice">Other operators of the server will be able to ask Inaki to use every tool enabled on this phone: see where you are, show notifications, look up your contacts and send SMS from your number.\n\nIf “Send without asking” is on, they can send SMS from your number without you confirming anything.\n\nEvery call is recorded in the Journal with who asked for it.</string>
     <string name="device_tools_share_accept">Share</string>
     <string name="device_tools_share_prompt">Confirm it is you to share your phone</string>
     <string name="device_tools_requested_by">Requested by %1$s</string>
@@ -481,7 +475,6 @@
     <string name="slash_backup">Export agents and receive the copy here</string>
     <string name="agent_not_listed">The server no longer lists this agent.</string>
     <string name="agent_server_outdated">%1$s needs an update before this agent can use the phone tools.</string>
-    <string name="servers_agents">Agents</string>
     <string name="servers_edit">Edit server</string>
     <string name="servers_outdated">Needs an update for phone tools</string>
     <string name="servers_agent_tools_none">No phone tools</string>

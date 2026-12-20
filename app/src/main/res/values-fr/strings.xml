@@ -2,13 +2,11 @@
     <!-- Common -->
     <string name="back">Retour</string>
     <string name="cancel">Annuler</string>
-    <string name="loading">Ouverture…</string>
     <string name="data_lost">Les données locales n’ont pas pu être déchiffrées et ont été réinitialisées. Réassociez vos serveurs.</string>
 
     <!-- Welcome -->
     <string name="welcome_title">Bienvenue dans Inaki</string>
     <string name="welcome_body">Connectez ce téléphone à votre harnais. Demandez un jeton d’enregistrement à son administrateur, ou créez-en un sur le serveur avec :</string>
-    <string name="welcome_command">inaki users add &lt;id&gt; --qr</string>
     <string name="welcome_scan">Ajouter un serveur et scanner le jeton</string>
     <string name="welcome_paste">Coller le jeton à la main</string>
 
@@ -18,7 +16,6 @@
     <string name="filter_persistent">Persistantes</string>
     <string name="filter_ephemeral">Éphémères</string>
     <string name="section_inbox">Boîte de réception</string>
-    <string name="section_persistent">Persistantes</string>
     <string name="inbox_title">Boîte de réception</string>
     <string name="session_untitled">Nouvelle session</string>
     <string name="session_working">En cours…</string>
@@ -190,6 +187,7 @@
     <plurals name="chat_new_messages">
         <item quantity="one">%1$d nouveau message</item>
         <item quantity="other">%1$d nouveaux messages</item>
+        <item quantity="many">%1$d nouveaux messages</item>
     </plurals>
     <plurals name="chat_tool_calls">
         <item quantity="one">%1$d appel d\'outil</item>
@@ -276,7 +274,6 @@
     <string name="new_session_persistent_body">Conservée sur le serveur, visible depuis tous les appareils, et alimente la mémoire d’Inaki.</string>
     <string name="new_session_ephemeral">Éphémère</string>
     <string name="new_session_ephemeral_body">Vit uniquement sur ce téléphone. Inaki consulte sa mémoire mais ne retient rien de ce qui se dit ici. Disparaît à la fermeture.</string>
-    <string name="section_ephemeral">Éphémère · cet appareil uniquement</string>
     <string name="ephemeral_row_detail">%1$s · non conservée sur le serveur</string>
     <string name="ephemeral_untitled">Session éphémère</string>
     <string name="ephemeral_kind">Éphémère · cet appareil uniquement</string>
@@ -336,7 +333,6 @@
     <!-- Device tools -->
     <string name="device_tools_title">Outils de l’appareil</string>
     <string name="device_tools_journal">Journal</string>
-    <string name="device_tools_hint">Autorisez Inaki à utiliser des fonctions de ce téléphone. Chaque outil demande sa propre autorisation à Android.</string>
     <string name="device_tools_phone_hint">Réglages pour tout le téléphone. Les outils que chaque agent peut utiliser se choisissent sur l\'écran de cet agent, depuis Serveurs.</string>
     <string name="device_tools_location_detail">Partager la position actuelle</string>
     <string name="device_tools_notify_detail">Afficher les notifications d’Inaki</string>
@@ -350,9 +346,7 @@
     <string name="device_tools_background_detail">Garde Inaki joignable quand l’application est fermée. Affiche une notification permanente.</string>
     <string name="device_tools_location_note">La localisation ne fonctionne que lorsque l’application est ouverte.</string>
     <string name="device_tools_share">Partager avec les opérateurs</string>
-    <string name="device_tools_share_detail">Les autres opérateurs du serveur peuvent utiliser les outils activés ici. Les invités jamais.</string>
     <string name="device_tools_share_notice_title">Partager votre téléphone avec les opérateurs ?</string>
-    <string name="device_tools_share_notice">Les autres opérateurs du serveur pourront demander à Inaki d’utiliser tous les outils activés sur ce téléphone : voir où vous êtes, afficher des notifications, chercher dans vos contacts et envoyer des SMS depuis votre numéro.\n\nSi « Envoyer sans demander » est activé, ils pourront envoyer des SMS depuis votre numéro sans aucune confirmation de votre part.\n\nChaque appel est noté dans le Journal avec qui l’a demandé.</string>
     <string name="device_tools_share_accept">Partager</string>
     <string name="device_tools_share_prompt">Confirmez que c’est vous pour partager votre téléphone</string>
     <string name="device_tools_requested_by">Demandé par %1$s</string>
@@ -397,6 +391,7 @@
     <plurals name="library_files_count">
         <item quantity="one">%d fichier</item>
         <item quantity="other">%d fichiers</item>
+        <item quantity="many">%d fichiers</item>
     </plurals>
     <string name="library_empty">Aucun fichier avec ces filtres</string>
     <string name="library_clear_filters">Retirer les filtres</string>
@@ -483,7 +478,6 @@
     <string name="slash_backup">Exporter des agents et recevoir la copie ici</string>
     <string name="agent_not_listed">Le serveur ne liste plus cet agent.</string>
     <string name="agent_server_outdated">%1$s doit être mis à jour pour que cet agent puisse utiliser les outils du téléphone.</string>
-    <string name="servers_agents">Agents</string>
     <string name="servers_edit">Modifier le serveur</string>
     <string name="servers_outdated">Mise à jour nécessaire pour les outils du téléphone</string>
     <string name="servers_agent_tools_none">Aucun outil du téléphone</string>

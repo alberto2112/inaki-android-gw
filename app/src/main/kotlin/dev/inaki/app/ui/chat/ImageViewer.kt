@@ -270,7 +270,7 @@ private fun ViewerVideo(file: Attachment, actions: AttachmentActions, current: B
         when (val shown = video) {
             Loaded.Loading -> CircularProgressIndicator(color = Color.White)
             Loaded.Failed -> Text(stringResource(R.string.chat_media_unavailable, file.name), color = Color.White)
-            is Loaded.Ready -> InlineVideo(shown.value, file.name, onEnd = { playing = false }, modifier = Modifier.fillMaxWidth(), tapToStop = false)
+            is Loaded.Ready -> InlineVideo(shown.value, file.name, onEnd = { playing = false }, fillWidth = true, tapToStop = false)
         }
     }
 }

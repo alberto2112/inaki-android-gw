@@ -1,5 +1,6 @@
 package dev.inaki.app.data.share
 
+import androidx.core.net.toUri
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
@@ -48,7 +49,7 @@ fun describe(uri: Uri, index: Int, resolver: ContentResolver, intentType: String
  * device. The size is left unknown, since a provider's reported size is not always exact.
  */
 fun SharedFile.upload(resolver: ContentResolver): Upload {
-    val uri = Uri.parse(ref)
+    val uri = ref.toUri()
     val type = mime.toMediaTypeOrNull()
     return Upload(
         name,

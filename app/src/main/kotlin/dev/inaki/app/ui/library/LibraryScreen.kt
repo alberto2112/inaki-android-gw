@@ -803,7 +803,7 @@ private fun FileSheet(
                     controls = controls,
                     contained = false,
                     restMeta = meta.ifEmpty { null },
-                    modifier = Modifier.fillMaxWidth(),
+                    fillWidth = true,
                 )
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {

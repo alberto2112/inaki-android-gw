@@ -7,6 +7,12 @@ plugins {
 }
 
 android {
+    // The in-app language picker switches locales at runtime, so every language ships in the base APK.
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
     namespace = "dev.inaki.app"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }

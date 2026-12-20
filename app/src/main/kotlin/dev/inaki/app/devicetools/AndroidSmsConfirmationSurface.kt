@@ -1,5 +1,6 @@
 package dev.inaki.app.devicetools
 
+import androidx.core.net.toUri
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
@@ -69,7 +70,7 @@ class AndroidSmsConfirmationSurface(private val context: Context) : SmsNotificat
     private fun action(id: Long, answer: SmsConfirmation): PendingIntent {
         val intent = Intent(context, SmsConfirmationReceiver::class.java)
             .setAction(SmsConfirmationReceiver.ACTION)
-            .setData(Uri.parse("inaki://sms-confirmation/$id/${answer.name}"))
+            .setData("inaki://sms-confirmation/$id/${answer.name}".toUri())
             .putExtra(SmsConfirmationReceiver.EXTRA_ID, id)
             .putExtra(SmsConfirmationReceiver.EXTRA_ANSWER, answer.name)
         return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

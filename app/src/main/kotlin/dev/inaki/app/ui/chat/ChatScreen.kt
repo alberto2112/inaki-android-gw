@@ -1,5 +1,6 @@
 package dev.inaki.app.ui.chat
 
+import android.annotation.SuppressLint
 import dev.inaki.app.ui.agents.AgentAvatarOf
 import dev.inaki.core.devicetools.AgentKey
 import androidx.compose.ui.draw.clip
@@ -643,6 +644,8 @@ internal fun Conversation(
             before == null || before.first.isEmpty() -> follower.floor = state.newestKey()
         }
         if (before != null && follower.following && !follower.dragging) {
+            // Read without observation on purpose: it must not recompose on every scroll frame.
+            @SuppressLint("FrequentlyChangingValue")
             val info = Snapshot.withoutReadObservation { list.layoutInfo }
             val floor = follower.floor?.let { bubbleItemIndex(state, marks, it) }
             when {

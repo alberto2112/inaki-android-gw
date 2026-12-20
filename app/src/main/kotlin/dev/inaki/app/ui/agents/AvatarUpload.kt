@@ -1,5 +1,7 @@
 package dev.inaki.app.ui.agents
 
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -65,13 +67,13 @@ object AvatarUpload {
         }
         // Safety net: whatever the decoder gave, the long side sent is at most MAX_SIDE.
         val (w, h) = fit(decoded.width, decoded.height)
-        val bitmap = if (w == decoded.width && h == decoded.height) decoded else Bitmap.createScaledBitmap(decoded, w, h, true)
+        val bitmap = if (w == decoded.width && h == decoded.height) decoded else decoded.scale(w, h)
         encode(if (bitmap.hasAlpha()) onWhite(bitmap) else bitmap)
     }.getOrNull()
 
     /** JPEG has no transparency: a transparent PNG would turn black, so it is flattened onto white. */
     private fun onWhite(bitmap: Bitmap): Bitmap {
-        val flat = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+        val flat = createBitmap(bitmap.width, bitmap.height)
         Canvas(flat).apply {
             drawColor(Color.WHITE)
             drawBitmap(bitmap, 0f, 0f, null)

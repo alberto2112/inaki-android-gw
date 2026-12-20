@@ -1,12 +1,10 @@
 <resources>
     <string name="back">Volver</string>
     <string name="cancel">Cancelar</string>
-    <string name="loading">Abriendo…</string>
     <string name="data_lost">Los datos locales no se pudieron descifrar y se reiniciaron. Vuelve a emparejar tus servidores.</string>
 
     <string name="welcome_title">Bienvenido a Inaki</string>
     <string name="welcome_body">Conecta este teléfono a tu arnés. Pídele un token de registro a quien lo administra, o créalo en el servidor con:</string>
-    <string name="welcome_command">inaki users add &lt;id&gt; --qr</string>
     <string name="welcome_scan">Agregar servidor y escanear el token</string>
     <string name="welcome_paste">Pegar el token a mano</string>
 
@@ -15,7 +13,6 @@
     <string name="filter_persistent">Persistentes</string>
     <string name="filter_ephemeral">Efímeras</string>
     <string name="section_inbox">Bandeja</string>
-    <string name="section_persistent">Persistentes</string>
     <string name="inbox_title">Bandeja</string>
     <string name="session_untitled">Sesión nueva</string>
     <string name="session_working">Trabajando…</string>
@@ -184,6 +181,7 @@
     <plurals name="chat_new_messages">
         <item quantity="one">%1$d mensaje nuevo</item>
         <item quantity="other">%1$d mensajes nuevos</item>
+        <item quantity="many">%1$d mensajes nuevos</item>
     </plurals>
     <plurals name="chat_tool_calls">
         <item quantity="one">%1$d llamada a herramienta</item>
@@ -244,6 +242,7 @@
     <plurals name="chat_rewind_erases">
         <item quantity="one">Se borrará %d mensaje</item>
         <item quantity="other">Se borrarán %d mensajes</item>
+        <item quantity="many">Se borrarán %d mensajes</item>
     </plurals>
     <string name="chat_rewind_offline">Sin conexión: no se borró nada. Rebobinar necesita conexión.</string>
     <string name="chat_rewind_busy">Hay un turno en curso en esta sesión. Inténtalo de nuevo cuando termine.</string>
@@ -257,6 +256,7 @@
     <plurals name="delete_unlearned">
         <item quantity="one">Hay %1$d mensaje que %2$s todavía no aprendió. Puede aprenderlo antes de borrar: te seguirá en Telegram y en la app.</item>
         <item quantity="other">Hay %1$d mensajes que %2$s todavía no aprendió. Puede aprenderlos antes de borrar: te seguirán en Telegram y en la app.</item>
+        <item quantity="many">Hay %1$d mensajes que %2$s todavía no aprendió. Puede aprenderlos antes de borrar: te seguirán en Telegram y en la app.</item>
     </plurals>
     <string name="delete_working">%1$s está trabajando en esta sesión: el turno en curso se cancela antes de borrar.</string>
     <string name="delete_confirm">Eliminar</string>
@@ -268,7 +268,6 @@
     <string name="new_session_persistent_body">Se guarda en el servidor, se ve desde todos los dispositivos y alimenta la memoria de Inaki.</string>
     <string name="new_session_ephemeral">Efímera</string>
     <string name="new_session_ephemeral_body">Vive solo en este móvil. Inaki consulta su memoria, pero no guarda nada de lo que se dice. Desaparece al cerrarla.</string>
-    <string name="section_ephemeral">Efímeras · solo en este dispositivo</string>
     <string name="ephemeral_row_detail">%1$s · no se guarda en el servidor</string>
     <string name="ephemeral_untitled">Sesión efímera</string>
     <string name="ephemeral_kind">Efímera · solo en este dispositivo</string>
@@ -328,7 +327,6 @@
     <!-- Device tools -->
     <string name="device_tools_title">Herramientas del dispositivo</string>
     <string name="device_tools_journal">Registro</string>
-    <string name="device_tools_hint">Permite que Inaki use funciones de este teléfono. Cada herramienta pide a Android su propio permiso.</string>
     <string name="device_tools_phone_hint">Ajustes de todo el teléfono. Qué herramientas puede usar cada agente se elige en la pantalla de ese agente, desde Servidores.</string>
     <string name="device_tools_location_detail">Comparte la posición actual</string>
     <string name="device_tools_notify_detail">Muestra notificaciones de Inaki</string>
@@ -342,9 +340,7 @@
     <string name="device_tools_background_detail">Mantiene a Inaki disponible con la app cerrada. Muestra una notificación permanente.</string>
     <string name="device_tools_location_note">La ubicación solo funciona con la app abierta.</string>
     <string name="device_tools_share">Compartir con operadores</string>
-    <string name="device_tools_share_detail">Los demás operadores del servidor pueden usar las herramientas activadas aquí. Los invitados nunca.</string>
     <string name="device_tools_share_notice_title">¿Compartir tu teléfono con los operadores?</string>
-    <string name="device_tools_share_notice">Los demás operadores del servidor podrán pedirle a Inaki que use todas las herramientas activadas en este teléfono: ver dónde estás, mostrar notificaciones, buscar en tus contactos y enviar SMS desde tu número.\n\nSi “Enviar sin preguntar” está activado, podrán enviar SMS desde tu número sin que confirmes nada.\n\nCada llamada queda en el Diario con quién la pidió.</string>
     <string name="device_tools_share_accept">Compartir</string>
     <string name="device_tools_share_prompt">Confirma que eres tú para compartir tu teléfono</string>
     <string name="device_tools_requested_by">Pedido por %1$s</string>
@@ -389,6 +385,7 @@
     <plurals name="library_files_count">
         <item quantity="one">%d archivo</item>
         <item quantity="other">%d archivos</item>
+        <item quantity="many">%d archivos</item>
     </plurals>
     <string name="library_empty">No hay archivos con estos filtros</string>
     <string name="library_clear_filters">Quitar filtros</string>
@@ -475,7 +472,6 @@
     <string name="slash_backup">Exportar agentes y recibir la copia aquí</string>
     <string name="agent_not_listed">El servidor ya no muestra este agente.</string>
     <string name="agent_server_outdated">%1$s necesita una actualización para que este agente pueda usar las herramientas del teléfono.</string>
-    <string name="servers_agents">Agentes</string>
     <string name="servers_edit">Editar servidor</string>
     <string name="servers_outdated">Necesita una actualización para las herramientas del teléfono</string>
     <string name="servers_agent_tools_none">Sin herramientas del teléfono</string>

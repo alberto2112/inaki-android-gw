@@ -1,5 +1,6 @@
 package dev.inaki.app.ui.chat
 
+import androidx.core.net.toUri
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -81,7 +82,7 @@ class AttachmentPicker internal constructor(
 
         /** Deletes the camera shot [ref] points to; any other uri (another app's file) is left alone. */
         fun deleteCameraShot(context: Context, ref: String) {
-            val uri = Uri.parse(ref)
+            val uri = ref.toUri()
             if (uri.scheme != "content" || uri.authority != context.packageName + AUTHORITY_SUFFIX) return
             val segments = uri.pathSegments
             if (segments.size != 2 || segments[0] != CAMERA_DIR) return
@@ -131,7 +132,7 @@ internal object PickedGrants {
 
     fun drop(context: Context, ref: String) {
         val resolver = context.contentResolver
-        val uri = Uri.parse(ref)
+        val uri = ref.toUri()
         if (resolver.persistedUriPermissions.none { it.uri == uri }) return
         try {
             resolver.releasePersistableUriPermission(uri, READ)
@@ -177,7 +178,7 @@ fun rememberAttachmentPicker(): AttachmentPicker {
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
         val target = cameraTarget.value
         cameraTarget.value = null
-        if (taken && target != null) add(listOf(Uri.parse(target)))
+        if (taken && target != null) add(listOf(target.toUri()))
     }
 
     return AttachmentPicker(picked, { source ->

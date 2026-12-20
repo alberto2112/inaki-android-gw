@@ -1,5 +1,6 @@
 package dev.inaki.app.ui.settings
 
+import androidx.core.content.edit
 import android.app.Activity
 import android.app.LocaleManager
 import android.content.Context
@@ -36,7 +37,7 @@ object AppLanguage {
             activity.getSystemService(LocaleManager::class.java).applicationLocales =
                 if (tag == null) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(tag)
         } else {
-            activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, tag).apply()
+            activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString(KEY, tag) }
             activity.recreate()
         }
     }

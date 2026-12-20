@@ -1,5 +1,6 @@
 package dev.inaki.app.notifications
 
+import androidx.core.net.toUri
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
@@ -75,7 +76,7 @@ class AndroidMessageNotificationSurface(private val context: Context) : MessageN
             val intent = Intent(context, MainActivity::class.java)
                 .setAction(ACTION_OPEN_CHAT)
                 // One PendingIntent per session: the extras of another chat must not replace these.
-                .setData(Uri.parse("inaki://chat/${Uri.encode(serverId)}/${Uri.encode(sessionId)}"))
+                .setData("inaki://chat/${Uri.encode(serverId)}/${Uri.encode(sessionId)}".toUri())
                 .putExtra(EXTRA_SERVER_ID, serverId)
                 .putExtra(EXTRA_SESSION_ID, sessionId)
                 .putExtra(EXTRA_TITLE, title)

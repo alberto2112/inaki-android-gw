@@ -8,6 +8,7 @@
     <plurals name="journal_days_ago">
         <item quantity="one">Hace %1$d día</item>
         <item quantity="other">Hace %1$d días</item>
+        <item quantity="many">Hace %1$d días</item>
     </plurals>
     <string name="journal_outcome_done">Hecho</string>
     <string name="journal_outcome_refused">Rechazado</string>

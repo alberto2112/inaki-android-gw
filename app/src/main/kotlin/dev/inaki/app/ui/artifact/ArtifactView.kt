@@ -1,5 +1,6 @@
 package dev.inaki.app.ui.artifact
 
+import androidx.compose.ui.platform.LocalWindowInfo
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -138,6 +139,8 @@ internal fun chainedDelta(dx: Float, dy: Float, pageCanScroll: (direction: Int) 
  * to the list around it (the chat), fling included.
  */
 @Composable
+// EdgeChainer never consumes the touch (it returns false), so the WebView still performs its own clicks.
+@SuppressLint("ClickableViewAccessibility")
 internal fun ArtifactWebView(root: File, modifier: Modifier = Modifier) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val dispatcher = remember { NestedScrollDispatcher() }
@@ -300,7 +303,7 @@ internal fun ArtifactAttachment(file: Attachment, open: suspend (Attachment) -> 
         value = open(file)?.let { Loaded.Ready(it) } ?: Loaded.Failed
     }
     val context = LocalContext.current
-    val height = artifactInlineHeight(LocalChatViewport.current, LocalConfiguration.current.screenHeightDp.dp)
+    val height = artifactInlineHeight(LocalChatViewport.current, with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() })
     val ready = ((state as? Loaded.Ready)?.value as? ArtifactResult.Ready)?.root
     Surface(
         Modifier.fillMaxWidth().height(height).testTag("artifact:${file.fileId}"),

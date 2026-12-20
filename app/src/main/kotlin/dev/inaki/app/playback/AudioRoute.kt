@@ -1,5 +1,6 @@
 package dev.inaki.app.playback
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -39,7 +40,8 @@ class AndroidAudioRoute(context: Context) : AudioRoute {
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
             AudioDeviceInfo.TYPE_USB_HEADSET,
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            // Inlined constant: before API 31 no device reports it, so it simply never matches.
+            @SuppressLint("InlinedApi") AudioDeviceInfo.TYPE_BLE_HEADSET,
         )
     }
 }
