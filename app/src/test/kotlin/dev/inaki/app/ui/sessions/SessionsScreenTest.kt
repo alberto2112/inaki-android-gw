@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertCountEquals
 import androidx.test.core.app.ApplicationProvider
 import dev.inaki.app.R
+import dev.inaki.app.data.view.SessionGrouping
 import dev.inaki.app.ui.MainDispatcherRule
 import dev.inaki.app.ui.servers.ServerView
 import dev.inaki.core.api.Agent
@@ -90,5 +91,39 @@ class SessionsScreenTest {
         compose.waitForIdle()
 
         compose.onAllNodesWithContentDescription(str(R.string.library_title)).assertCountEquals(0)
+    }
+
+    /** By agent: one tab per agent; inside it, only that agent's sessions, without its name repeated. */
+    @Test
+    fun `grouped by agent each agent has a tab and its rows drop the agent name`() {
+        val oficina = ServerView(
+            Server("srv-3", "Oficina", "https://c", null, ServerPairing("d", User("m", "M", "usuario"))),
+            listOf(Agent("max", "Max", null)),
+            ServerStatus.OFFLINE,
+        )
+        val trip = Session("s4", "nora", Session.KIND_PERSISTENT, "Viaje", "2026-12-02T00:00:00+00:00", "2026-12-02T00:00:00+00:00")
+        val vm = SessionsViewModel(
+            MutableStateFlow(listOf(casa.copy(agents = casa.agents + Agent("nora", "Nora", null)), oficina)),
+            MutableStateFlow(listOf(CachedSession("srv-1", session), CachedSession("srv-1", trip))),
+            {},
+            { s, _ -> ServerResult.Ok(CachedSession(s, session)) },
+            MutableStateFlow(emptyList()),
+            { _, _ -> error("not used") },
+            { s, _, _ -> ServerResult.Ok(CachedSession(s, session)) },
+            { _, _, _ -> ServerResult.Ok(Unit) },
+            grouping = flowOf(SessionGrouping.AGENT),
+        )
+        compose.setContent { SessionsScreen(vm, { _, _, _ -> }, { _, _ -> }, onServers = {}) }
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Compras").assertExists()
+        compose.onNodeWithContentDescription("Max").assertExists()
+        compose.onNodeWithContentDescription("Nora").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText("Viaje").assertExists()
+        compose.onNodeWithText("Compras").assertDoesNotExist()
+        compose.onNodeWithText("Casa").assertExists()
+        compose.onNodeWithText("Nora · Casa").assertDoesNotExist()
     }
 }

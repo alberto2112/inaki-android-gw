@@ -38,6 +38,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SegmentedButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
 import dev.inaki.app.data.lock.LockSettings
 import dev.inaki.app.data.view.ListStyle
+import dev.inaki.app.data.view.SessionGrouping
 import dev.inaki.app.data.media.MediaCacheLimit
 import dev.inaki.app.ui.common.DismissibleSnackbarHost
 import kotlinx.coroutines.flow.Flow
@@ -93,9 +98,9 @@ fun SettingsScreen(
     lock: LockControl,
     onBack: () -> Unit,
     onOpenDeviceTools: (() -> Unit)? = null,
-    /** "Servers in tabs" (server-tabs S1); no row when null. */
-    serversInTabs: Boolean? = null,
-    onServersInTabs: (Boolean) -> Unit = {},
+    /** How the sessions list groups its sessions; no row when null. */
+    grouping: SessionGrouping? = null,
+    onGrouping: (SessionGrouping) -> Unit = {},
     /** "Show the last message" in the sessions list (chat-list-cards S7); no row when null. */
     lastMessagePreview: Boolean? = null,
     onLastMessagePreview: (Boolean) -> Unit = {},
@@ -198,19 +203,15 @@ fun SettingsScreen(
                         tile {
                             ListStylePicker(
                                 selected = style,
-                                avatars = serversInTabs != true,
+                                avatars = grouping != SessionGrouping.AGENT,
                                 lastMessage = lastMessagePreview == true,
                                 onSelect = onListStyle,
                             )
                         }
                     },
-                    serversInTabs?.let { on ->
+                    grouping?.let { current ->
                         tile {
-                            SettingRow(
-                                title = stringResource(R.string.settings_servers_tabs),
-                                detail = stringResource(R.string.settings_servers_tabs_detail),
-                                modifier = Modifier.toggleable(on, role = Role.Switch, onValueChange = onServersInTabs),
-                            ) { Switch(checked = on, onCheckedChange = null) }
+                            GroupingPicker(current, onGrouping)
                         }
                     },
                     lastMessagePreview?.let { on ->
@@ -379,4 +380,39 @@ private fun RadioRow(label: String, selected: Boolean, onSelect: () -> Unit, mod
         RadioButton(selected = selected, onClick = null)
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 16.dp))
     }
+}
+
+/** How the sessions list groups its sessions: one segmented row, and what the choice does under it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GroupingPicker(current: SessionGrouping, onGrouping: (SessionGrouping) -> Unit) {
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(stringResource(R.string.settings_grouping), style = MaterialTheme.typography.bodyLarge)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            SessionGrouping.entries.forEachIndexed { i, option ->
+                SegmentedButton(
+                    selected = current == option,
+                    onClick = { onGrouping(option) },
+                    shape = SegmentedButtonDefaults.itemShape(i, SessionGrouping.entries.size),
+                ) { Text(stringResource(option.label()), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        }
+        Text(
+            stringResource(current.detail()),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private fun SessionGrouping.detail(): Int = when (this) {
+    SessionGrouping.NONE -> R.string.settings_grouping_none_detail
+    SessionGrouping.SERVER -> R.string.settings_grouping_server_detail
+    SessionGrouping.AGENT -> R.string.settings_grouping_agent_detail
+}
+
+private fun SessionGrouping.label(): Int = when (this) {
+    SessionGrouping.NONE -> R.string.settings_grouping_none
+    SessionGrouping.SERVER -> R.string.settings_grouping_server
+    SessionGrouping.AGENT -> R.string.settings_grouping_agent
 }

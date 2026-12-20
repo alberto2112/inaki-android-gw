@@ -51,13 +51,17 @@ fun ServerIcon(status: ServerStatus?, size: Dp, modifier: Modifier = Modifier) {
                 }
             }
         }
-        val dot = (size * 0.3f).coerceAtLeast(8.dp)
-        Box(
-            Modifier
-                .align(Alignment.BottomEnd)
-                .size(dot)
-                .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
-                .background(status.toneColor(), CircleShape),
-        )
+        StatusDot(status, size, Modifier.align(Alignment.BottomEnd))
     }
+}
+
+/** A server's status as a dot for the corner of a mark [markSize] wide: the server icon's, or an agent's avatar. */
+@Composable
+fun StatusDot(status: ServerStatus?, markSize: Dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size((markSize * 0.3f).coerceAtLeast(8.dp))
+            .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
+            .background(status.toneColor(), CircleShape),
+    )
 }

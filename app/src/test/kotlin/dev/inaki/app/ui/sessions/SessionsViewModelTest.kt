@@ -1,11 +1,13 @@
 package dev.inaki.app.ui.sessions
 
+import dev.inaki.app.data.view.SessionGrouping
 import dev.inaki.app.ui.MainDispatcherRule
 import dev.inaki.app.ui.servers.ServerView
 import dev.inaki.core.api.Agent
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Session
 import dev.inaki.core.api.User
+import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.servers.CachedSession
 import dev.inaki.core.servers.PendingUnread
@@ -239,7 +241,7 @@ class SessionsViewModelTest {
             servers, sessions, {}, { s, _ -> ServerResult.Ok(CachedSession(s, session)) }, ephemerals,
             { s, a -> Ephemeral(s, "aaaaaaaa", a, null, null, 1, 1) },
             { s, _, t -> ServerResult.Ok(CachedSession(s, session.copy(title = t))) },
-            { _, _, _ -> ServerResult.Ok(Unit) }, pendingUnreads, MutableStateFlow(inTabs),
+            { _, _, _ -> ServerResult.Ok(Unit) }, pendingUnreads, MutableStateFlow(if (inTabs) SessionGrouping.SERVER else SessionGrouping.NONE),
             serverOrder, { serverOrder.value = it },
         )
     }
@@ -317,7 +319,10 @@ class SessionsViewModelTest {
         assertEquals(listOf(false, true), state.tabs.map { it.unread })
         assertEquals("srv-1", state.selectedServer)
         assertEquals(listOf("s1"), state.sections.persistent.map { it.sessionId })
-        assertFalse(state.serverAvatars)
+        // Inside a server's tab rows keep their agent's avatar, as in the ungrouped list.
+        assertTrue(state.serverAvatars)
+        assertTrue(state.showAgent)
+        assertEquals(emptyList(), state.agentTabs)
         assertEquals(listOf<String?>(null), state.sections.persistent.map { it.serverAlias })
         assertEquals(listOf("bbbbbbbb"), state.sections.ephemeral.map { it.ephId })
 
@@ -433,7 +438,7 @@ class SessionsViewModelTest {
             servers, sessions, {}, { s, _ -> ServerResult.Ok(CachedSession(s, session)) }, ephemerals,
             { s, a -> Ephemeral(s, "aaaaaaaa", a, null, null, 1, 1) },
             { s, _, t -> ServerResult.Ok(CachedSession(s, session.copy(title = t))) },
-            { _, _, _ -> ServerResult.Ok(Unit) }, pendingUnreads, MutableStateFlow(inTabs),
+            { _, _, _ -> ServerResult.Ok(Unit) }, pendingUnreads, MutableStateFlow(if (inTabs) SessionGrouping.SERVER else SessionGrouping.NONE),
             serverOrder, { serverOrder.value = it },
             libraryServer = lastLibraryServer,
         )
@@ -475,5 +480,81 @@ class SessionsViewModelTest {
         servers.value = listOf(nuevo)
 
         assertNull(vm().state.value.libraryServer)
+    }
+
+    private val agentOrder = MutableStateFlow<List<AgentKey>>(emptyList())
+
+    /** Casa with Iñaki and Nora, Oficina with another Iñaki: three agent tabs. */
+    private fun byAgent(): SessionsViewModel {
+        val nora = Session("s4", "nora", Session.KIND_PERSISTENT, "Viaje", "2026-12-02T00:00:00+00:00", "2026-12-02T00:00:00+00:00", unread = 1)
+        servers.value = listOf(casa.copy(agents = casa.agents + Agent("nora", "Nora", null)), oficina)
+        sessions.value = listOf(CachedSession("srv-1", session), CachedSession("srv-1", nora), CachedSession("srv-3", work))
+        return SessionsViewModel(
+            servers, sessions, {}, { s, _ -> ServerResult.Ok(CachedSession(s, session)) }, ephemerals,
+            { s, a -> Ephemeral(s, "aaaaaaaa", a, null, null, 1, 1) },
+            { s, _, t -> ServerResult.Ok(CachedSession(s, session.copy(title = t))) },
+            { _, _, _ -> ServerResult.Ok(Unit) }, pendingUnreads, MutableStateFlow(SessionGrouping.AGENT),
+            serverOrder, { serverOrder.value = it },
+            agentOrder, { agentOrder.value = it },
+        )
+    }
+
+    /** By agent: one tab per agent of every server, with its server's status and unread count. */
+    @Test
+    fun `by agent each agent gets a tab with its status and count`() {
+        val state = byAgent().state.value
+
+        assertEquals(listOf("Iñaki · Casa", "Nora", "Iñaki · Oficina"), state.agentTabs.map { it.label })
+        assertEquals(listOf(ServerStatus.ONLINE, ServerStatus.ONLINE, ServerStatus.OFFLINE), state.agentTabs.map { it.status })
+        assertEquals(listOf(0, 1, 2), state.agentTabs.map { it.count })
+        assertEquals(listOf(false, true, true), state.agentTabs.map { it.unread })
+        assertEquals(emptyList(), state.tabs)
+        assertFalse(state.byKind)
+    }
+
+    /** By agent: the tab shows only that agent's rows, without avatars or the agent's name. */
+    @Test
+    fun `an agent tab lists only its agent's sessions without avatars`() {
+        val vm = byAgent()
+
+        val first = vm.state.value
+        assertEquals(AgentKey("srv-1", "inaki"), first.selectedAgent)
+        assertEquals(listOf("s1"), first.sections.persistent.map { it.sessionId })
+        assertEquals(listOf("bbbbbbbb"), first.sections.ephemeral.map { it.ephId })
+        assertFalse(first.serverAvatars)
+        assertFalse(first.showAgent)
+
+        vm.selectAgent(AgentKey("srv-3", "inaki"))
+        val other = vm.state.value
+        assertEquals(listOf("s3"), other.sections.persistent.map { it.sessionId })
+        assertEquals(emptyList(), other.sections.ephemeral)
+        assertEquals("srv-3", other.targets.first().server.id)
+        assertEquals("srv-3", other.libraryServer)
+    }
+
+    /** By agent: a search spans every agent, so the tabs step aside and rows show who answers. */
+    @Test
+    fun `searching by agent drops the agent tabs`() {
+        val vm = byAgent()
+        vm.openSearch()
+
+        val state = vm.state.value
+        assertEquals(emptyList(), state.agentTabs)
+        assertTrue(state.serverAvatars)
+        assertTrue(state.showAgent)
+        assertEquals(listOf("s1", "s4", "s3"), state.sections.persistent.map { it.sessionId })
+    }
+
+    /** By agent: the saved order wins and dropping a tab saves the whole order. */
+    @Test
+    fun `agent tabs follow and save their own order`() {
+        agentOrder.value = listOf(AgentKey("srv-3", "inaki"))
+        val vm = byAgent()
+        assertEquals(listOf("Iñaki · Oficina", "Iñaki · Casa", "Nora"), vm.state.value.agentTabs.map { it.label })
+
+        vm.moveAgent(AgentKey("srv-1", "nora"), 0)
+
+        assertEquals(listOf(AgentKey("srv-1", "nora"), AgentKey("srv-3", "inaki"), AgentKey("srv-1", "inaki")), agentOrder.value)
+        assertEquals(emptyList(), serverOrder.value)
     }
 }

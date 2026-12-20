@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import dev.inaki.core.devicetools.AgentKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -14,17 +15,25 @@ import java.io.File
 /** How the sessions list draws its rows (list-styles): flat rows with hairlines, or spaced cards. */
 enum class ListStyle { AIR, CARDS }
 
+/** How the sessions screen splits its sessions: one list, one tab per server, or one tab per agent. */
+enum class SessionGrouping { NONE, SERVER, AGENT }
+
 /** How the app lays out its screens; device only. */
 interface ViewSettingsStore {
-    /** The sessions screen shows one tab per server (server-tabs S1); off by default. */
-    val serversInTabs: Flow<Boolean>
+    /** How the sessions screen groups its sessions; ungrouped by default. */
+    val sessionGrouping: Flow<SessionGrouping>
 
-    suspend fun setServersInTabs(on: Boolean)
+    suspend fun setSessionGrouping(grouping: SessionGrouping)
 
     /** Server ids in the order the user dragged the tabs to; servers not in it go last. */
     val serverOrder: Flow<List<String>>
 
     suspend fun setServerOrder(ids: List<String>)
+
+    /** Agents in the order the user dragged the agent tabs to; agents not in it go last. */
+    val agentOrder: Flow<List<AgentKey>>
+
+    suspend fun setAgentOrder(agents: List<AgentKey>)
 
     /** Session rows show a piece of their last message (chat-list-cards S7); off by default. */
     val lastMessagePreview: Flow<Boolean>
@@ -43,10 +52,15 @@ interface ViewSettingsStore {
 }
 
 class DataStoreViewSettingsStore(private val store: DataStore<Preferences>) : ViewSettingsStore {
-    override val serversInTabs: Flow<Boolean> = store.data.map { it[SERVERS_IN_TABS] ?: false }
+    // Before the three-way choice there was a "servers in tabs" switch: an install that turned it
+    // on keeps its server tabs until the person picks another grouping.
+    override val sessionGrouping: Flow<SessionGrouping> = store.data.map { prefs ->
+        SessionGrouping.entries.firstOrNull { it.name == prefs[SESSION_GROUPING] }
+            ?: if (prefs[SERVERS_IN_TABS] == true) SessionGrouping.SERVER else SessionGrouping.NONE
+    }
 
-    override suspend fun setServersInTabs(on: Boolean) {
-        store.edit { it[SERVERS_IN_TABS] = on }
+    override suspend fun setSessionGrouping(grouping: SessionGrouping) {
+        store.edit { it[SESSION_GROUPING] = grouping.name }
     }
 
     override val serverOrder: Flow<List<String>> = store.data.map { prefs ->
@@ -55,6 +69,19 @@ class DataStoreViewSettingsStore(private val store: DataStore<Preferences>) : Vi
 
     override suspend fun setServerOrder(ids: List<String>) {
         store.edit { it[SERVER_ORDER] = ids.joinToString(SEPARATOR) }
+    }
+
+    override val agentOrder: Flow<List<AgentKey>> = store.data.map { prefs ->
+        prefs[AGENT_ORDER]?.split(SEPARATOR)?.mapNotNull { entry ->
+            val parts = entry.split(FIELD_SEPARATOR)
+            if (parts.size == 2 && parts.none { it.isEmpty() }) AgentKey(parts[0], parts[1]) else null
+        }.orEmpty()
+    }
+
+    override suspend fun setAgentOrder(agents: List<AgentKey>) {
+        store.edit { prefs ->
+            prefs[AGENT_ORDER] = agents.joinToString(SEPARATOR) { it.serverId + FIELD_SEPARATOR + it.agentId }
+        }
     }
 
     override val lastMessagePreview: Flow<Boolean> = store.data.map { it[LAST_MESSAGE_PREVIEW] ?: false }
@@ -81,11 +108,15 @@ class DataStoreViewSettingsStore(private val store: DataStore<Preferences>) : Vi
         fun create(scope: CoroutineScope, produceFile: () -> File): ViewSettingsStore =
             DataStoreViewSettingsStore(PreferenceDataStoreFactory.create(scope = scope, produceFile = produceFile))
 
+        /** The old on/off switch, only read to carry its choice over. */
         private val SERVERS_IN_TABS = booleanPreferencesKey("servers_in_tabs")
+        private val SESSION_GROUPING = stringPreferencesKey("session_grouping")
         private val SERVER_ORDER = stringPreferencesKey("server_order")
+        private val AGENT_ORDER = stringPreferencesKey("agent_order")
         private val LAST_MESSAGE_PREVIEW = booleanPreferencesKey("last_message_preview")
         private val LIST_STYLE = stringPreferencesKey("list_style")
         private val LIBRARY_SERVER = stringPreferencesKey("library_server")
         private const val SEPARATOR = "\n"
+        private const val FIELD_SEPARATOR = "\t"
     }
 }

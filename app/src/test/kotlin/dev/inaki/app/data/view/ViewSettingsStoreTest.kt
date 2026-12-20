@@ -1,5 +1,9 @@
 package dev.inaki.app.data.view
 
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import dev.inaki.core.devicetools.AgentKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -59,5 +63,38 @@ class ViewSettingsStoreTest {
         assertEquals(null, store.libraryServer.first())
         store.setLibraryServer("srv-2")
         assertEquals("srv-2", store.libraryServer.first())
+    }
+
+    @Test
+    fun `sessions are ungrouped by default and the grouping round trips`() = runTest {
+        val store = store()
+        assertEquals(SessionGrouping.NONE, store.sessionGrouping.first())
+        store.setSessionGrouping(SessionGrouping.AGENT)
+        assertEquals(SessionGrouping.AGENT, store.sessionGrouping.first())
+    }
+
+    /** The old "Servers in tabs" switch, turned on, carries over as grouping by server. */
+    @Test
+    fun `the old servers in tabs switch reads as grouping by server`() = runTest {
+        val file = folder.newFile("legacy.preferences_pb").also { it.delete() }
+        val prefs = PreferenceDataStoreFactory.create(
+            scope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
+            produceFile = { file },
+        )
+        prefs.edit { it[booleanPreferencesKey("servers_in_tabs")] = true }
+        val store = DataStoreViewSettingsStore(prefs)
+
+        assertEquals(SessionGrouping.SERVER, store.sessionGrouping.first())
+        store.setSessionGrouping(SessionGrouping.NONE)
+        assertEquals(SessionGrouping.NONE, store.sessionGrouping.first())
+    }
+
+    @Test
+    fun `the agent order round trips`() = runTest {
+        val store = store()
+        assertEquals(emptyList(), store.agentOrder.first())
+        val order = listOf(AgentKey("srv-3", "inaki"), AgentKey("srv-1", "nora"))
+        store.setAgentOrder(order)
+        assertEquals(order, store.agentOrder.first())
     }
 }

@@ -2,7 +2,9 @@ package dev.inaki.app.ui.sessions
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.inaki.app.data.view.SessionGrouping
 import dev.inaki.app.ui.servers.ServerView
+import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.core.api.Message
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.servers.CachedSession
@@ -39,15 +41,21 @@ data class SessionsUiState(
     val unreadFailed: Boolean = false,
     /** Read states being sent right now, by (server, session): the state asked for. */
     val marking: Map<Pair<String, String>, Boolean> = emptyMap(),
-    /** One tab per server (server-tabs S2); empty when the list is not split in tabs. */
+    /** One tab per server (server-tabs S2); empty when the list is not split by server. */
     val tabs: List<ServerTab> = emptyList(),
     /** The server of the tab on screen, the one asked for while it is still loaded. */
     val selectedServer: String? = null,
+    /** One tab per agent; empty when the list is not split by agent. */
+    val agentTabs: List<AgentTab> = emptyList(),
+    /** The agent of the tab on screen, the one asked for while it is still loaded. */
+    val selectedAgent: AgentKey? = null,
+    /** Rows name their agent: not inside an agent's own tab, where it would repeat on every one. */
+    val showAgent: Boolean = true,
     /** The search field and the filters are unfolded (S3, S4). */
     val searching: Boolean = false,
-    /** Rows carry their server's avatar: only with the tabs switch off, where servers mix. */
+    /** Rows carry their agent's avatar: everywhere but inside an agent's own tab. */
     val serverAvatars: Boolean = true,
-    /** Servers are not in tabs: the list splits in two tabs by kind (chat-list-cards S3). */
+    /** Sessions are not grouped: the list splits in two tabs by kind (chat-list-cards S3). */
     val byKind: Boolean = true,
     /** The kind tab on screen when [byKind]. */
     val kind: SessionKind = SessionKind.PERSISTENT,
@@ -75,9 +83,11 @@ class SessionsViewModel(
     private val renameSession: suspend (serverId: String, sessionId: String, title: String) -> ServerResult<CachedSession>,
     private val setUnread: suspend (serverId: String, sessionId: String, unread: Boolean) -> ServerResult<Unit>,
     pendingUnreads: Flow<List<PendingUnread>> = flowOf(emptyList()),
-    serversInTabs: Flow<Boolean> = flowOf(false),
+    grouping: Flow<SessionGrouping> = flowOf(SessionGrouping.NONE),
     serverOrder: Flow<List<String>> = flowOf(emptyList()),
     private val saveServerOrder: suspend (List<String>) -> Unit = {},
+    agentOrder: Flow<List<AgentKey>> = flowOf(emptyList()),
+    private val saveAgentOrder: suspend (List<AgentKey>) -> Unit = {},
     lastMessagePreview: Flow<Boolean> = flowOf(false),
     lastMessages: Flow<Map<Pair<String, String>, Message>> = flowOf(emptyMap()),
     lastEphemeralMessages: Flow<Map<Pair<String, String>, Message>> = flowOf(emptyMap()),
@@ -91,20 +101,24 @@ class SessionsViewModel(
         if (on) persistent to ephemeral else emptyMap<Pair<String, String>, Message>() to emptyMap()
     }
 
-    private val layout = combine(controls, serversInTabs, serverOrder, previews, libraryServer) { controls, inTabs, order, previews, library ->
-        Layout(controls, inTabs, order, previews.first, previews.second, library)
+    private val orders = combine(serverOrder, agentOrder) { servers, agents -> servers to agents }
+
+    private val layout = combine(controls, grouping, orders, previews, libraryServer) { controls, grouping, orders, previews, library ->
+        Layout(controls, grouping, orders.first, orders.second, previews.first, previews.second, library)
     }
 
     private data class Layout(
         val controls: SessionsUiState,
-        val inTabs: Boolean,
+        val grouping: SessionGrouping,
         val order: List<String>,
+        val agentOrder: List<AgentKey>,
         val last: Map<Pair<String, String>, Message>,
         val lastEphemeral: Map<Pair<String, String>, Message>,
         val library: String?,
     )
 
-    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, layout, pendingUnreads) { servers, sessions, ephemerals, (controls, inTabs, order, last, lastEphemeral, library), pending ->
+    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, layout, pendingUnreads) { servers, sessions, ephemerals, (controls, grouping, order, agentOrder, last, lastEphemeral, library), pending ->
+        val inTabs = grouping == SessionGrouping.SERVER
         val loaded = servers.orEmpty().let { if (inTabs) it.inSavedOrder(order) else it }
         val waiting = pending.associate { (it.serverId to it.sessionId) to it.unread }
         fun SessionRow.withMarks(): SessionRow {
@@ -126,16 +140,37 @@ class SessionsViewModel(
             val count = sessions.filter { it.serverId == id }.sumOf { it.session.unread }
             ServerTab(id, view.server.alias, view.status, unread, count)
         }
-        // Without server tabs the kind tabs do the filter's work (chat-list-cards S3).
-        val filter = if (inTabs) controls.filter else SessionFilter.ALL
-        val sections = sessionSections(sessions, loaded, filter, controls.query, ephemerals, onlyServer = selected)
+        // By agent: one tab per agent of every server, under the same rules as the server tabs.
+        val agents = if (grouping == SessionGrouping.AGENT) agentsInSavedOrder(loaded, agentOrder) else emptyList()
+        val agentTabbed = agents.size > 1 && !controls.searching
+        val agentKeys = agents.map { (view, agent) -> AgentKey(view.server.id, agent.id) }
+        val selectedAgent = if (!agentTabbed) null else controls.selectedAgent?.takeIf { it in agentKeys } ?: agentKeys.first()
+        val agentTabs = if (!agentTabbed) emptyList() else agents.map { (view, agent) ->
+            val key = AgentKey(view.server.id, agent.id)
+            val own = sessions.filter { it.serverId == key.serverId && it.session.agentId == key.agentId }
+            val unread = own.any { cached ->
+                val mark = key.serverId to cached.session.id
+                controls.marking[mark] ?: waiting[mark] ?: (cached.session.unread > 0)
+            }
+            val shared = agents.count { it.second.name == agent.name } > 1
+            AgentTab(key, agent.name, view.server.alias.takeIf { shared }, view.status, unread, own.sumOf { it.session.unread })
+        }
+        // Without tabs the kind tabs do the filter's work (chat-list-cards S3).
+        val filter = if (grouping != SessionGrouping.NONE) controls.filter else SessionFilter.ALL
+        val sections = sessionSections(sessions, loaded, filter, controls.query, ephemerals, onlyServer = selected, onlyAgent = selectedAgent)
+        // The tab's server first: the server tab's, or the agent tab's agent's (S2).
+        val tabServer = selected ?: selectedAgent?.serverId
         val targets = loaded.filter { it.server.pairing != null && it.agents.isNotEmpty() }
         val paired = loaded.filter { it.server.pairing != null }.map { it.server.id }
         controls.copy(
-            libraryServer = (selected ?: library).takeIf { it in paired } ?: paired.firstOrNull(),
+            libraryServer = (tabServer ?: library).takeIf { it in paired } ?: paired.firstOrNull(),
             tabs = tabs,
-            serverAvatars = !inTabs,
-            byKind = !inTabs,
+            agentTabs = agentTabs,
+            selectedAgent = selectedAgent,
+            showAgent = !agentTabbed,
+            // Inside an agent's tab every row is that agent's: its avatar would only repeat.
+            serverAvatars = !agentTabbed,
+            byKind = grouping == SessionGrouping.NONE,
             persistentUnread = sections.inbox.sumOf { it.unread } + sections.persistent.sumOf { it.unread },
             selectedServer = selected,
             sections = sections.copy(
@@ -145,7 +180,7 @@ class SessionsViewModel(
             ),
             overall = if (servers == null) OverallStatus.CHECKING else overallStatus(loaded),
             // The sheet starts on its first target: the tab's server when there is one (S2).
-            targets = targets.sortedByDescending { it.server.id == selected },
+            targets = targets.sortedByDescending { it.server.id == tabServer },
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, SessionsUiState())
 
@@ -163,6 +198,18 @@ class SessionsViewModel(
         val moved = ids.toMutableList().apply { add(toIndex.coerceIn(0, lastIndex), removeAt(from)) }
         if (moved == ids) return
         viewModelScope.launch { saveServerOrder(moved) }
+    }
+
+    fun selectAgent(agent: AgentKey) = controls.update { it.copy(selectedAgent = agent) }
+
+    /** Drops a dragged agent tab at [toIndex] and saves the whole order, so new agents stay put too. */
+    fun moveAgent(agent: AgentKey, toIndex: Int) {
+        val keys = state.value.agentTabs.map { it.key }
+        val from = keys.indexOf(agent)
+        if (from < 0) return
+        val moved = keys.toMutableList().apply { add(toIndex.coerceIn(0, lastIndex), removeAt(from)) }
+        if (moved == keys) return
+        viewModelScope.launch { saveAgentOrder(moved) }
     }
 
     fun selectKind(kind: SessionKind) = controls.update { it.copy(kind = kind) }

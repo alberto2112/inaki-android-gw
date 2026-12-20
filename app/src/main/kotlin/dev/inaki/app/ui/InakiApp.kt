@@ -209,9 +209,11 @@ fun InakiApp(
                             graph.sessions::rename,
                             graph.sessions::setUnread,
                             graph.sessions.observePendingUnreads(),
-                            graph.viewSettings.serversInTabs,
+                            graph.viewSettings.sessionGrouping,
                             graph.viewSettings.serverOrder,
                             graph.viewSettings::setServerOrder,
+                            graph.viewSettings.agentOrder,
+                            graph.viewSettings::setAgentOrder,
                             graph.viewSettings.lastMessagePreview,
                             graph.messages.observeLast(),
                             graph.ephemerals.observeLast(),
@@ -233,7 +235,7 @@ fun InakiApp(
         }
         composable<SettingsRoute> {
             lock?.let {
-                val inTabs by graph.viewSettings.serversInTabs.collectAsStateWithLifecycle(null)
+                val grouping by graph.viewSettings.sessionGrouping.collectAsStateWithLifecycle(null)
                 val lastMessage by graph.viewSettings.lastMessagePreview.collectAsStateWithLifecycle(null)
                 val scope = rememberCoroutineScope()
                 val mediaLimit by graph.mediaSettings.limit.collectAsStateWithLifecycle(MediaCacheLimit.DEFAULT)
@@ -244,12 +246,12 @@ fun InakiApp(
                     lock = it,
                     onBack = { nav.popBackStack() },
                     onOpenDeviceTools = { nav.navigate(DeviceToolsRoute) },
-                    serversInTabs = inTabs,
+                    grouping = grouping,
                     lastMessagePreview = lastMessage,
                     onLastMessagePreview = { on -> scope.launch { graph.viewSettings.setLastMessagePreview(on) } },
                     listStyle = graph.viewSettings.listStyle.collectAsStateWithLifecycle(null).value,
                     onListStyle = { style -> scope.launch { graph.viewSettings.setListStyle(style) } },
-                    onServersInTabs = { on -> scope.launch { graph.viewSettings.setServersInTabs(on) } },
+                    onGrouping = { option -> scope.launch { graph.viewSettings.setSessionGrouping(option) } },
                     storage = StorageSettings(
                         limit = mediaLimit,
                         usageBytes = mediaUsage,

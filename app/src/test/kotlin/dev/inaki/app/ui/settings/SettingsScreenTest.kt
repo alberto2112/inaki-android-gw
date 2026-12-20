@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import dev.inaki.app.data.view.ListStyle
+import dev.inaki.app.data.view.SessionGrouping
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -84,12 +85,15 @@ class SettingsScreenTest {
         assertEquals(1, lock.enabled)
     }
 
-    /** server-tabs S1: the switch shows the stored value and asks for the opposite. */
-    @Test fun `the Servers in tabs switch reports the value it is turned to`() {
-        val asked = mutableListOf<Boolean>()
-        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, serversInTabs = false, onServersInTabs = { asked += it }) }
-        compose.onNodeWithText("Servers in tabs").assertIsOff().performClick()
-        assertEquals(listOf(true), asked)
+    /** Group sessions: the stored choice is selected and picking another reports it. */
+    @Test fun `the Group sessions choice shows the stored value and reports the one picked`() {
+        val asked = mutableListOf<SessionGrouping>()
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, grouping = SessionGrouping.SERVER, onGrouping = { asked += it }) }
+        compose.onNodeWithText("By server").assertIsSelected()
+        compose.onNodeWithText("One tab per server").assertExists()
+        compose.onNodeWithText("Ungrouped").assertIsNotSelected()
+        compose.onNodeWithText("By agent").assertIsNotSelected().performClick()
+        assertEquals(listOf(SessionGrouping.AGENT), asked)
     }
 
     /** chat-list-cards S7: the last message switch shows the stored value and asks for the opposite. */
@@ -185,7 +189,7 @@ class SettingsScreenTest {
                 lock = FakeLock(),
                 onBack = {},
                 onOpenDeviceTools = {},
-                serversInTabs = false,
+                grouping = SessionGrouping.NONE,
                 lastMessagePreview = false,
                 listStyle = ListStyle.AIR,
                 onLanguage = {},
@@ -204,7 +208,7 @@ class SettingsScreenTest {
         assertTrue(top("Discreet auto-play") in top("Play in cascade")..privacy)
         assertTrue(top("Language") in general..chatList)
         assertTrue(top("List style") in chatList..privacy)
-        assertTrue(top("Servers in tabs") in chatList..privacy)
+        assertTrue(top("Group sessions") in chatList..privacy)
         assertTrue(top("Show the last message") in chatList..audio)
         assertTrue(top("Lock with fingerprint or PIN") in privacy..storage)
         assertTrue(top("Device tools") in privacy..storage)
@@ -212,7 +216,7 @@ class SettingsScreenTest {
     }
 
     @Test fun `without a language callback there is no General category`() {
-        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, serversInTabs = false) }
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, grouping = SessionGrouping.NONE) }
         compose.onNodeWithText("General").assertDoesNotExist()
         compose.onNodeWithText("Chat list").assertExists()
     }

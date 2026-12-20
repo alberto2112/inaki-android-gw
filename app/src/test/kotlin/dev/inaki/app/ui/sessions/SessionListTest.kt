@@ -170,4 +170,12 @@ class SessionListTest {
         assertEquals(OverallStatus.ATTENTION, overallStatus(listOf(keyChanged, casa)))
         assertEquals(OverallStatus.CONNECTED, overallStatus(listOf(casa, pi.copy(status = ServerStatus.OFFLINE))))
     }
+
+    /** Inside an agent's tab the agent goes without saying, unless nothing else is left. */
+    @Test
+    fun `the row detail drops the agent only when something else remains`() {
+        assertEquals("Iñaki · Casa · Working", rowDetail("Iñaki", "Casa", "Working", showAgent = true))
+        assertEquals("Casa · Working", rowDetail("Iñaki", "Casa", "Working", showAgent = false))
+        assertEquals("Iñaki", rowDetail("Iñaki", null, null, showAgent = false))
+    }
 }

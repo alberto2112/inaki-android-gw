@@ -312,8 +312,13 @@
     <string name="settings_cache_clear_title">Vider le cache multimédia ?</string>
     <string name="settings_cache_clear_message">Les images, audios, vidéos et fichiers téléchargés sont supprimés de cet appareil. Ils se téléchargent de nouveau à l’ouverture. Les fichiers en cours d’utilisation sont conservés.</string>
     <string name="settings_cache_clear_confirm">Vider</string>
-    <string name="settings_servers_tabs">Serveurs en onglets</string>
-    <string name="settings_servers_tabs_detail">Afficher les sessions de chaque serveur dans son propre onglet</string>
+    <string name="settings_grouping">Grouper les sessions</string>
+    <string name="settings_grouping_none">Aucun</string>
+    <string name="settings_grouping_server">Par serveur</string>
+    <string name="settings_grouping_agent">Par agent</string>
+    <string name="settings_grouping_none_detail">Toutes les sessions dans une seule liste</string>
+    <string name="settings_grouping_server_detail">Un onglet par serveur</string>
+    <string name="settings_grouping_agent_detail">Un onglet par agent</string>
     <string name="search_open">Rechercher</string>
     <string name="search_close">Fermer la recherche</string>
     <string name="tab_unread">%1$s, sessions non lues</string>

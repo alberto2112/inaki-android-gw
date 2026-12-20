@@ -118,6 +118,7 @@ import dev.inaki.app.ui.common.needsServers
 import dev.inaki.app.ui.common.tone
 import dev.inaki.app.ui.agents.AgentAvatarOf
 import dev.inaki.app.ui.servers.ServerIcon
+import dev.inaki.app.ui.servers.StatusDot
 import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.core.servers.ServerStatus
 import java.time.LocalDate
@@ -234,6 +235,8 @@ fun SessionsScreen(
             }
             if (state.tabs.isNotEmpty()) {
                 ServerTabs(state.tabs, state.selectedServer, onSelect = viewModel::selectServer, onMove = viewModel::moveServer)
+            } else if (state.agentTabs.isNotEmpty()) {
+                AgentTabs(state.agentTabs, state.selectedAgent, onSelect = viewModel::selectAgent, onMove = viewModel::moveAgent)
             } else if (state.byKind) {
                 KindTabs(state, onSelect = viewModel::selectKind)
             }
@@ -298,33 +301,90 @@ private fun SearchPanel(state: SessionsUiState, onQuery: (String) -> Unit, onFil
  */
 @Composable
 private fun ServerTabs(tabs: List<ServerTab>, selected: String?, onSelect: (String) -> Unit, onMove: (String, Int) -> Unit) {
-    val index = tabs.indexOfFirst { it.serverId == selected }.coerceAtLeast(0)
+    DraggableTabs(tabs, key = { it.serverId }, description = { tabDescription(it.alias, it.unread, it.count) }, selected, onSelect, onMove) { tab ->
+        // The generic server mark, with the status as a dot on its corner (per-agent-device-tools S13).
+        TabLabel(tab.alias, tab.unread, tab.count) { ServerIcon(tab.status, 22.dp) }
+    }
+}
+
+/**
+ * One tab per agent: its avatar with its server's status on the corner, its name, and the
+ * unread count. Reordered like the server tabs, with an order of its own.
+ */
+@Composable
+private fun AgentTabs(tabs: List<AgentTab>, selected: AgentKey?, onSelect: (AgentKey) -> Unit, onMove: (AgentKey, Int) -> Unit) {
+    DraggableTabs(tabs, key = { it.key }, description = { tabDescription(it.label, it.unread, it.count) }, selected, onSelect, onMove) { tab ->
+        TabLabel(tab.label, tab.unread, tab.count) {
+            Box {
+                AgentAvatarOf(tab.key, tab.name, 22.dp)
+                StatusDot(tab.status, 22.dp, Modifier.align(Alignment.BottomEnd))
+            }
+        }
+    }
+}
+
+/** A tab's mark, its text (bold while something is unread) and the count the server confirmed. */
+@Composable
+private fun TabLabel(text: String, unread: Boolean, count: Int, mark: @Composable () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        mark()
+        Text(
+            text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            fontWeight = if (unread) FontWeight.Bold else null,
+        )
+        // The count the server confirmed; a dot when only a mark waits to be sent (S5).
+        when {
+            count > 0 -> Badge { Text(count.toString()) }
+            unread -> Badge()
+        }
+    }
+}
+
+/** What a tab says to accessibility: its text and what is unread in it. */
+@Composable
+private fun tabDescription(label: String, unread: Boolean, count: Int): String = when {
+    count > 0 -> pluralStringResource(R.plurals.tab_unread_count, count, label, count)
+    unread -> stringResource(R.string.tab_unread, label)
+    else -> label
+}
+
+/** A scrollable tab row whose tabs a long press lifts; dropping one elsewhere hands its new index to [onMove]. */
+@Composable
+private fun <T, K> DraggableTabs(
+    tabs: List<T>,
+    key: (T) -> K,
+    description: @Composable (T) -> String,
+    selected: K?,
+    onSelect: (K) -> Unit,
+    onMove: (K, Int) -> Unit,
+    label: @Composable (T) -> Unit,
+) {
+    val index = tabs.indexOfFirst { key(it) == selected }.coerceAtLeast(0)
     val haptics = LocalHapticFeedback.current
     // Where each tab sits in the row (left edge, width), to tell which slot a dragged tab is over.
-    val bounds = remember { mutableStateMapOf<String, Pair<Float, Float>>() }
-    var dragging by remember { mutableStateOf<String?>(null) }
+    val bounds = remember { mutableStateMapOf<K, Pair<Float, Float>>() }
+    var dragging by remember { mutableStateOf<K?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val currentTabs by rememberUpdatedState(tabs)
     val move by rememberUpdatedState(onMove)
-    fun dropIndex(id: String): Int {
-        val (left, width) = bounds[id] ?: return currentTabs.indexOfFirst { it.serverId == id }
+    fun dropIndex(id: K): Int {
+        val (left, width) = bounds[id] ?: return currentTabs.indexOfFirst { key(it) == id }
         val center = left + width / 2 + dragOffset
-        val others = currentTabs.filter { it.serverId != id }
-        return others.count { other -> bounds[other.serverId]?.let { (l, w) -> l + w / 2 < center } ?: false }
+        val others = currentTabs.filter { key(it) != id }
+        return others.count { other -> bounds[key(other)]?.let { (l, w) -> l + w / 2 < center } ?: false }
     }
     ScrollableTabRow(selectedTabIndex = index, edgePadding = 16.dp) {
         tabs.forEachIndexed { i, tab ->
-            val description = when {
-                tab.count > 0 -> pluralStringResource(R.plurals.tab_unread_count, tab.count, tab.alias, tab.count)
-                tab.unread -> stringResource(R.string.tab_unread, tab.alias)
-                else -> tab.alias
-            }
-            val lifted = dragging == tab.serverId
+            val id = key(tab)
+            val described = description(tab)
+            val lifted = dragging == id
             Tab(
                 selected = i == index,
-                onClick = { onSelect(tab.serverId) },
+                onClick = { onSelect(id) },
                 modifier = Modifier
-                    .onGloballyPositioned { bounds[tab.serverId] = it.positionInParent().x to it.size.width.toFloat() }
+                    .onGloballyPositioned { bounds[id] = it.positionInParent().x to it.size.width.toFloat() }
                     .zIndex(if (lifted) 1f else 0f)
                     .graphicsLayer {
                         translationX = if (lifted) dragOffset else 0f
@@ -334,11 +394,11 @@ private fun ServerTabs(tabs: List<ServerTab>, selected: String?, onSelect: (Stri
                             alpha = 0.85f
                         }
                     }
-                    .pointerInput(tab.serverId) {
+                    .pointerInput(id) {
                         detectDragGesturesAfterLongPress(
                             onDragStart = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                dragging = tab.serverId
+                                dragging = id
                                 dragOffset = 0f
                             },
                             onDrag = { change, amount ->
@@ -346,10 +406,10 @@ private fun ServerTabs(tabs: List<ServerTab>, selected: String?, onSelect: (Stri
                                 dragOffset += amount.x
                             },
                             onDragEnd = {
-                                val to = dropIndex(tab.serverId)
+                                val to = dropIndex(id)
                                 dragging = null
                                 dragOffset = 0f
-                                move(tab.serverId, to)
+                                move(id, to)
                             },
                             onDragCancel = {
                                 dragging = null
@@ -357,24 +417,8 @@ private fun ServerTabs(tabs: List<ServerTab>, selected: String?, onSelect: (Stri
                             },
                         )
                     }
-                    .semantics { contentDescription = description },
-                text = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        // The generic server mark, with the status as a dot on its corner (per-agent-device-tools S13).
-                        ServerIcon(tab.status, 22.dp)
-                        Text(
-                            tab.alias,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontWeight = if (tab.unread) FontWeight.Bold else null,
-                        )
-                        // The count the server confirmed; a dot when only a mark waits to be sent (S5).
-                        when {
-                            tab.count > 0 -> Badge { Text(tab.count.toString()) }
-                            tab.unread -> Badge()
-                        }
-                    }
-                },
+                    .semantics { contentDescription = described },
+                text = { label(tab) },
             )
         }
     }
@@ -442,6 +486,7 @@ private fun SessionList(
             SessionCard(
                 row,
                 state.serverAvatars,
+                showAgent = state.showAgent,
                 title = row.title ?: if (inbox) inboxTitle else untitled,
                 pinned = pinned,
                 divider = divider,
@@ -505,7 +550,7 @@ private fun SessionList(
                 }
             }
             showEphemeralOnly -> itemsIndexed(sections.ephemeral, key = { _, it -> "eph/${it.serverId}/${it.ephId}" }) { i, row ->
-                EphemeralCard(row, state.serverAvatars, dimmed = false, divider = i < sections.ephemeral.lastIndex, onClick = { onOpenEphemeral(row) })
+                EphemeralCard(row, state.serverAvatars, state.showAgent, dimmed = false, divider = i < sections.ephemeral.lastIndex, onClick = { onOpenEphemeral(row) })
             }
             else -> {
                 val entries = sections.byDate()
@@ -518,8 +563,8 @@ private fun SessionList(
                 val divider = i < entries.lastIndex
                 when (entry) {
                     is ListEntry.Persistent -> Persistent(entry.row, inbox = entry.inbox, pinned = entry.inbox, divider = divider)
-                    // With servers in tabs ephemerals mix with the rest: a darker card and grey text (S5).
-                    is ListEntry.Temporary -> EphemeralCard(entry.row, state.serverAvatars, dimmed = true, divider = divider, onClick = { onOpenEphemeral(entry.row) })
+                    // Mixed with the rest, an ephemeral without its avatar's lock wears a darker card and grey text (S5).
+                    is ListEntry.Temporary -> EphemeralCard(entry.row, state.serverAvatars, state.showAgent, dimmed = !state.serverAvatars, divider = divider, onClick = { onOpenEphemeral(entry.row) })
                 }
             }
             }
@@ -712,6 +757,7 @@ private fun CardContent(
 private fun SessionCard(
     row: SessionRow,
     avatar: Boolean,
+    showAgent: Boolean,
     title: String,
     pinned: Boolean,
     onClick: () -> Unit,
@@ -720,11 +766,8 @@ private fun SessionCard(
 ) {
     // The last message when the list shows it (S7); otherwise who answers and where.
     val you = stringResource(R.string.preview_you)
-    val detail = row.lastMessage?.let { previewLine(it, row.agentName, you) } ?: buildList {
-        add(row.agentName)
-        row.serverAlias?.let(::add)
-        if (row.working) add(stringResource(R.string.session_working))
-    }.joinToString(" · ")
+    val working = if (row.working) stringResource(R.string.session_working) else null
+    val detail = row.lastMessage?.let { previewLine(it, row.agentName, you) } ?: rowDetail(row.agentName, row.serverAlias, working, showAgent)
     CardContent(
         avatar = if (avatar) ({ AgentAvatarOf(AgentKey(row.serverId, row.agentId), row.agentName, avatarSize()) }) else null,
         // The pinned inbox wears an inbox, not a pin: the pin is kept for a gesture of its own (S6).
@@ -764,8 +807,8 @@ private fun SessionCard(
  * the persistent sessions under server tabs, a darker card, grey text and a lock (S5).
  */
 @Composable
-private fun EphemeralCard(row: EphemeralRow, avatar: Boolean, dimmed: Boolean, onClick: () -> Unit, divider: Boolean = false) {
-    val agent = listOfNotNull(row.agentName, row.serverAlias).joinToString(" · ")
+private fun EphemeralCard(row: EphemeralRow, avatar: Boolean, showAgent: Boolean, dimmed: Boolean, onClick: () -> Unit, divider: Boolean = false) {
+    val agent = rowDetail(row.agentName, row.serverAlias, working = null, showAgent)
     Box(
         Modifier
             .then(
