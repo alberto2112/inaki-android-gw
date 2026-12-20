@@ -5,7 +5,10 @@ import dev.inaki.app.data.devicetools.AgentToolGrantStore
 import dev.inaki.app.ui.MainDispatcherRule
 import dev.inaki.app.ui.settings.DeviceToolPermissions
 import dev.inaki.app.ui.settings.DeviceToolSwitch
+import dev.inaki.core.api.ApiResult
 import dev.inaki.core.devicetools.AgentKey
+import dev.inaki.core.servers.ServerError
+import dev.inaki.core.servers.ServerResult
 import dev.inaki.core.devicetools.AgentToolGrant
 import dev.inaki.core.devicetools.DeviceTool
 import dev.inaki.core.devicetools.DeviceToolSettings
@@ -39,11 +42,18 @@ class AgentViewModelTest {
     private val avatar = MutableStateFlow<AgentAvatar?>(null)
     private val saved = mutableListOf<AgentAvatar>()
     private val outdated = MutableStateFlow(false)
+    private val operator = MutableStateFlow(true)
+    private val photo = MutableStateFlow<java.io.File?>(null)
+    private val sent = mutableListOf<ByteArray?>()
+    private var answer: AvatarError? = null
     private val vm by lazy {
         AgentViewModel(
             key, info, store, phone, avatar,
             saveAvatar = { saved += it; avatar.value = it },
             outdated = outdated,
+            photo = photo,
+            operator = operator,
+            changePhoto = { sent += it; answer },
             permissions = DeviceToolPermissions(34),
         )
     }
@@ -162,14 +172,70 @@ class AgentViewModelTest {
 
     // --- avatar and server state ----------------------------------------------------------------
 
-    @Test fun `the avatar keeps the photo when a color is picked, and the color when the photo goes`() {
-        vm.setAvatarPhoto(byteArrayOf(1))
+    @Test fun `picking a color keeps only the local color, and the photo is the server's`() {
         vm.setAvatarColor(4)
+        assertEquals(listOf(AgentAvatar(key, 4)), saved)
+        val file = java.io.File("x-aaaaaaaaaaaa.webp")
+        photo.value = file
+        assertEquals(file, vm.state.value.photo)
+    }
+
+    @Test fun `an operator uploads the prepared bytes and the screen is not busy afterwards`() {
+        val jpeg = byteArrayOf(1, 2, 3)
+        vm.setAvatarPhoto(jpeg)
+        assertEquals(listOf<ByteArray?>(jpeg), sent)
+        assertNull(vm.avatarError.value)
+        assertFalse(vm.avatarBusy.value)
+    }
+
+    @Test fun `removing the photo asks the server to remove it`() {
         vm.removeAvatarPhoto()
-        assertEquals(
-            listOf(AgentAvatar(key, photo = byteArrayOf(1)), AgentAvatar(key, 4, byteArrayOf(1)), AgentAvatar(key, 4, null)),
-            saved,
-        )
+        assertEquals(listOf<ByteArray?>(null), sent)
+    }
+
+    @Test fun `someone who is not an operator cannot change the photo even if the call is made`() {
+        operator.value = false
+        assertFalse(vm.state.value.operator)
+        vm.setAvatarPhoto(byteArrayOf(1))
+        vm.removeAvatarPhoto()
+        assertEquals(emptyList(), sent)
+    }
+
+    @Test fun `the screen state says whether the user is an operator`() {
+        assertTrue(vm.state.value.operator)
+        operator.value = false
+        assertFalse(vm.state.value.operator)
+    }
+
+    @Test fun `an image that could not be prepared is reported and nothing is sent`() {
+        vm.setAvatarPhoto(null)
+        assertEquals(AvatarError.UNREADABLE, vm.avatarError.value)
+        assertEquals(emptyList(), sent)
+    }
+
+    @Test fun `a failed change shows its error until dismissed or the next attempt`() {
+        answer = AvatarError.TOO_LARGE
+        vm.setAvatarPhoto(byteArrayOf(1))
+        assertEquals(AvatarError.TOO_LARGE, vm.avatarError.value)
+        vm.dismissAvatarError()
+        assertNull(vm.avatarError.value)
+        answer = AvatarError.NOT_OPERATOR
+        vm.removeAvatarPhoto()
+        answer = null
+        vm.removeAvatarPhoto()
+        assertNull(vm.avatarError.value)
+    }
+
+    @Test fun `the server's refusals map to their own error, anything else to a generic one`() {
+        fun http(status: Int, error: String) =
+            ServerResult.Err(ServerError.Api(ApiResult.HttpError(status, error, "")))
+        assertEquals(AvatarError.NOT_OPERATOR, AvatarError.of(http(403, "solo_operadores")))
+        assertEquals(AvatarError.INVALID_IMAGE, AvatarError.of(http(400, "imagen_invalida")))
+        assertEquals(AvatarError.TOO_LARGE, AvatarError.of(http(413, "avatar_demasiado_grande")))
+        assertEquals(AvatarError.FAILED, AvatarError.of(http(500, "interno")))
+        assertEquals(AvatarError.FAILED, AvatarError.of(ServerResult.Err(ServerError.Api(ApiResult.NetworkError(java.io.IOException())))))
+        assertEquals(AvatarError.FAILED, AvatarError.of(ServerResult.Err(ServerError.NotPaired)))
+        assertNull(AvatarError.of(ServerResult.Ok(Unit)))
     }
 
     @Test fun `an outdated server and an agent no longer listed show on the screen`() {

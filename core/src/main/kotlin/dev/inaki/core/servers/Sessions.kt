@@ -132,7 +132,7 @@ class SessionDirectory(
         val server = servers.get(serverId) ?: return ServerStatus.UNPAIRED
         val api = manager.api(server) ?: return ServerStatus.UNPAIRED
         when (val me = api.me()) {
-            is ApiResult.Ok -> servers.replaceAgents(serverId, me.value.agents)
+            is ApiResult.Ok -> manager.applyMe(serverId, api, me.value)
             is ApiResult.HttpError -> return statusOf(me)
             is ApiResult.NetworkError -> return statusOf(me)
         }

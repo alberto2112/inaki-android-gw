@@ -10,6 +10,10 @@ import androidx.compose.runtime.remember
 import dev.inaki.app.ui.agents.AgentInfo
 import dev.inaki.app.ui.agents.AgentScreen
 import dev.inaki.app.ui.agents.AgentViewModel
+import dev.inaki.app.ui.agents.AvatarError
+import dev.inaki.app.ui.agents.LocalAgentAvatarFiles
+import dev.inaki.app.ui.chat.SlashCommands
+import kotlinx.coroutines.flow.distinctUntilChanged
 import dev.inaki.app.ui.agents.LocalAgentAvatars
 import dev.inaki.core.devicetools.AgentKey
 import androidx.compose.runtime.LaunchedEffect
@@ -178,7 +182,9 @@ fun InakiApp(
     val avatarsFlow = remember(graph) { graph.avatars.observe() }
     val avatars by avatarsFlow.collectAsStateWithLifecycle(emptyMap())
 
-    CompositionLocalProvider(LocalAgentAvatars provides avatars) {
+    val avatarFiles by graph.agentAvatarFiles.files.collectAsStateWithLifecycle()
+
+    CompositionLocalProvider(LocalAgentAvatars provides avatars, LocalAgentAvatarFiles provides avatarFiles) {
     NavHost(nav, startDestination = SessionsRoute) {
         composable<SessionsRoute> {
             when {
@@ -297,6 +303,12 @@ fun InakiApp(
                     avatar = graph.avatars.observe().map { it[key] },
                     saveAvatar = graph.avatars::put,
                     outdated = graph.deviceToolsOutdated.map { key.serverId in it },
+                    photo = graph.agentAvatarFiles.files.map { it[key] }.distinctUntilChanged(),
+                    // The role the server last told this device (kept on the pairing, refreshed by every me()).
+                    operator = graph.hub.servers.map { views ->
+                        views?.firstOrNull { it.server.id == key.serverId }?.server?.pairing?.user?.role == SlashCommands.OPERATOR
+                    }.distinctUntilChanged(),
+                    changePhoto = { jpeg -> AvatarError.of(graph.manager.changeAgentAvatar(key.serverId, key.agentId, jpeg)) },
                 )
             }
             val export = remember(key) { LiveBackupExport(key.serverId, key.agentId, graph.servers, graph.manager, graph.sessions) }

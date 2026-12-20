@@ -79,6 +79,23 @@ class SessionDirectoryTest {
         assertEquals("Bearer device-tok", web.takeRequest().headers["Authorization"])
     }
 
+    @Test
+    fun `refreshing also brings the avatars in line and keeps the stored role current`() = runTest {
+        val root = java.nio.file.Files.createTempDirectory("dir-avatars").toFile().apply { deleteOnExit() }
+        val avatars = AgentAvatarStore(root)
+        val manager = ServerManager(repo, vault, TlsFixtures.baseClient(), avatars) { "x" }
+        val withAvatars = SessionDirectory(repo, manager, store, messages, renames, unreads, instructions)
+        paired()
+        json(200, """{"usuario":{"id":"marta","nombre":"Marta","rol":"operator"},"agentes":[{"id":"inaki","nombre":"Iñaki","avatar":"aaaaaaaaaaaa"}]}""")
+        web.enqueue(MockResponse.Builder().code(200).addHeader("ETag", "\"aaaaaaaaaaaa\"").body("WEBP").build())
+        json(200, """{"sesiones":[]}""")
+
+        assertEquals(ServerStatus.ONLINE, withAvatars.refresh("srv-1"))
+
+        assertEquals("aaaaaaaaaaaa", avatars.version(dev.inaki.core.devicetools.AgentKey("srv-1", "inaki")))
+        assertEquals("operator", repo.get("srv-1")!!.pairing!!.user.role)
+    }
+
     private fun sessionWith(id: String, unread: Int) =
         """{"session_id":"$id","agent_id":"inaki","tipo":"persistente","titulo":"T $id",
            "creada":"2026-12-02T10:00:00+00:00","actualizada":"2026-12-02T10:00:00+00:00","no_leidos":$unread,"trabajando":false}"""

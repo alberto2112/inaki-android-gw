@@ -1,10 +1,6 @@
 package dev.inaki.app.ui.agents
 
-import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.ImageDecoder
-import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,24 +35,31 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import android.graphics.Bitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import dev.inaki.app.data.db.AgentAvatar
 import dev.inaki.core.devicetools.AgentKey
-import java.io.ByteArrayOutputStream
-import kotlin.math.max
-import kotlin.math.min
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 
-/** Each agent's stored avatar, for the screens that draw agents (servers, session list, chat). */
+/** Each agent's local avatar color, for the screens that draw agents (servers, session list, chat). */
 val LocalAgentAvatars = compositionLocalOf<Map<AgentKey, AgentAvatar>> { emptyMap() }
+
+/** Each agent's photo as the server has it, kept on the device (agent-avatar S9, S10). */
+val LocalAgentAvatarFiles = compositionLocalOf<Map<AgentKey, File>> { emptyMap() }
 
 /** What an agent's default color is derived from: stable for that agent of that server. */
 val AgentKey.avatarSeed: String get() = "$serverId/$agentId"
@@ -76,29 +79,35 @@ val AvatarPalette: List<Pair<Color, Color>> = listOf(
 /** The color an avatar gets until the person picks one: stable for its [seed]. */
 fun defaultAvatarColor(seed: String): Int = Math.floorMod(seed.hashCode(), AvatarPalette.size)
 
-/** The agent's stored avatar from [LocalAgentAvatars], drawn at [size]; [name] gives the initial. */
+/**
+ * The agent's avatar at [size]: the server's photo from [LocalAgentAvatarFiles] when it has one,
+ * else the [name]'s initial on the local color from [LocalAgentAvatars] (agent-avatar S10).
+ */
 @Composable
 fun AgentAvatarOf(key: AgentKey, name: String, size: Dp, modifier: Modifier = Modifier) {
-    val avatar = LocalAgentAvatars.current[key]
-    AvatarImage(key.avatarSeed, name, avatar?.color, avatar?.photo, size, modifier)
+    AvatarImage(key.avatarSeed, name, LocalAgentAvatars.current[key]?.color, LocalAgentAvatarFiles.current[key], size, modifier)
 }
 
-/** A round avatar: the [photo] when there is one, else the [name]'s initial on its color. */
+/** A round avatar: the [photo] file when there is a readable one, else the [name]'s initial on its color. */
 @Composable
 fun AvatarImage(
     seed: String,
     name: String,
     color: Int?,
-    photo: ByteArray?,
+    photo: File?,
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val bitmap = remember(photo) {
-        photo?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+    val px = with(LocalDensity.current) { size.roundToPx() }
+    // Keyed on the path: a new version is a new file name, so it repaints by itself. Null while
+    // decoding and when the file is corrupt: the initial shows meanwhile / instead.
+    val bitmap by produceState<ImageBitmap?>(null, photo?.path, px) {
+        value = photo?.let { file -> withContext(Dispatchers.IO) { decodeAvatarFile(file, px)?.asImageBitmap() } }
     }
-    if (bitmap != null) {
+    val shown = bitmap
+    if (shown != null) {
         Image(
-            bitmap = bitmap,
+            bitmap = shown,
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = modifier.size(size).clip(CircleShape),
@@ -116,9 +125,18 @@ fun AvatarImage(
     }
 }
 
+/** [file] decoded at about [px] pixels a side, or null when it is not a readable image. Off the main thread. */
+internal fun decodeAvatarFile(file: File, px: Int): Bitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+    val options = BitmapFactory.Options().apply { inSampleSize = AvatarUpload.sampleSize(bounds.outWidth, bounds.outHeight, px) }
+    BitmapFactory.decodeFile(file.path, options)
+}.getOrNull()
+
 /** A large avatar with a pencil on its corner; one button for TalkBack, opening [onChange]. */
 @Composable
-fun EditableAvatar(seed: String, name: String, color: Int?, photo: ByteArray?, size: Dp, onChange: () -> Unit) {
+fun EditableAvatar(seed: String, name: String, color: Int?, photo: File?, size: Dp, onChange: () -> Unit) {
     val description = stringResource(R.string.avatar_change)
     // Not clipped as a whole: the pencil sits on the corner, outside the circle.
     Box(Modifier.clearAndSetSemantics { contentDescription = description; role = Role.Button; onClick(description) { onChange(); true } }) {
@@ -138,13 +156,17 @@ fun EditableAvatar(seed: String, name: String, color: Int?, photo: ByteArray?, s
     }
 }
 
-/** Photo from the gallery, or a color for the initial while there is no photo. */
+/**
+ * Photo from the gallery and its removal, only when [canEditPhoto] (operators: the photo is the
+ * server's); and a color for the initial, which shows only while there is no photo.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AvatarSheet(
     seed: String,
     color: Int?,
     hasPhoto: Boolean,
+    canEditPhoto: Boolean,
     onPickPhoto: () -> Unit,
     onRemovePhoto: () -> Unit,
     onColor: (Int) -> Unit,
@@ -152,17 +174,21 @@ fun AvatarSheet(
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.avatar_pick_photo)) },
-                leadingContent = { Icon(Icons.Default.AccountCircle, contentDescription = null) },
-                modifier = Modifier.clickable(onClick = onPickPhoto),
-            )
-            if (hasPhoto) {
+            if (canEditPhoto) {
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.avatar_remove_photo), color = MaterialTheme.colorScheme.error) },
-                    leadingContent = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                    modifier = Modifier.clickable(onClick = onRemovePhoto),
+                    headlineContent = { Text(stringResource(R.string.avatar_pick_photo)) },
+                    leadingContent = { Icon(Icons.Default.AccountCircle, contentDescription = null) },
+                    modifier = Modifier.clickable(onClick = onPickPhoto),
                 )
+            }
+            if (hasPhoto) {
+                if (canEditPhoto) {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.avatar_remove_photo), color = MaterialTheme.colorScheme.error) },
+                        leadingContent = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                        modifier = Modifier.clickable(onClick = onRemovePhoto),
+                    )
+                }
             } else {
                 Text(
                     stringResource(R.string.avatar_color),
@@ -194,26 +220,3 @@ fun AvatarSheet(
         }
     }
 }
-
-/** Side of the stored photo: enough for the largest avatar on a dense screen. */
-private const val AVATAR_SIDE = 256
-
-/**
- * The image at [uri] as a centered square JPEG of [AVATAR_SIDE] pixels, or null if it can't
- * be read. Decodes at a reduced size, so a camera photo never loads whole. Call off the main thread.
- */
-fun squareAvatarJpeg(context: Context, uri: Uri): ByteArray? = runCatching {
-    val source = ImageDecoder.createSource(context.contentResolver, uri)
-    val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        val shortSide = min(info.size.width, info.size.height)
-        decoder.setTargetSampleSize(max(1, shortSide / AVATAR_SIDE))
-    }
-    val side = min(decoded.width, decoded.height)
-    val square = Bitmap.createBitmap(decoded, (decoded.width - side) / 2, (decoded.height - side) / 2, side, side)
-    val scaled = Bitmap.createScaledBitmap(square, AVATAR_SIDE, AVATAR_SIDE, true)
-    ByteArrayOutputStream().use { out ->
-        scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
-        out.toByteArray()
-    }
-}.getOrNull()

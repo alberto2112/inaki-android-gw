@@ -19,6 +19,8 @@ data class Agent(
     val id: String,
     @SerialName("nombre") val name: String,
     @SerialName("descripcion") val description: String? = null,
+    /** Version (12 hex) of the agent's avatar on the server; null when it has none or the server predates avatars. */
+    val avatar: String? = null,
 )
 
 @Serializable

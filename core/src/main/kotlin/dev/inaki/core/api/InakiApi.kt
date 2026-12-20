@@ -216,6 +216,51 @@ class InakiApi(
     }
 
     /**
+     * `GET /v1/agents/{id}/avatar`. With [etag] (the version the caller already holds) the request is
+     * conditional: `304` comes back as [AvatarDownload.NotModified] and [target] is not touched. A 404
+     * (no avatar, or the agent is not visible) is `Ok(null)`. A fresh body is written to a sibling
+     * `.part` file and renamed over [target] only once complete, so a failed download never leaves a
+     * truncated avatar.
+     */
+    suspend fun downloadAgentAvatarTo(agentId: String, target: File, etag: String?): ApiResult<AvatarDownload?> =
+        withIds(agentId) {
+            val builder = request(url("v1", "agents", agentId, "avatar")).get()
+            if (etag != null) builder.header("If-None-Match", "\"$etag\"")
+            val result = execute(builder, authenticated = true) { response ->
+                val version = response.header("ETag")?.removePrefix("W/")?.trim('"')?.takeIf { it.isNotEmpty() }
+                    ?: throw IllegalArgumentException("Avatar response without ETag.")
+                val part = File(target.parentFile, target.name + ".part")
+                try {
+                    part.sink().buffer().use { it.writeAll(response.body.source()) }
+                    if (!part.renameTo(target)) throw IOException("Cannot move the avatar into place.")
+                } finally {
+                    part.delete()
+                }
+                AvatarDownload.Fresh(version, target.length()) as AvatarDownload
+            }
+            when {
+                result is ApiResult.HttpError && result.status == 404 -> ApiResult.Ok(null)
+                result is ApiResult.HttpError && result.status == 304 -> ApiResult.Ok(AvatarDownload.NotModified)
+                else -> result
+            }
+        }
+
+    /**
+     * `PUT /v1/agents/{id}/avatar` with the raw image bytes as body (operators only). Returns the new
+     * version. Failures keep the server's `{error, detalle}`; [AvatarProblem.of] names the ones the UI shows.
+     */
+    suspend fun uploadAgentAvatar(agentId: String, bytes: ByteArray, mime: String): ApiResult<String> =
+        withIds(agentId) {
+            val body = bytes.toRequestBody(mime.toMediaType())
+            call<AvatarVersionBody>(request(url("v1", "agents", agentId, "avatar")).put(body)).map { it.avatar }
+        }
+
+    /** `DELETE /v1/agents/{id}/avatar` (operators only; `204`). */
+    suspend fun deleteAgentAvatar(agentId: String): ApiResult<Unit> = withIds(agentId) {
+        execute(request(url("v1", "agents", agentId, "avatar")).delete(), authenticated = true) { Unit }
+    }
+
+    /**
      * Announces what this device grants each agent of the server, as one snapshot that replaces
      * everything announced before (per-agent-device-tools S3). Only the tools and the sharing flag
      * travel: the SMS flags stay on the phone. A server older than this contract answers 404 or
@@ -376,6 +421,9 @@ class InakiApi(
 
     @Serializable
     private data class UnreadRequest(@SerialName("no_leida") val unread: Boolean)
+
+    @Serializable
+    private data class AvatarVersionBody(val avatar: String)
 
     @Serializable
     private data class SessionsBody(@SerialName("sesiones") val sessions: List<Session>)

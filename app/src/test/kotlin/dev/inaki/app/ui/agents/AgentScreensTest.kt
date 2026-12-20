@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -66,6 +67,8 @@ class AgentScreensTest {
         outdated: Boolean = false,
         onOpenDeviceTools: () -> Unit = {},
         onExport: (() -> Unit)? = null,
+        operator: Boolean = false,
+        photo: java.io.File? = null,
     ) {
         val vm = AgentViewModel(
             key,
@@ -75,6 +78,9 @@ class AgentScreensTest {
             flowOf<AgentAvatar?>(null),
             saveAvatar = {},
             outdated = flowOf(outdated),
+            photo = flowOf(photo),
+            operator = flowOf(operator),
+            changePhoto = { null },
             permissions = DeviceToolPermissions(34),
         )
         compose.setContent { AgentScreen(key, vm, onBack = {}, onOpenDeviceTools = onOpenDeviceTools, onExport = onExport) }
@@ -117,6 +123,37 @@ class AgentScreensTest {
         compose.onNodeWithText("Dev").performClick()
 
         compose.onNode(hasText("Export") and hasClickAction()).performScrollTo().assertIsNotEnabled()
+    }
+
+    // --- the photo is the server's: only operators get its actions (agent-avatar S10) ---------------
+
+    @Test fun `an operator sees the photo actions, and remove only when there is a photo`() {
+        screen(operator = true)
+        compose.onNodeWithContentDescription("Change avatar").performClick()
+        compose.onNodeWithText("Choose a photo").assertExists()
+        compose.onNodeWithText("Remove photo").assertDoesNotExist()
+    }
+
+    @Test fun `an operator with a server photo can replace and remove it`() {
+        val photo = java.io.File.createTempFile("avatar", ".webp")
+        screen(operator = true, photo = photo)
+        compose.onNodeWithContentDescription("Change avatar").performClick()
+        compose.onNodeWithText("Choose a photo").assertExists()
+        compose.onNodeWithText("Remove photo").assertExists()
+    }
+
+    @Test fun `someone who is not an operator picks only the color, and has no way to touch the photo`() {
+        screen(operator = false)
+        compose.onNodeWithContentDescription("Change avatar").performClick()
+        compose.onNodeWithText("Choose a photo").assertDoesNotExist()
+        compose.onNodeWithText("Remove photo").assertDoesNotExist()
+        compose.onNodeWithText("Color").assertExists()
+    }
+
+    @Test fun `someone who is not an operator sees a photo with nothing to edit`() {
+        val photo = java.io.File.createTempFile("avatar", ".webp")
+        screen(operator = false, photo = photo)
+        compose.onNodeWithContentDescription("Change avatar").assertDoesNotExist()
     }
 
     @Test fun `the agent screen shows the agent, its server and every tool off`() {

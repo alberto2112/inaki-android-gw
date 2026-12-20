@@ -78,6 +78,10 @@
     <string name="avatar_color">Color</string>
     <string name="avatar_color_n">Color %1$d</string>
     <string name="avatar_unreadable">Couldn\'t read that image.</string>
+    <string name="avatar_error_not_operator">Only operators can change the photo.</string>
+    <string name="avatar_error_invalid">The server couldn\'t read that image.</string>
+    <string name="avatar_error_too_large">That image is too large.</string>
+    <string name="avatar_error_failed">Couldn\'t update the photo. Check the connection and try again.</string>
     <string name="form_testing">Testing…</string>
     <string name="form_remove_title">Remove %1$s?</string>
     <string name="form_remove_body">This device forgets the server: its token, its cached sessions and its ephemeral sessions. The sessions stay on the server.</string>
