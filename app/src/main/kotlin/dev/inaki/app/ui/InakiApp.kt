@@ -230,6 +230,8 @@ fun InakiApp(
                         onServers = { nav.navigate(ServersRoute) },
                         onSettings = lock?.let { { nav.navigate(SettingsRoute) } },
                         onLibrary = { serverId -> nav.navigate(LibraryRoute(serverId)) },
+                        onOpenServer = { serverId -> nav.navigate(ServerFormRoute(serverId = serverId)) },
+                        onOpenAgent = { key -> nav.navigate(AgentRoute(key.serverId, key.agentId)) },
                     )
                 }
             }

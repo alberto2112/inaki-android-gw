@@ -141,6 +141,10 @@ fun SessionsScreen(
     onLibrary: ((serverId: String) -> Unit)? = null,
     /** How rows are drawn (list-styles): spaced cards or flat rows with hairlines. */
     listStyle: ListStyle = ListStyle.CARDS,
+    /** Opens a server's page: a tap on its tab when that tab is already the one on screen. */
+    onOpenServer: (serverId: String) -> Unit = {},
+    /** Opens an agent's page: a tap on its tab when that tab is already the one on screen. */
+    onOpenAgent: (AgentKey) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -234,9 +238,9 @@ fun SessionsScreen(
                 SearchPanel(state, onQuery = viewModel::setQuery, onFilter = viewModel::setFilter)
             }
             if (state.tabs.isNotEmpty()) {
-                ServerTabs(state.tabs, state.selectedServer, onSelect = viewModel::selectServer, onMove = viewModel::moveServer)
+                ServerTabs(state.tabs, state.selectedServer, onSelect = viewModel::selectServer, onReselect = onOpenServer, onMove = viewModel::moveServer)
             } else if (state.agentTabs.isNotEmpty()) {
-                AgentTabs(state.agentTabs, state.selectedAgent, onSelect = viewModel::selectAgent, onMove = viewModel::moveAgent)
+                AgentTabs(state.agentTabs, state.selectedAgent, onSelect = viewModel::selectAgent, onReselect = onOpenAgent, onMove = viewModel::moveAgent)
             } else if (state.byKind) {
                 KindTabs(state, onSelect = viewModel::selectKind)
             }
@@ -297,11 +301,18 @@ private fun SearchPanel(state: SessionsUiState, onQuery: (String) -> Unit, onFil
 
 /**
  * One tab per server, with its status color and a dot when something is unread (S2).
- * A long press lifts a tab; dropping it elsewhere saves the new order.
+ * A tap on the tab on screen opens the server's page; a long press lifts a tab, and
+ * dropping it elsewhere saves the new order.
  */
 @Composable
-private fun ServerTabs(tabs: List<ServerTab>, selected: String?, onSelect: (String) -> Unit, onMove: (String, Int) -> Unit) {
-    DraggableTabs(tabs, key = { it.serverId }, description = { tabDescription(it.alias, it.unread, it.count) }, selected, onSelect, onMove) { tab ->
+private fun ServerTabs(
+    tabs: List<ServerTab>,
+    selected: String?,
+    onSelect: (String) -> Unit,
+    onReselect: (String) -> Unit,
+    onMove: (String, Int) -> Unit,
+) {
+    DraggableTabs(tabs, key = { it.serverId }, description = { tabDescription(it.alias, it.unread, it.count) }, selected, onSelect, onReselect, onMove) { tab ->
         // The generic server mark, with the status as a dot on its corner (per-agent-device-tools S13).
         TabLabel(tab.alias, tab.unread, tab.count) { ServerIcon(tab.status, 22.dp) }
     }
@@ -309,11 +320,18 @@ private fun ServerTabs(tabs: List<ServerTab>, selected: String?, onSelect: (Stri
 
 /**
  * One tab per agent: its avatar with its server's status on the corner, its name, and the
- * unread count. Reordered like the server tabs, with an order of its own.
+ * unread count. A tap on the tab on screen opens the agent's page; reordered like the server
+ * tabs, with an order of its own.
  */
 @Composable
-private fun AgentTabs(tabs: List<AgentTab>, selected: AgentKey?, onSelect: (AgentKey) -> Unit, onMove: (AgentKey, Int) -> Unit) {
-    DraggableTabs(tabs, key = { it.key }, description = { tabDescription(it.label, it.unread, it.count) }, selected, onSelect, onMove) { tab ->
+private fun AgentTabs(
+    tabs: List<AgentTab>,
+    selected: AgentKey?,
+    onSelect: (AgentKey) -> Unit,
+    onReselect: (AgentKey) -> Unit,
+    onMove: (AgentKey, Int) -> Unit,
+) {
+    DraggableTabs(tabs, key = { it.key }, description = { tabDescription(it.label, it.unread, it.count) }, selected, onSelect, onReselect, onMove) { tab ->
         TabLabel(tab.label, tab.unread, tab.count) {
             Box {
                 AgentAvatarOf(tab.key, tab.name, 22.dp)
@@ -350,7 +368,10 @@ private fun tabDescription(label: String, unread: Boolean, count: Int): String =
     else -> label
 }
 
-/** A scrollable tab row whose tabs a long press lifts; dropping one elsewhere hands its new index to [onMove]. */
+/**
+ * A scrollable tab row: a tap selects a tab, a tap on the one already selected hands it to
+ * [onReselect], and a long press lifts a tab; dropping it elsewhere hands its new index to [onMove].
+ */
 @Composable
 private fun <T, K> DraggableTabs(
     tabs: List<T>,
@@ -358,6 +379,7 @@ private fun <T, K> DraggableTabs(
     description: @Composable (T) -> String,
     selected: K?,
     onSelect: (K) -> Unit,
+    onReselect: (K) -> Unit,
     onMove: (K, Int) -> Unit,
     label: @Composable (T) -> Unit,
 ) {
@@ -382,7 +404,7 @@ private fun <T, K> DraggableTabs(
             val lifted = dragging == id
             Tab(
                 selected = i == index,
-                onClick = { onSelect(id) },
+                onClick = { if (i == index) onReselect(id) else onSelect(id) },
                 modifier = Modifier
                     .onGloballyPositioned { bounds[id] = it.positionInParent().x to it.size.width.toFloat() }
                     .zIndex(if (lifted) 1f else 0f)

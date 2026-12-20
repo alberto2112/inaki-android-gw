@@ -16,6 +16,7 @@ import dev.inaki.app.ui.servers.ServerView
 import dev.inaki.core.api.Agent
 import dev.inaki.core.api.Session
 import dev.inaki.core.api.User
+import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.core.servers.CachedSession
 import dev.inaki.core.servers.Server
 import dev.inaki.core.servers.ServerPairing
@@ -113,17 +114,54 @@ class SessionsScreenTest {
             { _, _, _ -> ServerResult.Ok(Unit) },
             grouping = flowOf(SessionGrouping.AGENT),
         )
-        compose.setContent { SessionsScreen(vm, { _, _, _ -> }, { _, _ -> }, onServers = {}) }
+        val opened = mutableListOf<AgentKey>()
+        compose.setContent { SessionsScreen(vm, { _, _, _ -> }, { _, _ -> }, onServers = {}, onOpenAgent = { opened += it }) }
         compose.waitForIdle()
 
         compose.onNodeWithText("Compras").assertExists()
         compose.onNodeWithContentDescription("Max").assertExists()
+        // A tap on another tab only selects it; a tap on the tab on screen opens its agent's page.
         compose.onNodeWithContentDescription("Nora").performClick()
         compose.waitForIdle()
+        assertEquals(emptyList(), opened)
+        compose.onNodeWithContentDescription("Nora").performClick()
+        assertEquals(listOf(AgentKey("srv-1", "nora")), opened)
 
         compose.onNodeWithText("Viaje").assertExists()
         compose.onNodeWithText("Compras").assertDoesNotExist()
         compose.onNodeWithText("Casa").assertExists()
         compose.onNodeWithText("Nora · Casa").assertDoesNotExist()
+    }
+
+    /** Server tabs: a tap on another tab selects it; a tap on the tab on screen opens the server's page. */
+    @Test
+    fun `a tap on the server tab on screen opens the server page`() {
+        val oficina = ServerView(
+            Server("srv-3", "Oficina", "https://c", null, ServerPairing("d", User("m", "M", "usuario"))),
+            listOf(Agent("max", "Max", null)),
+            ServerStatus.OFFLINE,
+        )
+        val vm = SessionsViewModel(
+            MutableStateFlow(listOf(casa, oficina)),
+            MutableStateFlow(listOf(CachedSession("srv-1", session))),
+            {},
+            { s, _ -> ServerResult.Ok(CachedSession(s, session)) },
+            MutableStateFlow(emptyList()),
+            { _, _ -> error("not used") },
+            { s, _, _ -> ServerResult.Ok(CachedSession(s, session)) },
+            { _, _, _ -> ServerResult.Ok(Unit) },
+            grouping = flowOf(SessionGrouping.SERVER),
+        )
+        val opened = mutableListOf<String>()
+        compose.setContent { SessionsScreen(vm, { _, _, _ -> }, { _, _ -> }, onServers = {}, onOpenServer = { opened += it }) }
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription("Oficina").performClick()
+        compose.waitForIdle()
+        assertEquals(emptyList(), opened)
+        assertEquals("srv-3", vm.state.value.selectedServer)
+
+        compose.onNodeWithContentDescription("Oficina").performClick()
+        assertEquals(listOf("srv-3"), opened)
     }
 }
