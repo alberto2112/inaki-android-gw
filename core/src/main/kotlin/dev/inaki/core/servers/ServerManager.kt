@@ -154,6 +154,20 @@ class ServerManager(
     }
 
     /**
+     * Client for slash commands that do their work inside the request, such as
+     * `/backup export`: the server can hold the answer about a minute while it makes the copy.
+     */
+    fun commands(server: Server): InakiApi? {
+        server.pairing ?: return null
+        val baseUrl = ServerAddress.baseUrl(server.url, server.port) ?: return null
+        return InakiApi(baseUrl, commandClient(server)) { vault.get(server.id) }
+    }
+
+    /** The client behind [commands]: the server's own, waiting [COMMAND_READ_TIMEOUT] for the answer. */
+    internal fun commandClient(server: Server): OkHttpClient =
+        httpClient(server).newBuilder().readTimeout(COMMAND_READ_TIMEOUT).build()
+
+    /**
      * The HTTP client every connection to [server] must use (API, event stream, ephemeral
      * turns): pinned to its key when it was paired with one. A stored pin that no longer
      * parses trusts nothing, rather than falling back to plain CA trust.
@@ -182,5 +196,8 @@ class ServerManager(
 
         val STREAM_READ_TIMEOUT: Duration = Duration.ofSeconds(60)
         val TURN_READ_TIMEOUT: Duration = Duration.ofMinutes(10)
+
+        /** Above the server's one-minute wait for a backup, with room for the copy into its store. */
+        val COMMAND_READ_TIMEOUT: Duration = Duration.ofMinutes(3)
     }
 }

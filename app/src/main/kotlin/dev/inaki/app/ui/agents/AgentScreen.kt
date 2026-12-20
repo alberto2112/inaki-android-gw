@@ -3,6 +3,7 @@ package dev.inaki.app.ui.agents
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -64,6 +65,8 @@ fun AgentScreen(
     onOpenDeviceTools: () -> Unit,
     // Asks the device lock and turns sharing on when it passes; [onNoDeviceLock] when there is none (operator-sharing S3).
     confirmSharing: (onNoDeviceLock: () -> Unit) -> Unit = { it() },
+    // Opens the export screen; null hides it: only operators export (backup-export-screen S5).
+    onExport: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val shareNotice by viewModel.shareNotice.collectAsStateWithLifecycle()
@@ -234,6 +237,24 @@ fun AgentScreen(
                     grant.sharedWithOperators,
                     onChange = viewModel::toggleSharing,
                 )
+            }
+
+            if (onExport != null) {
+                ToolCard {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onExport)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                    ) {
+                        Text(stringResource(R.string.agent_export), style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            stringResource(R.string.agent_export_detail),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
 
             Text(

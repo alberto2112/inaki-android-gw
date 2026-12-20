@@ -485,6 +485,13 @@ class InakiApiTest {
     }
 
     @Test
+    fun `a slash command the server answered reads as a command`() = runTest {
+        respond(200, """{"estado":"comando"}""")
+
+        assertEquals(SendState.COMMAND, api.sendText("01J2", "/backup export").ok().state)
+    }
+
+    @Test
     fun `sendText posts json texto and returns the accepted state`() = runTest {
         respond(202, """{"estado":"encolado"}""")
 

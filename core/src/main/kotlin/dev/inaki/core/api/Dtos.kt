@@ -101,6 +101,9 @@ enum class SendState(val wire: String) {
     STARTED("iniciado"),
     QUEUED("encolado"),
     DEPOSITED("depositado"),
+
+    /** A slash command: the server answered it without the agent, and both rows are in the session. */
+    COMMAND("comando"),
     UNKNOWN("");
 
     companion object {

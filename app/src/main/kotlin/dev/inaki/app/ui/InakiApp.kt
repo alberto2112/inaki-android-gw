@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import dev.inaki.app.ui.agents.AgentInfo
 import dev.inaki.app.ui.agents.AgentScreen
@@ -31,6 +32,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
+import dev.inaki.app.ui.agents.ExportScreen
+import dev.inaki.app.ui.agents.ExportViewModel
+import dev.inaki.app.ui.agents.LiveBackupExport
 import dev.inaki.app.ui.chat.AutoPlayViewModel
 import dev.inaki.app.ui.chat.ChatScreen
 import dev.inaki.app.ui.chat.ContentFileSaver
@@ -112,6 +116,10 @@ private data object JournalRoute
 /** One agent of one server (per-agent-device-tools S13). */
 @Serializable
 private data class AgentRoute(val serverId: String, val agentId: String)
+
+/** What to copy from a server, opened from one agent's screen (backup-export-screen S1). */
+@Serializable
+private data class ExportRoute(val serverId: String, val agentId: String)
 
 /**
  * [share] is what another app shared with this one (S12), until it is sent or dismissed:
@@ -291,12 +299,31 @@ fun InakiApp(
                     outdated = graph.deviceToolsOutdated.map { key.serverId in it },
                 )
             }
+            val export = remember(key) { LiveBackupExport(key.serverId, key.agentId, graph.servers, graph.manager, graph.sessions) }
+            val operator by produceState(false, key) { value = export.isOperator() }
             AgentScreen(
                 key = key,
                 viewModel = viewModel,
                 onBack = { nav.popBackStack() },
                 onOpenDeviceTools = { nav.navigate(DeviceToolsRoute) },
                 confirmSharing = { onNoDeviceLock -> lock?.confirmSharing(key, onNoDeviceLock) ?: onNoDeviceLock() },
+                onExport = if (operator) ({ nav.navigate(ExportRoute(key.serverId, key.agentId)) }) else null,
+            )
+        }
+        composable<ExportRoute> { entry ->
+            val route = entry.toRoute<ExportRoute>()
+            val export = remember(route) { LiveBackupExport(route.serverId, route.agentId, graph.servers, graph.manager, graph.sessions) }
+            val listed = graph.hub.servers.map { views -> views?.firstOrNull { it.server.id == route.serverId }?.agents.orEmpty() }
+            val viewModel = viewModel { ExportViewModel(route.agentId, listed, export::send) }
+            val name = servers?.firstOrNull { it.server.id == route.serverId }?.agents?.firstOrNull { it.id == route.agentId }?.name
+            val inboxTitle = stringResource(R.string.inbox_title)
+            ExportScreen(
+                agentName = name ?: route.agentId,
+                viewModel = viewModel,
+                onBack = { nav.popBackStack() },
+                onSent = { inboxId ->
+                    nav.navigate(ChatRoute(route.serverId, inboxId, inboxTitle)) { popUpTo<AgentRoute>() }
+                },
             )
         }
         composable<ServerFormRoute> { entry ->

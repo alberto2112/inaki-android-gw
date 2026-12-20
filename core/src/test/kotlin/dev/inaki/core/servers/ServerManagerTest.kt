@@ -1,5 +1,8 @@
 package dev.inaki.core.servers
 
+import java.time.Duration
+import dev.inaki.core.api.SendResult
+import dev.inaki.core.api.SendState
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.User
 import dev.inaki.core.ephemeral.EphemeralEvent
@@ -448,11 +451,29 @@ class ServerManagerTest {
     }
 
     @Test
-    fun `an unpaired server has no event stream and no ephemeral turns`() = runTest {
+    fun `an unpaired server has no event stream, no ephemeral turns and no command client`() = runTest {
         val added = manager.add("Casa", webUrl(), null).ok()
 
         assertNull(manager.events(added))
         assertNull(manager.ephemeral(added))
+        assertNull(manager.commands(added))
+    }
+
+    @Test
+    fun `slow commands go to a pinned server with the device token and wait minutes for the answer`() = runTest {
+        selfSignedServer().use { self ->
+            val added = manager.add("Pi", self.url("/").toString(), null).ok()
+            self.pairOkHere()
+            val paired = manager.pair(added.id, "inaki://pair?token=ABCD-EFGH&pin=${selfPin.pin}", "Pixel").ok()
+            self.takeApiRequest()
+            self.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/json").body("""{"estado":"comando"}""").build())
+
+            val sent = manager.commands(paired)!!.sendText("s1", "/backup export")
+
+            assertEquals(SendState.COMMAND, assertIs<ApiResult.Ok<SendResult>>(sent).value.state)
+            assertEquals("Bearer device-tok", self.takeApiRequest().headers["Authorization"])
+            assertEquals(Duration.ofMinutes(3).toMillis().toInt(), manager.commandClient(paired).readTimeoutMillis)
+        }
     }
 
     @Test

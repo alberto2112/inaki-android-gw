@@ -8,7 +8,7 @@ data class SlashCommand(val name: String, @StringRes val description: Int)
 
 object SlashCommands {
     /** The operator role exactly as `GET /v1/me` sends it (`usuario.rol`). */
-    private const val OPERATOR = "operator"
+    const val OPERATOR = "operator"
 
     private val READ = listOf(
         SlashCommand("/model", R.string.slash_model),
@@ -18,6 +18,7 @@ object SlashCommands {
     private val HELP = SlashCommand("/help", R.string.slash_help)
     private val OPERATOR_ONLY = listOf(
         SlashCommand("/scheduler", R.string.slash_scheduler),
+        SlashCommand("/backup", R.string.slash_backup),
         SlashCommand("/reload", R.string.slash_reload),
     )
 
