@@ -1,6 +1,7 @@
 package dev.inaki.app.data.devicetools.android
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
@@ -43,6 +44,8 @@ class AndroidDeviceLocator(
             ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
         }
 
+    // current() checks the permission first and maps a SecurityException to PermissionDenied.
+    @SuppressLint("MissingPermission")
     private suspend fun requestFix(manager: LocationManager, provider: String): Location? =
         suspendCancellableCoroutine { cont ->
             if (Build.VERSION.SDK_INT >= 30) {
@@ -66,6 +69,7 @@ class AndroidDeviceLocator(
             }
         }
 
+    @SuppressLint("MissingPermission") // Same guard as requestFix: current() checks and catches.
     private fun lastKnown(manager: LocationManager): Location? {
         val candidates = manager.getProviders(true).mapNotNull { manager.getLastKnownLocation(it) }
         return LocationChoice.freshest(candidates.map { it.time to it }, nowMs(), maxLastKnownAgeMs)

@@ -1,5 +1,6 @@
 package dev.inaki.app.ui
 
+import android.annotation.SuppressLint
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -166,6 +167,8 @@ fun InakiApp(
     // The chat opens on the message (scrolled to and highlighted). A library opened from that chat pops
     // back to it and tells it, so no second copy of the chat is stacked.
     fun openMessage(serverId: String, sessionId: String, messageId: Long?, title: String?) {
+        // No public API lists the whole back stack; the nearest chat may sit below other screens.
+        @SuppressLint("RestrictedApi")
         val stack = nav.currentBackStack.value
         val chats = stack.map { entry ->
             if (entry.destination.hasRoute<ChatRoute>()) entry.toRoute<ChatRoute>().let { it.serverId to it.sessionId } else null
@@ -325,7 +328,7 @@ fun InakiApp(
         composable<ExportRoute> { entry ->
             val route = entry.toRoute<ExportRoute>()
             val export = remember(route) { LiveBackupExport(route.serverId, route.agentId, graph.servers, graph.manager, graph.sessions) }
-            val listed = graph.hub.servers.map { views -> views?.firstOrNull { it.server.id == route.serverId }?.agents.orEmpty() }
+            val listed = remember(route) { graph.hub.servers.map { views -> views?.firstOrNull { it.server.id == route.serverId }?.agents.orEmpty() } }
             val viewModel = viewModel { ExportViewModel(route.agentId, listed, export::send) }
             val name = servers?.firstOrNull { it.server.id == route.serverId }?.agents?.firstOrNull { it.id == route.agentId }?.name
             val inboxTitle = stringResource(R.string.inbox_title)

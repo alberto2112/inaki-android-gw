@@ -73,6 +73,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -576,7 +577,7 @@ internal fun bucketTitle(bucket: DayBucket): String = when (bucket) {
     DayBucket.Today -> stringResource(R.string.library_today)
     DayBucket.Yesterday -> stringResource(R.string.library_yesterday)
     DayBucket.ThisWeek -> stringResource(R.string.library_this_week)
-    is DayBucket.Month -> monthTitle(bucket.month, java.time.YearMonth.now(), Locale.getDefault())
+    is DayBucket.Month -> monthTitle(bucket.month, java.time.YearMonth.now(), LocalConfiguration.current.locales[0])
 }
 
 internal fun monthTitle(month: java.time.YearMonth, now: java.time.YearMonth, locale: Locale): String {
@@ -667,7 +668,7 @@ private fun FileRow(
         },
         // The length once it is known (S10), the size until then.
         state.durationOf(file)?.let(::formatDuration) ?: file.size.takeIf { it > 0 }?.let { Formatter.formatShortFileSize(context, it) },
-        formatRowDate(file.createdAt, bucket, zone, Locale.getDefault()),
+        formatRowDate(file.createdAt, bucket, zone, LocalConfiguration.current.locales[0]),
     ).joinToString(" · ")
     val playing = state.playing?.takeIf { it.key == "file:${file.fileId}" }
     Row(

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Inaki</string>
+    <string name="app_name" translatable="false">Inaki</string>
 
     <!-- Common -->
     <string name="back">Back</string>
@@ -137,7 +137,7 @@
     <string name="instructions_preview">Preview</string>
     <string name="instructions_edit">Edit</string>
     <string name="instructions_placeholder">Write the instructions in Markdown.\nLeave it empty to remove them.</string>
-    <string name="instructions_count">%1$d/%2$d</string>
+    <string name="instructions_count" translatable="false">%1$d/%2$d</string>
     <string name="chat_message_hint">Message</string>
     <string name="chat_send">Send</string>
     <string name="chat_attach">Attach</string>
