@@ -1,12 +1,15 @@
 package dev.inaki.app.devicetools
 
+import dev.inaki.core.api.AgentToolsAnswer
 import dev.inaki.core.api.ApiResult
+import dev.inaki.core.devicetools.AgentKey
+import dev.inaki.core.devicetools.AgentToolGrant
+import dev.inaki.core.devicetools.CallAgent
 import dev.inaki.core.devicetools.DeviceTool
 import dev.inaki.core.devicetools.DeviceToolCall
 import dev.inaki.core.devicetools.DeviceToolErrors
 import dev.inaki.core.devicetools.DeviceToolJournal
 import dev.inaki.core.devicetools.DeviceToolOutcome
-import dev.inaki.core.devicetools.DeviceToolSettings
 import dev.inaki.core.events.ServerEvent
 import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.journal.Journal
@@ -36,7 +39,9 @@ import kotlin.test.assertTrue
 class DeviceToolsRuntimeTest {
     private val now = Instant.parse("2026-12-10T12:00:00Z")
     private val updates = MutableSharedFlow<LiveUpdate>(extraBufferCapacity = 16)
-    private val settings = MutableStateFlow(DeviceToolSettings(notify = true))
+    private val grants = MutableStateFlow<Map<AgentKey, AgentToolGrant>>(emptyMap())
+    private val agents = MutableStateFlow(mapOf("a" to setOf("dev", "ops"), "b" to setOf("dev")))
+    private val pruned = mutableListOf<Pair<String, Set<String>>>()
     private val apis = mutableMapOf<String, FakeApi>()
     private val rows = mutableListOf<JournalEntry>()
     private val journal = Journal(
@@ -50,18 +55,22 @@ class DeviceToolsRuntimeTest {
     private var handler: suspend (DeviceToolCall) -> DeviceToolOutcome = { DeviceToolOutcome.Ok(shown()) }
 
     private class FakeApi : DeviceToolsApi {
-        val announced = mutableListOf<Set<DeviceTool>>()
-        val shared = mutableListOf<Boolean>()
+        val announced = mutableListOf<Map<String, AgentToolGrant>>()
         val answered = mutableListOf<Pair<String, DeviceToolOutcome>>()
-        var announceResult: ApiResult<Set<String>> = ApiResult.Ok(emptySet())
+        var legacyClears = 0
+        var announceResult: ApiResult<AgentToolsAnswer> = ApiResult.Ok(AgentToolsAnswer(emptyMap(), emptyList()))
         var answerResult: ApiResult<Unit> = ApiResult.Ok(Unit)
         var announceThrows = false
 
-        override suspend fun announce(tools: Set<DeviceTool>, sharedWithOperators: Boolean): ApiResult<Set<String>> {
+        override suspend fun announce(grants: Map<String, AgentToolGrant>): ApiResult<AgentToolsAnswer> {
             if (announceThrows) error("boom")
-            announced += tools
-            shared += sharedWithOperators
+            announced += grants
             return announceResult
+        }
+
+        override suspend fun clearLegacy(): ApiResult<Unit> {
+            legacyClears++
+            return ApiResult.Ok(Unit)
         }
 
         override suspend fun answer(callId: String, outcome: DeviceToolOutcome): ApiResult<Unit> {
@@ -70,21 +79,30 @@ class DeviceToolsRuntimeTest {
         }
     }
 
+    private fun grant(server: String, agent: String, vararg tools: DeviceTool, shared: Boolean = false) {
+        grants.value = grants.value + (AgentKey(server, agent) to AgentToolGrant(tools.toSet(), sharedWithOperators = shared))
+    }
+
     private fun api(id: String) = apis.getOrPut(id) { FakeApi() }
 
     private fun shown(): JsonObject = buildJsonObject { put("shown", true) }
 
     private fun call(id: String, tool: String = "notify") = DeviceToolCall(
         id, tool, buildJsonObject { put("title", "Hi"); put("text", "There") }, now.plusSeconds(30),
+        agent = CallAgent("dev", "Dev"),
     )
 
+    private lateinit var runtime: DeviceToolsRuntime
+
     private fun TestScope.start() {
-        val runtime = DeviceToolsRuntime(
+        runtime = DeviceToolsRuntime(
             updates = updates,
-            settings = settings,
+            grants = grants,
+            agents = agents,
+            prune = { server, keep -> pruned += server to keep },
             apiFor = { api(it) },
             serverName = { "name-of-$it" },
-            dispatch = { handler(it) },
+            dispatch = { _, call -> handler(call) },
             journal = journal,
             clock = { now },
         )
@@ -97,49 +115,103 @@ class DeviceToolsRuntimeTest {
         emit(serverId, StreamUpdate.Event(ServerEvent.DeviceToolCallRequested(call)))
 
     @Test
-    fun `a connected server gets the full enabled set`() = runTest {
-        settings.value = DeviceToolSettings(notify = true, sendSms = true)
+    fun `a connected server gets what each of its listed agents was granted, and only that`() = runTest {
+        grant("a", "dev", DeviceTool.NOTIFY, DeviceTool.SEND_SMS, shared = true)
+        grant("a", "ops")
+        grant("a", "ghost", DeviceTool.NOTIFY)
+        grant("b", "dev", DeviceTool.GET_LOCATION)
         start()
 
         emit("a", StreamUpdate.Connected)
 
-        assertEquals(listOf(setOf(DeviceTool.NOTIFY, DeviceTool.SEND_SMS)), api("a").announced)
+        // ops has nothing on, ghost is not listed by "a", and b's grant is b's.
+        val expected = mapOf("dev" to AgentToolGrant(setOf(DeviceTool.NOTIFY, DeviceTool.SEND_SMS), sharedWithOperators = true))
+        assertEquals(listOf(expected), api("a").announced)
     }
 
     @Test
-    fun `a switch change re-announces to connected servers only`() = runTest {
+    fun `nothing granted announces an empty snapshot`() = runTest {
+        start()
+
+        emit("a", StreamUpdate.Connected)
+
+        assertEquals(listOf(emptyMap()), api("a").announced)
+    }
+
+    @Test
+    fun `a grant change re-announces to that agent's server only, while connected`() = runTest {
         start()
         emit("a", StreamUpdate.Connected)
         emit("b", StreamUpdate.Connected)
-        emit("b", StreamUpdate.Disconnected(1000, null))
+        emit("c", StreamUpdate.Connected)
+        emit("c", StreamUpdate.Disconnected(1000, null))
 
-        settings.value = DeviceToolSettings(notify = true, getLocation = true)
+        grant("a", "dev", DeviceTool.NOTIFY)
 
-        val both = setOf(DeviceTool.NOTIFY, DeviceTool.GET_LOCATION)
-        assertEquals(listOf(setOf(DeviceTool.NOTIFY), both), api("a").announced)
-        assertEquals(listOf(setOf(DeviceTool.NOTIFY)), api("b").announced)
+        assertEquals(listOf(emptyMap(), mapOf("dev" to AgentToolGrant(setOf(DeviceTool.NOTIFY)))), api("a").announced)
+        assertEquals(1, api("b").announced.size)
+        assertEquals(1, api("c").announced.size)
     }
 
     @Test
     fun `turning sharing on and off re-announces the flag with the same tools`() = runTest {
+        grant("a", "dev", DeviceTool.NOTIFY)
         start()
         emit("a", StreamUpdate.Connected)
 
-        settings.value = settings.value.copy(shareWithOperators = true)
-        settings.value = settings.value.copy(shareWithOperators = false)
+        grant("a", "dev", DeviceTool.NOTIFY, shared = true)
+        grant("a", "dev", DeviceTool.NOTIFY, shared = false)
 
-        assertEquals(listOf(false, true, false), api("a").shared)
-        assertEquals(1, api("a").announced.toSet().size)
+        assertEquals(listOf(false, true, false), api("a").announced.map { it.getValue("dev").sharedWithOperators })
     }
 
     @Test
-    fun `a change that is not a tool switch announces nothing`() = runTest {
+    fun `an SMS flag change announces nothing`() = runTest {
+        grant("a", "dev", DeviceTool.SEND_SMS)
         start()
         emit("a", StreamUpdate.Connected)
 
-        settings.value = settings.value.copy(smsSilent = true, background = true)
+        grants.value = mapOf(AgentKey("a", "dev") to AgentToolGrant(setOf(DeviceTool.SEND_SMS), smsSilent = true, smsContactsOnly = false))
 
         assertEquals(1, api("a").announced.size)
+    }
+
+    @Test
+    fun `a change of a server's agent list prunes the vanished agents and re-announces`() = runTest {
+        grant("a", "dev", DeviceTool.NOTIFY)
+        grant("a", "ops", DeviceTool.NOTIFY)
+        start()
+        emit("a", StreamUpdate.Connected)
+
+        agents.value = mapOf("a" to setOf("dev"), "b" to setOf("dev"))
+
+        assertEquals(listOf("a" to setOf("dev"), "b" to setOf("dev")), pruned.takeLast(2))
+        assertEquals(setOf("dev"), api("a").announced.last().keys)
+    }
+
+    @Test
+    fun `an older gateway is emptied once per connect and listed as outdated`() = runTest {
+        grant("a", "dev", DeviceTool.NOTIFY)
+        api("a").announceResult = ApiResult.HttpError(404, "no_encontrado", "x")
+        start()
+
+        emit("a", StreamUpdate.Connected)
+        grant("a", "dev", DeviceTool.NOTIFY, DeviceTool.GET_LOCATION)
+
+        assertEquals(1, api("a").legacyClears)
+        assertEquals(setOf("a"), runtime.outdated.value)
+
+        emit("a", StreamUpdate.Disconnected(1000, null))
+        api("a").announceResult = ApiResult.HttpError(405, "metodo_no_permitido", "x")
+        emit("a", StreamUpdate.Connected)
+
+        assertEquals(2, api("a").legacyClears)
+
+        api("a").announceResult = ApiResult.Ok(AgentToolsAnswer(emptyMap(), emptyList()))
+        emit("a", StreamUpdate.Connected)
+
+        assertEquals(emptySet(), runtime.outdated.value)
+        assertEquals(2, api("a").legacyClears)
     }
 
     @Test
@@ -154,6 +226,7 @@ class DeviceToolsRuntimeTest {
         emit("a", StreamUpdate.Connected)
 
         assertEquals(2, api("a").announced.size)
+        assertEquals(0, api("a").legacyClears)
     }
 
     @Test

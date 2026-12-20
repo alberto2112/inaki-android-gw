@@ -18,35 +18,43 @@ enum class DeviceTool(val wire: String) {
     }
 }
 
-/** The user's switches (S7). Defaults are the safe ones: every tool off. */
+/**
+ * The per-phone settings (per-agent-device-tools S2). Which tools an agent may use, and its SMS
+ * and sharing flags, are an [AgentToolGrant].
+ */
 data class DeviceToolSettings(
-    val notify: Boolean = false,
-    val getLocation: Boolean = false,
-    val sendSms: Boolean = false,
+    val background: Boolean = false,
+)
+
+/** One agent of one paired server: the unit device tools are granted to (per-agent-device-tools S1). */
+data class AgentKey(val serverId: String, val agentId: String)
+
+/**
+ * What the user granted one agent (per-agent-device-tools S1, S2). Defaults are the safe ones:
+ * every tool off, SMS confirmed and only to contacts, nothing shared with operators.
+ */
+data class AgentToolGrant(
+    val tools: Set<DeviceTool> = emptySet(),
     val smsSilent: Boolean = false,
     val smsContactsOnly: Boolean = true,
-    val background: Boolean = false,
-    val findContact: Boolean = false,
-    /** Lets other operators call the enabled tools of this phone (odd/tasks/operator-sharing.md, S1). */
-    val shareWithOperators: Boolean = false,
+    /** Lets other operators call this agent's tools on this phone (operator-sharing S1). */
+    val sharedWithOperators: Boolean = false,
 ) {
-    fun isEnabled(tool: DeviceTool): Boolean = when (tool) {
-        DeviceTool.NOTIFY -> notify
-        DeviceTool.GET_LOCATION -> getLocation
-        DeviceTool.SEND_SMS -> sendSms
-        DeviceTool.FIND_CONTACT -> findContact
-    }
+    fun isEnabled(tool: DeviceTool): Boolean = tool in tools
 
-    /** The full enabled set sent by the capability announce (S1). */
-    fun enabledTools(): Set<DeviceTool> = DeviceTool.entries.filterTo(mutableSetOf()) { isEnabled(it) }
+    fun with(tool: DeviceTool, on: Boolean): AgentToolGrant = copy(tools = if (on) tools + tool else tools - tool)
 }
+
+/** The agent a `device.tool_call` comes from (per-agent-device-tools S5). */
+data class CallAgent(val id: String, val name: String)
 
 /** The user of the server who asked for a call on this phone, when it is not its owner (operator-sharing S7, S8). */
 data class Requester(val id: String, val name: String)
 
 /**
  * One `device.tool_call` from a server (S2). [tool] is kept raw so an unknown name can be refused.
- * [requestedBy] is null for the owner's own calls.
+ * [requestedBy] is null for the owner's own calls. [agent] is null only from a server that does
+ * not send it, and such a call is refused (per-agent-device-tools S9).
  */
 data class DeviceToolCall(
     val callId: String,
@@ -54,6 +62,7 @@ data class DeviceToolCall(
     val args: JsonObject,
     val expiresAt: Instant?,
     val requestedBy: Requester? = null,
+    val agent: CallAgent? = null,
 )
 
 /** What the device answers to a call (S3). */

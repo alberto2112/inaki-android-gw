@@ -14,7 +14,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Card
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -40,8 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
 
-/** The permission rounds of one switch still to ask, and what the earlier rounds granted. */
-private class PendingRequest(val switch: DeviceToolSwitch, val steps: List<List<String>>, val granted: Set<String> = emptySet())
+/** The permission rounds still to ask, and what the earlier rounds granted. */
+private class PendingRequest(val steps: List<List<String>>, val granted: Set<String> = emptySet())
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,28 +48,9 @@ fun DeviceToolsScreen(
     viewModel: DeviceToolsViewModel,
     onBack: () -> Unit,
     onOpenJournal: () -> Unit,
-    // Asks the device lock and turns sharing on when it passes; [onNoDeviceLock] when there is none (S3).
-    confirmSharing: (onNoDeviceLock: () -> Unit) -> Unit = { it() },
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val shareNotice by viewModel.shareNotice.collectAsStateWithLifecycle()
-
-    if (shareNotice) {
-        AlertDialog(
-            onDismissRequest = viewModel::dismissShareNotice,
-            title = { Text(stringResource(R.string.device_tools_share_notice_title)) },
-            text = { Text(stringResource(R.string.device_tools_share_notice)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.acceptShareNotice()
-                    confirmSharing(viewModel::shareConfirmed)
-                }) { Text(stringResource(R.string.device_tools_share_accept)) }
-            },
-            dismissButton = {
-                TextButton(onClick = viewModel::dismissShareNotice) { Text(stringResource(R.string.cancel)) }
-            },
-        )
-    }
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val locationNote by viewModel.locationNote.collectAsStateWithLifecycle()
     var pending by remember { mutableStateOf<PendingRequest?>(null) }
 
@@ -80,16 +60,10 @@ fun DeviceToolsScreen(
         val remaining = request.steps.drop(1)
         if (remaining.isEmpty()) {
             pending = null
-            viewModel.resolved(request.switch, granted)
+            viewModel.resolved(granted)
         } else {
-            pending = PendingRequest(request.switch, remaining, granted)
+            pending = PendingRequest(remaining, granted)
         }
-    }
-
-    fun flip(switch: DeviceToolSwitch, on: Boolean) {
-        val steps = viewModel.toggle(switch, on)
-        if (steps.isEmpty()) return
-        pending = PendingRequest(switch, steps)
     }
 
     // Each permission round launches when it becomes the pending one; the result moves to the next.
@@ -113,61 +87,20 @@ fun DeviceToolsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                stringResource(R.string.device_tools_hint),
+                stringResource(R.string.device_tools_phone_hint),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            ToolCard {
-                ToolRow("get_location", stringResource(R.string.device_tools_location_detail), settings.getLocation) {
-                    flip(DeviceToolSwitch.GET_LOCATION, it)
-                }
-            }
-            ToolCard {
-                ToolRow("notify", stringResource(R.string.device_tools_notify_detail), settings.notify) {
-                    flip(DeviceToolSwitch.NOTIFY, it)
-                }
-            }
-            ToolCard {
-                ToolRow("send_sms", stringResource(R.string.device_tools_sms_detail), settings.sendSms) {
-                    flip(DeviceToolSwitch.SEND_SMS, it)
-                }
-                ToolRow(
-                    stringResource(R.string.device_tools_sms_silent),
-                    stringResource(R.string.device_tools_sms_silent_detail),
-                    settings.smsSilent,
-                    enabled = settings.sendSms,
-                    indented = true,
-                    onChange = viewModel::setSmsSilent,
-                )
-                ToolRow(
-                    stringResource(R.string.device_tools_sms_contacts),
-                    stringResource(R.string.device_tools_sms_contacts_detail),
-                    settings.smsContactsOnly,
-                    enabled = settings.sendSms,
-                    indented = true,
-                    onChange = viewModel::setSmsContactsOnly,
-                )
-            }
-            ToolCard {
-                ToolRow("find_contact", stringResource(R.string.device_tools_find_contact_detail), settings.findContact) {
-                    flip(DeviceToolSwitch.FIND_CONTACT, it)
-                }
-            }
-            ToolCard {
-                ToolRow(
-                    stringResource(R.string.device_tools_share),
-                    stringResource(R.string.device_tools_share_detail),
-                    settings.shareWithOperators,
-                    onChange = viewModel::toggleSharing,
-                )
-            }
             ToolCard {
                 ToolRow(
                     stringResource(R.string.device_tools_background),
                     stringResource(R.string.device_tools_background_detail),
                     settings.background,
-                ) { flip(DeviceToolSwitch.BACKGROUND, it) }
-                if (settings.background && settings.getLocation && locationNote) {
+                ) { on ->
+                    val steps = viewModel.toggleBackground(on)
+                    if (steps.isNotEmpty()) pending = PendingRequest(steps)
+                }
+                if (settings.background && state.locationUsed && locationNote) {
                     Text(
                         stringResource(R.string.device_tools_location_note),
                         style = MaterialTheme.typography.bodySmall,
@@ -181,7 +114,7 @@ fun DeviceToolsScreen(
 }
 
 @Composable
-private fun ToolCard(content: @Composable () -> Unit) {
+internal fun ToolCard(content: @Composable () -> Unit) {
     Card(
         Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -189,7 +122,7 @@ private fun ToolCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ToolRow(
+internal fun ToolRow(
     title: String,
     detail: String,
     checked: Boolean,

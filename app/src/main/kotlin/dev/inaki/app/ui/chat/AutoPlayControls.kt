@@ -30,7 +30,7 @@ import dev.inaki.app.playback.listeningMinutesLeft
 import dev.inaki.app.playback.untilNextListeningMinute
 import dev.inaki.app.ui.settings.DeviceToolPermissions
 import dev.inaki.app.ui.settings.DeviceToolSwitch
-import dev.inaki.core.devicetools.DeviceToolSettings
+import dev.inaki.app.ui.settings.PermissionState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.Flow
@@ -65,8 +65,8 @@ class AutoPlayViewModel(
     private val serverId: String,
     private val sessionId: String,
     private val store: AutoPlayStore,
-    /** The Device tools settings, "Funcionar en segundo plano" among them. */
-    settings: Flow<DeviceToolSettings>,
+    /** Background mode ("Funcionar en segundo plano") and whether any agent uses location. */
+    settings: Flow<PermissionState>,
     /** Turns "Funcionar en segundo plano" on. */
     private val enableBackground: suspend () -> Unit,
     private val permissions: DeviceToolPermissions = DeviceToolPermissions(Build.VERSION.SDK_INT),
@@ -154,7 +154,7 @@ class AutoPlayViewModel(
         turnOn()
     }
 
-    private suspend fun current(): DeviceToolSettings = settings.first { it != null }!!
+    private suspend fun current(): PermissionState = settings.first { it != null }!!
 
     /** The offer dismissed: nothing changes. */
     fun dismissOffer() = mutable.update { it.copy(offering = false) }

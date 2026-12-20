@@ -1,6 +1,5 @@
 package dev.inaki.app.ui.settings
 
-import dev.inaki.core.devicetools.DeviceToolSettings
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -13,7 +12,7 @@ class DeviceToolPermissionsTest {
     private val bg = "android.permission.ACCESS_BACKGROUND_LOCATION"
     private val sms = "android.permission.SEND_SMS"
     private val contacts = "android.permission.READ_CONTACTS"
-    private val off = DeviceToolSettings()
+    private val off = PermissionState()
 
     private fun perms(sdk: Int = 34) = DeviceToolPermissions(sdk)
 
@@ -38,12 +37,12 @@ class DeviceToolPermissionsTest {
     }
 
     @Test fun `background with location on asks background location as a separate step after the first`() {
-        val plan = perms().plan(DeviceToolSwitch.BACKGROUND, off.copy(getLocation = true))
+        val plan = perms().plan(DeviceToolSwitch.BACKGROUND, off.copy(locationUsed = true))
         assertEquals(listOf(listOf(notif), listOf(bg)), plan)
     }
 
     @Test fun `background with location on before API 33 asks only background location`() {
-        assertEquals(listOf(listOf(bg)), perms(31).plan(DeviceToolSwitch.BACKGROUND, off.copy(getLocation = true)))
+        assertEquals(listOf(listOf(bg)), perms(31).plan(DeviceToolSwitch.BACKGROUND, off.copy(locationUsed = true)))
     }
 
     @Test fun `refusing notify keeps it off`() {
@@ -64,13 +63,13 @@ class DeviceToolPermissionsTest {
     }
 
     @Test fun `refusing background location keeps background on with the location note`() {
-        val outcome = perms().outcome(DeviceToolSwitch.BACKGROUND, off.copy(getLocation = true), setOf(notif))
+        val outcome = perms().outcome(DeviceToolSwitch.BACKGROUND, off.copy(locationUsed = true), setOf(notif))
         assertTrue(outcome.enable)
         assertTrue(outcome.locationNote)
     }
 
     @Test fun `granting background location leaves no note`() {
-        val outcome = perms().outcome(DeviceToolSwitch.BACKGROUND, off.copy(getLocation = true), setOf(notif, bg))
+        val outcome = perms().outcome(DeviceToolSwitch.BACKGROUND, off.copy(locationUsed = true), setOf(notif, bg))
         assertTrue(outcome.enable)
         assertFalse(outcome.locationNote)
     }

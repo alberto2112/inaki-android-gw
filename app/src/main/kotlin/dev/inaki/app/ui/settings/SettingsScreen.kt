@@ -70,10 +70,11 @@ interface LockControl {
     fun setTimeout(minutes: Int)
 
     /**
-     * Asks the device lock and turns "Share with operators" on once it passes (operator-sharing S3);
-     * [onNoDeviceLock] when the device has no screen lock to ask.
+     * Asks the device lock and turns "Share with operators" on for agent [key] once it passes
+     * (operator-sharing S3, per-agent-device-tools S2); [onNoDeviceLock] when the device has no
+     * screen lock to ask.
      */
-    fun confirmSharing(onNoDeviceLock: () -> Unit) = onNoDeviceLock()
+    fun confirmSharing(key: dev.inaki.core.devicetools.AgentKey, onNoDeviceLock: () -> Unit) = onNoDeviceLock()
 }
 
 /** The media cache as Settings shows it (agent file delivery S5). */

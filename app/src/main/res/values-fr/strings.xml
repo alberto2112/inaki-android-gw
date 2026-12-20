@@ -333,6 +333,7 @@
     <string name="device_tools_title">Outils de l’appareil</string>
     <string name="device_tools_journal">Journal</string>
     <string name="device_tools_hint">Autorisez Inaki à utiliser des fonctions de ce téléphone. Chaque outil demande sa propre autorisation à Android.</string>
+    <string name="device_tools_phone_hint">Réglages pour tout le téléphone. Les outils que chaque agent peut utiliser se choisissent sur l\'écran de cet agent, depuis Serveurs.</string>
     <string name="device_tools_location_detail">Partager la position actuelle</string>
     <string name="device_tools_notify_detail">Afficher les notifications d’Inaki</string>
     <string name="device_tools_sms_detail">Envoyer des SMS</string>
@@ -351,6 +352,7 @@
     <string name="device_tools_share_accept">Partager</string>
     <string name="device_tools_share_prompt">Confirmez que c’est vous pour partager votre téléphone</string>
     <string name="device_tools_requested_by">Demandé par %1$s</string>
+    <string name="device_tools_asking_agent">Agent : %1$s</string>
     <string name="lock_title">Inaki est verrouillé</string>
     <string name="lock_unlock">Déverrouiller</string>
     <string name="lock_prompt_title">Déverrouiller Inaki</string>
@@ -441,4 +443,24 @@
     <string name="artifact_close">Fermer</string>
     <string name="artifact_invalid">Impossible d’afficher cet artifact : le paquet est endommagé ou n’est pas un artifact d’Iñaki.</string>
     <string name="artifact_viewer_label">Artifact Iñaki</string>
+    <string name="agent_on_server">Sur %1$s</string>
+    <string name="agent_phone_tools">Outils du téléphone</string>
+    <string name="agent_phone_tools_hint">%1$s ne voit et n’utilise que ce que vous activez.</string>
+    <string name="agent_operators">Opérateurs</string>
+    <string name="agent_share_detail">Les autres opérateurs du serveur peuvent demander à %1$s d’utiliser les outils activés ici. Les invités jamais.</string>
+    <string name="agent_share_notice">Les autres opérateurs du serveur pourront demander à %1$s d’utiliser tous les outils activés pour lui : voir où vous êtes, afficher des notifications, chercher dans vos contacts et envoyer des SMS depuis votre numéro.\n\nSi « Envoyer sans demander » est activé, ils pourront envoyer des SMS depuis votre numéro sans aucune confirmation de votre part.\n\nChaque appel est noté dans le Journal avec qui l’a demandé.</string>
+    <string name="agent_footer">Le mode arrière-plan, les autorisations Android et le journal valent pour tout le téléphone.</string>
+    <string name="agent_open_device_tools">Ouvrir les réglages des outils de l’appareil</string>
+    <string name="agent_not_listed">Le serveur ne liste plus cet agent.</string>
+    <string name="agent_server_outdated">%1$s doit être mis à jour pour que cet agent puisse utiliser les outils du téléphone.</string>
+    <string name="servers_agents">Agents</string>
+    <string name="servers_edit">Modifier le serveur</string>
+    <string name="servers_outdated">Mise à jour nécessaire pour les outils du téléphone</string>
+    <string name="servers_agent_tools_none">Aucun outil du téléphone</string>
+    <plurals name="servers_agent_tools">
+        <item quantity="one">%d outil du téléphone activé</item>
+        <item quantity="many">%d outils du téléphone activés</item>
+        <item quantity="other">%d outils du téléphone activés</item>
+    </plurals>
+    <string name="chat_open_agent">Ouvrir %1$s</string>
 </resources>

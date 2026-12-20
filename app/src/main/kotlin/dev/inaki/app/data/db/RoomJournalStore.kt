@@ -25,6 +25,8 @@ private fun JournalEntry.toEntity() = JournalEntity(
     outcome = outcome.name,
     summary = summary,
     detail = detail,
+    agentId = agentId,
+    agentName = agentName,
 )
 
 private fun JournalEntity.toEntry() = JournalEntry(
@@ -35,4 +37,6 @@ private fun JournalEntity.toEntry() = JournalEntry(
     outcome = JournalOutcome.valueOf(outcome),
     summary = summary,
     detail = detail,
+    agentId = agentId,
+    agentName = agentName,
 )

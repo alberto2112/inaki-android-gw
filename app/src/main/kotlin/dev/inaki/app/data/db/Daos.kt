@@ -352,16 +352,16 @@ interface SessionInstructionsDao {
 }
 
 @Dao
-interface ServerAvatarDao {
-    @Query("SELECT * FROM server_avatars")
-    fun observeAll(): Flow<List<ServerAvatarEntity>>
+interface AgentAvatarDao {
+    @Query("SELECT * FROM agent_avatars")
+    fun observeAll(): Flow<List<AgentAvatarEntity>>
 
-    @Query("SELECT * FROM server_avatars WHERE serverId = :serverId")
-    suspend fun get(serverId: String): ServerAvatarEntity?
+    @Query("SELECT * FROM agent_avatars WHERE serverId = :serverId AND agentId = :agentId")
+    suspend fun get(serverId: String, agentId: String): AgentAvatarEntity?
 
     @Upsert
-    suspend fun upsert(avatar: ServerAvatarEntity)
+    suspend fun upsert(avatar: AgentAvatarEntity)
 
-    @Query("DELETE FROM server_avatars WHERE serverId = :serverId")
-    suspend fun clear(serverId: String)
+    @Query("DELETE FROM agent_avatars WHERE serverId = :serverId AND agentId = :agentId")
+    suspend fun clear(serverId: String, agentId: String)
 }

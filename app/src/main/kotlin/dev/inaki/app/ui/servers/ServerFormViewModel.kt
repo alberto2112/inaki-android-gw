@@ -2,7 +2,6 @@ package dev.inaki.app.ui.servers
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dev.inaki.app.data.db.ServerAvatar
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.servers.Server
 import dev.inaki.core.servers.ServerError
@@ -24,9 +23,6 @@ interface ServerActions {
     suspend fun remove(id: String)
     suspend fun check(id: String): ServerStatus
 
-    /** The server's avatar on this device, null for the default look. */
-    suspend fun avatar(id: String): ServerAvatar?
-    suspend fun setAvatar(avatar: ServerAvatar)
 }
 
 enum class FormProblem {
@@ -47,13 +43,6 @@ data class ServerFormState(
     val status: ServerStatus? = null,
     /** The connection test is running. */
     val checking: Boolean = false,
-    /** Index into the avatar palette; null = derived from the server id. */
-    val avatarColor: Int? = null,
-    /** A square JPEG picked by the person. */
-    val avatarPhoto: ByteArray? = null,
-    /** The person picked a color / photo here: written on save, and kept over a late load. */
-    val avatarColorChanged: Boolean = false,
-    val avatarPhotoChanged: Boolean = false,
     val done: Boolean = false,
 )
 
@@ -98,7 +87,6 @@ class ServerFormViewModel(serverId: String?, private val actions: ServerActions)
         if (serverId != null) {
             viewModelScope.launch {
                 val server = actions.get(serverId)
-                val avatar = server?.let { actions.avatar(serverId) }
                 _state.update { state ->
                     if (server == null) state.copy(problem = FormProblem.NOT_FOUND)
                     else state.copy(
@@ -106,9 +94,6 @@ class ServerFormViewModel(serverId: String?, private val actions: ServerActions)
                         url = server.url,
                         port = server.port?.toString().orEmpty(),
                         pairing = server.pairing,
-                        // A choice made before the load finished wins over the stored one, field by field.
-                        avatarColor = if (state.avatarColorChanged) state.avatarColor else avatar?.color,
-                        avatarPhoto = if (state.avatarPhotoChanged) state.avatarPhoto else avatar?.photo,
                     )
                 }
             }
@@ -117,11 +102,6 @@ class ServerFormViewModel(serverId: String?, private val actions: ServerActions)
 
     fun update(change: (ServerFormState) -> ServerFormState) = _state.update(change)
 
-    fun setAvatarPhoto(photo: ByteArray) = _state.update { it.copy(avatarPhoto = photo, avatarPhotoChanged = true) }
-
-    fun removeAvatarPhoto() = _state.update { it.copy(avatarPhoto = null, avatarPhotoChanged = true) }
-
-    fun setAvatarColor(color: Int) = _state.update { it.copy(avatarColor = color, avatarColorChanged = true) }
 
     fun save() {
         val form = _state.value
@@ -139,10 +119,7 @@ class ServerFormViewModel(serverId: String?, private val actions: ServerActions)
                 is ServerResult.Err -> fail(saved.error.toProblem())
                 is ServerResult.Ok -> {
                     val id = saved.value.id
-                    if (form.avatarColorChanged || form.avatarPhotoChanged) {
-                        actions.setAvatar(ServerAvatar(id, form.avatarColor, form.avatarPhoto))
-                    }
-                    _state.update { it.copy(id = id, pairing = saved.value.pairing, avatarColorChanged = false, avatarPhotoChanged = false) }
+                    _state.update { it.copy(id = id, pairing = saved.value.pairing) }
                     if (form.code.isBlank()) finish() else pair(saved.value.id, form.code, confirmed = null)
                 }
             }

@@ -108,10 +108,11 @@ class ServerEventsTest {
     }
 
     @Test
-    fun `device tool call is a transient event with the call and its expiry`() {
+    fun `device tool call is a transient event with the call, its agent and its expiry`() {
         val event = ServerEvents.parse(
             "device.tool_call",
-            """{"call_id":"c_1","tool":"notify","args":{"title":"Hi","text":"there"},"expira":"2026-12-10T10:00:30Z"}""",
+            """{"call_id":"c_1","tool":"notify","args":{"title":"Hi","text":"there"},""" +
+                """"agent":{"id":"dev","name":"Dev"},"expires_at":"2026-12-10T10:00:30Z"}""",
             null,
         )
 
@@ -122,13 +123,27 @@ class ServerEventsTest {
         assertEquals("notify", requested.call.tool)
         assertEquals("Hi", requested.call.args["title"]!!.jsonPrimitive.content)
         assertEquals(java.time.Instant.parse("2026-12-10T10:00:30Z"), requested.call.expiresAt)
+        assertEquals(dev.inaki.core.devicetools.CallAgent("dev", "Dev"), requested.call.agent)
+    }
+
+    @Test
+    fun `device tool call without an agent has none, and the old expira key is not read`() {
+        val event = ServerEvents.parse(
+            "device.tool_call",
+            """{"call_id":"c","tool":"notify","args":{},"expira":"2026-12-10T10:00:30Z"}""",
+            null,
+        )
+
+        val call = assertIs<ServerEvent.DeviceToolCallRequested>(event).call
+        assertNull(call.agent)
+        assertNull(call.expiresAt)
     }
 
     @Test
     fun `device tool call without a readable expiry has none`() {
         val missing = ServerEvents.parse("device.tool_call", """{"call_id":"c","tool":"get_location","args":{}}""", null)
-        val garbage = ServerEvents.parse("device.tool_call", """{"call_id":"c","tool":"get_location","args":{},"expira":"soon"}""", null)
-        val offset = ServerEvents.parse("device.tool_call", """{"call_id":"c","tool":"get_location","args":{},"expira":"2026-12-10T11:00:30+01:00"}""", null)
+        val garbage = ServerEvents.parse("device.tool_call", """{"call_id":"c","tool":"get_location","args":{},"expires_at":"soon"}""", null)
+        val offset = ServerEvents.parse("device.tool_call", """{"call_id":"c","tool":"get_location","args":{},"expires_at":"2026-12-10T11:00:30+01:00"}""", null)
 
         assertNull(assertIs<ServerEvent.DeviceToolCallRequested>(missing).call.expiresAt)
         assertNull(assertIs<ServerEvent.DeviceToolCallRequested>(garbage).call.expiresAt)

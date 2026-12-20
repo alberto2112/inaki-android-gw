@@ -1,5 +1,9 @@
 package dev.inaki.app.ui.chat
 
+import dev.inaki.app.ui.agents.AgentAvatarOf
+import dev.inaki.core.devicetools.AgentKey
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
 import android.content.Intent
 import dev.inaki.app.ui.sessions.RenameSessionDialog
 import androidx.compose.foundation.combinedClickable
@@ -141,6 +145,9 @@ fun ChatScreen(
     onOpenLibrary: (() -> Unit)? = null,
     /** The session's auto-play (audio-autoplay S1, S2, S5); none without it. */
     autoPlay: AutoPlayViewModel? = null,
+    /** The session's agent: its avatar leads the title and opens [onOpenAgent] (per-agent-device-tools S13). */
+    agent: AgentKey? = null,
+    onOpenAgent: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val autoPlayState = autoPlay?.state?.collectAsStateWithLifecycle()?.value
@@ -228,7 +235,17 @@ fun ChatScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
-                title = {
+                title = { Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (agent != null) {
+                        val open = stringResource(R.string.chat_open_agent, agentName)
+                        Box(
+                            Modifier
+                                .padding(end = 12.dp)
+                                .clip(CircleShape)
+                                .clickable(onClickLabel = open, onClick = onOpenAgent)
+                                .semantics { contentDescription = open },
+                        ) { AgentAvatarOf(agent, agentName, 36.dp) }
+                    }
                     Column(
                         if (renamable) {
                             Modifier.combinedClickable(
@@ -248,7 +265,7 @@ fun ChatScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                },
+                } },
                 actions = {
                     onOpenLibrary?.let { open ->
                         IconButton(onClick = open) {

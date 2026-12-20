@@ -333,6 +333,7 @@
     <string name="device_tools_title">Device tools</string>
     <string name="device_tools_journal">Journal</string>
     <string name="device_tools_hint">Let Inaki use features of this phone. Each tool asks Android for its own permission.</string>
+    <string name="device_tools_phone_hint">Settings for this whole phone. Which tools each agent may use is set on that agent\'s screen, from Servers.</string>
     <string name="device_tools_location_detail">Share the current position</string>
     <string name="device_tools_notify_detail">Show notifications from Inaki</string>
     <string name="device_tools_sms_detail">Send text messages</string>
@@ -351,6 +352,7 @@
     <string name="device_tools_share_accept">Share</string>
     <string name="device_tools_share_prompt">Confirm it is you to share your phone</string>
     <string name="device_tools_requested_by">Requested by %1$s</string>
+    <string name="device_tools_asking_agent">Agent: %1$s</string>
     <string name="lock_title">Inaki is locked</string>
     <string name="lock_unlock">Unlock</string>
     <string name="lock_prompt_title">Unlock Inaki</string>
@@ -439,4 +441,23 @@
     <string name="artifact_close">Close</string>
     <string name="artifact_invalid">This artifact cannot be shown: the package is damaged or is not an Iñaki artifact.</string>
     <string name="artifact_viewer_label">Iñaki artifact</string>
+    <string name="agent_on_server">On %1$s</string>
+    <string name="agent_phone_tools">Phone tools</string>
+    <string name="agent_phone_tools_hint">%1$s only sees and uses what you turn on.</string>
+    <string name="agent_operators">Operators</string>
+    <string name="agent_share_detail">Other operators of the server can ask %1$s to use the tools turned on here. Guests never can.</string>
+    <string name="agent_share_notice">Other operators of the server will be able to ask %1$s to use every tool turned on for it: see where you are, show notifications, look up your contacts and send SMS from your number.\n\nIf “Send without asking” is on, they can send SMS from your number without you confirming anything.\n\nEvery call is recorded in the Journal with who asked for it.</string>
+    <string name="agent_footer">Background mode, Android permissions and the journal are for the whole phone.</string>
+    <string name="agent_open_device_tools">Open device tools settings</string>
+    <string name="agent_not_listed">The server no longer lists this agent.</string>
+    <string name="agent_server_outdated">%1$s needs an update before this agent can use the phone tools.</string>
+    <string name="servers_agents">Agents</string>
+    <string name="servers_edit">Edit server</string>
+    <string name="servers_outdated">Needs an update for phone tools</string>
+    <string name="servers_agent_tools_none">No phone tools</string>
+    <plurals name="servers_agent_tools">
+        <item quantity="one">%d phone tool on</item>
+        <item quantity="other">%d phone tools on</item>
+    </plurals>
+    <string name="chat_open_agent">Open %1$s</string>
 </resources>

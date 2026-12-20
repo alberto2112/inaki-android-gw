@@ -50,7 +50,9 @@ import android.util.Log
 import androidx.datastore.preferences.preferencesDataStoreFile
 import dev.inaki.app.data.db.RoomJournalStore
 import dev.inaki.app.data.devicetools.DataStoreDeviceToolSettingsStore
+import dev.inaki.app.data.devicetools.AgentToolGrantStore
 import dev.inaki.app.data.devicetools.DeviceToolSettingsStore
+import dev.inaki.core.devicetools.AgentToolGrant
 import dev.inaki.app.devicetools.AppPresence
 import dev.inaki.app.devicetools.DeviceToolsRuntime
 import dev.inaki.app.devicetools.InakiDeviceToolsApi
@@ -68,6 +70,7 @@ import java.time.Clock
 import java.time.Instant
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -100,8 +103,12 @@ class AppGraph private constructor(
     val scheduleOutbox: () -> Unit,
     /** Whether the device has a network now, and whenever that changes. */
     val online: kotlinx.coroutines.flow.Flow<Boolean>,
-    /** The device tool switches (S7). */
+    /** The per-phone device tool settings: background mode (per-agent-device-tools S2). */
     val deviceToolSettings: DeviceToolSettingsStore,
+    /** What each agent of each server was granted on this phone (per-agent-device-tools S1). */
+    val agentToolGrants: AgentToolGrantStore,
+    /** Servers too old for per-agent grants: they need an update (per-agent-device-tools S11). */
+    val deviceToolsOutdated: kotlinx.coroutines.flow.StateFlow<Set<String>>,
     /** The device tools journal (S10). */
     val journal: Journal,
     /** Follows the event streams and the device tools runtime while [StreamPolicy] says so. */
@@ -114,8 +121,8 @@ class AppGraph private constructor(
     val readMarks: dev.inaki.app.data.db.RoomReadMarks,
     /** How screens are laid out (server-tabs S1). */
     val viewSettings: dev.inaki.app.data.view.ViewSettingsStore,
-    /** How each server looks on this device: photo or color. */
-    val avatars: dev.inaki.app.data.db.RoomServerAvatars,
+    /** How each agent looks on this device: photo or color (per-agent-device-tools S13). */
+    val avatars: dev.inaki.app.data.db.RoomAgentAvatars,
     /** Media downloaded from the servers, kept on disk under a size limit (agent file delivery S5). */
     val mediaCache: MediaCache,
     /** How much the media cache may take. */
@@ -180,8 +187,8 @@ class AppGraph private constructor(
                     SessionDirectory.statusOf(update.update)?.let { hub.observed(update.serverId, it) }
                 }
             }
-            val avatars = dev.inaki.app.data.db.RoomServerAvatars(database)
-            val actions = ManagerActions(servers, manager, hub, avatars, scope, deviceName = Build.MODEL.orEmpty())
+            val avatars = dev.inaki.app.data.db.RoomAgentAvatars(database)
+            val actions = ManagerActions(servers, manager, hub, scope, deviceName = Build.MODEL.orEmpty())
             val outbox = RoomOutbox(database, AttachmentVault(File(context.noBackupFilesDir, "outbox")))
             // Files left by a removed server or a run cut between sealing and saving. Any newer
             // than a minute before this start may belong to a message being queued right now
@@ -246,7 +253,7 @@ class AppGraph private constructor(
             val journal = Journal(RoomJournalStore(database), Clock.systemUTC())
             val contacts = AndroidContactsLookup(context)
             val dispatcher = DeviceToolDispatcher(
-                settings = { deviceToolSettings.settings.first() },
+                grant = { key -> deviceToolSettings.grants.first()[key] ?: AgentToolGrant() },
                 notifier = AndroidDeviceNotifier(context),
                 locator = AndroidDeviceLocator(context),
                 contacts = contacts,
@@ -257,7 +264,12 @@ class AppGraph private constructor(
             )
             val runtime = DeviceToolsRuntime(
                 updates = live.updates,
-                settings = deviceToolSettings.settings,
+                grants = deviceToolSettings.grants,
+                // Paired servers only: an unpaired one lists nothing, and must not lose its grants for that.
+                agents = hub.servers.filterNotNull().map { views ->
+                    views.filter { it.server.pairing != null }.associate { view -> view.server.id to view.agents.map { it.id }.toSet() }
+                },
+                prune = deviceToolSettings::prune,
                 apiFor = { id -> servers.get(id)?.let(manager::api)?.let(::InakiDeviceToolsApi) },
                 serverName = { id -> servers.get(id)?.alias },
                 dispatch = dispatcher::handle,
@@ -276,7 +288,7 @@ class AppGraph private constructor(
             return AppGraph(
                 servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database), messages,
                 outbox, sender, scheduleOutbox, onlineFlow(context.applicationContext),
-                deviceToolSettings, journal, streams, smsBroker, dev.inaki.app.data.db.RoomDraftStore(database), dev.inaki.app.data.db.RoomReadMarks(database),
+                deviceToolSettings, deviceToolSettings, runtime.outdated, journal, streams, smsBroker, dev.inaki.app.data.db.RoomDraftStore(database), dev.inaki.app.data.db.RoomReadMarks(database),
                 viewSettings,
                 avatars,
                 mediaCache,
@@ -295,7 +307,6 @@ private class ManagerActions(
     private val servers: RoomServerRepository,
     private val manager: ServerManager,
     private val hub: ServerHub,
-    private val avatars: dev.inaki.app.data.db.RoomServerAvatars,
     private val scope: CoroutineScope,
     private val deviceName: String,
 ) : ServerActions {
@@ -314,8 +325,4 @@ private class ManagerActions(
     override suspend fun remove(id: String) = manager.remove(id)
 
     override suspend fun check(id: String): ServerStatus = hub.refresh(id)
-
-    override suspend fun avatar(id: String) = avatars.get(id)
-
-    override suspend fun setAvatar(avatar: dev.inaki.app.data.db.ServerAvatar) = avatars.put(avatar)
 }

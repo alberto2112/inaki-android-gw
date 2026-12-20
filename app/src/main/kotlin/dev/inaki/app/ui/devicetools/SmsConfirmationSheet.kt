@@ -42,6 +42,10 @@ fun SmsConfirmationSheet(item: PendingSms, onSend: () -> Unit, onReject: () -> U
     ModalBottomSheet(onDismissRequest = onReject) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.sms_confirm_title), style = MaterialTheme.typography.titleLarge)
+            // Which agent asks (per-agent-device-tools S14), next to who asked it.
+            item.request.agent?.let {
+                Text(stringResource(R.string.device_tools_asking_agent, it.name), style = MaterialTheme.typography.titleSmall)
+            }
             item.request.requestedBy?.let {
                 Text(
                     stringResource(R.string.device_tools_requested_by, it.name),

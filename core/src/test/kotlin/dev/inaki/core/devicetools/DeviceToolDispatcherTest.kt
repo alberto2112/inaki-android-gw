@@ -21,7 +21,11 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class DeviceToolDispatcherTest {
     private val now = Instant.parse("2026-12-10T10:00:00Z")
-    private var settings = DeviceToolSettings(notify = true, getLocation = true, sendSms = true, findContact = true)
+    private val dev = AgentKey("s1", "dev")
+
+    /** The grant of [dev] on server `s1`; every other agent has nothing. */
+    private var settings = AgentToolGrant(DeviceTool.entries.toSet())
+    private val others = mutableMapOf<AgentKey, AgentToolGrant>()
 
     private var notifyResult = NotifyResult.SHOWN
     private val shown = mutableListOf<Pair<String, String>>()
@@ -39,7 +43,7 @@ class DeviceToolDispatcherTest {
     private val searches = mutableListOf<Pair<String, Int>>()
 
     private val dispatcher = DeviceToolDispatcher(
-        settings = { settings },
+        grant = { key -> if (key == dev) settings else others[key] ?: AgentToolGrant() },
         notifier = DeviceNotifier { title, text -> shown += title to text; notifyResult },
         locator = DeviceLocator { locationCalls++; location },
         contacts = ContactsLookup { number -> contactChecks += number; contacts[number] ?: ContactMatch.NOT_IN_CONTACTS },
@@ -53,8 +57,13 @@ class DeviceToolDispatcherTest {
         clock = { now },
     )
 
-    private fun call(tool: String, args: JsonObject = JsonObject(emptyMap()), expires: Instant? = now.plusSeconds(120)) =
-        DeviceToolCall("c1", tool, args, expires)
+    private fun call(
+        tool: String,
+        args: JsonObject = JsonObject(emptyMap()),
+        expires: Instant? = now.plusSeconds(120),
+        agent: CallAgent? = CallAgent("dev", "Dev"),
+        requestedBy: Requester? = null,
+    ) = DeviceToolCall("c1", tool, args, expires, requestedBy, agent)
 
     private fun sms(vararg to: String, text: String = "hello") = call(
         "send_sms",
@@ -75,17 +84,17 @@ class DeviceToolDispatcherTest {
 
     @Test
     fun `an unknown tool is invalid_args`() = runTest {
-        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle(call("format_disk")).error())
+        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle("s1", call("format_disk")).error())
     }
 
     @Test
     fun `a disabled tool answers tool_disabled and does nothing`() = runTest {
-        settings = DeviceToolSettings()
+        settings = AgentToolGrant()
 
-        assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle(notify()).error())
-        assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle(call("get_location")).error())
-        assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle(sms("600")).error())
-        assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle(findContact("isabelle")).error())
+        assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle("s1", notify()).error())
+        assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle("s1", call("get_location")).error())
+        assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle("s1", sms("600")).error())
+        assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle("s1", findContact("isabelle")).error())
 
         assertEquals(emptyList(), shown)
         assertEquals(0, locationCalls)
@@ -96,18 +105,68 @@ class DeviceToolDispatcherTest {
 
     @Test
     fun `switches are re-read on every call`() = runTest {
-        assertIs<DeviceToolOutcome.Ok>(dispatcher.handle(notify()))
+        assertIs<DeviceToolOutcome.Ok>(dispatcher.handle("s1", notify()))
 
-        settings = settings.copy(notify = false)
+        settings = settings.with(DeviceTool.NOTIFY, false)
 
-        assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle(notify()).error())
+        assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle("s1", notify()).error())
+    }
+
+    // --- per agent (per-agent-device-tools S9) ---------------------------------------------------
+
+    @Test
+    fun `a call with no agent is refused and does nothing`() = runTest {
+        assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle("s1", notify().copy(agent = null)).error())
+        assertEquals(emptyList(), shown)
+    }
+
+    @Test
+    fun `a tool granted to another agent, or on another server, is refused`() = runTest {
+        settings = AgentToolGrant()
+        others[AgentKey("s1", "ops")] = AgentToolGrant(DeviceTool.entries.toSet())
+        others[AgentKey("s2", "dev")] = AgentToolGrant(DeviceTool.entries.toSet())
+
+        assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle("s1", notify()).error())
+        assertIs<DeviceToolOutcome.Ok>(dispatcher.handle("s1", notify().copy(agent = CallAgent("ops", "Ops"))))
+        assertIs<DeviceToolOutcome.Ok>(dispatcher.handle("s2", notify()))
+        assertEquals(2, shown.size)
+    }
+
+    @Test
+    fun `an operator's call is refused while that agent does not share`() = runTest {
+        val asked = notify().copy(requestedBy = Requester("luis", "Luis"))
+
+        assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle("s1", asked).error())
+        assertEquals(emptyList(), shown)
+
+        settings = settings.copy(sharedWithOperators = true)
+
+        assertIs<DeviceToolOutcome.Ok>(dispatcher.handle("s1", asked))
+    }
+
+    @Test
+    fun `the owner's own call does not need sharing`() = runTest {
+        assertIs<DeviceToolOutcome.Ok>(dispatcher.handle("s1", notify()))
+    }
+
+    @Test
+    fun `each agent's SMS flags apply to its own calls`() = runTest {
+        settings = settings.copy(smsSilent = false, smsContactsOnly = false)
+        others[AgentKey("s1", "ops")] = AgentToolGrant(setOf(DeviceTool.SEND_SMS), smsSilent = true, smsContactsOnly = false)
+
+        dispatcher.handle("s1", sms("600").copy(agent = CallAgent("ops", "Ops")))
+        assertEquals(emptyList(), confirmations)
+
+        dispatcher.handle("s1", sms("600"))
+        assertEquals(1, confirmations.size)
+        assertEquals(CallAgent("dev", "Dev"), confirmations.single().agent)
     }
 
     // --- notify -------------------------------------------------------------------------------
 
     @Test
     fun `notify shows the notification and answers shown true`() = runTest {
-        val outcome = dispatcher.handle(notify("Title", "Body"))
+        val outcome = dispatcher.handle("s1", notify("Title", "Body"))
 
         assertEquals(listOf("Title" to "Body"), shown)
         assertEquals(JsonPrimitive(true), outcome.result()["shown"])
@@ -115,9 +174,9 @@ class DeviceToolDispatcherTest {
 
     @Test
     fun `notify without title or text is invalid_args`() = runTest {
-        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle(call("notify")).error())
-        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle(notify(title = " ")).error())
-        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle(call("notify", buildJsonObject { put("title", 3); put("text", "x") })).error())
+        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle("s1", call("notify")).error())
+        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle("s1", notify(title = " ")).error())
+        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle("s1", call("notify", buildJsonObject { put("title", 3); put("text", "x") })).error())
         assertEquals(emptyList(), shown)
     }
 
@@ -125,14 +184,14 @@ class DeviceToolDispatcherTest {
     fun `notify without the Android permission is permission_denied`() = runTest {
         notifyResult = NotifyResult.PERMISSION_DENIED
 
-        assertEquals(DeviceToolErrors.PERMISSION_DENIED, dispatcher.handle(notify()).error())
+        assertEquals(DeviceToolErrors.PERMISSION_DENIED, dispatcher.handle("s1", notify()).error())
     }
 
     // --- get_location -------------------------------------------------------------------------
 
     @Test
     fun `get_location answers lat lon accuracy and time`() = runTest {
-        val result = dispatcher.handle(call("get_location")).result()
+        val result = dispatcher.handle("s1", call("get_location")).result()
 
         assertEquals(40.4, result["lat"]!!.jsonPrimitive.content.toDouble())
         assertEquals(-3.7, result["lon"]!!.jsonPrimitive.content.toDouble())
@@ -143,10 +202,10 @@ class DeviceToolDispatcherTest {
     @Test
     fun `get_location maps a missing permission and a missing fix`() = runTest {
         location = LocationResult.PermissionDenied
-        assertEquals(DeviceToolErrors.PERMISSION_DENIED, dispatcher.handle(call("get_location")).error())
+        assertEquals(DeviceToolErrors.PERMISSION_DENIED, dispatcher.handle("s1", call("get_location")).error())
 
         location = LocationResult.Unavailable
-        assertEquals(DeviceToolErrors.LOCATION_UNAVAILABLE, dispatcher.handle(call("get_location")).error())
+        assertEquals(DeviceToolErrors.LOCATION_UNAVAILABLE, dispatcher.handle("s1", call("get_location")).error())
     }
 
     // --- find_contact (find-contact S1) --------------------------------------------------------
@@ -161,7 +220,7 @@ class DeviceToolDispatcherTest {
             listOf(FoundContact("Isabelle Martin", listOf("+34600111222", "611333444")), FoundContact("Isabelle Roux", listOf("+33612345678"))),
         )
 
-        val result = dispatcher.handle(findContact("  isabelle ")).result()
+        val result = dispatcher.handle("s1", findContact("  isabelle ")).result()
 
         assertEquals(
             listOf("Isabelle Martin" to listOf("+34600111222", "611333444"), "Isabelle Roux" to listOf("+33612345678")),
@@ -172,7 +231,7 @@ class DeviceToolDispatcherTest {
 
     @Test
     fun `find_contact with no match answers an empty list`() = runTest {
-        assertEquals(emptyList(), dispatcher.handle(findContact("nobody")).result().contacts())
+        assertEquals(emptyList(), dispatcher.handle("s1", findContact("nobody")).result().contacts())
     }
 
     @Test
@@ -182,7 +241,7 @@ class DeviceToolDispatcherTest {
                 (1..12).map { FoundContact("C$it", listOf("$it")) },
         )
 
-        val contacts = dispatcher.handle(findContact("c")).result().contacts()
+        val contacts = dispatcher.handle("s1", findContact("c")).result().contacts()
 
         assertEquals(10, contacts.size)
         assertEquals("Twice" to listOf("600", "611"), contacts.first())
@@ -191,9 +250,9 @@ class DeviceToolDispatcherTest {
 
     @Test
     fun `find_contact without a query is invalid_args`() = runTest {
-        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle(call("find_contact")).error())
-        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle(findContact(" ")).error())
-        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle(call("find_contact", buildJsonObject { put("query", 3) })).error())
+        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle("s1", call("find_contact")).error())
+        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle("s1", findContact(" ")).error())
+        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle("s1", call("find_contact", buildJsonObject { put("query", 3) })).error())
         assertEquals(emptyList(), searches)
     }
 
@@ -201,16 +260,16 @@ class DeviceToolDispatcherTest {
     fun `find_contact without the contacts permission is permission_denied`() = runTest {
         directory = ContactSearchResult.PermissionDenied
 
-        assertEquals(DeviceToolErrors.PERMISSION_DENIED, dispatcher.handle(findContact("isabelle")).error())
+        assertEquals(DeviceToolErrors.PERMISSION_DENIED, dispatcher.handle("s1", findContact("isabelle")).error())
     }
 
     // --- send_sms (S8) ------------------------------------------------------------------------
 
     @Test
     fun `invalid sms arguments are invalid_args before any lookup or confirmation`() = runTest {
-        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle(sms()).error())
-        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle(sms("600", text = " ")).error())
-        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle(sms(*Array(21) { "600$it" })).error())
+        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle("s1", sms()).error())
+        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle("s1", sms("600", text = " ")).error())
+        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle("s1", sms(*Array(21) { "600$it" })).error())
 
         assertEquals(emptyList(), contactChecks)
         assertEquals(emptyList(), confirmations)
@@ -222,7 +281,7 @@ class DeviceToolDispatcherTest {
         settings = settings.copy(smsSilent = true, smsContactsOnly = false)
         sendResults["611"] = SmsSendResult.FAILED
 
-        val outcome = dispatcher.handle(sms("600", "611", text = "hola"))
+        val outcome = dispatcher.handle("s1", sms("600", "611", text = "hola"))
 
         assertEquals(emptyList(), confirmations)
         assertEquals(listOf("600" to "hola", "611" to "hola"), sent)
@@ -234,7 +293,7 @@ class DeviceToolDispatcherTest {
         settings = settings.copy(smsSilent = true, smsContactsOnly = true)
         contacts["611"] = ContactMatch.IN_CONTACTS
 
-        val outcome = dispatcher.handle(sms("600", "611"))
+        val outcome = dispatcher.handle("s1", sms("600", "611"))
 
         assertEquals(listOf("611" to "hello"), sent)
         assertEquals(listOf("600" to "not_in_contacts", "611" to "sent"), outcome.result().statuses())
@@ -244,7 +303,7 @@ class DeviceToolDispatcherTest {
     fun `nobody left after contacts only answers without sending or asking`() = runTest {
         settings = settings.copy(smsSilent = false, smsContactsOnly = true)
 
-        val outcome = dispatcher.handle(sms("600", "611"))
+        val outcome = dispatcher.handle("s1", sms("600", "611"))
 
         assertEquals(emptyList(), confirmations)
         assertEquals(emptyList(), sent)
@@ -255,7 +314,7 @@ class DeviceToolDispatcherTest {
     fun `contacts only without the contacts permission is permission_denied and sends nothing`() = runTest {
         contacts["600"] = ContactMatch.PERMISSION_DENIED
 
-        assertEquals(DeviceToolErrors.PERMISSION_DENIED, dispatcher.handle(sms("600")).error())
+        assertEquals(DeviceToolErrors.PERMISSION_DENIED, dispatcher.handle("s1", sms("600")).error())
         assertEquals(emptyList(), sent)
     }
 
@@ -263,17 +322,17 @@ class DeviceToolDispatcherTest {
     fun `contacts are not consulted when contacts only is off`() = runTest {
         settings = settings.copy(smsSilent = true, smsContactsOnly = false)
 
-        dispatcher.handle(sms("600"))
+        dispatcher.handle("s1", sms("600"))
 
         assertEquals(emptyList(), contactChecks)
     }
 
     @Test
     fun `the confirmation says which operator asked for the sms`() = runTest {
-        settings = settings.copy(smsSilent = false, smsContactsOnly = false)
+        settings = settings.copy(smsSilent = false, smsContactsOnly = false, sharedWithOperators = true)
 
-        dispatcher.handle(sms("611").copy(requestedBy = Requester("marta", "Marta")))
-        dispatcher.handle(sms("611"))
+        dispatcher.handle("s1", sms("611").copy(requestedBy = Requester("marta", "Marta")))
+        dispatcher.handle("s1", sms("611"))
 
         assertEquals(listOf(Requester("marta", "Marta"), null), confirmations.map { it.requestedBy })
     }
@@ -284,10 +343,10 @@ class DeviceToolDispatcherTest {
         contacts["611"] = ContactMatch.IN_CONTACTS
         contacts["622"] = ContactMatch.IN_CONTACTS
 
-        val outcome = dispatcher.handle(sms("600", "611", "622", text = "see you"))
+        val outcome = dispatcher.handle("s1", sms("600", "611", "622", text = "see you"))
 
         assertEquals(
-            listOf(SmsConfirmationRequest(listOf("611", "622"), listOf("600"), "see you", now.plusSeconds(120))),
+            listOf(SmsConfirmationRequest(listOf("611", "622"), listOf("600"), "see you", now.plusSeconds(120), agent = CallAgent("dev", "Dev"))),
             confirmations,
         )
         assertEquals(listOf("611", "622"), sent.map { it.first })
@@ -299,7 +358,7 @@ class DeviceToolDispatcherTest {
         settings = settings.copy(smsSilent = false, smsContactsOnly = false)
         confirmation = SmsConfirmation.REJECTED
 
-        assertEquals(DeviceToolErrors.REJECTED_BY_USER, dispatcher.handle(sms("600")).error())
+        assertEquals(DeviceToolErrors.REJECTED_BY_USER, dispatcher.handle("s1", sms("600")).error())
         assertEquals(emptyList(), sent)
     }
 
@@ -308,7 +367,7 @@ class DeviceToolDispatcherTest {
         settings = settings.copy(smsSilent = false, smsContactsOnly = false)
         confirmGate = CompletableDeferred()
 
-        val outcome = dispatcher.handle(sms("600").copy(expiresAt = now.plusSeconds(30)))
+        val outcome = dispatcher.handle("s1", sms("600").copy(expiresAt = now.plusSeconds(30)))
 
         assertEquals(DeviceToolErrors.CONFIRMATION_TIMEOUT, outcome.error())
         assertTrue("did not reject" in (outcome as DeviceToolOutcome.Error).detail.orEmpty())
@@ -320,7 +379,7 @@ class DeviceToolDispatcherTest {
     fun `an already expired call is confirmation_timeout without asking`() = runTest {
         settings = settings.copy(smsSilent = false, smsContactsOnly = false)
 
-        val outcome = dispatcher.handle(sms("600").copy(expiresAt = now.minusSeconds(1)))
+        val outcome = dispatcher.handle("s1", sms("600").copy(expiresAt = now.minusSeconds(1)))
 
         assertEquals(DeviceToolErrors.CONFIRMATION_TIMEOUT, outcome.error())
         assertEquals(emptyList(), confirmations)
@@ -331,7 +390,7 @@ class DeviceToolDispatcherTest {
         settings = settings.copy(smsSilent = true, smsContactsOnly = false)
         sendResults["600"] = SmsSendResult.PERMISSION_DENIED
 
-        assertEquals(DeviceToolErrors.PERMISSION_DENIED, dispatcher.handle(sms("600")).error())
+        assertEquals(DeviceToolErrors.PERMISSION_DENIED, dispatcher.handle("s1", sms("600")).error())
     }
 
     @Test
@@ -342,7 +401,7 @@ class DeviceToolDispatcherTest {
         contacts["633"] = ContactMatch.IN_CONTACTS
         sendResults["622"] = SmsSendResult.PERMISSION_DENIED
 
-        val outcome = dispatcher.handle(sms("600", "611", "622", "633"))
+        val outcome = dispatcher.handle("s1", sms("600", "611", "622", "633"))
 
         assertEquals(listOf("611", "622"), sent.map { it.first })
         assertEquals(

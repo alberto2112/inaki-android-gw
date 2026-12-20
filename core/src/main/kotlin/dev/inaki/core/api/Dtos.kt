@@ -137,3 +137,12 @@ data class TurnState(
     @SerialName("sticky_skills") val stickySkills: Map<String, Int> = emptyMap(),
     @SerialName("sticky_tools") val stickyTools: Map<String, Int> = emptyMap(),
 )
+
+/**
+ * What a server kept from an agent-tools announce (per-agent-device-tools S3): the tools it
+ * accepted per agent, and the agents it ignored (unknown, or not allowed for this user).
+ */
+data class AgentToolsAnswer(
+    val accepted: Map<String, Set<String>>,
+    val ignoredAgents: List<String>,
+)

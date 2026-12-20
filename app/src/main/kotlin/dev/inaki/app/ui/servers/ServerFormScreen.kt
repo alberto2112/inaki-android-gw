@@ -94,16 +94,6 @@ fun ServerFormScreen(
     var scanUnavailable by rememberSaveable { mutableStateOf(false) }
     var askRemove by rememberSaveable { mutableStateOf(false) }
     var pairAgain by rememberSaveable { mutableStateOf(pairOnOpen) }
-    var avatarSheet by rememberSaveable { mutableStateOf(false) }
-    var photoUnreadable by rememberSaveable { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch {
-            val photo = withContext(Dispatchers.IO) { squareAvatarJpeg(context, uri) }
-            photoUnreadable = photo == null
-            if (photo != null) viewModel.setAvatarPhoto(photo)
-        }
-    }
     val scan = {
         scanQr(
             context,
@@ -131,15 +121,6 @@ fun ServerFormScreen(
             Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            AvatarHeader(state, onChange = { avatarSheet = true })
-            if (photoUnreadable) {
-                Text(
-                    stringResource(R.string.avatar_unreadable),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                )
-            }
             OutlinedTextField(
                 value = state.alias,
                 onValueChange = { value -> viewModel.update { it.copy(alias = value) } },
@@ -216,19 +197,6 @@ fun ServerFormScreen(
         }
     }
 
-    if (avatarSheet) {
-        AvatarSheet(
-            state = state,
-            onPickPhoto = {
-                avatarSheet = false
-                pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            },
-            onRemovePhoto = { avatarSheet = false; photoUnreadable = false; viewModel.removeAvatarPhoto() },
-            onColor = { color -> viewModel.setAvatarColor(color) },
-            onDismiss = { avatarSheet = false },
-        )
-    }
-
     state.confirmFingerprint?.let { fingerprint ->
         AlertDialog(
             onDismissRequest = viewModel::rejectFingerprint,
@@ -256,106 +224,6 @@ fun ServerFormScreen(
             },
             dismissButton = { TextButton(onClick = { askRemove = false }) { Text(stringResource(R.string.cancel)) } },
         )
-    }
-}
-
-/** The server's avatar like a profile card: tap it to change the photo or color. */
-@Composable
-private fun AvatarHeader(state: ServerFormState, onChange: () -> Unit) {
-    val description = stringResource(R.string.avatar_change)
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        // Not clipped as a whole: the pencil sits on the corner, outside the circle. One node for TalkBack.
-        Box(Modifier.clearAndSetSemantics { contentDescription = description; role = Role.Button; onClick(description) { onChange(); true } }) {
-            ServerAvatarImage(
-                state.id.orEmpty(), state.alias, state.avatarColor, state.avatarPhoto, 88.dp,
-                Modifier.clip(CircleShape).clickable(onClick = onChange),
-            )
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
-                    .clickable(onClick = onChange),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
-            }
-        }
-        if (state.alias.isNotBlank()) {
-            Text(
-                state.alias,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
-        if (state.url.isNotBlank()) {
-            Text(
-                state.url + state.port.takeIf { it.isNotBlank() }?.let { ":$it" }.orEmpty(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-/** Photo from the gallery, or a color for the initial while there is no photo. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AvatarSheet(
-    state: ServerFormState,
-    onPickPhoto: () -> Unit,
-    onRemovePhoto: () -> Unit,
-    onColor: (Int) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.avatar_pick_photo)) },
-                leadingContent = { Icon(Icons.Default.AccountCircle, contentDescription = null) },
-                modifier = Modifier.clickable(onClick = onPickPhoto),
-            )
-            if (state.avatarPhoto != null) {
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.avatar_remove_photo), color = MaterialTheme.colorScheme.error) },
-                    leadingContent = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                    modifier = Modifier.clickable(onClick = onRemovePhoto),
-                )
-            } else {
-                Text(
-                    stringResource(R.string.avatar_color),
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-                val current = state.avatarColor ?: defaultAvatarColor(state.id.orEmpty())
-                FlowRow(
-                    Modifier.padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    AvatarPalette.forEachIndexed { i, (container, _) ->
-                        val chosen = i == current
-                        val label = stringResource(R.string.avatar_color_n, i + 1)
-                        Box(
-                            Modifier
-                                .size(40.dp)
-                                .border(if (chosen) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                .padding(if (chosen) 5.dp else 0.dp)
-                                .background(container, CircleShape)
-                                .clip(CircleShape)
-                                .clickable(role = Role.RadioButton) { onColor(i) }
-                                .semantics { contentDescription = label; selected = chosen },
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 

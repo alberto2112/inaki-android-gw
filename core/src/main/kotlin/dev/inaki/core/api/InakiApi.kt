@@ -1,6 +1,6 @@
 package dev.inaki.core.api
 
-import dev.inaki.core.devicetools.DeviceTool
+import dev.inaki.core.devicetools.AgentToolGrant
 import dev.inaki.core.devicetools.DeviceToolOutcome
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
@@ -216,22 +216,41 @@ class InakiApi(
     }
 
     /**
-     * Announces the full set of enabled device tools (S1) and whether operators may use them
-     * (operator-sharing S4); returns the names the server accepted. The sharing flag travels only
-     * when on: an older server rejects unknown fields, and an absent flag means off.
+     * Announces what this device grants each agent of the server, as one snapshot that replaces
+     * everything announced before (per-agent-device-tools S3). Only the tools and the sharing flag
+     * travel: the SMS flags stay on the phone. A server older than this contract answers 404 or
+     * 405 (S11).
      */
-    suspend fun announceDeviceTools(tools: Set<DeviceTool>, sharedWithOperators: Boolean = false): ApiResult<Set<String>> =
-        call<DeviceToolsBody>(
-            request(url("v1", "device", "tools")).put(
-                jsonBody(DeviceToolsBody(tools.map { it.wire }, sharedWithOperators.takeIf { it })),
+    suspend fun announceAgentTools(grants: Map<String, AgentToolGrant>): ApiResult<AgentToolsAnswer> =
+        call<AgentToolsResponse>(
+            request(url("v1", "device", "agent-tools")).put(
+                jsonBody(
+                    AgentToolsBody(
+                        grants.mapValues { (_, grant) ->
+                            AgentGrantBody(grant.tools.map { it.wire }.sorted(), grant.sharedWithOperators)
+                        },
+                    ),
+                ),
             ),
-        ).map { it.tools.toSet() }
+        ).map { answer ->
+            AgentToolsAnswer(
+                accepted = answer.agents.mapValues { it.value.tools.toSet() },
+                ignoredAgents = answer.ignored.agents,
+            )
+        }
+
+    /**
+     * Clears what a server older than per-agent grants keeps from a previous announce, which
+     * survives disconnects there: an empty flat set, never a non-empty one (S11).
+     */
+    suspend fun clearLegacyDeviceTools(): ApiResult<Unit> =
+        execute(request(url("v1", "device", "tools")).put(jsonBody(LegacyToolsBody(emptyList()))), authenticated = true) { Unit }
 
     /** Answers a `device.tool_call` (S3). `404 llamada_desconocida` / `409 llamada_resuelta` come back typed. */
     suspend fun answerDeviceToolCall(callId: String, outcome: DeviceToolOutcome): ApiResult<Unit> = withIds(callId) {
         val body = when (outcome) {
-            is DeviceToolOutcome.Ok -> ToolAnswerBody(state = "ok", result = outcome.result)
-            is DeviceToolOutcome.Error -> ToolAnswerBody(state = "error", error = outcome.error, detail = outcome.detail)
+            is DeviceToolOutcome.Ok -> ToolAnswerBody(status = "ok", result = outcome.result)
+            is DeviceToolOutcome.Error -> ToolAnswerBody(status = "error", error = outcome.error, detail = outcome.detail)
         }
         execute(post(url("v1", "device", "tool-calls", callId), body), authenticated = true) { Unit }
     }
@@ -324,17 +343,32 @@ class InakiApi(
     )
 
     @Serializable
-    private data class DeviceToolsBody(
+    private data class AgentGrantBody(
         val tools: List<String>,
-        @SerialName("shared_with_operators") val sharedWithOperators: Boolean? = null,
+        @SerialName("shared_with_operators") val sharedWithOperators: Boolean,
     )
 
     @Serializable
+    private data class AgentToolsBody(val agents: Map<String, AgentGrantBody>)
+
+    @Serializable
+    private data class IgnoredBody(val agents: List<String> = emptyList())
+
+    @Serializable
+    private data class AgentToolsResponse(
+        val agents: Map<String, AgentGrantBody> = emptyMap(),
+        val ignored: IgnoredBody = IgnoredBody(),
+    )
+
+    @Serializable
+    private data class LegacyToolsBody(val tools: List<String>)
+
+    @Serializable
     private data class ToolAnswerBody(
-        @SerialName("estado") val state: String,
-        @SerialName("resultado") val result: JsonObject? = null,
+        val status: String,
+        val result: JsonObject? = null,
         val error: String? = null,
-        @SerialName("detalle") val detail: String? = null,
+        val detail: String? = null,
     )
 
     @Serializable

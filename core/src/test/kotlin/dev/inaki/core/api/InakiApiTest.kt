@@ -1,5 +1,6 @@
 package dev.inaki.core.api
 
+import dev.inaki.core.devicetools.AgentToolGrant
 import dev.inaki.core.devicetools.DeviceTool
 import dev.inaki.core.devicetools.DeviceToolOutcome
 import kotlinx.coroutines.test.runTest
@@ -669,49 +670,64 @@ class InakiApiTest {
     // --- device tools -------------------------------------------------------------------
 
     @Test
-    fun `announceDeviceTools puts the full enabled set and returns the accepted names`() = runTest {
-        respond(200, """{"tools":["notify","send_sms"]}""")
+    fun `announceAgentTools puts one snapshot per agent and returns what was accepted and ignored`() = runTest {
+        respond(
+            200,
+            """{"agents":{"dev":{"tools":["notify","send_sms"],"shared_with_operators":true}},""" +
+                """"ignored":{"agents":["ghost"],"tools":{"dev":["teleport"]}}}""",
+        )
 
-        val accepted = api.announceDeviceTools(setOf(DeviceTool.NOTIFY, DeviceTool.SEND_SMS, DeviceTool.GET_LOCATION)).ok()
+        val answer = api.announceAgentTools(
+            mapOf(
+                "dev" to AgentToolGrant(setOf(DeviceTool.NOTIFY, DeviceTool.SEND_SMS), smsSilent = true, sharedWithOperators = true),
+                "ghost" to AgentToolGrant(setOf(DeviceTool.GET_LOCATION)),
+            ),
+        ).ok()
+
+        val request = server.takeRequest()
+        assertEquals("PUT", request.method)
+        assertEquals("/v1/device/agent-tools", request.url.encodedPath)
+        assertEquals("Bearer device-token", request.headers["Authorization"])
+        val agents = request.json()["agents"]!!.jsonObject
+        assertEquals(setOf("dev", "ghost"), agents.keys)
+        val dev = agents["dev"]!!.jsonObject
+        // sms_silent and sms_contacts_only never go on the wire (S3).
+        assertEquals(setOf("tools", "shared_with_operators"), dev.keys)
+        assertEquals(setOf("notify", "send_sms"), dev["tools"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet())
+        assertEquals(true, dev["shared_with_operators"]!!.jsonPrimitive.boolean)
+        assertEquals(false, agents["ghost"]!!.jsonObject["shared_with_operators"]!!.jsonPrimitive.boolean)
+        assertEquals(mapOf("dev" to setOf("notify", "send_sms")), answer.accepted)
+        assertEquals(listOf("ghost"), answer.ignoredAgents)
+    }
+
+    @Test
+    fun `announceAgentTools with nothing granted sends an empty map`() = runTest {
+        respond(200, """{"agents":{},"ignored":{"agents":[],"tools":{}}}""")
+
+        api.announceAgentTools(emptyMap()).ok()
+
+        assertEquals(0, server.takeRequest().json()["agents"]!!.jsonObject.size)
+    }
+
+    @Test
+    fun `announceAgentTools surfaces an older server as a typed 404 or 405`() = runTest {
+        respond(404, """{"error":"no_encontrado","detalle":"x"}""")
+        respond(405, """{"error":"metodo_no_permitido","detalle":"x"}""")
+
+        assertEquals(404, assertIs<ApiResult.HttpError>(api.announceAgentTools(emptyMap())).status)
+        assertEquals(405, assertIs<ApiResult.HttpError>(api.announceAgentTools(emptyMap())).status)
+    }
+
+    @Test
+    fun `clearLegacyDeviceTools puts an empty flat set on the old route`() = runTest {
+        respond(200, """{"tools":[],"shared_with_operators":false}""")
+
+        api.clearLegacyDeviceTools().ok()
 
         val request = server.takeRequest()
         assertEquals("PUT", request.method)
         assertEquals("/v1/device/tools", request.url.encodedPath)
-        assertEquals("Bearer device-token", request.headers["Authorization"])
-        assertEquals(
-            setOf("notify", "get_location", "send_sms"),
-            request.json()["tools"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet(),
-        )
-        assertEquals(setOf("notify", "send_sms"), accepted)
-    }
-
-    @Test
-    fun `announceDeviceTools sends shared_with_operators only when sharing is on`() = runTest {
-        respond(200, """{"tools":["notify"],"shared_with_operators":true}""")
-        respond(200, """{"tools":["notify"]}""")
-
-        api.announceDeviceTools(setOf(DeviceTool.NOTIFY), sharedWithOperators = true).ok()
-        api.announceDeviceTools(setOf(DeviceTool.NOTIFY), sharedWithOperators = false).ok()
-
-        assertEquals("true", server.takeRequest().json()["shared_with_operators"]!!.jsonPrimitive.content)
-        // Absent, not false: an older server rejects unknown fields, and absent means off.
-        assertEquals(null, server.takeRequest().json()["shared_with_operators"])
-    }
-
-    @Test
-    fun `announceDeviceTools with nothing enabled sends an empty list`() = runTest {
-        respond(200, """{"tools":[]}""")
-
-        assertEquals(emptySet(), api.announceDeviceTools(emptySet()).ok())
-
-        assertEquals(0, server.takeRequest().json()["tools"]!!.jsonArray.size)
-    }
-
-    @Test
-    fun `announceDeviceTools surfaces a server error`() = runTest {
-        respond(401, """{"error":"no_autenticado","detalle":"x"}""")
-
-        assertEquals("no_autenticado", assertIs<ApiResult.HttpError>(api.announceDeviceTools(emptySet())).error)
+        assertEquals("""{"tools":[]}""", request.body!!.utf8())
     }
 
     @Test
@@ -724,8 +740,9 @@ class InakiApiTest {
         assertEquals("POST", request.method)
         assertEquals("/v1/device/tool-calls/call_1-x", request.url.encodedPath)
         assertEquals("Bearer device-token", request.headers["Authorization"])
-        assertEquals("ok", request.json()["estado"]!!.jsonPrimitive.content)
-        assertEquals(true, request.json()["resultado"]!!.jsonObject["shown"]!!.jsonPrimitive.boolean)
+        assertEquals(setOf("status", "result"), request.json().keys)
+        assertEquals("ok", request.json()["status"]!!.jsonPrimitive.content)
+        assertEquals(true, request.json()["result"]!!.jsonObject["shown"]!!.jsonPrimitive.boolean)
         assertNull(request.json()["error"])
     }
 
@@ -738,13 +755,13 @@ class InakiApiTest {
         api.answerDeviceToolCall("c2", DeviceToolOutcome.Error("tool_disabled")).ok()
 
         val first = server.takeRequest().json()
-        assertEquals("error", first["estado"]!!.jsonPrimitive.content)
+        assertEquals("error", first["status"]!!.jsonPrimitive.content)
         assertEquals("invalid_args", first["error"]!!.jsonPrimitive.content)
-        assertEquals("to is empty", first["detalle"]!!.jsonPrimitive.content)
-        assertNull(first["resultado"])
+        assertEquals("to is empty", first["detail"]!!.jsonPrimitive.content)
+        assertNull(first["result"])
         val second = server.takeRequest().json()
         assertEquals("tool_disabled", second["error"]!!.jsonPrimitive.content)
-        assertNull(second["detalle"])
+        assertNull(second["detail"])
     }
 
     @Test

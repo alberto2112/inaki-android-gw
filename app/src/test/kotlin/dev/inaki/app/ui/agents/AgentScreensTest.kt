@@ -1,0 +1,143 @@
+package dev.inaki.app.ui.agents
+
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import dev.inaki.app.data.db.AgentAvatar
+import dev.inaki.app.data.devicetools.AgentToolGrantStore
+import dev.inaki.app.ui.servers.ServerView
+import dev.inaki.app.ui.servers.ServersScreen
+import dev.inaki.app.ui.settings.DeviceToolPermissions
+import dev.inaki.core.api.Agent
+import dev.inaki.core.api.User
+import dev.inaki.core.devicetools.AgentKey
+import dev.inaki.core.devicetools.AgentToolGrant
+import dev.inaki.core.devicetools.DeviceTool
+import dev.inaki.core.devicetools.DeviceToolSettings
+import dev.inaki.core.servers.Server
+import dev.inaki.core.servers.ServerPairing
+import dev.inaki.core.servers.ServerStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
+
+/** The agent screen and the servers screen that leads to it (per-agent-device-tools S13, design L10). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AgentScreensTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Before fun setMain() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    @After fun resetMain() = Dispatchers.resetMain()
+
+    private class FakeGrants(initial: Map<AgentKey, AgentToolGrant> = emptyMap()) : AgentToolGrantStore {
+        val state = MutableStateFlow(initial)
+        override val grants: Flow<Map<AgentKey, AgentToolGrant>> = state
+        override suspend fun update(key: AgentKey, transform: (AgentToolGrant) -> AgentToolGrant) {
+            state.value = state.value + (key to transform(state.value[key] ?: AgentToolGrant()))
+        }
+        override suspend fun prune(serverId: String, keep: Set<String>) = Unit
+    }
+
+    private val key = AgentKey("s1", "dev")
+
+    private fun screen(store: FakeGrants = FakeGrants(), outdated: Boolean = false, onOpenDeviceTools: () -> Unit = {}) {
+        val vm = AgentViewModel(
+            key,
+            flowOf(AgentInfo("Dev", "Writes code", "Home")),
+            store,
+            flowOf(DeviceToolSettings()),
+            flowOf<AgentAvatar?>(null),
+            saveAvatar = {},
+            outdated = flowOf(outdated),
+            permissions = DeviceToolPermissions(34),
+        )
+        compose.setContent { AgentScreen(key, vm, onBack = {}, onOpenDeviceTools = onOpenDeviceTools) }
+    }
+
+    @Test fun `the agent screen shows the agent, its server and every tool off`() {
+        screen()
+        compose.onNodeWithText("Writes code").assertExists()
+        compose.onNodeWithText("On Home").assertExists()
+        compose.onNodeWithText("Dev only sees and uses what you turn on.").assertExists()
+        for (tool in listOf("get_location", "notify", "find_contact", "send_sms")) compose.onNodeWithText(tool).assertIsOff()
+    }
+
+    @Test fun `SMS flags are not clickable while send_sms is off and keep their values`() {
+        val store = FakeGrants(mapOf(key to AgentToolGrant(smsSilent = true, smsContactsOnly = false)))
+        screen(store)
+        compose.onNodeWithText("Send without asking").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Contacts only").assertIsNotEnabled()
+        compose.onNodeWithText("Send without asking").performClick()
+        assertEquals(AgentToolGrant(smsSilent = true, smsContactsOnly = false), store.state.value[key])
+    }
+
+    @Test fun `SMS flags work once send_sms is on, for this agent`() {
+        val store = FakeGrants(mapOf(key to AgentToolGrant(setOf(DeviceTool.SEND_SMS))))
+        screen(store)
+        compose.onNodeWithText("Send without asking").performScrollTo().assertIsEnabled().performClick()
+        assertEquals(true, store.state.value[key]?.smsSilent)
+    }
+
+    @Test fun `sharing asks the risk notice naming the agent`() {
+        screen()
+        compose.onNodeWithText("Share with operators").performScrollTo().performClick()
+        compose.onNodeWithText("Other operators of the server will be able to ask Dev", substring = true).assertExists()
+    }
+
+    @Test fun `an outdated server is said on the screen, and the footer opens the phone settings`() {
+        var opened = 0
+        screen(outdated = true, onOpenDeviceTools = { opened++ })
+        compose.onNodeWithText("Home needs an update", substring = true).assertExists()
+        compose.onNodeWithText("Open device tools settings").performScrollTo().performClick()
+        assertEquals(1, opened)
+    }
+
+    // --- servers screen ---------------------------------------------------------------------
+
+    private fun servers(grants: Map<AgentKey, AgentToolGrant>, outdated: Set<String> = emptySet(), onOpenAgent: (AgentKey) -> Unit = {}, onEdit: (String) -> Unit = {}) {
+        val view = ServerView(
+            Server("s1", "Home", "https://home", null, ServerPairing("d1", User("u1", "Ana", "owner"))),
+            listOf(Agent("dev", "Dev"), Agent("ops", "Ops")),
+            ServerStatus.ONLINE,
+        )
+        compose.setContent {
+            ServersScreen(listOf(view), onBack = {}, onAdd = {}, onEdit = onEdit, onPair = {}, onOpenAgent = onOpenAgent, grants = grants, outdated = outdated)
+        }
+    }
+
+    @Test fun `each agent row says how many phone tools it has on and opens its screen`() {
+        val opened = mutableListOf<AgentKey>()
+        servers(mapOf(key to AgentToolGrant(setOf(DeviceTool.NOTIFY, DeviceTool.SEND_SMS))), onOpenAgent = { opened += it })
+        compose.onNodeWithText("2 phone tools on").assertExists()
+        compose.onNodeWithText("No phone tools").assertExists()
+        compose.onNodeWithText("Ops").performClick()
+        assertEquals(listOf(AgentKey("s1", "ops")), opened)
+    }
+
+    @Test fun `the pencil edits the server, and an outdated server says it needs an update`() {
+        val edited = mutableListOf<String>()
+        servers(emptyMap(), outdated = setOf("s1"), onEdit = { edited += it })
+        compose.onNodeWithText("Needs an update for phone tools").assertExists()
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Edit server")).performClick()
+        assertEquals(listOf("s1"), edited)
+    }
+}

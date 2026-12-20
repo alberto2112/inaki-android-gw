@@ -1,7 +1,7 @@
 package dev.inaki.app.ui.chat
 
 import dev.inaki.app.ui.settings.DeviceToolPermissions
-import dev.inaki.core.devicetools.DeviceToolSettings
+import dev.inaki.app.ui.settings.PermissionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -24,7 +24,7 @@ class AutoPlayViewModelTest {
     @After fun resetMain() = Dispatchers.resetMain()
 
     private val store = FakeAutoPlayStore()
-    private val settings = MutableStateFlow(DeviceToolSettings())
+    private val settings = MutableStateFlow(PermissionState())
     /** "Funcionar en segundo plano". */
     private var background: Boolean
         get() = settings.value.background
@@ -125,7 +125,7 @@ class AutoPlayViewModelTest {
 
     @Test
     fun `with get location on, background location is asked after the notifications and its refusal shows the location note`() {
-        settings.update { it.copy(getLocation = true) }
+        settings.update { it.copy(locationUsed = true) }
         val model = viewModel()
         model.toggle()
         model.playInBackground()
