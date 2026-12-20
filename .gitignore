@@ -10,3 +10,6 @@ captures/
 .cxx/
 *.keystore
 *.jks
+
+# ODD working notes (feature documents): local material, not part of the repo
+odd/
