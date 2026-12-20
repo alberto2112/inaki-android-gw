@@ -8,7 +8,11 @@ Native Android client for the [Iñaki](https://github.com/alberto2112/inaki) age
 - **Live chat.** Replies, thinking and tool calls stream in as they happen (SSE), with automatic reconnection that picks up where it left off.
 - **Persistent and ephemeral sessions.** Keep sessions on the server, or open an ephemeral one whose history only lives on the device.
 - **Voice, files and media.** Send voice notes and attachments, browse each chat's media library, and play audio replies one after another, even hands-free.
-- **The phone as a tool.** The agent can notify you, ask for your location or send an SMS, each behind its own switch, with an SMS policy and a journal.
+- **A page per agent.** Each agent has its own screen with an avatar you choose, what the server says about it, and which phone tools it may use.
+- **The phone as a tool.** An agent can notify you, ask for your location, find a contact or send an SMS. Every tool is off until you turn it on for that agent, with an SMS policy and a journal of what was used.
+- **Artifacts.** Interactive pages an agent sends (`.iart`) open inline or full screen in a locked-down WebView. You can also open `.iart` files from other apps.
+- **Share into a chat.** Send text, images and files from any app to one of your agents.
+- **Backups for operators.** From an agent's page, choose agents and parts and receive the server's export ZIP in that agent's Inbox.
 - **Works offline.** Read your history without a connection; unread messages open where you left off.
 - **Built for comfort.** Slash command suggestions, copyable code blocks, tool call details and settings grouped by category.
 
@@ -43,12 +47,12 @@ Run the tests:
 
 ## Using it
 
-1. Start an Iñaki harness with the Android channel enabled.
-2. Get a pairing token from the harness.
-3. Open the app, add the server and paste the token.
+1. Start an Iñaki harness with the gateway listener (`listeners.gateway`) and declare `channels.gateway` on each agent the app should reach.
+2. On the harness, create your user and get a registration token: `inaki users add <id> --operator --qr`, or `inaki users token <id> --qr` for an existing user. The token works once and lasts 24 hours.
+3. Open the app, add the server, and scan the QR or paste the token.
 
 ## License
 
-Copyright 2026 alberto2112.
+Copyright 2026 © Alberto Hernández.
 
 Licensed under the [Apache License 2.0](LICENSE). You may use, build, modify and share this project. If you redistribute it or a derivative work, keep the copyright notice and the [NOTICE](NOTICE) file, and state which files you changed, so the original source stays credited.
