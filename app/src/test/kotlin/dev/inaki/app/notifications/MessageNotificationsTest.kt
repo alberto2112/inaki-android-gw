@@ -81,6 +81,15 @@ class MessageNotificationsTest {
     }
 
     @Test
+    fun `a file the agent sends is notified by its kind, not its file lines`() = runTest(UnconfinedTestDispatcher()) {
+        backgroundScope.launch { notifications().run() }
+
+        emit(created(1, "assistant", "@photo foto.jpg (image/jpeg) at file:p1\n@caption: Mira"))
+
+        assertEquals("(photo) Mira", shown.single().text)
+    }
+
+    @Test
     fun `reading or deleting the session clears its notifications`() = runTest(UnconfinedTestDispatcher()) {
         backgroundScope.launch { notifications().run() }
 

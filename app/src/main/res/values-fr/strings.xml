@@ -378,6 +378,11 @@
     <string name="settings_last_message">Afficher le dernier message</string>
     <string name="settings_last_message_detail">Un extrait du dernier message de chaque session au lieu de son agent</string>
     <string name="preview_you">Vous</string>
+    <string name="preview_kind_audio">audio</string>
+    <string name="preview_kind_photo">photo</string>
+    <string name="preview_kind_video">vidéo</string>
+    <string name="preview_kind_document">document</string>
+    <string name="preview_kind_artifact">artefact</string>
     <string name="library_title">Bibliothèque</string>
     <string name="library_chat_title">Fichiers du chat</string>
     <string name="library_sort_newest">Plus récents d’abord</string>

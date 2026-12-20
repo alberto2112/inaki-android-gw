@@ -372,6 +372,11 @@
     <string name="settings_last_message">Mostrar el último mensaje</string>
     <string name="settings_last_message_detail">Un trozo del último mensaje de cada sesión en lugar de su agente</string>
     <string name="preview_you">Tú</string>
+    <string name="preview_kind_audio">audio</string>
+    <string name="preview_kind_photo">foto</string>
+    <string name="preview_kind_video">vídeo</string>
+    <string name="preview_kind_document">documento</string>
+    <string name="preview_kind_artifact">artefacto</string>
     <string name="library_title">Biblioteca</string>
     <string name="library_chat_title">Archivos del chat</string>
     <string name="library_sort_newest">Más recientes primero</string>

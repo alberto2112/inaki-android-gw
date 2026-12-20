@@ -1,5 +1,8 @@
 package dev.inaki.app.ui.sessions
 
+import androidx.compose.ui.platform.LocalContext
+import dev.inaki.app.notifications.AttachmentKind
+import dev.inaki.app.notifications.labelRes
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.CompositionLocalProvider
@@ -789,7 +792,8 @@ private fun SessionCard(
     // The last message when the list shows it (S7); otherwise who answers and where.
     val you = stringResource(R.string.preview_you)
     val working = if (row.working) stringResource(R.string.session_working) else null
-    val detail = row.lastMessage?.let { previewLine(it, row.agentName, you) } ?: rowDetail(row.agentName, row.serverAlias, working, showAgent)
+    val kindLabel = kindLabel()
+    val detail = row.lastMessage?.let { previewLine(it, row.agentName, you, kindLabel) } ?: rowDetail(row.agentName, row.serverAlias, working, showAgent)
     CardContent(
         avatar = if (avatar) ({ AgentAvatarOf(AgentKey(row.serverId, row.agentId), row.agentName, avatarSize()) }) else null,
         // The pinned inbox wears an inbox, not a pin: the pin is kept for a gesture of its own (S6).
@@ -867,7 +871,7 @@ private fun EphemeralCard(row: EphemeralRow, avatar: Boolean, showAgent: Boolean
             titleColor = if (dimmed) DimmedTitle else MaterialTheme.colorScheme.onSurface,
             time = shortTime(row.updatedAt),
             timeAccent = false,
-            detail = row.lastMessage?.let { previewLine(it, row.agentName, stringResource(R.string.preview_you)) }
+            detail = row.lastMessage?.let { previewLine(it, row.agentName, stringResource(R.string.preview_you), kindLabel()) }
                 ?: stringResource(R.string.ephemeral_row_detail, agent),
             detailColor = if (dimmed) DimmedDetail else DetailColor,
             trailing = {},
@@ -930,4 +934,11 @@ private fun shortTime(millis: Long): String {
     val formatter = if (local.toLocalDate() == LocalDate.now()) DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
     else DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
     return local.format(formatter)
+}
+
+/** A file kind's word in the app's language, for the last-message previews. */
+@Composable
+private fun kindLabel(): (AttachmentKind) -> String {
+    val context = LocalContext.current
+    return remember(context) { { kind -> context.getString(kind.labelRes) } }
 }

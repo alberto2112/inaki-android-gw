@@ -12,6 +12,7 @@ import dev.inaki.app.devicetools.SmsNotificationSync
 import dev.inaki.app.notifications.AndroidMessageNotificationSurface
 import dev.inaki.app.notifications.MessageNotifications
 import dev.inaki.app.notifications.SessionLabel
+import dev.inaki.app.notifications.labelRes
 import dev.inaki.app.data.lock.LockSettingsStore
 import dev.inaki.app.data.outbox.OutboxHost
 import dev.inaki.app.data.outbox.OutboxWorker
@@ -74,6 +75,7 @@ class InakiApplication : Application(), OutboxHost, Configuration.Provider {
                         ?.let { SessionLabel(it.session.title, it.session.agentId) }
                 },
                 surface = surface,
+                kindLabel = { getString(it.labelRes) },
             ).run()
         }
     }

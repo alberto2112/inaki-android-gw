@@ -40,6 +40,8 @@ class MessageNotifications(
     private val onScreen: Flow<Boolean>,
     private val sessionOf: suspend (serverId: String, sessionId: String) -> SessionLabel?,
     private val surface: MessageNotificationSurface,
+    /** How a preview names a file's kind; English by default, the app's language in the app. */
+    private val kindLabel: (AttachmentKind) -> String = { it.name.lowercase() },
 ) {
     suspend fun run() = coroutineScope {
         val visible = onScreen.stateIn(this)
@@ -48,7 +50,7 @@ class MessageNotifications(
                 is ServerEvent.MessageCreated -> {
                     val message = event.message
                     if (visible.value || message.role != AGENT_ROLE) return@collect
-                    val text = preview(message.content)
+                    val text = messagePreview(message, kindLabel)
                     if (text.isEmpty()) return@collect
                     val session = sessionOf(live.serverId, event.sessionId)
                     surface.show(IncomingMessage(live.serverId, event.sessionId, message.id, session?.title, session?.agentId, text))

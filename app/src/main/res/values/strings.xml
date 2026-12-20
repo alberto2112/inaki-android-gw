@@ -377,6 +377,11 @@
     <string name="settings_last_message">Show the last message</string>
     <string name="settings_last_message_detail">A piece of each session\'s last message instead of its agent</string>
     <string name="preview_you">You</string>
+    <string name="preview_kind_audio">audio</string>
+    <string name="preview_kind_photo">photo</string>
+    <string name="preview_kind_video">video</string>
+    <string name="preview_kind_document">document</string>
+    <string name="preview_kind_artifact">artifact</string>
     <string name="library_title">Library</string>
     <string name="library_chat_title">Chat files</string>
     <string name="library_sort_newest">Newest first</string>

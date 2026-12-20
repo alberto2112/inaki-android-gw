@@ -1,6 +1,7 @@
 package dev.inaki.app.ui.sessions
 
-import dev.inaki.app.notifications.MessageNotifications
+import dev.inaki.app.notifications.AttachmentKind
+import dev.inaki.app.notifications.messagePreview
 import dev.inaki.app.ui.servers.ServerView
 import dev.inaki.core.api.Agent
 import dev.inaki.core.api.Message
@@ -169,9 +170,9 @@ fun rowDetail(agentName: String, serverAlias: String?, working: String?, showAge
     return (if (showAgent || rest.isEmpty()) listOf(agentName) + rest else rest).joinToString(" · ")
 }
 
-/** A last message as one line said by its author: "Agent: text" or "[you]: text"; a file stands for no text. */
-fun previewLine(message: Message, agentName: String, you: String): String {
-    val text = MessageNotifications.preview(message.content).ifEmpty { message.attachments.joinToString(", ") { it.name } }
+/** A last message as one line said by its author: "Agent: text" or "[you]: text"; a file reads "(kind) …". */
+fun previewLine(message: Message, agentName: String, you: String, kindLabel: (AttachmentKind) -> String = { it.name.lowercase() }): String {
+    val text = messagePreview(message, kindLabel)
     return (if (message.role == "user") you else agentName) + ": " + text
 }
 
