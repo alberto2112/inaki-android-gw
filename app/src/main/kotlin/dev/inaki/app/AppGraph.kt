@@ -40,6 +40,7 @@ import dev.inaki.core.outbox.OutboxSender
 import dev.inaki.core.outbox.sendQueued
 import dev.inaki.core.servers.LiveEvents
 import dev.inaki.core.servers.Server
+import dev.inaki.core.servers.AgentAvatarStore
 import dev.inaki.core.servers.ServerManager
 import dev.inaki.core.servers.ServerResult
 import dev.inaki.core.servers.ServerStatus
@@ -123,6 +124,8 @@ class AppGraph private constructor(
     val viewSettings: dev.inaki.app.data.view.ViewSettingsStore,
     /** How each agent looks on this device: photo or color (per-agent-device-tools S13). */
     val avatars: dev.inaki.app.data.db.RoomAgentAvatars,
+    /** The server's avatar image of each agent, downloaded on refresh (agent-avatar S9). */
+    val agentAvatarFiles: AgentAvatarStore,
     /** Media downloaded from the servers, kept on disk under a size limit (agent file delivery S5). */
     val mediaCache: MediaCache,
     /** How much the media cache may take. */
@@ -170,7 +173,10 @@ class AppGraph private constructor(
                 .readTimeout(30, TimeUnit.SECONDS)
                 .build()
             val servers = RoomServerRepository(database)
-            val manager = ServerManager(servers, DataStoreTokenVault(tokens, cipher), client) { UUID.randomUUID().toString() }
+            // Avatars live in filesDir, not cacheDir: the system may trim the cache at any time and an
+            // avatar is a few KB the agent list wants even offline. The server refills it on refresh.
+            val agentAvatars = AgentAvatarStore(File(context.filesDir, "agent-avatars"))
+            val manager = ServerManager(servers, DataStoreTokenVault(tokens, cipher), client, agentAvatars) { UUID.randomUUID().toString() }
             val store = RoomSessionStore(database)
             val messages = RoomMessageCache(database)
             val sessions = SessionDirectory(
@@ -291,6 +297,7 @@ class AppGraph private constructor(
                 deviceToolSettings, deviceToolSettings, runtime.outdated, journal, streams, smsBroker, dev.inaki.app.data.db.RoomDraftStore(database), dev.inaki.app.data.db.RoomReadMarks(database),
                 viewSettings,
                 avatars,
+                agentAvatars,
                 mediaCache,
                 mediaSettings,
                 MediaDurations(mediaCache, ::probeDuration),

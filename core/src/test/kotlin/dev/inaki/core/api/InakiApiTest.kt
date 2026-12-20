@@ -976,4 +976,112 @@ class InakiApiTest {
 
         assertIs<ApiResult.NetworkError>(offline.me())
     }
+
+    // --- agent avatars (agent-avatar S9) ------------------------------------------------------
+
+    private fun tempDir() = java.nio.file.Files.createTempDirectory("avatar").toFile().apply { deleteOnExit() }
+
+    @Test
+    fun `Agent parses with and without avatar`() {
+        val with = InakiApi.JSON.decodeFromString<Agent>("""{"id":"a","nombre":"A","avatar":"0123456789ab"}""")
+        val none = InakiApi.JSON.decodeFromString<Agent>("""{"id":"a","nombre":"A","avatar":null}""")
+        val old = InakiApi.JSON.decodeFromString<Agent>("""{"id":"a","nombre":"A"}""")
+        assertEquals("0123456789ab", with.avatar)
+        assertNull(none.avatar)
+        assertNull(old.avatar)
+    }
+
+    @Test
+    fun `downloadAgentAvatarTo writes the file and returns the etag version`() = runTest {
+        server.enqueue(MockResponse.Builder().code(200).body("WEBP").addHeader("Content-Type", "image/webp").addHeader("ETag", "\"0123456789ab\"").build())
+        val target = java.io.File(tempDir(), "a.dl")
+
+        val got = api.downloadAgentAvatarTo("agent-1", target, etag = null).ok()
+
+        val request = server.takeRequest()
+        assertEquals("/v1/agents/agent-1/avatar", request.url.encodedPath)
+        assertEquals("Bearer device-token", request.headers["Authorization"])
+        assertNull(request.headers["If-None-Match"])
+        assertEquals(AvatarDownload.Fresh("0123456789ab", 4L), got)
+        assertEquals("WEBP", target.readText())
+        assertEquals(listOf("a.dl"), target.parentFile.list()!!.toList())
+    }
+
+    @Test
+    fun `downloadAgentAvatarTo sends If-None-Match and a 304 keeps the file`() = runTest {
+        server.enqueue(MockResponse.Builder().code(304).build())
+        val target = java.io.File(tempDir(), "a.dl").apply { writeText("OLD") }
+
+        val got = api.downloadAgentAvatarTo("agent-1", target, etag = "0123456789ab").ok()
+
+        assertEquals("\"0123456789ab\"", server.takeRequest().headers["If-None-Match"])
+        assertEquals(AvatarDownload.NotModified, got)
+        assertEquals("OLD", target.readText())
+    }
+
+    @Test
+    fun `downloadAgentAvatarTo treats 404 as no avatar and writes nothing`() = runTest {
+        respond(404, """{"error":"avatar_no_encontrado","detalle":"x"}""")
+        val dir = tempDir()
+
+        assertNull(api.downloadAgentAvatarTo("agent-1", java.io.File(dir, "a.dl"), null).ok())
+        assertEquals(emptyList(), dir.list()!!.toList())
+    }
+
+    @Test
+    fun `downloadAgentAvatarTo without an etag header leaves no file and fails as unparseable`() = runTest {
+        server.enqueue(MockResponse.Builder().code(200).body("WEBP").build())
+        val dir = tempDir()
+
+        val error = assertIs<ApiResult.HttpError>(api.downloadAgentAvatarTo("agent-1", java.io.File(dir, "a.dl"), null))
+
+        assertEquals(ApiResult.UNPARSEABLE_RESPONSE, error.error)
+        assertEquals(emptyList(), dir.list()!!.toList())
+    }
+
+    @Test
+    fun `avatar calls url-encode the agent id and reject invalid ones`() = runTest {
+        val error = assertIs<ApiResult.HttpError>(api.deleteAgentAvatar("../x"))
+        assertEquals(ApiResult.INVALID_REQUEST, error.error)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `uploadAgentAvatar sends the raw bytes with their content type and returns the version`() = runTest {
+        respond(200, """{"avatar":"aaaaaaaaaaaa"}""")
+
+        val version = api.uploadAgentAvatar("agent-1", byteArrayOf(1, 2, 3), "image/png").ok()
+
+        val request = server.takeRequest()
+        assertEquals("PUT", request.method)
+        assertEquals("/v1/agents/agent-1/avatar", request.url.encodedPath)
+        assertEquals("Bearer device-token", request.headers["Authorization"])
+        assertEquals("image/png", request.headers["Content-Type"])
+        assertEquals(listOf<Byte>(1, 2, 3), request.body!!.toByteArray().toList())
+        assertEquals("aaaaaaaaaaaa", version)
+    }
+
+    @Test
+    fun `uploadAgentAvatar failures map to avatar problems`() = runTest {
+        respond(403, """{"error":"solo_operadores","detalle":"x"}""")
+        respond(400, """{"error":"imagen_invalida","detalle":"x"}""")
+        respond(413, """{"error":"avatar_demasiado_grande","detalle":"x"}""")
+        respond(500, """{"error":"interno","detalle":"x"}""")
+
+        val problems = (1..4).map { AvatarProblem.of(assertIs<ApiResult.HttpError>(api.uploadAgentAvatar("a", byteArrayOf(1), "image/png"))) }
+
+        assertEquals(listOf(AvatarProblem.NOT_OPERATOR, AvatarProblem.INVALID_IMAGE, AvatarProblem.TOO_LARGE, null), problems)
+    }
+
+    @Test
+    fun `deleteAgentAvatar sends DELETE and accepts 204`() = runTest {
+        server.enqueue(MockResponse.Builder().code(204).build())
+
+        api.deleteAgentAvatar("agent-1").ok()
+
+        val request = server.takeRequest()
+        assertEquals("DELETE", request.method)
+        assertEquals("/v1/agents/agent-1/avatar", request.url.encodedPath)
+        assertEquals("Bearer device-token", request.headers["Authorization"])
+    }
 }

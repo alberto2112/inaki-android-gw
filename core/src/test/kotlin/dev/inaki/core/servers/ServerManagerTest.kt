@@ -403,6 +403,87 @@ class ServerManagerTest {
         assertEquals(listOf("a", "b"), repo.agents(added.id).map { it.id })
     }
 
+    // --- avatars follow the version me() announces (agent-avatar S9) ------------------------
+
+    private val avatarRoot = java.nio.file.Files.createTempDirectory("avatars").toFile().apply { deleteOnExit() }
+
+    private fun meWith(vararg agents: Pair<String, String?>) = web.enqueue(
+        MockResponse.Builder().code(200).addHeader("Content-Type", "application/json").body(
+            """{"usuario":{"id":"marta","nombre":"Marta","rol":"usuario"},"agentes":[""" +
+                agents.joinToString(",") { (id, v) -> """{"id":"$id","nombre":"$id","avatar":${v?.let { "\"$it\"" }}}""" } + "]}",
+        ).build(),
+    )
+
+    private fun avatarBody(version: String, body: String = "WEBP") = web.enqueue(
+        MockResponse.Builder().code(200).addHeader("ETag", "\"$version\"").body(body).build(),
+    )
+
+    private suspend fun pairedWithAvatars(): Pair<String, AgentAvatarStore> {
+        val store = AgentAvatarStore(avatarRoot)
+        val withAvatars = ServerManager(repo, vault, client, store) { "srv-${++nextId}" }
+        manager = withAvatars
+        val added = manager.add("Casa", webUrl(), null).ok()
+        pairOk()
+        manager.pair(added.id, "reg-1", "Pixel").ok()
+        return added.id to store
+    }
+
+    @Test
+    fun `refresh downloads a new avatar version, skips a same one and deletes it when none`() = runTest {
+        val (id, store) = pairedWithAvatars()
+        val key = dev.inaki.core.devicetools.AgentKey(id, "a")
+
+        meWith("a" to "aaaaaaaaaaaa"); avatarBody("aaaaaaaaaaaa", "ONE")
+        manager.refreshAgents(id).ok()
+        assertEquals("aaaaaaaaaaaa", store.version(key))
+        assertEquals("ONE", store.file(key)!!.readText())
+
+        val before = web.requestCount
+        meWith("a" to "aaaaaaaaaaaa")
+        manager.refreshAgents(id).ok()
+        assertEquals(before + 1, web.requestCount) // only me(): no download
+
+        meWith("a" to "bbbbbbbbbbbb"); avatarBody("bbbbbbbbbbbb", "TWO")
+        manager.refreshAgents(id).ok()
+        assertEquals("TWO", store.file(key)!!.readText())
+        assertEquals(1, store.file(key)!!.parentFile.listFiles()!!.size)
+
+        meWith("a" to null)
+        manager.refreshAgents(id).ok()
+        assertNull(store.file(key))
+        assertEquals(emptyList(), store.file(key)?.parentFile?.list()?.toList().orEmpty())
+    }
+
+    @Test
+    fun `a failed download keeps the old file and does not fail the refresh`() = runTest {
+        val (id, store) = pairedWithAvatars()
+        val key = dev.inaki.core.devicetools.AgentKey(id, "a")
+        meWith("a" to "aaaaaaaaaaaa"); avatarBody("aaaaaaaaaaaa", "ONE")
+        manager.refreshAgents(id).ok()
+
+        meWith("a" to "bbbbbbbbbbbb")
+        web.enqueue(MockResponse.Builder().code(500).body("""{"error":"interno","detalle":"x"}""").build())
+        assertEquals(1, manager.refreshAgents(id).ok().size)
+
+        assertEquals("aaaaaaaaaaaa", store.version(key))
+        assertEquals("ONE", store.file(key)!!.readText())
+    }
+
+    @Test
+    fun `agents that left me lose their avatar and removing the server drops them all`() = runTest {
+        val (id, store) = pairedWithAvatars()
+        meWith("a" to "aaaaaaaaaaaa", "b" to "bbbbbbbbbbbb"); avatarBody("aaaaaaaaaaaa"); avatarBody("bbbbbbbbbbbb")
+        manager.refreshAgents(id).ok()
+        assertEquals(2, store.files.value.size)
+
+        meWith("a" to "aaaaaaaaaaaa")
+        manager.refreshAgents(id).ok()
+        assertEquals(setOf("a"), store.files.value.keys.map { it.agentId }.toSet())
+
+        manager.remove(id)
+        assertTrue(store.files.value.isEmpty())
+    }
+
     // --- every connection goes through the server's own client (W2) --------------------
 
     private fun MockWebServer.streamHere() = enqueue(

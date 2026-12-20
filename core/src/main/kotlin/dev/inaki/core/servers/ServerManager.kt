@@ -3,16 +3,21 @@ package dev.inaki.core.servers
 import dev.inaki.core.api.Agent
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.InakiApi
+import dev.inaki.core.api.AvatarDownload
 import dev.inaki.core.api.ServerAddress
+import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.core.ephemeral.EphemeralTurns
 import dev.inaki.core.events.EventStream
 import dev.inaki.core.tls.Fingerprint
 import dev.inaki.core.tls.PairingCode
 import dev.inaki.core.tls.Probe
 import dev.inaki.core.tls.Tls
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import java.io.IOException
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 
@@ -21,6 +26,8 @@ class ServerManager(
     private val repository: ServerRepository,
     private val vault: TokenVault,
     client: OkHttpClient,
+    /** Device copy of the agents' avatars, kept in step with `GET /v1/me`; null skips avatars. */
+    private val avatars: AgentAvatarStore? = null,
     private val newId: () -> String,
 ) {
     /** Every connection this manager makes refuses redirects (see [Tls.noRedirects]). */
@@ -111,6 +118,7 @@ class ServerManager(
         return when (val result = api.me()) {
             is ApiResult.Ok -> {
                 repository.replaceAgents(id, result.value.agents)
+                syncAvatars(id, api, result.value.agents)
                 ServerResult.Ok(result.value.agents)
             }
             is ApiResult.HttpError -> ServerResult.Err(ServerError.Api(result))
@@ -118,8 +126,56 @@ class ServerManager(
         }
     }
 
+    /**
+     * Brings the avatar files in line with the versions `me()` announced: a different version is
+     * downloaded (conditionally, with what is kept as `If-None-Match`), none deletes the file, and
+     * agents that are gone lose theirs. A failed download is logged and the old file stays; it never
+     * fails the refresh.
+     */
+    private suspend fun syncAvatars(serverId: String, api: InakiApi, agents: List<Agent>) {
+        val store = avatars ?: return
+        withContext(Dispatchers.IO) {
+            try {
+                store.retain(serverId, agents.map { it.id }.toSet())
+                for (agent in agents) {
+                    val key = AgentKey(serverId, agent.id)
+                    val announced = agent.avatar
+                    if (announced == null) {
+                        store.delete(key)
+                        continue
+                    }
+                    val kept = store.version(key)
+                    if (kept == announced) continue
+                    val scratch = store.scratch(key)
+                    try {
+                        when (val got = api.downloadAgentAvatarTo(agent.id, scratch, kept)) {
+                            is ApiResult.Ok -> when (val download = got.value) {
+                                is AvatarDownload.Fresh -> store.keep(key, download.version, scratch)
+                                AvatarDownload.NotModified -> Unit
+                                null -> store.delete(key) // the server has none after all
+                            }
+                            is ApiResult.HttpError ->
+                                log.warning("Avatar of ${agent.id}: HTTP ${got.status} ${got.error}")
+                            is ApiResult.NetworkError ->
+                                log.warning("Avatar of ${agent.id}: ${got.cause.javaClass.simpleName}")
+                        }
+                    } catch (e: IOException) {
+                        log.warning("Avatar of ${agent.id}: ${e.javaClass.simpleName}")
+                    } catch (e: IllegalStateException) { // store.keep could not rename the file
+                        log.warning("Avatar of ${agent.id}: ${e.javaClass.simpleName}")
+                    } finally {
+                        scratch.delete()
+                    }
+                }
+            } catch (e: IOException) {
+                log.warning("Avatars of $serverId: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
     /** Forgets the server on this device: its token and every local trace (diseño §13.1). */
     suspend fun remove(id: String) = locked(id) {
+        avatars?.deleteServer(id)
         vault.remove(id)
         repository.delete(id)
     }
@@ -189,6 +245,8 @@ class ServerManager(
 
     private fun invalid(alias: String): ServerResult.Err =
         ServerResult.Err(if (alias.isBlank()) ServerError.BlankAlias else ServerError.InvalidAddress)
+
+    private val log = java.util.logging.Logger.getLogger(ServerManager::class.java.name)
 
     private companion object {
         /** All zeros: no real key hashes to it, so a corrupt stored pin connects to nothing. */
