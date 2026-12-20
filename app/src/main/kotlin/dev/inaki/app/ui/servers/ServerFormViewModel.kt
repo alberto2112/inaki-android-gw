@@ -9,6 +9,7 @@ import dev.inaki.core.servers.ServerPairing
 import dev.inaki.core.servers.ServerResult
 import dev.inaki.core.servers.ServerStatus
 import dev.inaki.core.tls.Fingerprint
+import dev.inaki.core.tls.PairingCode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -101,6 +102,30 @@ class ServerFormViewModel(serverId: String?, private val actions: ServerActions)
     }
 
     fun update(change: (ServerFormState) -> ServerFormState) = _state.update(change)
+
+    /**
+     * What the camera read. A QR that carries the server address (the one the server's browser
+     * first run draws) fills a NEW server and pairs it at once, with nothing typed. For a server
+     * that already exists only the code is taken: a QR never moves a saved server elsewhere.
+     */
+    fun scanned(text: String) {
+        val code = text.trim()
+        val address = PairingCode.parse(code)?.takeIf { _state.value.id == null }?.address
+        if (address == null) {
+            _state.update { it.copy(code = code) }
+            return
+        }
+        val port = PairingCode.parse(code)?.port
+        _state.update {
+            it.copy(
+                code = code,
+                url = address,
+                port = port?.toString().orEmpty(),
+                alias = it.alias.ifBlank { address.removePrefix("https://") },
+            )
+        }
+        save()
+    }
 
 
     fun save() {

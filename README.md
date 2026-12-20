@@ -49,7 +49,7 @@ Run the tests:
 
 1. Start an Iñaki harness with the gateway listener (`listeners.gateway`) and declare `channels.gateway` on each agent the app should reach.
 2. On the harness, create your user and get a registration token: `inaki users add <id> --operator --qr`, or `inaki users token <id> --qr` for an existing user. The token works once and lasts 24 hours.
-3. Open the app, add the server, and scan the QR or paste the token.
+3. Open the app, add the server, and scan the QR or paste the token. The QR shown by the harness's browser first run also carries the server address: scanning it adds and pairs the server in one step, with nothing to type.
 
 ## License
 
