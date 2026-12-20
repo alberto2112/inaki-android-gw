@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -19,7 +21,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.inaki.app"
+        applicationId = "es.albertohernandez.inaki"
         minSdk = 29
         targetSdk = 36
         versionCode = 1
@@ -27,8 +29,28 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Release signing reads its secrets from local.properties or environment variables,
+    // never from the repository. Without them the release build stays unsigned.
+    val localProps = Properties().apply {
+        rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+    }
+    fun secret(key: String): String? = localProps.getProperty(key) ?: System.getenv(key)
+    val releaseStoreFile = secret("INAKI_RELEASE_STORE_FILE")
+
+    signingConfigs {
+        if (releaseStoreFile != null) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = secret("INAKI_RELEASE_STORE_PASSWORD")
+                keyAlias = secret("INAKI_RELEASE_KEY_ALIAS") ?: "inaki"
+                keyPassword = secret("INAKI_RELEASE_KEY_PASSWORD") ?: secret("INAKI_RELEASE_STORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
