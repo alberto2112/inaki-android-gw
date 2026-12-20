@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +35,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -293,9 +296,9 @@ private class ArtifactClient(private val loader: WebViewAssetLoader) : WebViewCl
 }
 
 /**
- * An artifact in a chat bubble: as wide as there is room, 2/3 of the chat's visible height, with a
- * button that opens it full screen in its own screen. Fetched and unpacked by [open]; a package
- * that cannot be shown says so instead.
+ * An artifact's page in a bubble: as wide as there is room, 2/3 of the chat's visible height, with
+ * buttons to reload it and to open it full screen in its own screen. Fetched and unpacked by
+ * [open]; a package that cannot be shown says so instead.
  */
 @Composable
 internal fun ArtifactAttachment(file: Attachment, open: suspend (Attachment) -> ArtifactResult?) {
@@ -305,6 +308,7 @@ internal fun ArtifactAttachment(file: Attachment, open: suspend (Attachment) -> 
     val context = LocalContext.current
     val height = artifactInlineHeight(LocalChatViewport.current, with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() })
     val ready = ((state as? Loaded.Ready)?.value as? ArtifactResult.Ready)?.root
+    var reloads by remember { mutableIntStateOf(0) }
     Surface(
         Modifier.fillMaxWidth().height(height).testTag("artifact:${file.fileId}"),
         shape = MediaShape,
@@ -319,6 +323,7 @@ internal fun ArtifactAttachment(file: Attachment, open: suspend (Attachment) -> 
                     overflow = TextOverflow.MiddleEllipsis,
                     modifier = Modifier.weight(1f),
                 )
+                ReloadButton(enabled = ready != null, onClick = { reloads++ })
                 IconButton(
                     onClick = { ready?.let { context.startActivity(ArtifactViewerActivity.intent(context, it, file.name)) } },
                     enabled = ready != null,
@@ -327,7 +332,7 @@ internal fun ArtifactAttachment(file: Attachment, open: suspend (Attachment) -> 
                 }
             }
             Box(Modifier.fillMaxWidth().weight(1f).clip(MediaShape).background(Color.White)) {
-                ArtifactContent(state, file.name)
+                ArtifactContent(state, file.name, reloads)
             }
         }
     }
@@ -336,6 +341,8 @@ internal fun ArtifactAttachment(file: Attachment, open: suspend (Attachment) -> 
 /** A whole screen for an artifact: a bar with its name and a close button, the page under it. */
 @Composable
 internal fun ArtifactScreen(title: String, state: Loaded<ArtifactResult>, onClose: () -> Unit) {
+    var reloads by remember { mutableIntStateOf(0) }
+    val ready = (state as? Loaded.Ready)?.value is ArtifactResult.Ready
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -349,26 +356,38 @@ internal fun ArtifactScreen(title: String, state: Loaded<ArtifactResult>, onClos
                     overflow = TextOverflow.MiddleEllipsis,
                     modifier = Modifier.weight(1f).padding(end = 12.dp),
                 )
+                ReloadButton(enabled = ready, onClick = { reloads++ })
             }
             Box(Modifier.fillMaxWidth().weight(1f).background(Color.White).testTag("artifact:screen")) {
-                ArtifactContent(state, title)
+                ArtifactContent(state, title, reloads)
             }
         }
     }
 }
 
-/** The page once it is unpacked; a spinner before, a message when it cannot be fetched or shown. */
+/**
+ * The page once it is unpacked; a spinner before, a message when it cannot be fetched or shown. A
+ * new [reloads] count builds the page again from its first file, as if it were just opened.
+ */
 @Composable
-private fun ArtifactContent(state: Loaded<ArtifactResult>, name: String) {
+private fun ArtifactContent(state: Loaded<ArtifactResult>, name: String, reloads: Int) {
     when (state) {
         Loaded.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
         }
         Loaded.Failed -> ArtifactMessage(stringResource(R.string.chat_media_unavailable, name))
         is Loaded.Ready -> when (val result = state.value) {
-            is ArtifactResult.Ready -> ArtifactWebView(result.root, Modifier.fillMaxSize())
+            is ArtifactResult.Ready -> key(reloads) { ArtifactWebView(result.root, Modifier.fillMaxSize()) }
             is ArtifactResult.Invalid -> ArtifactMessage(stringResource(R.string.artifact_invalid))
         }
+    }
+}
+
+/** Builds the page again: whatever the page kept in memory is gone, what it saved in storage stays. */
+@Composable
+private fun ReloadButton(enabled: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag("artifact:reload")) {
+        Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.artifact_reload))
     }
 }
 

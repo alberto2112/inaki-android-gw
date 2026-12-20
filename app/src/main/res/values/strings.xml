@@ -449,6 +449,7 @@
     <!-- Artifacts (artifacts-iart) -->
     <string name="artifact_fullscreen">Open in full screen</string>
     <string name="artifact_close">Close</string>
+    <string name="artifact_reload">Reload</string>
     <string name="artifact_invalid">This artifact cannot be shown: the package is damaged or is not an Iñaki artifact.</string>
     <string name="artifact_viewer_label">Iñaki artifact</string>
     <string name="agent_on_server">On %1$s</string>

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.test.core.app.ApplicationProvider
@@ -56,7 +57,7 @@ class ArtifactAttachmentTest {
 
     @Test
     fun `an artifact is shown as its page, with a button to open it full screen`() {
-        compose.setContent { Attachments(listOf(chart), actions { ArtifactResult.Ready(page) }) }
+        compose.setContent { Attachments(listOf(chart), actions({ ArtifactResult.Ready(page) })) }
 
         compose.onNodeWithTag("artifact:a1").assertExists()
         compose.onNodeWithContentDescription(context.getString(R.string.artifact_fullscreen)).assertIsEnabled()
@@ -65,10 +66,27 @@ class ArtifactAttachmentTest {
 
     @Test
     fun `a package that cannot be shown says so, and cannot go full screen`() {
-        compose.setContent { Attachments(listOf(chart), actions { ArtifactResult.Invalid(ArtifactProblem.NO_INDEX) }) }
+        compose.setContent { Attachments(listOf(chart), actions({ ArtifactResult.Invalid(ArtifactProblem.NO_INDEX) })) }
 
         compose.onNodeWithText(context.getString(R.string.artifact_invalid)).assertExists()
         compose.onNodeWithContentDescription(context.getString(R.string.artifact_fullscreen)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `a page that is shown can be reloaded, and keeps showing`() {
+        compose.setContent { Attachments(listOf(chart), actions({ ArtifactResult.Ready(page) })) }
+
+        compose.onNodeWithContentDescription(context.getString(R.string.artifact_reload)).assertIsEnabled().performClick()
+
+        compose.onNodeWithTag("artifact:a1").assertExists()
+        compose.onNodeWithContentDescription(context.getString(R.string.artifact_reload)).assertIsEnabled()
+    }
+
+    @Test
+    fun `a package that cannot be shown cannot be reloaded`() {
+        compose.setContent { Attachments(listOf(chart), actions({ ArtifactResult.Invalid(ArtifactProblem.NO_INDEX) })) }
+
+        compose.onNodeWithContentDescription(context.getString(R.string.artifact_reload)).assertIsNotEnabled()
     }
 
     @Test

@@ -446,6 +446,7 @@
     <!-- Artifacts (artifacts-iart) -->
     <string name="artifact_fullscreen">Ver a pantalla completa</string>
     <string name="artifact_close">Cerrar</string>
+    <string name="artifact_reload">Recargar</string>
     <string name="artifact_invalid">No se puede mostrar este artifact: el paquete está dañado o no es un artifact de Iñaki.</string>
     <string name="artifact_viewer_label">Artifact de Iñaki</string>
     <string name="agent_on_server">En %1$s</string>
