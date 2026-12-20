@@ -1,6 +1,8 @@
 package dev.inaki.app.ui.agents
 
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -59,7 +61,12 @@ class AgentScreensTest {
 
     private val key = AgentKey("s1", "dev")
 
-    private fun screen(store: FakeGrants = FakeGrants(), outdated: Boolean = false, onOpenDeviceTools: () -> Unit = {}) {
+    private fun screen(
+        store: FakeGrants = FakeGrants(),
+        outdated: Boolean = false,
+        onOpenDeviceTools: () -> Unit = {},
+        onExport: (() -> Unit)? = null,
+    ) {
         val vm = AgentViewModel(
             key,
             flowOf(AgentInfo("Dev", "Writes code", "Home")),
@@ -70,7 +77,46 @@ class AgentScreensTest {
             outdated = flowOf(outdated),
             permissions = DeviceToolPermissions(34),
         )
-        compose.setContent { AgentScreen(key, vm, onBack = {}, onOpenDeviceTools = onOpenDeviceTools) }
+        compose.setContent { AgentScreen(key, vm, onBack = {}, onOpenDeviceTools = onOpenDeviceTools, onExport = onExport) }
+    }
+
+    @Test fun `only an operator sees the export entry, and it opens the export screen`() {
+        var opened = 0
+        screen(onExport = { opened++ })
+        compose.onNodeWithText("Export…").performScrollTo().performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test fun `without the export action there is no export entry`() {
+        screen()
+        compose.onNodeWithText("Export…").assertDoesNotExist()
+    }
+
+    @Test fun `the export screen sends the chosen copy and opens the Bandeja`() {
+        val sent = mutableListOf<String>()
+        var openedInbox: String? = null
+        val vm = ExportViewModel("dev", flowOf(listOf(Agent("dev", "Dev"), Agent("ops", "Ops")))) {
+            sent += it
+            ExportOutcome.Sent("inbox-dev")
+        }
+        compose.setContent { ExportScreen("Dev", vm, onBack = {}, onSent = { openedInbox = it }) }
+
+        compose.onNodeWithText("Ops").performClick()
+        compose.onNodeWithText("Workspace").performScrollTo().performClick()
+        compose.onNode(hasText("Export") and hasClickAction()).performScrollTo().performClick()
+
+        compose.waitForIdle()
+        assertEquals(listOf("/backup export agentes=dev,ops subagentes extensiones datos workspace"), sent)
+        assertEquals("inbox-dev", openedInbox)
+    }
+
+    @Test fun `with no agent chosen the export button is disabled`() {
+        val vm = ExportViewModel("dev", flowOf(listOf(Agent("dev", "Dev")))) { ExportOutcome.Sent("x") }
+        compose.setContent { ExportScreen("Dev", vm, onBack = {}, onSent = {}) }
+
+        compose.onNodeWithText("Dev").performClick()
+
+        compose.onNode(hasText("Export") and hasClickAction()).performScrollTo().assertIsNotEnabled()
     }
 
     @Test fun `the agent screen shows the agent, its server and every tool off`() {

@@ -7,9 +7,9 @@ class SlashCommandsTest {
     private fun names(commands: List<SlashCommand>) = commands.map { it.name }
 
     @Test
-    fun `an operator gets the six commands`() {
+    fun `an operator gets the seven commands`() {
         assertEquals(
-            listOf("/model", "/effort", "/temperature", "/scheduler", "/reload", "/help"),
+            listOf("/model", "/effort", "/temperature", "/scheduler", "/backup", "/reload", "/help"),
             names(SlashCommands.forRole("operator")),
         )
     }
@@ -27,7 +27,7 @@ class SlashCommandsTest {
     @Test
     fun `suggestions follow the slash being typed`() {
         val all = SlashCommands.forRole("operator")
-        assertEquals(6, SlashCommands.suggestions("/", all).size)
+        assertEquals(7, SlashCommands.suggestions("/", all).size)
         assertEquals(listOf("/model"), names(SlashCommands.suggestions("/mo", all)))
         assertEquals(listOf("/reload"), names(SlashCommands.suggestions("/RE", all)))
     }
