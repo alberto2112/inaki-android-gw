@@ -76,6 +76,10 @@
     <string name="avatar_color">Couleur</string>
     <string name="avatar_color_n">Couleur %1$d</string>
     <string name="avatar_unreadable">Impossible de lire cette image.</string>
+    <string name="avatar_error_not_operator">Seuls les opérateurs peuvent changer la photo.</string>
+    <string name="avatar_error_invalid">Le serveur n\'a pas pu lire cette image.</string>
+    <string name="avatar_error_too_large">Cette image est trop volumineuse.</string>
+    <string name="avatar_error_failed">Impossible de mettre à jour la photo. Vérifiez la connexion et réessayez.</string>
     <string name="form_testing">Test en cours…</string>
     <string name="form_remove_title">Supprimer %1$s ?</string>
     <string name="form_remove_body">Cet appareil oublie le serveur : son jeton, ses sessions en cache et ses sessions éphémères. Les sessions restent sur le serveur.</string>

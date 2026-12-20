@@ -70,6 +70,10 @@
     <string name="avatar_color">Color</string>
     <string name="avatar_color_n">Color %1$d</string>
     <string name="avatar_unreadable">No se pudo leer esa imagen.</string>
+    <string name="avatar_error_not_operator">Solo los operadores pueden cambiar la foto.</string>
+    <string name="avatar_error_invalid">El servidor no pudo leer esa imagen.</string>
+    <string name="avatar_error_too_large">Esa imagen es demasiado grande.</string>
+    <string name="avatar_error_failed">No se pudo actualizar la foto. Revisa la conexión e inténtalo de nuevo.</string>
     <string name="form_testing">Probando…</string>
     <string name="form_remove_title">¿Quitar %1$s?</string>
     <string name="form_remove_body">Este dispositivo olvida el servidor: su token, sus sesiones guardadas y sus sesiones efímeras. Las sesiones siguen en el servidor.</string>

@@ -255,9 +255,9 @@ data class SessionInstructionsEntity(
 )
 
 /**
- * How an agent of a server looks on this device only (per-agent-device-tools S13): a photo picked
- * by the person, or a color for its initial (null = the one derived from its key). The server
- * never sees it.
+ * The color of an agent's initial on this device only (per-agent-device-tools S13; null = the one
+ * derived from its key). The server never sees it. The photo is not here: it is the server's, kept
+ * as a file (agent-avatar S9, S11).
  */
 @Entity(
     tableName = "agent_avatars",
@@ -271,7 +271,6 @@ data class AgentAvatarEntity(
     val serverId: String,
     val agentId: String,
     val color: Int?,
-    @androidx.room.ColumnInfo(typeAffinity = androidx.room.ColumnInfo.BLOB) val photo: ByteArray?,
 )
 
 /**

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -19,6 +20,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -49,6 +51,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** The message for a failed photo change. */
+private fun avatarErrorText(error: AvatarError): Int = when (error) {
+    AvatarError.NOT_OPERATOR -> R.string.avatar_error_not_operator
+    AvatarError.INVALID_IMAGE -> R.string.avatar_error_invalid
+    AvatarError.TOO_LARGE -> R.string.avatar_error_too_large
+    AvatarError.UNREADABLE -> R.string.avatar_unreadable
+    AvatarError.FAILED -> R.string.avatar_error_failed
+}
+
 /** The permission rounds of one switch still to ask, and what the earlier rounds granted. */
 private class PendingRequest(val switch: DeviceToolSwitch, val steps: List<List<String>>, val granted: Set<String> = emptySet())
 
@@ -76,14 +87,13 @@ fun AgentScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var avatarSheet by rememberSaveable { mutableStateOf(false) }
-    var photoUnreadable by rememberSaveable { mutableStateOf(false) }
+    val avatarError by viewModel.avatarError.collectAsStateWithLifecycle()
+    val avatarBusy by viewModel.avatarBusy.collectAsStateWithLifecycle()
     var pending by remember { mutableStateOf<PendingRequest?>(null) }
 
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
-            val photo = withContext(Dispatchers.IO) { squareAvatarJpeg(context, uri) }
-            photoUnreadable = photo == null
-            if (photo != null) viewModel.setAvatarPhoto(photo)
+            viewModel.setAvatarPhoto(withContext(Dispatchers.IO) { AvatarUpload.prepare(context, uri) })
         }
     }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
@@ -125,12 +135,13 @@ fun AgentScreen(
         AvatarSheet(
             seed = key.avatarSeed,
             color = state.avatar?.color,
-            hasPhoto = state.avatar?.photo != null,
+            hasPhoto = state.photo != null,
+            canEditPhoto = state.operator,
             onPickPhoto = {
                 avatarSheet = false
                 pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             },
-            onRemovePhoto = { avatarSheet = false; photoUnreadable = false; viewModel.removeAvatarPhoto() },
+            onRemovePhoto = { avatarSheet = false; viewModel.removeAvatarPhoto() },
             onColor = viewModel::setAvatarColor,
             onDismiss = { avatarSheet = false },
         )
@@ -153,10 +164,16 @@ fun AgentScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                EditableAvatar(key.avatarSeed, name, state.avatar?.color, state.avatar?.photo, 96.dp, onChange = { avatarSheet = true })
-                if (photoUnreadable) {
+                // Someone who can't change the photo still picks the color, but only while there is no photo.
+                if (state.operator || state.photo == null) {
+                    EditableAvatar(key.avatarSeed, name, state.avatar?.color, state.photo, 96.dp, onChange = { avatarSheet = true })
+                } else {
+                    AvatarImage(key.avatarSeed, name, state.avatar?.color, state.photo, 96.dp)
+                }
+                if (avatarBusy) LinearProgressIndicator(Modifier.padding(top = 8.dp).width(96.dp))
+                avatarError?.let { error ->
                     Text(
-                        stringResource(R.string.avatar_unreadable),
+                        stringResource(avatarErrorText(error)),
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 8.dp),

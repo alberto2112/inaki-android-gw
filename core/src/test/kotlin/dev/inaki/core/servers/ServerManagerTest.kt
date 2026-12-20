@@ -484,6 +484,69 @@ class ServerManagerTest {
         assertTrue(store.files.value.isEmpty())
     }
 
+    @Test
+    fun `changing the avatar uploads the bytes, then re-syncs so the new version lands in the store`() = runTest {
+        val (id, store) = pairedWithAvatars()
+        val key = dev.inaki.core.devicetools.AgentKey(id, "a")
+        web.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/json").body("""{"avatar":"cccccccccccc"}""").build())
+        meWith("a" to "cccccccccccc"); avatarBody("cccccccccccc", "NEW")
+
+        manager.changeAgentAvatar(id, "a", byteArrayOf(1, 2, 3)).ok()
+
+        val put = generateSequence { web.takeApiRequest() }.take(web.requestCount).first { it.method == "PUT" }
+        assertEquals("/v1/agents/a/avatar", put.url.encodedPath)
+        assertEquals(listOf<Byte>(1, 2, 3), put.body!!.toByteArray().toList())
+        assertEquals("image/jpeg", put.headers["Content-Type"])
+        assertEquals("NEW", store.file(key)!!.readText())
+    }
+
+    @Test
+    fun `removing the avatar calls delete, then re-syncs and the file goes`() = runTest {
+        val (id, store) = pairedWithAvatars()
+        val key = dev.inaki.core.devicetools.AgentKey(id, "a")
+        meWith("a" to "aaaaaaaaaaaa"); avatarBody("aaaaaaaaaaaa")
+        manager.refreshAgents(id).ok()
+        web.enqueue(MockResponse.Builder().code(204).build())
+        meWith("a" to null)
+
+        manager.changeAgentAvatar(id, "a", null).ok()
+
+        assertNull(store.file(key))
+        val methods = generateSequence { web.takeRequest() }.take(web.requestCount).map { it.method }.toList()
+        assertTrue("DELETE" in methods, methods.toString())
+    }
+
+    @Test
+    fun `a refused avatar change comes back as the server's error and leaves the store alone`() = runTest {
+        val (id, store) = pairedWithAvatars()
+        val key = dev.inaki.core.devicetools.AgentKey(id, "a")
+        meWith("a" to "aaaaaaaaaaaa"); avatarBody("aaaaaaaaaaaa", "ONE")
+        manager.refreshAgents(id).ok()
+        web.enqueue(MockResponse.Builder().code(403).addHeader("Content-Type", "application/json").body("""{"error":"solo_operadores","detalle":"x"}""").build())
+
+        val err = assertIs<ServerResult.Err>(manager.changeAgentAvatar(id, "a", byteArrayOf(1)))
+
+        val http = assertIs<ApiResult.HttpError>(assertIs<ServerError.Api>(err.error).cause)
+        assertEquals(dev.inaki.core.api.AvatarProblem.NOT_OPERATOR, dev.inaki.core.api.AvatarProblem.of(http))
+        assertEquals("ONE", store.file(key)!!.readText())
+    }
+
+    @Test
+    fun `a refresh keeps the stored role of the same user current, and ignores a different user`() = runTest {
+        val (id, _) = pairedWithAvatars()
+        assertEquals("usuario", repo.get(id)!!.pairing!!.user.role)
+
+        web.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/json")
+            .body("""{"usuario":{"id":"marta","nombre":"Marta","rol":"operator"},"agentes":[]}""").build())
+        manager.refreshAgents(id).ok()
+        assertEquals("operator", repo.get(id)!!.pairing!!.user.role)
+
+        web.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/json")
+            .body("""{"usuario":{"id":"otro","nombre":"Otro","rol":"usuario"},"agentes":[]}""").build())
+        manager.refreshAgents(id).ok()
+        assertEquals("marta", repo.get(id)!!.pairing!!.user.id)
+    }
+
     // --- every connection goes through the server's own client (W2) --------------------
 
     private fun MockWebServer.streamHere() = enqueue(

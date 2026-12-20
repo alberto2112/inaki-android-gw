@@ -3,6 +3,7 @@ package dev.inaki.core.servers
 import dev.inaki.core.api.Agent
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.InakiApi
+import dev.inaki.core.api.Me
 import dev.inaki.core.api.AvatarDownload
 import dev.inaki.core.api.ServerAddress
 import dev.inaki.core.devicetools.AgentKey
@@ -117,12 +118,56 @@ class ServerManager(
         val api = api(server) ?: return ServerResult.Err(ServerError.NotPaired)
         return when (val result = api.me()) {
             is ApiResult.Ok -> {
-                repository.replaceAgents(id, result.value.agents)
-                syncAvatars(id, api, result.value.agents)
+                applyMe(id, api, result.value)
                 ServerResult.Ok(result.value.agents)
             }
             is ApiResult.HttpError -> ServerResult.Err(ServerError.Api(result))
             is ApiResult.NetworkError -> ServerResult.Err(ServerError.Api(result))
+        }
+    }
+
+    /**
+     * Stores what a `GET /v1/me` answer says: the agents, the avatars (see [syncAvatars]) and who this
+     * user is. The role is kept on the pairing because the avatar editor depends on it and must not
+     * wait for the network to know it; the same user changing role (promoted to operator) is picked up
+     * here, a different user is not (that is a new pairing, not a refresh).
+     */
+    suspend fun applyMe(serverId: String, api: InakiApi, me: Me) {
+        repository.replaceAgents(serverId, me.agents)
+        locked(serverId) {
+            val current = repository.get(serverId)
+            val pairing = current?.pairing
+            if (current != null && pairing != null && pairing.user.id == me.user.id && pairing.user != me.user) {
+                repository.update(current.copy(pairing = pairing.copy(user = me.user)))
+            }
+        }
+        syncAvatars(serverId, api, me.agents)
+    }
+
+    /**
+     * Sets the agent's avatar on the server ([bytes], an image the server can decode) or removes it
+     * ([bytes] null), then re-syncs so the device copy follows: the server is the source of truth,
+     * nothing is cached ahead of its answer. Operators only; the server's `403`/`400`/`413` come back
+     * as [ServerError.Api] (see [dev.inaki.core.api.AvatarProblem]).
+     */
+    suspend fun changeAgentAvatar(serverId: String, agentId: String, bytes: ByteArray?, mime: String = "image/jpeg"): ServerResult<Unit> {
+        val server = repository.get(serverId) ?: return ServerResult.Err(ServerError.NotFound)
+        val api = api(server) ?: return ServerResult.Err(ServerError.NotPaired)
+        val changed: ApiResult<Unit> =
+            if (bytes == null) api.deleteAgentAvatar(agentId)
+            else when (val put = api.uploadAgentAvatar(agentId, bytes, mime)) {
+                is ApiResult.Ok -> ApiResult.Ok(Unit)
+                is ApiResult.HttpError -> put
+                is ApiResult.NetworkError -> put
+            }
+        return when (changed) {
+            is ApiResult.Ok -> {
+                // The change is on the server; a failed re-sync only delays the repaint to the next refresh.
+                refreshAgents(serverId)
+                ServerResult.Ok(Unit)
+            }
+            is ApiResult.HttpError -> ServerResult.Err(ServerError.Api(changed))
+            is ApiResult.NetworkError -> ServerResult.Err(ServerError.Api(changed))
         }
     }
 

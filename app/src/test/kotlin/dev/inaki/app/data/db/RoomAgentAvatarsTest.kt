@@ -21,7 +21,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /**
- * Each agent's avatar kept on the device only (per-agent-device-tools S13); version 14's server
+ * Each agent's avatar color kept on the device only (per-agent-device-tools S13); version 14's server
  * avatars are dropped on the way to 15 (S12).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -73,14 +73,13 @@ class RoomAgentAvatarsTest {
             val avatars = RoomAgentAvatars(db)
             assertEquals(emptyMap(), avatars.observe().first())
 
-            val photo = byteArrayOf(1, 2, 3)
-            avatars.put(AgentAvatar(dev, photo = photo))
+            avatars.put(AgentAvatar(dev, color = 1))
             avatars.put(AgentAvatar(ops, color = 3))
             avatars.put(AgentAvatar(other, color = 5))
 
-            assertEquals(AgentAvatar(dev, photo = byteArrayOf(1, 2, 3)), avatars.get(dev))
+            assertEquals(AgentAvatar(dev, color = 1), avatars.get(dev))
             assertEquals(
-                mapOf(dev to AgentAvatar(dev, photo = photo), ops to AgentAvatar(ops, color = 3), other to AgentAvatar(other, color = 5)),
+                mapOf(dev to AgentAvatar(dev, color = 1), ops to AgentAvatar(ops, color = 3), other to AgentAvatar(other, color = 5)),
                 avatars.observe().first(),
             )
         } finally {
@@ -94,7 +93,6 @@ class RoomAgentAvatarsTest {
         val db = open()
         try {
             val avatars = RoomAgentAvatars(db)
-            avatars.put(AgentAvatar(dev, color = 2, photo = byteArrayOf(9)))
             avatars.put(AgentAvatar(dev, color = 2))
             assertEquals(AgentAvatar(dev, color = 2), avatars.get(dev))
 

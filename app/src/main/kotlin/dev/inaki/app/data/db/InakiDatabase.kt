@@ -28,7 +28,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         ReadMarkEntity::class,
         AutoPlayEntity::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = true,
 )
 abstract class InakiDatabase : RoomDatabase() {
@@ -223,8 +223,30 @@ abstract class InakiDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 15 → 16: the avatar photo is the server's now (agent-avatar S11): `photo` is dropped, the
+         * photos kept here are discarded without migration, and `color` stays. A row that only had a
+         * photo ends up as the default look, so it is not copied.
+         */
+        private val AGENT_AVATAR_COLOR_ONLY = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `agent_avatars_new` (`serverId` TEXT NOT NULL, `agentId` TEXT NOT NULL, " +
+                        "`color` INTEGER, PRIMARY KEY(`serverId`, `agentId`), " +
+                        "FOREIGN KEY(`serverId`) REFERENCES `servers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL(
+                    "INSERT INTO `agent_avatars_new` (`serverId`, `agentId`, `color`) " +
+                        "SELECT `serverId`, `agentId`, `color` FROM `agent_avatars` WHERE `color` IS NOT NULL",
+                )
+                db.execSQL("DROP TABLE `agent_avatars`")
+                db.execSQL("ALTER TABLE `agent_avatars_new` RENAME TO `agent_avatars`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_agent_avatars_serverId` ON `agent_avatars` (`serverId`)")
+            }
+        }
+
         /** Every schema step, oldest first: an installed database is migrated, never dropped. */
-        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS, ADD_AUTO_PLAY, ADD_JOURNAL_AGENT, AGENT_AVATARS)
+        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS, ADD_AUTO_PLAY, ADD_JOURNAL_AGENT, AGENT_AVATARS, AGENT_AVATAR_COLOR_ONLY)
 
         /** The [DatabaseKey] for this database: a new passphrase drops the old file first. */
         fun key(context: Context, keyFile: java.io.File, cipher: AesGcmCipher): DatabaseKey =
