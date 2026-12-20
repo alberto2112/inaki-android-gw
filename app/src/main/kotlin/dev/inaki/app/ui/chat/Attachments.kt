@@ -61,6 +61,7 @@ import coil3.request.ImageRequest
 import dev.inaki.app.R
 import dev.inaki.app.data.media.MediaPin
 import dev.inaki.app.ui.artifact.ArtifactAttachment
+import dev.inaki.app.ui.artifact.ArtifactVersion
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.artifacts.ArtifactResult
 import dev.inaki.core.artifacts.isArtifact
@@ -95,6 +96,10 @@ class AttachmentActions(
     val audio: AudioControls? = null,
     /** An artifact fetched and unpacked to show inline (artifacts-iart); null shows it as a file card. */
     val artifact: (suspend (Attachment) -> ArtifactResult?)? = null,
+    /** The artifacts a later message replaced, by file id: they fold into a stub. */
+    val artifactVersions: Map<String, ArtifactVersion> = emptyMap(),
+    /** Scrolls to the message with this id, where an artifact's newest version is. */
+    val onGoToMessage: (Long) -> Unit = {},
 )
 
 internal val MediaWidth = 260.dp
@@ -148,7 +153,7 @@ internal fun Attachments(files: List<Attachment>, actions: AttachmentActions?, c
                 Box(Modifier.testTag("media:${file.fileId}")) {
                     val artifact = actions.artifact
                     when {
-                        artifact != null && file.isArtifact -> ArtifactAttachment(file, artifact)
+                        artifact != null && file.isArtifact -> ArtifactAttachment(file, artifact, actions.artifactVersions[file.fileId], actions.onGoToMessage)
                         file.mime.startsWith("audio/") -> AudioRow(file, actions)
                         file.mime.startsWith("video/") -> VideoAttachment(file, actions)
                         else -> DownloadCard(file, opening = actions.opening == file.fileId, onOpen = { actions.onOpen(file) }, onSave = { actions.onSave(file) })

@@ -14,6 +14,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -33,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
@@ -42,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -296,12 +301,62 @@ private class ArtifactClient(private val loader: WebViewAssetLoader) : WebViewCl
 }
 
 /**
+ * An artifact in a chat bubble. The newest version of it is its page; one a later message replaced
+ * ([version]) is a stub that leads there with [onGoTo], and unfolds into its own page on demand.
+ */
+@Composable
+internal fun ArtifactAttachment(
+    file: Attachment,
+    open: suspend (Attachment) -> ArtifactResult?,
+    version: ArtifactVersion? = null,
+    onGoTo: (Long) -> Unit = {},
+) {
+    if (version == null) return ArtifactCard(file, open)
+    var unfolded by rememberSaveable(file.fileId) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().testTag("artifact-stub:${file.fileId}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Surface(Modifier.fillMaxWidth(), shape = MediaShape, color = MaterialTheme.colorScheme.surfaceVariant) {
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                    Text(
+                        version.number?.let { stringResource(R.string.artifact_version_title, file.name, it) } ?: file.name,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.MiddleEllipsis,
+                    )
+                    Text(
+                        version.latestNumber?.let { stringResource(R.string.artifact_replaced_by, it) }
+                            ?: stringResource(R.string.artifact_replaced),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                version.latestId?.let { id ->
+                    TextButton(onClick = { onGoTo(id) }) {
+                        Text(
+                            version.latestNumber?.let { stringResource(R.string.artifact_go_to, it) }
+                                ?: stringResource(R.string.artifact_go_to_latest),
+                        )
+                    }
+                }
+                IconButton(onClick = { unfolded = !unfolded }) {
+                    Icon(
+                        if (unfolded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = stringResource(if (unfolded) R.string.artifact_hide_version else R.string.artifact_show_version),
+                    )
+                }
+            }
+        }
+        if (unfolded) ArtifactCard(file, open)
+    }
+}
+
+/**
  * An artifact's page in a bubble: as wide as there is room, 2/3 of the chat's visible height, with
  * buttons to reload it and to open it full screen in its own screen. Fetched and unpacked by
  * [open]; a package that cannot be shown says so instead.
  */
 @Composable
-internal fun ArtifactAttachment(file: Attachment, open: suspend (Attachment) -> ArtifactResult?) {
+private fun ArtifactCard(file: Attachment, open: suspend (Attachment) -> ArtifactResult?) {
     val state by produceState<Loaded<ArtifactResult>>(Loaded.Loading, file.fileId) {
         value = open(file)?.let { Loaded.Ready(it) } ?: Loaded.Failed
     }

@@ -19,6 +19,7 @@ import dev.inaki.core.api.Attachment
 import dev.inaki.core.artifacts.ArtifactFormat
 import dev.inaki.core.artifacts.ArtifactProblem
 import dev.inaki.core.artifacts.ArtifactResult
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,7 +37,11 @@ class ArtifactAttachmentTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val chart = Attachment("a1", "grafico.iart", ArtifactFormat.MIME, 2_048)
 
-    private fun actions(artifact: (suspend (Attachment) -> ArtifactResult?)?) = AttachmentActions(
+    private fun actions(
+        artifact: (suspend (Attachment) -> ArtifactResult?)?,
+        versions: Map<String, ArtifactVersion> = emptyMap(),
+        onGoTo: (Long) -> Unit = {},
+    ) = AttachmentActions(
         file = { null },
         pin = { MediaPin {} },
         playing = null,
@@ -48,6 +53,8 @@ class ArtifactAttachmentTest {
         onOpen = {},
         opening = null,
         artifact = artifact,
+        artifactVersions = versions,
+        onGoToMessage = onGoTo,
     )
 
     private val page = File(context.cacheDir, "artifacts/test").apply {
@@ -87,6 +94,34 @@ class ArtifactAttachmentTest {
         compose.setContent { Attachments(listOf(chart), actions({ ArtifactResult.Invalid(ArtifactProblem.NO_INDEX) })) }
 
         compose.onNodeWithContentDescription(context.getString(R.string.artifact_reload)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `a replaced version is a stub that leads to the newest and unfolds into its page`() {
+        var wentTo: Long? = null
+        val replaced = mapOf("a1" to ArtifactVersion(number = 1, latestNumber = 3, latestId = 42))
+        compose.setContent {
+            Attachments(listOf(chart), actions({ ArtifactResult.Ready(page) }, replaced) { wentTo = it })
+        }
+
+        compose.onNodeWithTag("artifact-stub:a1").assertExists()
+        compose.onNodeWithText(context.getString(R.string.artifact_replaced_by, 3)).assertExists()
+        compose.onNodeWithTag("artifact:a1").assertDoesNotExist()
+
+        compose.onNodeWithText(context.getString(R.string.artifact_go_to, 3)).performClick()
+        assertEquals(42L, wentTo)
+
+        compose.onNodeWithContentDescription(context.getString(R.string.artifact_show_version)).performClick()
+        compose.onNodeWithTag("artifact:a1").assertExists()
+    }
+
+    @Test
+    fun `a replaced version with unknown numbers says so plainly`() {
+        val replaced = mapOf("a1" to ArtifactVersion(number = null, latestNumber = null, latestId = 42))
+        compose.setContent { Attachments(listOf(chart), actions({ ArtifactResult.Ready(page) }, replaced)) }
+
+        compose.onNodeWithText(context.getString(R.string.artifact_replaced)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.artifact_go_to_latest)).assertExists()
     }
 
     @Test

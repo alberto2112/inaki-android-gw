@@ -447,6 +447,13 @@
     <string name="artifact_fullscreen">Ver a pantalla completa</string>
     <string name="artifact_close">Cerrar</string>
     <string name="artifact_reload">Recargar</string>
+    <string name="artifact_version_title">%1$s · v%2$d</string>
+    <string name="artifact_replaced_by">Reemplazado por la v%1$d</string>
+    <string name="artifact_replaced">Reemplazado por una versión más reciente</string>
+    <string name="artifact_go_to">Ir a la v%1$d</string>
+    <string name="artifact_go_to_latest">Ir a la última</string>
+    <string name="artifact_show_version">Mostrar esta versión</string>
+    <string name="artifact_hide_version">Ocultar esta versión</string>
     <string name="artifact_invalid">No se puede mostrar este artifact: el paquete está dañado o no es un artifact de Iñaki.</string>
     <string name="artifact_viewer_label">Artifact de Iñaki</string>
     <string name="agent_on_server">En %1$s</string>

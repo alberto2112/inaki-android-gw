@@ -116,6 +116,7 @@ import dev.inaki.core.outbox.QueuedMessage
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.artifacts.isArtifact
+import dev.inaki.app.ui.artifact.artifactVersions
 import dev.inaki.app.ui.artifact.ChatViewportBox
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.clickable
@@ -208,6 +209,10 @@ fun ChatScreen(
         opening = state.opening,
         onShare = viewModel::shareAttachment,
         artifact = viewModel::artifact.takeIf { viewModel.showsArtifacts },
+        artifactVersions = remember(state.messages, state.olderCursor == null) {
+            artifactVersions(state.messages, complete = state.olderCursor == null)
+        },
+        onGoToMessage = viewModel::focusOn,
     )
     // S9: the cached file is handed to the system's default app; if there is none, the person is told.
     LaunchedEffect(state.openRequest) {

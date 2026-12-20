@@ -453,6 +453,13 @@
     <string name="artifact_fullscreen">Afficher en plein écran</string>
     <string name="artifact_close">Fermer</string>
     <string name="artifact_reload">Recharger</string>
+    <string name="artifact_version_title">%1$s · v%2$d</string>
+    <string name="artifact_replaced_by">Remplacé par la v%1$d</string>
+    <string name="artifact_replaced">Remplacé par une version plus récente</string>
+    <string name="artifact_go_to">Aller à la v%1$d</string>
+    <string name="artifact_go_to_latest">Aller à la dernière</string>
+    <string name="artifact_show_version">Afficher cette version</string>
+    <string name="artifact_hide_version">Masquer cette version</string>
     <string name="artifact_invalid">Impossible d’afficher cet artifact : le paquet est endommagé ou n’est pas un artifact d’Iñaki.</string>
     <string name="artifact_viewer_label">Artifact Iñaki</string>
     <string name="agent_on_server">Sur %1$s</string>
