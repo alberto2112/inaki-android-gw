@@ -213,6 +213,7 @@ fun ChatScreen(
             artifactVersions(state.messages, complete = state.olderCursor == null)
         },
         onGoToMessage = viewModel::focusOn,
+        filePaths = remember(state.messages) { filePaths(state.messages) },
     )
     // S9: the cached file is handed to the system's default app; if there is none, the person is told.
     LaunchedEffect(state.openRequest) {

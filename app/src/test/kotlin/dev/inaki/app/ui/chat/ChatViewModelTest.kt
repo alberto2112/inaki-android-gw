@@ -1704,6 +1704,28 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `an agent file sent by its path hides its file line and keeps the path for its details`() = kotlinx.coroutines.test.runTest {
+        val content = "@file menu.pdf (application/pdf) at /srv/gateway/d3.pdf\n@caption: El menú de hoy\n\nAquí lo tienes."
+        val vm = mediaVm(message(1, "assistant", content, listOf(pdfFile)))
+
+        val bubble = vm.state.value.messages.single()
+        assertEquals("Aquí lo tienes.", bubble.text)
+        assertEquals("El menú de hoy", bubble.caption)
+        assertEquals(mapOf("menu.pdf" to "/srv/gateway/d3.pdf"), bubble.filePaths)
+    }
+
+    @Test
+    fun `an agent answer that echoes a sent file's lines shows only its own words`() = kotlinx.coroutines.test.runTest {
+        val content = "@file menu.pdf (application/pdf) at /srv/gateway/d3.pdf\n@caption: El menú de hoy\n\nAquí lo tienes."
+        val vm = mediaVm(message(1, "assistant", content))
+
+        val bubble = vm.state.value.messages.single()
+        assertEquals("Aquí lo tienes.", bubble.text)
+        assertNull(bubble.caption)
+        assertEquals(mapOf("menu.pdf" to "/srv/gateway/d3.pdf"), bubble.filePaths)
+    }
+
+    @Test
     fun `an agent answer without files has no caption`() = kotlinx.coroutines.test.runTest {
         val vm = mediaVm(message(1, "assistant", "hola\n@caption: tal cual"))
 

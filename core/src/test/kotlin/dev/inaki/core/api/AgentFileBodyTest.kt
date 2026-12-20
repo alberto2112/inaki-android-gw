@@ -36,4 +36,22 @@ class AgentFileBodyTest {
 
         assertEquals(AgentFileBody(text = text, caption = null), AgentFileBody.parse(text))
     }
+
+    @Test
+    fun `a file sent by its path comes apart like one sent by id, and keeps its path`() {
+        val path = "/home/production/inaki-workspace/gateway/1f4b.iart"
+        val content = "@file tareas-hogar.iart (application/vnd.inaki.artifact+zip) at $path\n@caption: Lista al día\n\nTe paso la lista."
+
+        assertEquals(
+            AgentFileBody(text = "Te paso la lista.", caption = "Lista al día", paths = mapOf("tareas-hogar.iart" to path)),
+            AgentFileBody.parse(content),
+        )
+    }
+
+    @Test
+    fun `a line that only looks like a file is text`() {
+        val text = "@ana nos vemos (a las 5) at home"
+
+        assertEquals(AgentFileBody(text = text, caption = null), AgentFileBody.parse(text))
+    }
 }

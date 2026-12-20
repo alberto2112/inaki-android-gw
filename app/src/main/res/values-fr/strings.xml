@@ -218,6 +218,7 @@
     <string name="chat_file_fact_size">Taille</string>
     <string name="chat_file_fact_dimensions">Dimensions</string>
     <string name="chat_file_fact_duration">Durée</string>
+    <string name="chat_file_fact_path">Chemin</string>
     <string name="chat_file_open">Ouvrir</string>
     <string name="chat_file_no_app">Aucune application ne peut ouvrir %1$s</string>
     <string name="chat_media_play">Lire</string>

@@ -8,8 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -37,10 +37,10 @@ import java.util.Locale
 /**
  * The quiet strip under a file the agent sent: one line collapsed (the caption's first line, or
  * the facts the file's own view does not show), and the rest of the caption with every fact once
- * expanded. Share and expand sit on its right.
+ * expanded. Share and an info toggle (outlined folded, filled unfolded) sit on its right.
  */
 @Composable
-internal fun FileDetails(file: Attachment, caption: String?, actions: AttachmentActions, modifier: Modifier = Modifier) {
+internal fun FileDetails(file: Attachment, caption: String?, actions: AttachmentActions, modifier: Modifier = Modifier, path: String? = null) {
     var expanded by rememberSaveable(file.fileId) { mutableStateOf(false) }
     val context = LocalContext.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -62,7 +62,7 @@ internal fun FileDetails(file: Attachment, caption: String?, actions: Attachment
             )
             if (expanded) {
                 if (lines.size > 1) Text(lines.drop(1).joinToString("\n"), style = style, color = muted)
-                allFacts(context, file).forEach { (label, value) ->
+                allFacts(context, file, path).forEach { (label, value) ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(label), style = style, color = muted.copy(alpha = 0.7f))
                         Text(value, style = style, color = muted)
@@ -79,7 +79,7 @@ internal fun FileDetails(file: Attachment, caption: String?, actions: Attachment
         }
         IconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(28.dp)) {
             Icon(
-                if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                if (expanded) Icons.Filled.Info else Icons.Outlined.Info,
                 stringResource(if (expanded) R.string.chat_file_details_hide else R.string.chat_file_details_show),
                 Modifier.size(18.dp),
                 tint = muted,
@@ -126,12 +126,13 @@ internal fun shortFacts(context: Context, file: Attachment): String = when {
 }.joinToString(" · ").ifEmpty { file.mime.ifBlank { file.name } }
 
 /** Every fact of a file, labelled, for the expanded strip. */
-internal fun allFacts(context: Context, file: Attachment): List<Pair<Int, String>> = listOfNotNull(
+internal fun allFacts(context: Context, file: Attachment, path: String? = null): List<Pair<Int, String>> = listOfNotNull(
     R.string.chat_file_fact_name to file.name,
     file.mime.takeIf { it.isNotBlank() }?.let { R.string.chat_file_fact_type to it },
     size(context, file)?.let { R.string.chat_file_fact_size to it },
     dimensions(file)?.let { R.string.chat_file_fact_dimensions to it },
     file.durationMs?.let { R.string.chat_file_fact_duration to formatDuration(it) },
+    path?.let { R.string.chat_file_fact_path to it },
 )
 
 /** `m:ss`, or `h:mm:ss` from an hour on. */

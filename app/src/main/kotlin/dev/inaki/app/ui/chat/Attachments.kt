@@ -100,7 +100,24 @@ class AttachmentActions(
     val artifactVersions: Map<String, ArtifactVersion> = emptyMap(),
     /** Scrolls to the message with this id, where an artifact's newest version is. */
     val onGoToMessage: (Long) -> Unit = {},
+    /** Where on the server each file lives, by file id, when the agent said so ([filePaths]). */
+    val filePaths: Map<String, String> = emptyMap(),
 )
+
+/**
+ * Each file's server path, by file id. A path the agent wrote (in the file's own message or in a
+ * later answer that echoes it) belongs to the newest file of that name up to that message: an
+ * artifact's versions share a name, each with its own path.
+ */
+internal fun filePaths(messages: List<ChatBubble>): Map<String, String> {
+    val newestByName = mutableMapOf<String, String>()
+    val paths = mutableMapOf<String, String>()
+    for (bubble in messages) {
+        bubble.attachments.filter { it.fileId.isNotEmpty() }.forEach { newestByName[it.name] = it.fileId }
+        bubble.filePaths.forEach { (name, path) -> newestByName[name]?.let { paths[it] = path } }
+    }
+    return paths
+}
 
 internal val MediaWidth = 260.dp
 private val AlbumTile = 128.dp
@@ -129,7 +146,7 @@ internal fun Attachments(files: List<Attachment>, actions: AttachmentActions?, c
     val photos = fetchable.filter { it.mime.startsWith("image/") }
     val owner = captionOwner(files)
     val details: @Composable (Attachment) -> Unit = { file ->
-        FileDetails(file, caption.takeIf { file == owner }, actions)
+        FileDetails(file, caption.takeIf { file == owner }, actions, path = actions.filePaths[file.fileId])
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         when {

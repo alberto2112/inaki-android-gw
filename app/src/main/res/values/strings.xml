@@ -220,6 +220,7 @@
     <string name="chat_file_fact_size">Size</string>
     <string name="chat_file_fact_dimensions">Dimensions</string>
     <string name="chat_file_fact_duration">Duration</string>
+    <string name="chat_file_fact_path">Path</string>
     <string name="chat_file_open">Open</string>
     <string name="chat_file_no_app">No app can open %1$s</string>
     <string name="chat_media_play">Play</string>

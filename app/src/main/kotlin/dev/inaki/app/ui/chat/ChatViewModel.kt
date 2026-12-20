@@ -155,6 +155,8 @@ data class ChatBubble(
     val tools: List<ToolRun> = emptyList(),
     /** The caption the agent sent with its files; shown with them, not as [text]. */
     val caption: String? = null,
+    /** Where on the server each file the agent sent by its path lives, by file name. */
+    val filePaths: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -1401,9 +1403,10 @@ private fun Message.toBubble(): ChatBubble? {
     val sentAt = parseServerTime(timestamp)
     if (role == ChatRole.AGENT) {
         // A message with files (send_file) carries their `@…` lines: the caption goes with the files.
-        if (attachments.isEmpty()) return ChatBubble(key, role, content, attachments, id = id, sentAt = sentAt)
+        // An answer that only echoes them (no files of its own) drops them: its files are shown already.
         val files = AgentFileBody.parse(content)
-        return ChatBubble(key, role, files.text, attachments, id = id, sentAt = sentAt, caption = files.caption)
+        val caption = files.caption.takeIf { attachments.isNotEmpty() }
+        return ChatBubble(key, role, files.text, attachments, id = id, sentAt = sentAt, caption = caption, filePaths = files.paths)
     }
     val body = MessageBody.parse(content)
     return ChatBubble(key, role, body.text, attachments, id = id, voice = body.voice, transcription = body.transcription, sentAt = sentAt)
