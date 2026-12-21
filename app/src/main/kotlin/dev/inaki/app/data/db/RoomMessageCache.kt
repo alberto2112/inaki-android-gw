@@ -33,7 +33,7 @@ class RoomMessageCache(
 
     override suspend fun keep(serverId: String, sessionId: String, messages: List<Message>) {
         val rows = rows(serverId, sessionId, messages)
-        if (rows.isNotEmpty()) dao.keep(serverId, sessionId, rows, MessageCache.LIMIT)
+        if (rows.isNotEmpty()) dao.keepLive(serverId, sessionId, rows, MessageCache.LIMIT)
         confirmSent(serverId, sessionId, messages)
     }
 
@@ -50,8 +50,15 @@ class RoomMessageCache(
         return mark.copy(anchor = mark.after?.let { dao.message(serverId, sessionId, it) }?.let(::decodeOrNull))
     }
 
-    override suspend fun sync(serverId: String, sessionId: String, from: SyncMark, after: Long?, page: MessagePage): Boolean =
-        dao.sync(from, after, synced(serverId, sessionId, page), MessageCache.LIMIT).also { stored ->
+    override suspend fun sync(
+        serverId: String,
+        sessionId: String,
+        from: SyncMark,
+        after: Long?,
+        page: MessagePage,
+        replace: Boolean,
+    ): Boolean =
+        dao.sync(from, after, synced(serverId, sessionId, page), MessageCache.LIMIT, replace).also { stored ->
             if (stored) confirmSent(serverId, sessionId, page.messages)
         }
 

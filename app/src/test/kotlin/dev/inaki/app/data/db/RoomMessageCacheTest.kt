@@ -283,6 +283,29 @@ class RoomMessageCacheTest {
         assertTrue(cache.mark("srv-1", "s1").hasOlder)
     }
 
+    /** The server stamps an event with its own clock, and replays old ones: what the catch-up brought stands. */
+    @Test
+    fun `an old event replayed after a catch-up changes nothing`() = runTest {
+        catchUp(answer(30), user(31), answer(32).copy(timestamp = "row"), next = 30)
+
+        cache.keep("srv-1", "s1", listOf(answer(12), answer(32).copy(timestamp = "event")))
+
+        assertEquals(listOf<Long?>(30, 31, 32), ids())
+        assertEquals("row", cache.mark("srv-1", "s1").anchor?.timestamp)
+    }
+
+    /** A restored server may reuse a number: meeting the copy by id alone does not make it the same history. */
+    @Test
+    fun `a copy from another history is replaced whole`() = runTest {
+        catchUp(user(1), answer(2), user(3), answer(4))
+        val from = cache.mark("srv-1", "s1")
+
+        cache.sync("srv-1", "s1", from, null, MessagePage(listOf(answer(4), user(3, "otro")), next = 3), replace = true)
+
+        assertEquals(listOf<Long?>(3, 4), ids())
+        assertTrue(cache.mark("srv-1", "s1").hasOlder)
+    }
+
     @Test
     fun `starting over is only for its server`() = runTest {
         catchUp(user(1), answer(2))

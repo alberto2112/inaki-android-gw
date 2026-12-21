@@ -57,6 +57,7 @@ class SessionSync(
         // copy came from. One restored from a backup numbers its new messages below it, and asking
         // only for what comes after would never bring them.
         var anchor = from.anchor
+        var replace = false
         var after = if (anchor == null) from.after else from.after?.minus(1)?.takeIf { it > 0 }
         for (request in 0..MAX_PAGES) {
             // More is missing than the device keeps: start over from the newest page.
@@ -69,10 +70,11 @@ class SessionSync(
             if (anchor != null && after != null && page.messages.none { it.id == anchor?.id && it.timestamp == anchor?.timestamp }) {
                 anchor = null
                 after = null
+                replace = true
                 continue
             }
             anchor = null
-            if (!messages.sync(serverId, sessionId, from, after, page)) return ApiResult.Ok(false)
+            if (!messages.sync(serverId, sessionId, from, after, page, replace)) return ApiResult.Ok(false)
             after = page.recientes ?: break
         }
         return ApiResult.Ok(true)

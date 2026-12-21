@@ -40,7 +40,7 @@ class ChatViewModelMergeTest {
         var cached: List<Message> = emptyList()
         override suspend fun cached() = cached
         val sentIds = mutableListOf<String>()
-        override suspend fun send(text: String, files: List<dev.inaki.core.api.Upload>, voice: dev.inaki.core.api.Upload?, clientMessageId: String): ApiResult<SendResult> {
+        override suspend fun send(text: String, files: List<dev.inaki.core.api.Upload>, voice: dev.inaki.core.api.Upload?, clientMessageId: String, wanted: () -> Boolean): ApiResult<SendResult> {
             sentIds += clientMessageId
             return ApiResult.Ok(SendResult(SendState.STARTED))
         }
@@ -73,6 +73,19 @@ class ChatViewModelMergeTest {
         pending.complete(ApiResult.Ok(MessagePage(listOf(msg(2, "assistant", "nuevo"), msg(1, "user", "a")), null)))
 
         assertEquals(listOf("a", "nuevo", "en vivo", "a"), vm.state.value.messages.map { it.text })
+    }
+
+    /** The same with the chat open: the server comes back with less than it had. */
+    @Test
+    fun `reconnecting drops what the copy no longer holds`() {
+        src.pages += page(msg(8, "assistant", "perdido"), msg(1, "user", "a"))
+        val vm = ChatViewModel("t", src)
+        src.cached = listOf(msg(1, "user", "a"), msg(8, "assistant", "perdido"))
+        src.pages += page(msg(1, "user", "a"))
+
+        check(src.reconnected.tryEmit(Unit))
+
+        assertEquals(listOf("a"), vm.state.value.messages.map { it.text })
     }
 
     /** Offline history S3: the kept copy shows at once, while the server's page is on its way. */

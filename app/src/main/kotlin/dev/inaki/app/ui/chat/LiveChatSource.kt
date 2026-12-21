@@ -87,14 +87,18 @@ class LiveChatSource(
 
     override suspend fun pageAfter(messageId: Long): ApiResult<MessagePage> = call { it.messages(sessionId, after = messageId) }
 
+    override suspend fun catchUp() {
+        sync.catchUp(serverId, sessionId)
+    }
+
     override suspend fun cached(): List<Message> = messages.recent(serverId, sessionId)
 
     /** Messages this chat already shows on their way: they are in the queue, but do not show as waiting. */
     private val onTheirWay = MutableStateFlow<Set<String>>(emptySet())
 
-    override suspend fun send(text: String, files: List<Upload>, voice: Upload?, clientMessageId: String): ApiResult<SendResult> {
+    override suspend fun send(text: String, files: List<Upload>, voice: Upload?, clientMessageId: String, wanted: () -> Boolean): ApiResult<SendResult> {
         onTheirWay.update { it + clientMessageId }
-        val result = sender.send(serverId, sessionId, text, clock(), files, voice, clientMessageId, stored = scheduleOutbox)
+        val result = sender.send(serverId, sessionId, text, clock(), files, voice, clientMessageId, wanted, stored = scheduleOutbox)
         // Only one still in the queue shows again, now as waiting.
         if (result is ApiResult.NetworkError) onTheirWay.update { it - clientMessageId }
         return result
@@ -109,7 +113,9 @@ class LiveChatSource(
         call { it.downloadFileTo(fileId, target) }
 
     override val queued: Flow<List<QueuedMessage>> =
-        combine(outbox.observe(serverId, sessionId), onTheirWay) { rows, going -> rows.filter { it.clientMessageId !in going } }
+        combine(outbox.observe(serverId, sessionId), onTheirWay, sender.sending) { rows, shown, sending ->
+            rows.filter { it.clientMessageId !in shown }.map { it.copy(sending = it.clientMessageId in sending) }
+        }
             .distinctUntilChanged()
 
     override suspend fun queue(text: String, files: List<Upload>, voice: Upload?) {

@@ -133,7 +133,14 @@ class SessionDirectoryTest {
     fun `a copy that cannot be written does not fail the refresh`() = runTest {
         paired()
         val broken = object : MessageCache by messages {
-            override suspend fun sync(serverId: String, sessionId: String, from: SyncMark, after: Long?, page: dev.inaki.core.api.MessagePage): Boolean =
+            override suspend fun sync(
+                serverId: String,
+                sessionId: String,
+                from: SyncMark,
+                after: Long?,
+                page: dev.inaki.core.api.MessagePage,
+                replace: Boolean,
+            ): Boolean =
                 error("disk full")
         }
         val manager = ServerManager(repo, vault, TlsFixtures.baseClient()) { "x" }
@@ -682,7 +689,14 @@ class FakeMessageCache : MessageCache {
 
     override suspend fun mark(serverId: String, sessionId: String) = mark
 
-    override suspend fun sync(serverId: String, sessionId: String, from: SyncMark, after: Long?, page: dev.inaki.core.api.MessagePage): Boolean {
+    override suspend fun sync(
+        serverId: String,
+        sessionId: String,
+        from: SyncMark,
+        after: Long?,
+        page: dev.inaki.core.api.MessagePage,
+        replace: Boolean,
+    ): Boolean {
         asked += after
         if (rewinds > 0) return false.also { rewinds-- }
         keep(serverId, sessionId, page.messages)

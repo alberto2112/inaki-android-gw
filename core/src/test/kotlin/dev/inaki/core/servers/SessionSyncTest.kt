@@ -3,6 +3,9 @@ package dev.inaki.core.servers
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.InakiApi
 import dev.inaki.core.api.Message
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -59,6 +62,22 @@ class SessionSyncTest {
         sync.catchUp("srv", "s1")
 
         assertEquals(listOf<String?>("40"), asked())
+    }
+
+    /** Two at once would both ask from the same place. */
+    @Test
+    fun `a session catches up once at a time, others do not wait`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val asking = mutableListOf<String>()
+        val slow = SessionSync(messages) { id -> asking += id; gate.await(); null }
+
+        val runs = listOf("a" to "s1", "a" to "s1", "b" to "s2").map { (server, session) -> launch { slow.catchUp(server, session) } }
+        runCurrent()
+        assertEquals(listOf("a", "b"), asking)
+        gate.complete(Unit)
+        runs.forEach { it.join() }
+
+        assertEquals(listOf("a", "b", "a"), asking)
     }
 
     /** The last number held goes in the question too: a server that has it is still the same one. */

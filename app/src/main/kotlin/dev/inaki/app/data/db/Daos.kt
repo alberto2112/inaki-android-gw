@@ -209,6 +209,17 @@ interface SessionMessageDao {
         if (trim(serverId, sessionId, limit) > 0) mark(serverId, sessionId)?.let { putMark(it.copy(hasOlder = true)) }
     }
 
+    /**
+     * [keep] for messages that arrived live. The ones up to the cursor are old events replayed: the
+     * catch-up already brought those rows as the server has them, or left them out of the copy's reach.
+     */
+    @Transaction
+    suspend fun keepLive(serverId: String, sessionId: String, messages: List<SessionMessageEntity>, limit: Int) {
+        val cursor = mark(serverId, sessionId)?.cursor ?: 0
+        val newer = messages.filter { it.messageId > cursor }
+        if (newer.isNotEmpty()) keep(serverId, sessionId, newer, limit)
+    }
+
     @Transaction
     suspend fun syncMark(serverId: String, sessionId: String): SyncMark {
         val mark = mark(serverId, sessionId) ?: return SyncMark(newest = newest(serverId, sessionId))
@@ -219,7 +230,7 @@ interface SessionMessageDao {
 
     /** See `MessageCache.sync`: [messages] are the rows of a page asked for with `after=`[after]. */
     @Transaction
-    suspend fun sync(from: SyncMark, after: Long?, page: SyncedPage, limit: Int): Boolean {
+    suspend fun sync(from: SyncMark, after: Long?, page: SyncedPage, limit: Int, replace: Boolean): Boolean {
         val (serverId, sessionId) = page
         val mark = mark(serverId, sessionId) ?: SessionSyncEntity(serverId, sessionId)
         if (mark.drops != from.drops) return false
@@ -231,7 +242,7 @@ interface SessionMessageDao {
         val reach = if (page.reachesNewest) maxOf(last, from.newest ?: 0) else last
         // The newest page continues the copy only from a row the copy got by catching up: one that
         // arrived live may have a hole before it.
-        val continues = after != null || (first != null && first <= (mark.cursor ?: 0) && has(serverId, sessionId, first))
+        val continues = after != null || (!replace && first != null && first <= (mark.cursor ?: 0) && has(serverId, sessionId, first))
         deleteBetween(serverId, sessionId, if (after != null) after + 1 else if (continues) first!! else 0, reach)
         upsert(page.rows)
         val trimmed = trim(serverId, sessionId, limit) > 0

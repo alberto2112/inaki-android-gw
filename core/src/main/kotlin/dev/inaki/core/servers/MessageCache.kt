@@ -15,9 +15,17 @@ interface MessageCache {
      * Stores a [page] the server answered to `after=`[after] (null: its newest page), asked for
      * when the copy stood at [from]. Within the page's reach the copy becomes what the page says:
      * rows the server no longer has go. False, storing nothing, when a rewind landed since [from]:
-     * the page may hold what it erased.
+     * the page may hold what it erased. With [replace] nothing kept before is taken as continuing the
+     * page: the copy came from another history.
      */
-    suspend fun sync(serverId: String, sessionId: String, from: SyncMark, after: Long?, page: MessagePage): Boolean
+    suspend fun sync(
+        serverId: String,
+        sessionId: String,
+        from: SyncMark,
+        after: Long?,
+        page: MessagePage,
+        replace: Boolean = false,
+    ): Boolean
 
     /** Adds the [page] asked for with `before=`[before], if it continues the copy: the copy has no holes. */
     suspend fun keepOlder(serverId: String, sessionId: String, before: Long, page: MessagePage)
@@ -29,7 +37,8 @@ interface MessageCache {
     suspend fun recent(serverId: String, sessionId: String): List<Message>
 
     /**
-     * Adds [messages] to the copy of a session (a message already kept is replaced) and drops
+     * Adds [messages] that arrived live to the copy of a session (a message already kept is replaced),
+     * except the ones [sync] already went past: an old event replayed says nothing new. Drops
      * all but the newest [LIMIT].
      */
     suspend fun keep(serverId: String, sessionId: String, messages: List<Message>)

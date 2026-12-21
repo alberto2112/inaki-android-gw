@@ -82,7 +82,7 @@ class LiveChatSourceTest {
         api = canned.api
     }
 
-    private fun source() = LiveChatSource(
+    private fun source(sender: dev.inaki.core.outbox.OutboxSender = this.sender) = LiveChatSource(
         serverId = "srv-1",
         sessionId = "s1",
         servers = repo,
@@ -260,6 +260,22 @@ class LiveChatSourceTest {
 
         assertEquals(true, seen.none { "hola" in it }, seen.toString())
         assertEquals(emptyList(), outbox.waiting())
+    }
+
+    /** chat-sync S7: back in the chat while the message is on its way, it does not claim to wait for the network. */
+    @Test
+    fun `a message on its way shows as being sent to whoever opens the chat`() = runTest {
+        repo.insert(Server("srv-1", "Casa", "https://a", null, null))
+        val gate = kotlinx.coroutines.CompletableDeferred<ApiResult<dev.inaki.core.api.SendResult>>()
+        val slow = dev.inaki.core.outbox.OutboxSender(outbox) { gate.await() }
+        val send = launch { source(slow).send("hola", clientMessageId = "c-1") }
+        slow.sending.first { it.isNotEmpty() }
+
+        assertEquals(listOf("hola" to true), source(slow).queued.first().map { it.text to it.sending })
+        gate.complete(ApiResult.NetworkError(java.io.IOException("cut")))
+        send.join()
+
+        assertEquals(listOf("hola" to false), source(slow).queued.first().map { it.text to it.sending })
     }
 
     /** chat-sync S1: what the running turn wrote is on the device, so coming back mid-turn shows it at once. */

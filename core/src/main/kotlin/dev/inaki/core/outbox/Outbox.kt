@@ -13,6 +13,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -33,6 +37,8 @@ data class QueuedMessage(
     val files: List<QueuedFile> = emptyList(),
     /** Given here and sent with it: the server recognises the message if it is sent again. */
     val clientMessageId: String? = null,
+    /** On its way right now ([OutboxSender.sending]): it is not waiting for the network, and cannot be cancelled. */
+    val sending: Boolean = false,
 )
 
 /** A file of a queued message, as shown while it waits. */
@@ -125,12 +131,22 @@ class OutboxSender(
     private val draining = ConcurrentHashMap<Pair<String, String>, Mutex>()
 
     /** Who waits for the answer to a message, by its client id. */
-    private val awaited = ConcurrentHashMap<String, CompletableDeferred<ApiResult<SendResult>>>()
+    private val awaited = ConcurrentHashMap<String, Awaited>()
+
+    private class Awaited(val wanted: () -> Boolean) {
+        val answer = CompletableDeferred<ApiResult<SendResult>>()
+    }
+
+    private val leaving = MutableStateFlow<Set<String>>(emptySet())
+
+    /** The messages on their way right now, by client id. */
+    val sending: StateFlow<Set<String>> = leaving.asStateFlow()
 
     /**
      * Stores a message written now and sends it. [stored] runs once it is safe on the device. The answer:
      * - Ok: the server has it.
-     * - HttpError: the server refused it; it is not kept.
+     * - HttpError: the server refused it; it is not kept, unless nobody is there to take it back
+     *   ([wanted] is false): then it stays, marked as refused.
      * - NetworkError: it could not go yet; it stays in the queue and goes later.
      *
      * Throws an IOException, keeping nothing, when its files cannot be read.
@@ -143,16 +159,22 @@ class OutboxSender(
         files: List<Upload> = emptyList(),
         voice: Upload? = null,
         clientMessageId: String,
+        wanted: () -> Boolean = { true },
         stored: () -> Unit = {},
     ): ApiResult<SendResult> {
-        val answer = CompletableDeferred<ApiResult<SendResult>>()
-        awaited[clientMessageId] = answer
+        val waiter = Awaited(wanted)
+        val answer = waiter.answer
+        awaited[clientMessageId] = waiter
         try {
             outbox.add(serverId, sessionId, text, now, files, voice, clientMessageId)
             stored()
             lock(serverId, sessionId).withLock {
                 // Another drain may have taken it while this one waited its turn.
-                if (!answer.isCompleted) sendWaiting(serverId, sessionId)
+                if (answer.isCompleted) return@withLock
+                // Earlier ones still there were tried before: like any that waited, received for first.
+                val behind = next(serverId, sessionId)?.clientMessageId != clientMessageId
+                if (behind && receive(serverId, sessionId) is ApiResult.NetworkError) return@withLock
+                sendWaiting(serverId, sessionId)
             }
             return if (answer.isCompleted) answer.await() else ApiResult.NetworkError(IOException("Waiting behind earlier messages"))
         } finally {
@@ -195,7 +217,16 @@ class OutboxSender(
 
     /** False when the server cannot take it yet: it and the ones behind it wait. */
     private suspend fun sendOne(message: QueuedMessage): Boolean {
-        val answer = message.clientMessageId?.let(awaited::get)
+        val clientId = message.clientMessageId ?: return post(message, null)
+        leaving.update { it + clientId }
+        try {
+            return post(message, awaited[clientId])
+        } finally {
+            leaving.update { it - clientId }
+        }
+    }
+
+    private suspend fun post(message: QueuedMessage, waiter: Awaited?): Boolean {
         val result = send(message).let {
             // Busy or failing: worth sending again later, like having no network.
             if (it is ApiResult.HttpError && (it.status == TOO_MANY_REQUESTS || it.status >= SERVER_ERROR)) {
@@ -212,9 +243,9 @@ class OutboxSender(
             }
             is ApiResult.NetworkError -> Unit
             // Whoever is looking at it gets it back to correct it; otherwise it stays, marked as refused.
-            is ApiResult.HttpError -> if (answer != null) outbox.remove(message.id) else outbox.fail(message.id, result.error)
+            is ApiResult.HttpError -> if (waiter?.wanted?.invoke() == true) outbox.remove(message.id) else outbox.fail(message.id, result.error)
         }
-        answer?.complete(result)
+        waiter?.answer?.complete(result)
         return result !is ApiResult.NetworkError
     }
 

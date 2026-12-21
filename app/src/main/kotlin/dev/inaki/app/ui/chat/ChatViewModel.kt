@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -86,19 +87,24 @@ interface ChatSource {
     /** The session's messages kept on this device (offline history), oldest first. */
     suspend fun cached(): List<Message>
 
+    /** Brings the device copy up to date without showing it: the chat is on an older window. */
+    suspend fun catchUp() = Unit
+
 
     /**
      * Sends a message: text, with [files], or a [voice] note (S11, S12). It is stored on this device
      * before leaving (chat-sync S6), so the answer says where it is: Ok, the server has it; HttpError,
      * it was refused and is not kept; NetworkError, it waits in [queued] and goes later. Files that
      * cannot be read are an IOException, and nothing is kept. [clientMessageId] comes back in the
-     * server's copy of the message.
+     * server's copy of the message. A refused one is kept after all, marked as refused, when it is no
+     * longer [wanted] back: the chat was left.
      */
     suspend fun send(
         text: String,
         files: List<Upload> = emptyList(),
         voice: Upload? = null,
         clientMessageId: String,
+        wanted: () -> Boolean = { true },
     ): ApiResult<SendResult>
 
     /** Rewinds to the message [fromId] and sends [text] in its place: one request, never queued. */
@@ -421,6 +427,8 @@ class ChatViewModel(
             // Kept from now on: markOpened may wait on the network.
             readMark?.let(::keepReadMark)
             source.markOpened()
+            // Opened on an older window: the copy is brought up to date all the same, for the next time offline.
+            if (mutable.value.anchored) source.catchUp()
         }
     }
 
@@ -775,9 +783,10 @@ class ChatViewModel(
         mutable.update { it.copy(problem = null).withSent(bubble) }
         // Leaving the chat while the message is on its way does not stop it.
         viewModelScope.launch {
+            val chat = coroutineContext.job
             withContext(NonCancellable) {
                 val result = try {
-                    source.send(text, files, voice, clientId)
+                    source.send(text, files, voice, clientId, wanted = { chat.isActive })
                 } catch (_: IOException) {
                     return@withContext refused(key, ApiResult.NetworkError(IOException("Not kept")))
                 }
@@ -1130,9 +1139,8 @@ class ChatViewModel(
         if (mutable.value.newerCursor != null) return
         mutable.update { it.copy(loading = true, problem = null) }
         // The kept copy first (offline history): readable at once, and when the server is out of reach.
-        var kept = emptyList<ChatBubble>()
+        val kept = source.cached().toTrail { it.toBubble() }
         if (mutable.value.messages.isEmpty()) {
-            kept = source.cached().toTrail { it.toBubble() }
             mutable.update { if (it.messages.isEmpty()) it.copy(messages = kept) else it }
         }
         when (val result = source.latest()) {

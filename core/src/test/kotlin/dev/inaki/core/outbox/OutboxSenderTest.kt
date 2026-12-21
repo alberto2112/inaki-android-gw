@@ -314,4 +314,55 @@ class OutboxSenderTest {
 
         assertEquals(listOf("uno"), outbox.texts())
     }
+
+    @Test
+    fun `earlier messages whose answer was lost are received for before they go again`() = runTest {
+        val outbox = FakeOutbox()
+        val steps = mutableListOf<String>()
+        val lost = CompletableDeferred<ApiResult<SendResult>>()
+        val sender = OutboxSender(
+            outbox,
+            receive = { server, session ->
+                steps += "receive"
+                outbox.confirm(server, session, listOf("uno"))
+                ApiResult.Ok(Unit)
+            },
+        ) { steps += it.text; if (it.text == "uno") lost.await() else ok }
+
+        val first = launch { sender.say("uno") }
+        runCurrent()
+        var answer: ApiResult<SendResult>? = null
+        val second = launch { answer = sender.say("dos") }
+        runCurrent()
+        lost.complete(offline)
+        first.join()
+        second.join()
+
+        assertEquals(listOf("uno", "receive", "dos"), steps)
+        assertIs<ApiResult.Ok<SendResult>>(answer)
+    }
+
+    @Test
+    fun `a refused message nobody waits for any more stays, marked as refused`() = runTest {
+        val outbox = FakeOutbox()
+
+        OutboxSender(outbox) { http(422, "solicitud_invalida") }
+            .send("srv", "s1", "hola", 1, clientMessageId = "c-1", wanted = { false })
+
+        assertEquals(listOf("hola" to "solicitud_invalida"), outbox.rows.value.map { it.text to it.failure })
+    }
+
+    @Test
+    fun `what is leaving right now is told while it is on its way`() = runTest {
+        val gate = CompletableDeferred<ApiResult<SendResult>>()
+        val sender = OutboxSender(FakeOutbox()) { gate.await() }
+
+        val run = launch { sender.say("hola", "c-1") }
+        runCurrent()
+        assertEquals(setOf("c-1"), sender.sending.value)
+        gate.complete(ok)
+        run.join()
+
+        assertEquals(emptySet(), sender.sending.value)
+    }
 }

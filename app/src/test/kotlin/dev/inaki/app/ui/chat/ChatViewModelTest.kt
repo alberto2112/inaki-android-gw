@@ -149,7 +149,8 @@ class ChatViewModelTest {
         val shared = mutableListOf<Pair<String, List<String>>>()
         var sharedAnswer: ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
         /** Like the real one: stored first, so a send without network leaves it in the queue. */
-        override suspend fun send(text: String, files: List<Upload>, voice: Upload?, clientMessageId: String): ApiResult<SendResult> {
+        override suspend fun send(text: String, files: List<Upload>, voice: Upload?, clientMessageId: String, wanted: () -> Boolean): ApiResult<SendResult> {
+            this.wanted = wanted
             if (keepFails && (files.isNotEmpty() || voice != null)) throw IOException("cannot read")
             val answer = when {
                 voice != null -> voiceAnswer.also { voices += voice }
@@ -162,6 +163,9 @@ class ChatViewModelTest {
             if (answer is ApiResult.NetworkError) queue(text, files, voice)
             return answer
         }
+        var caughtUp = 0
+        var wanted: () -> Boolean = { true }
+        override suspend fun catchUp() { caughtUp++ }
         val downloads = mutableListOf<String>()
         var downloadAnswer: ApiResult<DownloadedFile> = ApiResult.Ok(DownloadedFile("audio/mp4", "voz.m4a", byteArrayOf(9, 9)))
         /** Set to hold downloads until it completes. */
@@ -972,6 +976,22 @@ class ChatViewModelTest {
         answer.complete(ApiResult.NetworkError(IOException("x")))
 
         assertEquals(listOf("hola"), source.queued.value.map { it.text })
+    }
+
+    /** chat-sync S6: refused once the chat was left, nobody would get the text back: it stays in the queue. */
+    @Test
+    fun `a message is wanted back only while its chat is open`() {
+        source.pages += page()
+        source.sendAnswer = CompletableDeferred()
+        val store = ViewModelStore()
+        val vm = ViewModelProvider.create(store, viewModelFactory { initializer { vm() } })[ChatViewModel::class]
+        vm.setDraft("hola")
+        vm.send()
+
+        assertTrue(source.wanted())
+        store.clear()
+
+        assertFalse(source.wanted())
     }
 
     /** S10: the person can cancel a pending message while it waits. */
@@ -2364,6 +2384,7 @@ class ChatViewModelTest {
         assertTrue(vm.state.value.highlightOn)
         assertFalse(vm.state.value.loading)
         assertEquals(1, source.opened)
+        assertEquals(1, source.caughtUp, "the copy is up to date for the next time")
     }
 
     @Test
