@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 
 class OutboxSenderTest {
     private class FakeOutbox : Outbox {
@@ -29,7 +30,8 @@ class OutboxSenderTest {
             now: Long,
             files: List<dev.inaki.core.api.Upload>,
             voice: dev.inaki.core.api.Upload?,
-        ): QueuedMessage = QueuedMessage(ids++, serverId, sessionId, text, now).also { rows.value = rows.value + it }
+            clientMessageId: String,
+        ): QueuedMessage = QueuedMessage(ids++, serverId, sessionId, text, now, clientMessageId = clientMessageId).also { rows.value = rows.value + it }
 
         override suspend fun parts(id: Long): QueuedParts? = null
 
@@ -37,6 +39,10 @@ class OutboxSenderTest {
 
         override suspend fun remove(id: Long) {
             rows.value = rows.value.filterNot { it.id == id }
+        }
+
+        override suspend fun confirm(serverId: String, sessionId: String, clientMessageIds: Collection<String>) {
+            rows.value = rows.value.filterNot { it.clientMessageId in clientMessageIds }
         }
 
         override suspend fun fail(id: Long, errorClass: String) {
@@ -179,5 +185,133 @@ class OutboxSenderTest {
 
         assertEquals(listOf("uno"), sent)
         assertEquals(emptyList(), outbox.texts())
+    }
+
+    // --- chat-sync: every message is stored before it leaves ------------------------------------
+
+    private suspend fun OutboxSender.say(text: String, id: String = text) = send("srv", "s1", text, 1, clientMessageId = id)
+
+    @Test
+    fun `a message written now is stored before it leaves and goes once the server has it`() = runTest {
+        val outbox = FakeOutbox()
+        val told = mutableListOf<String>()
+        val sender = OutboxSender(outbox, sent = { m, r -> told += "${m.text} ${r.messageId} ${outbox.texts()}" }) {
+            assertEquals(listOf("hola"), outbox.texts())
+            ApiResult.Ok(SendResult(SendState.STARTED, messageId = 7))
+        }
+
+        assertIs<ApiResult.Ok<SendResult>>(sender.say("hola"))
+
+        assertEquals(listOf("hola 7 [hola]"), told, "the device has its copy before it stops waiting")
+        assertEquals(emptyList(), outbox.texts())
+    }
+
+    @Test
+    fun `a message cut on the way stays and goes again with the same id`() = runTest {
+        val outbox = FakeOutbox()
+        val ids = mutableListOf<String?>()
+        var answer = offline
+        val sender = OutboxSender(outbox) { ids += it.clientMessageId; answer }
+
+        assertIs<ApiResult.NetworkError>(sender.say("hola", "c-1"))
+        assertEquals(listOf("hola"), outbox.texts())
+        answer = ApiResult.Ok(SendResult(SendState.DUPLICATE, messageId = 7))
+        assertEquals(OutboxSender.Outcome.DONE, sender.drain())
+
+        assertEquals(listOf<String?>("c-1", "c-1"), ids)
+        assertEquals(emptyList(), outbox.texts())
+    }
+
+    @Test
+    fun `a failing server keeps the message, a refusal gives it back`() = runTest {
+        val outbox = FakeOutbox()
+
+        assertIs<ApiResult.NetworkError>(OutboxSender(outbox) { http(503, "no_disponible") }.say("uno"))
+        assertEquals(listOf("uno"), outbox.texts())
+        outbox.remove(1)
+
+        assertIs<ApiResult.HttpError>(OutboxSender(outbox) { http(422, "solicitud_invalida") }.say("dos"))
+        assertEquals(emptyList(), outbox.texts())
+    }
+
+    @Test
+    fun `what waited is sent after receiving, and what the server already has is not sent`() = runTest {
+        val outbox = FakeOutbox()
+        outbox.add("srv", "s1", "llegó", 1, clientMessageId = "c-1")
+        outbox.add("srv", "s1", "no llegó", 2, clientMessageId = "c-2")
+        val steps = mutableListOf<String>()
+        val sender = OutboxSender(
+            outbox,
+            receive = { server, session ->
+                steps += "receive"
+                outbox.confirm(server, session, listOf("c-1"))
+                ApiResult.Ok(Unit)
+            },
+        ) { steps += it.text; ok }
+
+        sender.drain()
+
+        assertEquals(listOf("receive", "no llegó"), steps)
+    }
+
+    @Test
+    fun `without network to receive nothing is sent`() = runTest {
+        val outbox = FakeOutbox()
+        outbox.add("srv", "s1", "uno", 1)
+        val sender = OutboxSender(outbox, receive = { _, _ -> ApiResult.NetworkError(IOException("x")) }) { error("not sent") }
+
+        assertEquals(OutboxSender.Outcome.RETRY, sender.drain())
+    }
+
+    @Test
+    fun `a message written while another is on its way goes after it, and other sessions do not wait`() = runTest {
+        val outbox = FakeOutbox()
+        val slow = CompletableDeferred<ApiResult<SendResult>>()
+        val sent = mutableListOf<String>()
+        val sender = OutboxSender(outbox) { sent += it.text; if (it.text == "vídeo") slow.await() else ok }
+
+        val video = launch { sender.say("vídeo") }
+        runCurrent()
+        val text = launch { sender.say("texto") }
+        val other = launch { sender.send("srv", "s2", "otra", 1, clientMessageId = "o") }
+        runCurrent()
+        assertEquals(listOf("vídeo", "otra"), sent)
+        slow.complete(ok)
+        listOf(video, text, other).forEach { it.join() }
+
+        assertEquals(listOf("vídeo", "otra", "texto"), sent)
+    }
+
+    @Test
+    fun `a message another run sends while it waits its turn is sent once and has its answer`() = runTest {
+        val outbox = FakeOutbox()
+        val gate = CompletableDeferred<ApiResult<SendResult>>()
+        val sent = mutableListOf<String>()
+        val sender = OutboxSender(outbox) { sent += it.text; if (it.text == "uno") gate.await() else http(409, "turno_en_curso") }
+        outbox.add("srv", "s1", "uno", 1)
+        val run = launch { sender.drain() }
+        runCurrent()
+        var answer: ApiResult<SendResult>? = null
+        val mine = launch { answer = sender.say("dos") }
+        runCurrent()
+
+        gate.complete(ok)
+        run.join()
+        mine.join()
+
+        assertEquals(listOf("uno", "dos"), sent)
+        assertIs<ApiResult.HttpError>(answer)
+        assertEquals(emptyList(), outbox.texts())
+    }
+
+    @Test
+    fun `only one server's queue can be sent`() = runTest {
+        val outbox = FakeOutbox()
+        outbox.add("a", "s1", "uno", 1)
+        outbox.add("b", "s1", "dos", 2)
+
+        OutboxSender(outbox) { ok }.drain("b")
+
+        assertEquals(listOf("uno"), outbox.texts())
     }
 }

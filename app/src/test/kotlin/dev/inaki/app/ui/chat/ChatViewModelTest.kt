@@ -144,21 +144,23 @@ class ChatViewModelTest {
         override suspend fun dropFrom(fromId: Long) {
             droppedFrom += fromId
         }
-        override suspend fun send(text: String): ApiResult<SendResult> {
-            sent += text
-            return sendAnswer?.await() ?: ApiResult.Ok(SendResult(SendState.STARTED))
-        }
         val voices = mutableListOf<Upload>()
         var voiceAnswer: ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
         val shared = mutableListOf<Pair<String, List<String>>>()
         var sharedAnswer: ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
-        override suspend fun sendFiles(text: String, files: List<Upload>): ApiResult<SendResult> {
-            shared += text to files.map { it.fileName }
-            return sharedAnswer
-        }
-        override suspend fun sendVoice(voice: Upload): ApiResult<SendResult> {
-            voices += voice
-            return voiceAnswer
+        /** Like the real one: stored first, so a send without network leaves it in the queue. */
+        override suspend fun send(text: String, files: List<Upload>, voice: Upload?, clientMessageId: String): ApiResult<SendResult> {
+            if (keepFails && (files.isNotEmpty() || voice != null)) throw IOException("cannot read")
+            val answer = when {
+                voice != null -> voiceAnswer.also { voices += voice }
+                files.isNotEmpty() -> sharedAnswer.also { shared += text to files.map { it.fileName } }
+                else -> {
+                    sent += text
+                    sendAnswer?.await() ?: ApiResult.Ok(SendResult(SendState.STARTED))
+                }
+            }
+            if (answer is ApiResult.NetworkError) queue(text, files, voice)
+            return answer
         }
         val downloads = mutableListOf<String>()
         var downloadAnswer: ApiResult<DownloadedFile> = ApiResult.Ok(DownloadedFile("audio/mp4", "voz.m4a", byteArrayOf(9, 9)))

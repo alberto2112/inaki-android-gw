@@ -107,10 +107,16 @@ class InakiApi(
     /**
      * Sends a text message. With [rewindFrom] (a message id of the session) the server first erases
      * that message and every later one, then runs the turn: one request, `rebobinar_desde`.
+     * [clientMessageId] only for a server that takes it ([Me.CLIENT_MESSAGE_ID]): another refuses it.
      */
-    suspend fun sendText(sessionId: String, text: String, rewindFrom: Long? = null): ApiResult<SendResult> =
+    suspend fun sendText(
+        sessionId: String,
+        text: String,
+        rewindFrom: Long? = null,
+        clientMessageId: String? = null,
+    ): ApiResult<SendResult> =
         withIds(sessionId) {
-            call<SendBody>(post(url("v1", "sessions", sessionId, "messages"), TextBody(text, rewindFrom))).map { it.toResult() }
+            call<SendBody>(post(url("v1", "sessions", sessionId, "messages"), TextBody(text, rewindFrom, clientMessageId))).map { it.toResult() }
         }
 
     /**
@@ -123,6 +129,7 @@ class InakiApi(
         files: List<Upload> = emptyList(),
         voice: Upload? = null,
         rewindFrom: Long? = null,
+        clientMessageId: String? = null,
     ): ApiResult<SendResult> = withIds(sessionId) {
         val usableText = text?.takeIf { it.isNotBlank() }
         if (usableText == null && files.isEmpty() && voice == null) {
@@ -136,6 +143,7 @@ class InakiApi(
             files.forEach { addFormDataPart("files[]", it.fileName, it.body) }
             voice?.let { addFormDataPart("voz", it.fileName, it.body) }
             rewindFrom?.let { addFormDataPart("rebobinar_desde", it.toString()) }
+            clientMessageId?.let { addFormDataPart("client_message_id", it) }
         }.build()
         call<SendBody>(request(url("v1", "sessions", sessionId, "messages")).post(body)).map { it.toResult() }
     }
@@ -385,6 +393,7 @@ class InakiApi(
     private data class TextBody(
         @SerialName("texto") val text: String,
         @SerialName("rebobinar_desde") val rewindFrom: Long? = null,
+        @SerialName("client_message_id") val clientMessageId: String? = null,
     )
 
     @Serializable
@@ -449,8 +458,9 @@ class InakiApi(
         @SerialName("estado") val state: String,
         @SerialName("adjuntos") val attachments: List<Attachment> = emptyList(),
         @SerialName("aviso") val warning: String? = null,
+        @SerialName("mensaje_id") val messageId: Long? = null,
     ) {
-        fun toResult() = SendResult(SendState.fromWire(state), attachments, warning)
+        fun toResult() = SendResult(SendState.fromWire(state), attachments, warning, messageId)
     }
 
     @Serializable

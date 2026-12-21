@@ -145,7 +145,7 @@ data class SessionSyncEntity(
     val drops: Long = 0,
 )
 
-/** The offline queue (S10): messages written without network, kept encrypted until sent. */
+/** Messages on their way (S10): every one is kept here, encrypted, until the server has it. */
 @Entity(
     tableName = "outbox",
     foreignKeys = [
@@ -160,6 +160,8 @@ data class OutboxEntity(
     val text: String,
     val createdAt: Long,
     val failure: String? = null,
+    /** Sent with it, so the server recognises the message if it is sent again. */
+    val clientMessageId: String? = null,
 )
 
 /**

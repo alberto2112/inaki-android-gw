@@ -677,6 +677,9 @@ class FakeMessageCache : MessageCache {
     val asked = mutableListOf<Long?>()
     val startedOver = mutableListOf<String>()
 
+    override suspend fun keepSent(serverId: String, sessionId: String, message: dev.inaki.core.api.Message) =
+        keep(serverId, sessionId, listOf(message))
+
     override suspend fun mark(serverId: String, sessionId: String) = mark
 
     override suspend fun sync(serverId: String, sessionId: String, from: SyncMark, after: Long?, page: dev.inaki.core.api.MessagePage): Boolean {

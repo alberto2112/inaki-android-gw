@@ -191,6 +191,14 @@ interface SessionMessageDao {
     @Query("UPDATE session_sync SET stale = 1 WHERE serverId = :serverId")
     suspend fun startOver(serverId: String)
 
+    /** Adds a message sent from here once the server gave it its id, unless the copy already reaches it. */
+    @Transaction
+    suspend fun keepSent(message: SessionMessageEntity, limit: Int) {
+        if ((newest(message.serverId, message.sessionId) ?: 0) < message.messageId) {
+            keep(message.serverId, message.sessionId, listOf(message), limit)
+        }
+    }
+
     /** Adds the messages and trims the session to its newest [limit], together or not at all. */
     @Transaction
     suspend fun keep(serverId: String, sessionId: String, messages: List<SessionMessageEntity>, limit: Int) {
@@ -310,6 +318,12 @@ interface OutboxDao {
 
     @Insert
     suspend fun insert(message: OutboxEntity): Long
+
+    @Query(
+        "SELECT id FROM outbox WHERE serverId = :serverId AND sessionId = :sessionId " +
+            "AND clientMessageId IN (:clientMessageIds)",
+    )
+    suspend fun idsOf(serverId: String, sessionId: String, clientMessageIds: Collection<String>): List<Long>
 
     @Query("DELETE FROM outbox WHERE id = :id")
     suspend fun delete(id: Long)

@@ -50,12 +50,15 @@ class ChatSyncMigrationTest {
                 "INSERT INTO session_messages (serverId, sessionId, messageId, message) " +
                     "VALUES ('srv-1', 's1', 7, '{\"id\":7,\"role\":\"user\",\"content\":\"hola\"}')",
             )
+            listOf("uno", "dos").forEach {
+                db.execSQL("INSERT INTO outbox (serverId, sessionId, text, createdAt) VALUES ('srv-1', 's1', '$it', 1)")
+            }
             db.version = 16
         }
     }
 
     @Test
-    fun `version 16 keeps its messages and has not caught up yet`() = runTest {
+    fun `version 16 keeps its messages and its queue`() = runTest {
         createVersion16()
 
         val db = Room.databaseBuilder(context, InakiDatabase::class.java, name)
@@ -66,6 +69,13 @@ class ChatSyncMigrationTest {
             val cache = RoomMessageCache(db)
             assertEquals(listOf(Message(7, "user", "hola")), cache.recent("srv-1", "s1"))
             assertEquals(SyncMark(newest = 7), cache.mark("srv-1", "s1"))
+
+            val waiting = RoomOutbox(db, dev.inaki.app.data.outbox.AttachmentVault(File(context.cacheDir, "vault"))).waiting()
+            assertEquals(listOf("uno", "dos"), waiting.map { it.text })
+            val ids = waiting.map { it.clientMessageId }
+            assertEquals(2, ids.toSet().size)
+            // The server takes 1..64 of these characters.
+            assertEquals(true, ids.all { it != null && it.matches(Regex("[A-Za-z0-9_-]{1,64}")) }, ids.toString())
         } finally {
             db.close()
         }

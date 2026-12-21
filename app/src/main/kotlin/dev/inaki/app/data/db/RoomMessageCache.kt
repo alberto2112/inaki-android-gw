@@ -11,7 +11,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 /** [MessageCache] on the encrypted Room database; each message is kept as JSON. */
-class RoomMessageCache(db: InakiDatabase) : MessageCache {
+class RoomMessageCache(
+    db: InakiDatabase,
+    /** Messages sent from here that arrived in the server's copy, by their client ids: they no longer wait. */
+    private val confirm: suspend (serverId: String, sessionId: String, clientMessageIds: List<String>) -> Unit = { _, _, _ -> },
+) : MessageCache {
     private val dao = db.sessionMessageDao()
 
     override suspend fun recent(serverId: String, sessionId: String): List<Message> =
@@ -30,12 +34,23 @@ class RoomMessageCache(db: InakiDatabase) : MessageCache {
     override suspend fun keep(serverId: String, sessionId: String, messages: List<Message>) {
         val rows = rows(serverId, sessionId, messages)
         if (rows.isNotEmpty()) dao.keep(serverId, sessionId, rows, MessageCache.LIMIT)
+        confirmSent(serverId, sessionId, messages)
+    }
+
+    override suspend fun keepSent(serverId: String, sessionId: String, message: Message) =
+        rows(serverId, sessionId, listOf(message)).forEach { dao.keepSent(it, MessageCache.LIMIT) }
+
+    private suspend fun confirmSent(serverId: String, sessionId: String, messages: List<Message>) {
+        val ids = messages.mapNotNull { it.clientMessageId }
+        if (ids.isNotEmpty()) confirm(serverId, sessionId, ids)
     }
 
     override suspend fun mark(serverId: String, sessionId: String): SyncMark = dao.syncMark(serverId, sessionId)
 
     override suspend fun sync(serverId: String, sessionId: String, from: SyncMark, after: Long?, page: MessagePage): Boolean =
-        dao.sync(from, after, synced(serverId, sessionId, page), MessageCache.LIMIT)
+        dao.sync(from, after, synced(serverId, sessionId, page), MessageCache.LIMIT).also { stored ->
+            if (stored) confirmSent(serverId, sessionId, page.messages)
+        }
 
     override suspend fun keepOlder(serverId: String, sessionId: String, before: Long, page: MessagePage) =
         dao.keepOlder(before, synced(serverId, sessionId, page), MessageCache.LIMIT)

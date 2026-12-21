@@ -402,6 +402,7 @@ fun InakiApp(
                     cached = graph.sessions.observe(),
                     updates = graph.live.updates,
                     outbox = graph.outbox,
+                    sender = graph.outboxSender,
                     messages = graph.messages,
                     sync = graph.sync,
                     scheduleOutbox = graph.scheduleOutbox,

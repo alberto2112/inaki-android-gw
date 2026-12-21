@@ -37,7 +37,8 @@ import dev.inaki.app.ui.servers.ServerHub
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.ephemeral.EphemeralIds
 import dev.inaki.core.outbox.OutboxSender
-import dev.inaki.core.outbox.sendQueued
+import dev.inaki.app.data.outbox.outboxSender
+import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.servers.LiveEvents
 import dev.inaki.core.servers.SessionSync
 import dev.inaki.core.servers.Server
@@ -47,7 +48,6 @@ import dev.inaki.core.servers.ServerResult
 import dev.inaki.core.servers.ServerStatus
 import dev.inaki.core.servers.SessionDirectory
 import dev.inaki.core.tls.Fingerprint
-import dev.inaki.core.api.HttpErrors
 import android.util.Log
 import androidx.datastore.preferences.preferencesDataStoreFile
 import dev.inaki.app.data.db.RoomJournalStore
@@ -183,7 +183,8 @@ class AppGraph private constructor(
             val agentAvatars = AgentAvatarStore(File(context.filesDir, "agent-avatars"))
             val manager = ServerManager(servers, DataStoreTokenVault(tokens, cipher), client, agentAvatars) { UUID.randomUUID().toString() }
             val store = RoomSessionStore(database)
-            val messages = RoomMessageCache(database)
+            val outbox = RoomOutbox(database, AttachmentVault(File(context.noBackupFilesDir, "outbox")))
+            val messages = RoomMessageCache(database, confirm = outbox::confirm)
             val sync = SessionSync(messages) { id -> servers.get(id)?.let(manager::api) }
             val sessions = SessionDirectory(
                 servers, manager, store, sync,
@@ -201,7 +202,6 @@ class AppGraph private constructor(
             }
             val avatars = dev.inaki.app.data.db.RoomAgentAvatars(database)
             val actions = ManagerActions(servers, manager, hub, scope, deviceName = Build.MODEL.orEmpty())
-            val outbox = RoomOutbox(database, AttachmentVault(File(context.noBackupFilesDir, "outbox")))
             // Files left by a removed server or a run cut between sealing and saving. Any newer
             // than a minute before this start may belong to a message being queued right now
             // (file times can be coarse). A failed sweep only leaves them for the next start.
@@ -215,8 +215,13 @@ class AppGraph private constructor(
                 runCatching { AttachmentPicker.clearCameraShots(context, before = shotsBefore) }
                 runCatching { PickedGrants.sweep(context, before = shotsBefore) }
             }
-            val sender = OutboxSender(outbox) { queued ->
-                servers.get(queued.serverId)?.let(manager::api)?.sendQueued(outbox, queued) ?: HttpErrors.noToken()
+            val sender = outboxSender(servers, manager, outbox, messages, sync)
+            // The server is back: what waited for it goes now, without WorkManager's next try. The
+            // stream says so once its missed sessions are up to date: receive first, then send.
+            scope.launch {
+                live.updates.collect { update ->
+                    if (update.update == StreamUpdate.Connected) launch { runCatching { sender.drain(update.serverId) } }
+                }
             }
             val deviceToolSettings = DataStoreDeviceToolSettingsStore.create(CoroutineScope(scope.coroutineContext + Dispatchers.IO)) {
                 context.preferencesDataStoreFile("device-tools")

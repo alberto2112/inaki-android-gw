@@ -5,7 +5,11 @@ import dev.inaki.core.api.HttpErrors
 import dev.inaki.core.api.InakiApi
 import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.Upload
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -13,8 +17,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
-/** A message written without network, waiting on this device to be sent (S10). */
+/** A message written here that the server has not confirmed yet: it waits on this device (S10). */
 data class QueuedMessage(
     val id: Long,
     val serverId: String,
@@ -25,6 +31,8 @@ data class QueuedMessage(
     val failure: String? = null,
     /** Files (or a voice note) kept on the device with it (S16), in order. */
     val files: List<QueuedFile> = emptyList(),
+    /** Given here and sent with it: the server recognises the message if it is sent again. */
+    val clientMessageId: String? = null,
 )
 
 /** A file of a queued message, as shown while it waits. */
@@ -33,12 +41,12 @@ data class QueuedFile(val name: String, val mime: String, val voice: Boolean = f
 /** A queued message's files, read back to be sent. */
 class QueuedParts(val files: List<Upload>, val voice: Upload?)
 
-/** The offline queue, per server and session, kept in the encrypted database. */
+/** The messages on their way, per server and session, kept in the encrypted database. */
 interface Outbox {
     fun observe(serverId: String, sessionId: String): Flow<List<QueuedMessage>>
 
     /**
-     * Keeps a message until there is network. Its [files] or [voice] are copied to the device,
+     * Keeps a message until the server has it. Its [files] or [voice] are copied to the device,
      * encrypted (S16); one that cannot be read is an IOException, and nothing is kept.
      */
     suspend fun add(
@@ -48,6 +56,7 @@ interface Outbox {
         now: Long,
         files: List<Upload> = emptyList(),
         voice: Upload? = null,
+        clientMessageId: String = UUID.randomUUID().toString(),
     ): QueuedMessage
 
     /**
@@ -62,6 +71,9 @@ interface Outbox {
     /** Sent, or cancelled by the person. */
     suspend fun remove(id: Long)
 
+    /** The server's copy of these messages arrived: they no longer wait. */
+    suspend fun confirm(serverId: String, sessionId: String, clientMessageIds: Collection<String>)
+
     suspend fun fail(id: Long, errorClass: String)
 
     /** A refused message waits to be sent again (after re-pairing, say). */
@@ -69,26 +81,33 @@ interface Outbox {
 }
 
 /**
- * Sends one queued message: its text alone, or with the files kept for it. A message whose
- * files are gone is refused for good (`attachment_lost`), not tried again and again. Files
- * that cannot be read right now are a [ApiResult.NetworkError]: the message waits for the next try.
+ * Sends one queued message: its text alone, or with the files kept for it, and its id if the
+ * server takes one ([withId]). A message whose files are gone is refused for good
+ * (`attachment_lost`), not tried again and again. Files that cannot be read right now are a
+ * [ApiResult.NetworkError]: the message waits for the next try.
  */
-suspend fun InakiApi.sendQueued(outbox: Outbox, message: QueuedMessage): ApiResult<SendResult> {
-    if (message.files.isEmpty()) return sendText(message.sessionId, message.text)
+suspend fun InakiApi.sendQueued(outbox: Outbox, message: QueuedMessage, withId: Boolean): ApiResult<SendResult> {
+    val clientId = message.clientMessageId.takeIf { withId }
+    if (message.files.isEmpty()) return sendText(message.sessionId, message.text, clientMessageId = clientId)
     val parts = try {
         outbox.parts(message.id)
     } catch (failure: IOException) {
         return ApiResult.NetworkError(failure)
     } ?: return HttpErrors.attachmentLost()
-    return sendMultipart(message.sessionId, message.text, parts.files, parts.voice)
+    return sendMultipart(message.sessionId, message.text, parts.files, parts.voice, clientMessageId = clientId)
 }
 
 /**
- * Sends what [Outbox] holds. Each server is its own queue: one that cannot be reached keeps
- * its messages, in order, and does not hold back the others.
+ * The one way messages leave: every one is in [Outbox] first, and only goes from there when the
+ * server has it. Each session is its own queue: one that cannot be reached keeps its messages, in
+ * order, and does not hold back the others.
  */
 class OutboxSender(
     private val outbox: Outbox,
+    /** Brings a session up to date before what waited is sent: what the server already has stops waiting. */
+    private val receive: suspend (serverId: String, sessionId: String) -> ApiResult<Unit> = { _, _ -> ApiResult.Ok(Unit) },
+    /** The server took the message; it still is in the queue. */
+    private val sent: suspend (QueuedMessage, SendResult) -> Unit = { _, _ -> },
     private val send: suspend (QueuedMessage) -> ApiResult<SendResult>,
 ) {
     enum class Outcome {
@@ -100,36 +119,103 @@ class OutboxSender(
     }
 
     /**
-     * One drain at a time: WorkManager may start a replacement run while a cut one still waits
-     * on the server, and both would read the same message as waiting.
+     * One drain at a time per session: the chat, WorkManager and a reconnect may all start one,
+     * and two would read the same message as waiting.
      */
-    private val draining = Mutex()
+    private val draining = ConcurrentHashMap<Pair<String, String>, Mutex>()
 
-    suspend fun drain(): Outcome = draining.withLock { drainOnce() }
+    /** Who waits for the answer to a message, by its client id. */
+    private val awaited = ConcurrentHashMap<String, CompletableDeferred<ApiResult<SendResult>>>()
 
-    private suspend fun drainOnce(): Outcome {
-        val blocked = mutableSetOf<String>()
+    /**
+     * Stores a message written now and sends it. [stored] runs once it is safe on the device. The answer:
+     * - Ok: the server has it.
+     * - HttpError: the server refused it; it is not kept.
+     * - NetworkError: it could not go yet; it stays in the queue and goes later.
+     *
+     * Throws an IOException, keeping nothing, when its files cannot be read.
+     */
+    suspend fun send(
+        serverId: String,
+        sessionId: String,
+        text: String,
+        now: Long,
+        files: List<Upload> = emptyList(),
+        voice: Upload? = null,
+        clientMessageId: String,
+        stored: () -> Unit = {},
+    ): ApiResult<SendResult> {
+        val answer = CompletableDeferred<ApiResult<SendResult>>()
+        awaited[clientMessageId] = answer
+        try {
+            outbox.add(serverId, sessionId, text, now, files, voice, clientMessageId)
+            stored()
+            lock(serverId, sessionId).withLock {
+                // Another drain may have taken it while this one waited its turn.
+                if (!answer.isCompleted) sendWaiting(serverId, sessionId)
+            }
+            return if (answer.isCompleted) answer.await() else ApiResult.NetworkError(IOException("Waiting behind earlier messages"))
+        } finally {
+            awaited.remove(clientMessageId)
+        }
+    }
+
+    /** Sends everything that waits, or only what waits for [serverId]. */
+    suspend fun drain(serverId: String? = null): Outcome = coroutineScope {
+        val queues = outbox.waiting().filter { serverId == null || it.serverId == serverId }
+            .map { it.serverId to it.sessionId }.distinct()
+        val done = queues.map { (server, session) -> async { drainSession(server, session) } }.awaitAll()
+        if (done.all { it }) Outcome.DONE else Outcome.RETRY
+    }
+
+    private fun lock(serverId: String, sessionId: String) = draining.getOrPut(serverId to sessionId, ::Mutex)
+
+    private suspend fun next(serverId: String, sessionId: String) =
+        outbox.waiting().firstOrNull { it.serverId == serverId && it.sessionId == sessionId }
+
+    /** Receives first, then sends. False when something is left for later. */
+    private suspend fun drainSession(serverId: String, sessionId: String): Boolean = lock(serverId, sessionId).withLock {
+        if (next(serverId, sessionId) == null) return@withLock true
+        if (receive(serverId, sessionId) is ApiResult.NetworkError) return@withLock false
+        sendWaiting(serverId, sessionId)
+    }
+
+    private suspend fun sendWaiting(serverId: String, sessionId: String): Boolean {
         while (true) {
             // Read again before each send: a message cancelled meanwhile is not sent.
-            val message = outbox.waiting().firstOrNull { it.serverId !in blocked } ?: break
+            val message = next(serverId, sessionId) ?: return true
             // A send and its bookkeeping are never cut halfway (a run replaced or stopped): a
-            // message the server took but still in the queue would be sent again. A cut takes
+            // message an older server took but still in the queue would be sent again. A cut takes
             // effect before the next message.
-            withContext(NonCancellable) {
-                when (val result = send(message)) {
-                    is ApiResult.Ok -> outbox.remove(message.id)
-                    is ApiResult.NetworkError -> blocked += message.serverId
-                    is ApiResult.HttpError ->
-                        if (result.status == TOO_MANY_REQUESTS || result.status >= SERVER_ERROR) {
-                            blocked += message.serverId
-                        } else {
-                            outbox.fail(message.id, result.error)
-                        }
-                }
-            }
+            val goesOn = withContext(NonCancellable) { sendOne(message) }
             currentCoroutineContext().ensureActive()
+            if (!goesOn) return false
         }
-        return if (blocked.isEmpty()) Outcome.DONE else Outcome.RETRY
+    }
+
+    /** False when the server cannot take it yet: it and the ones behind it wait. */
+    private suspend fun sendOne(message: QueuedMessage): Boolean {
+        val answer = message.clientMessageId?.let(awaited::get)
+        val result = send(message).let {
+            // Busy or failing: worth sending again later, like having no network.
+            if (it is ApiResult.HttpError && (it.status == TOO_MANY_REQUESTS || it.status >= SERVER_ERROR)) {
+                ApiResult.NetworkError(IOException("HTTP ${it.status}"))
+            } else {
+                it
+            }
+        }
+        when (result) {
+            is ApiResult.Ok -> {
+                // The server has it: a copy that cannot be written now comes with the next catch-up.
+                runCatching { sent(message, result.value) }
+                outbox.remove(message.id)
+            }
+            is ApiResult.NetworkError -> Unit
+            // Whoever is looking at it gets it back to correct it; otherwise it stays, marked as refused.
+            is ApiResult.HttpError -> if (answer != null) outbox.remove(message.id) else outbox.fail(message.id, result.error)
+        }
+        answer?.complete(result)
+        return result !is ApiResult.NetworkError
     }
 
     private companion object {

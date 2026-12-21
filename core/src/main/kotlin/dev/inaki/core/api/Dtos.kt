@@ -35,7 +35,14 @@ data class Pairing(
 data class Me(
     @SerialName("usuario") val user: User,
     @SerialName("agentes") val agents: List<Agent>,
-)
+    /** Optional parts of the API this server has; none on a server that predates the list. */
+    @SerialName("capacidades") val capabilities: List<String> = emptyList(),
+) {
+    companion object {
+        /** Messages may carry a `client_message_id`: sent again, the server recognises them. */
+        const val CLIENT_MESSAGE_ID = "client_message_id"
+    }
+}
 
 @Serializable
 data class Session(
@@ -86,6 +93,8 @@ data class Message(
     @SerialName("adjuntos") val attachments: List<Attachment> = emptyList(),
     @SerialName("tool_calls") val toolCalls: List<JsonObject>? = null,
     @SerialName("tool_call_id") val toolCallId: String? = null,
+    /** The id the app that sent it gave it; null when it gave none. */
+    @SerialName("client_message_id") val clientMessageId: String? = null,
 )
 
 data class MessagePage(
@@ -106,6 +115,9 @@ enum class SendState(val wire: String) {
 
     /** A slash command: the server answered it without the agent, and both rows are in the session. */
     COMMAND("comando"),
+
+    /** The server already had this message (same `client_message_id`): sending it again did nothing. */
+    DUPLICATE("duplicado"),
     UNKNOWN("");
 
     companion object {
@@ -118,6 +130,8 @@ data class SendResult(
     val attachments: List<Attachment> = emptyList(),
     /** Stable warning class when a voice note was stored without a turn. */
     val warning: String? = null,
+    /** The message's id on the server; null when the server does not say it. */
+    val messageId: Long? = null,
 )
 
 data class DownloadedFile(

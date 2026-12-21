@@ -35,6 +35,12 @@ interface MessageCache {
     suspend fun keep(serverId: String, sessionId: String, messages: List<Message>)
 
     /**
+     * Adds a [message] sent from here, with the id the server just gave it: it is on the device before
+     * it stops waiting to be sent, even if the server's own copy has not arrived.
+     */
+    suspend fun keepSent(serverId: String, sessionId: String, message: Message)
+
+    /**
      * Forgets the kept messages of a session whose id is [fromId] or later (a rewind erased
      * them); the next [sync] asks from before them.
      */
