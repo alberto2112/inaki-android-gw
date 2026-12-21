@@ -110,17 +110,13 @@ class ChatViewModelTest {
         override suspend fun session() = session
         override suspend fun lastSeq() = lastSeq
         var cached: List<Message> = emptyList()
-        val kept = mutableListOf<List<Message>>()
         override suspend fun cached() = cached
-        /** Set to hold the next keep until it completes. */
-        var keepGate: CompletableDeferred<Unit>? = null
-        override suspend fun keep(messages: List<Message>) {
-            keepGate?.await()
-            kept += messages
-        }
         /** Set to hold the next page request until it completes. */
         var pageGate: CompletableDeferred<Unit>? = null
-        override suspend fun page(before: Long?): ApiResult<MessagePage> {
+        override suspend fun latest() = page(null)
+        override suspend fun newestPage() = page(null)
+        override suspend fun olderPage(before: Long) = page(before)
+        private suspend fun page(before: Long?): ApiResult<MessagePage> {
             pageCursors += before
             pageGate?.await()
             return pages.removeFirst()
@@ -295,7 +291,7 @@ class ChatViewModelTest {
 
     /** Offline history S3, S4: the server's page replaces the kept copy and is kept in turn. */
     @Test
-    fun `the server page replaces the kept copy and is kept`() {
+    fun `the copy brought up to date replaces the one shown at once`() {
         source.cached = listOf(message(1, "user", "viejo"))
         val newestFirst = listOf(message(3, "assistant", "b"), message(2, "user", "a"))
         source.pages += ApiResult.Ok(MessagePage(newestFirst, 2))
@@ -304,13 +300,12 @@ class ChatViewModelTest {
 
         assertEquals(listOf("a", "b"), vm.texts())
         assertEquals(2L, vm.state.value.olderCursor)
-        assertEquals(listOf(newestFirst), source.kept)
         assertNull(vm.state.value.problem)
     }
 
     /** Offline history S4: older pages loaded by scrolling are kept too. */
     @Test
-    fun `an older page is kept`() {
+    fun `older history goes before what is shown`() {
         source.pages += ApiResult.Ok(MessagePage(listOf(message(3, "user", "c")), 3))
         val older = listOf(message(2, "assistant", "b"), message(1, "user", "a"))
         source.pages += ApiResult.Ok(MessagePage(older, null))
@@ -319,7 +314,6 @@ class ChatViewModelTest {
         vm.loadOlder()
 
         assertEquals(listOf("a", "b", "c"), vm.texts())
-        assertEquals(older, source.kept.last())
     }
 
     /** Offline history S5: when the stream comes back the open chat reloads its newest page and keeps it. */
@@ -336,17 +330,6 @@ class ChatViewModelTest {
         assertEquals(listOf("hola", "te escribí"), vm.texts())
         assertNull(vm.state.value.problem)
         assertEquals(1L, vm.state.value.olderCursor)
-        assertEquals(listOf(fresh), source.kept)
-    }
-
-    /** Offline history: a failed page keeps nothing. */
-    @Test
-    fun `a page that fails keeps nothing`() {
-        source.pages += ApiResult.NetworkError(IOException("x"))
-
-        vm()
-
-        assertEquals(emptyList(), source.kept)
     }
 
     @Test
@@ -2181,13 +2164,11 @@ class ChatViewModelTest {
         val gate = CompletableDeferred<Unit>()
         source.pageGate = gate
         emit(ServerEvent.TurnFinished("s1", 7))
-        val keptBefore = source.kept.size
 
         emit(ServerEvent.MessagesTruncated("s1", 3, 30))
         gate.complete(Unit)
 
         assertEquals(listOf("a", "b"), vm.texts())
-        assertEquals(keptBefore, source.kept.size)
     }
 
     @Test
@@ -2277,23 +2258,6 @@ class ChatViewModelTest {
         assertNull(state.rewind)
         assertEquals("c editado", state.draft)
         assertIs<ChatProblem.RewindFailed>(state.problem)
-    }
-
-    @Test
-    fun `a truncation landing while a refresh keeps its page wins`() {
-        conversation()
-        val vm = vm()
-        emit(ServerEvent.TurnStarted("s1"))
-        source.pages += page(message(4, "assistant", "d"), message(3, "user", "c"), message(2, "assistant", "b"), message(1, "user", "a"))
-        val gate = CompletableDeferred<Unit>()
-        source.keepGate = gate
-        emit(ServerEvent.TurnFinished("s1", 7))
-
-        emit(ServerEvent.MessagesTruncated("s1", 3, 30))
-        gate.complete(Unit)
-
-        assertEquals(listOf("a", "b"), vm.texts())
-        assertEquals(listOf(3L), source.droppedFrom)
     }
 
     @Test
@@ -2397,7 +2361,6 @@ class ChatViewModelTest {
         assertEquals(5L, vm.state.value.highlightId)
         assertTrue(vm.state.value.highlightOn)
         assertFalse(vm.state.value.loading)
-        assertEquals(listOf(listOf(message(7, "assistant", "g"), message(6, "user", "f"), message(5, "assistant", "e"), message(4, "user", "d"))), source.kept)
         assertEquals(1, source.opened)
     }
 
@@ -2435,7 +2398,6 @@ class ChatViewModelTest {
         assertNull(vm.state.value.newerCursor)
         assertEquals(3L, vm.state.value.olderCursor)
         // Offline history S4: the pages around and after are kept like any other.
-        assertEquals(listOf(message(9, "assistant", "i")), source.kept.last())
     }
 
     @Test

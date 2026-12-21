@@ -2,8 +2,11 @@ package dev.inaki.app.data.db
 
 import dev.inaki.core.api.InakiApi
 import dev.inaki.core.api.Message
+import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.lastShown
 import dev.inaki.core.servers.MessageCache
+import dev.inaki.core.servers.SyncMark
+import dev.inaki.core.servers.lastSettled
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -25,9 +28,30 @@ class RoomMessageCache(db: InakiDatabase) : MessageCache {
         dao.dropFrom(serverId, sessionId, fromId)
 
     override suspend fun keep(serverId: String, sessionId: String, messages: List<Message>) {
-        val rows = messages.mapNotNull { message ->
-            message.id?.let { SessionMessageEntity(serverId, sessionId, it, InakiApi.JSON.encodeToString(Message.serializer(), message)) }
-        }
+        val rows = rows(serverId, sessionId, messages)
         if (rows.isNotEmpty()) dao.keep(serverId, sessionId, rows, MessageCache.LIMIT)
+    }
+
+    override suspend fun mark(serverId: String, sessionId: String): SyncMark = dao.syncMark(serverId, sessionId)
+
+    override suspend fun sync(serverId: String, sessionId: String, from: SyncMark, after: Long?, page: MessagePage): Boolean =
+        dao.sync(from, after, synced(serverId, sessionId, page), MessageCache.LIMIT)
+
+    override suspend fun keepOlder(serverId: String, sessionId: String, before: Long, page: MessagePage) =
+        dao.keepOlder(before, synced(serverId, sessionId, page), MessageCache.LIMIT)
+
+    override suspend fun startOver(serverId: String) = dao.startOver(serverId)
+
+    private fun synced(serverId: String, sessionId: String, page: MessagePage) = SyncedPage(
+        serverId,
+        sessionId,
+        rows(serverId, sessionId, page.messages),
+        settled = page.lastSettled(),
+        hasOlder = page.next != null,
+        reachesNewest = page.recientes == null,
+    )
+
+    private fun rows(serverId: String, sessionId: String, messages: List<Message>) = messages.mapNotNull { message ->
+        message.id?.let { SessionMessageEntity(serverId, sessionId, it, InakiApi.JSON.encodeToString(Message.serializer(), message)) }
     }
 }

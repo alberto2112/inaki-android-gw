@@ -39,6 +39,7 @@ import dev.inaki.core.ephemeral.EphemeralIds
 import dev.inaki.core.outbox.OutboxSender
 import dev.inaki.core.outbox.sendQueued
 import dev.inaki.core.servers.LiveEvents
+import dev.inaki.core.servers.SessionSync
 import dev.inaki.core.servers.Server
 import dev.inaki.core.servers.AgentAvatarStore
 import dev.inaki.core.servers.ServerManager
@@ -97,6 +98,8 @@ class AppGraph private constructor(
     val ephemerals: RoomEphemeralStore,
     /** The device copy of each session's newest messages (offline history). */
     val messages: RoomMessageCache,
+    /** Brings that copy up to date: the one way messages are asked for (chat-sync S1). */
+    val sync: SessionSync,
     /** Messages written without network (S10), sent by [outboxSender] when it comes back. */
     val outbox: RoomOutbox,
     val outboxSender: OutboxSender,
@@ -181,8 +184,9 @@ class AppGraph private constructor(
             val manager = ServerManager(servers, DataStoreTokenVault(tokens, cipher), client, agentAvatars) { UUID.randomUUID().toString() }
             val store = RoomSessionStore(database)
             val messages = RoomMessageCache(database)
+            val sync = SessionSync(messages) { id -> servers.get(id)?.let(manager::api) }
             val sessions = SessionDirectory(
-                servers, manager, store, messages,
+                servers, manager, store, sync,
                 RoomPendingRenames(database), RoomPendingUnreads(database), RoomSessionInstructions(database),
             )
             val hub = ServerHub(servers, sessions::refreshAndSync, scope)
@@ -300,7 +304,7 @@ class AppGraph private constructor(
                 }
             }
             return AppGraph(
-                servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database), messages,
+                servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database), messages, sync,
                 outbox, sender, scheduleOutbox, onlineFlow(context.applicationContext),
                 deviceToolSettings, deviceToolSettings, runtime.outdated, journal, streams, smsBroker, dev.inaki.app.data.db.RoomDraftStore(database), dev.inaki.app.data.db.RoomReadMarks(database),
                 viewSettings,

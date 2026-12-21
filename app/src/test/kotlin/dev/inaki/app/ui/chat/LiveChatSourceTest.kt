@@ -70,6 +70,7 @@ class LiveChatSourceTest {
         updates = updates,
         outbox = RoomOutbox(db, dev.inaki.app.data.outbox.AttachmentVault(java.io.File(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "vault"))),
         messages = dev.inaki.app.data.db.RoomMessageCache(db),
+        sync = dev.inaki.core.servers.SessionSync(dev.inaki.app.data.db.RoomMessageCache(db)) { api },
         scheduleOutbox = { scheduled++ },
         renameSession = { serverId, sessionId, title -> renamed += Triple(serverId, sessionId, title); renameAnswer },
         setUnread = { serverId, sessionId, unread -> unreadSent += Triple(serverId, sessionId, unread); unreadAnswer },
@@ -96,6 +97,8 @@ class LiveChatSourceTest {
     }
 
     private var scheduled = 0
+    private var api: dev.inaki.core.api.InakiApi? = null
+    private val canned = CannedServer()
 
     /** S10: a message queued from the chat is kept encrypted and its sending is scheduled. */
     @Test
@@ -138,16 +141,33 @@ class LiveChatSourceTest {
         assertEquals(1, reconnects)
     }
 
-    /** Offline history S4: the source keeps and reads its session's copy, not another's. */
+    /** Offline history S4: the source reads its session's copy, not another's. */
     @Test
-    fun `it keeps and reads its own session's copy`() = runTest {
+    fun `it reads its own session's copy`() = runTest {
         repo.insert(Server("srv-1", "Casa", "https://a", null, null))
         val hola = dev.inaki.core.api.Message(3, "user", "hola")
 
-        source().keep(listOf(hola))
+        dev.inaki.app.data.db.RoomMessageCache(db).keep("srv-1", "s1", listOf(hola))
+        dev.inaki.app.data.db.RoomMessageCache(db).keep("srv-1", "otra", listOf(hola.copy(content = "ajena")))
 
         assertEquals(listOf(hola), source().cached())
-        assertEquals(emptyList(), dev.inaki.app.data.db.RoomMessageCache(db).recent("srv-1", "otra"))
+    }
+
+    /** chat-sync S1: what the running turn wrote is on the device, so coming back mid-turn shows it at once. */
+    @Test
+    fun `leaving and coming back during a turn finds the message and its tools on the device`() = runTest {
+        repo.insert(Server("srv-1", "Casa", "https://a", null, null))
+        api = canned.api
+        val turn = """{"id":5,"role":"assistant","content":"","tool_calls":[{"id":"c"}]},{"id":4,"role":"user","content":"busca"}"""
+        canned.answers += 200 to """{"mensajes":[$turn,{"id":3,"role":"assistant","content":"hola"}],"siguiente":null}"""
+        canned.answers += 200 to """{"mensajes":[$turn],"siguiente":3}"""
+
+        assertIs<ApiResult.Ok<*>>(source().latest())
+        val back = source()
+
+        assertEquals(listOf<Long?>(3, 4, 5), back.cached().map { it.id })
+        assertIs<ApiResult.Ok<*>>(back.latest())
+        assertEquals(listOf(null, "3"), canned.requests.map { it.url.queryParameter("after") })
     }
 
     @Test
@@ -170,7 +190,7 @@ class LiveChatSourceTest {
         val note = dev.inaki.core.api.Upload("voz.m4a", "audio/mp4", ByteArray(1).toRequestBody())
         assertIs<ApiResult.HttpError>(source().sendVoice(note))
         repo.delete("srv-1")
-        assertIs<ApiResult.HttpError>(source().page(null))
+        assertIs<ApiResult.HttpError>(source().latest())
     }
 
     @Test

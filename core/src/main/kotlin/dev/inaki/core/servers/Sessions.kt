@@ -117,7 +117,7 @@ class SessionDirectory(
     private val servers: ServerRepository,
     private val manager: ServerManager,
     private val store: SessionStore,
-    private val messages: MessageCache,
+    private val sync: SessionSync,
     private val renames: PendingRenames,
     private val unreads: PendingUnreads,
     private val instructions: SessionInstructionsStore,
@@ -153,21 +153,18 @@ class SessionDirectory(
     }
 
     /**
-     * [refresh], then the newest page of every session of that server with unread messages is
-     * kept on the device (offline history), so what arrived while away can be read offline.
-     * A page that cannot be fetched or kept is left for the next time.
+     * [refresh], then the copy of every session of that server with unread messages catches up
+     * (offline history), so what arrived while away can be read offline. One that cannot be fetched
+     * or kept is left for the next time.
      */
     suspend fun refreshAndSync(serverId: String): ServerStatus {
         val status = refresh(serverId)
         if (status != ServerStatus.ONLINE) return status
-        val api = servers.get(serverId)?.let(manager::api) ?: return status
         store.observe().first()
             .filter { it.serverId == serverId && it.session.unread > 0 }
             .forEach { cached ->
-                val page = api.messages(cached.session.id)
-                if (page !is ApiResult.Ok) return@forEach
                 try {
-                    messages.keep(serverId, cached.session.id, page.value.messages)
+                    sync.catchUp(serverId, cached.session.id)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {

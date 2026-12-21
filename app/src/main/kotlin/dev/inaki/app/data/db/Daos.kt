@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
+import dev.inaki.core.servers.SyncMark
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -99,12 +100,22 @@ interface SessionDao {
     @Query("DELETE FROM session_messages WHERE serverId = :serverId")
     suspend fun deleteMessagesForServer(serverId: String)
 
+    @Query("DELETE FROM session_sync WHERE serverId = :serverId AND sessionId NOT IN (:keep)")
+    suspend fun deleteMarksExcept(serverId: String, keep: List<String>)
+
+    @Query("DELETE FROM session_sync WHERE serverId = :serverId AND sessionId = :sessionId")
+    suspend fun deleteMark(serverId: String, sessionId: String)
+
+    @Query("DELETE FROM session_sync WHERE serverId = :serverId")
+    suspend fun deleteMarksForServer(serverId: String)
+
     /** Makes the server's cached sessions exactly [sessions], in one transaction; gone sessions lose their messages. */
     @Transaction
     suspend fun replace(serverId: String, sessions: List<SessionEntity>) {
         deleteForServer(serverId)
         upsert(sessions)
         deleteMessagesExcept(serverId, sessions.map { it.sessionId })
+        deleteMarksExcept(serverId, sessions.map { it.sessionId })
     }
 
     /** Removes a session and its kept messages. */
@@ -112,8 +123,20 @@ interface SessionDao {
     suspend fun remove(serverId: String, sessionId: String) {
         delete(serverId, sessionId)
         deleteMessages(serverId, sessionId)
+        deleteMark(serverId, sessionId)
     }
 }
+
+/** A page of the server's messages, ready to store. */
+data class SyncedPage(
+    val serverId: String,
+    val sessionId: String,
+    val rows: List<SessionMessageEntity>,
+    /** The newest row that will not change any more (`MessagePage.lastSettled`). */
+    val settled: Long?,
+    val hasOlder: Boolean,
+    val reachesNewest: Boolean,
+)
 
 @Dao
 interface SessionMessageDao {
@@ -136,16 +159,98 @@ interface SessionMessageDao {
             "(SELECT messageId FROM session_messages WHERE serverId = :serverId AND sessionId = :sessionId " +
             "ORDER BY messageId DESC LIMIT :limit)",
     )
-    suspend fun trim(serverId: String, sessionId: String, limit: Int)
+    suspend fun trim(serverId: String, sessionId: String, limit: Int): Int
 
     @Query("DELETE FROM session_messages WHERE serverId = :serverId AND sessionId = :sessionId AND messageId >= :fromId")
-    suspend fun dropFrom(serverId: String, sessionId: String, fromId: Long)
+    suspend fun deleteFrom(serverId: String, sessionId: String, fromId: Long)
+
+    @Query(
+        "DELETE FROM session_messages WHERE serverId = :serverId AND sessionId = :sessionId " +
+            "AND messageId BETWEEN :fromId AND :toId",
+    )
+    suspend fun deleteBetween(serverId: String, sessionId: String, fromId: Long, toId: Long)
+
+    @Query("SELECT MIN(messageId) FROM session_messages WHERE serverId = :serverId AND sessionId = :sessionId")
+    suspend fun oldest(serverId: String, sessionId: String): Long?
+
+    @Query("SELECT MAX(messageId) FROM session_messages WHERE serverId = :serverId AND sessionId = :sessionId")
+    suspend fun newest(serverId: String, sessionId: String): Long?
+
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM session_messages WHERE serverId = :serverId AND sessionId = :sessionId " +
+            "AND messageId = :messageId)",
+    )
+    suspend fun has(serverId: String, sessionId: String, messageId: Long): Boolean
+
+    @Query("SELECT * FROM session_sync WHERE serverId = :serverId AND sessionId = :sessionId")
+    suspend fun mark(serverId: String, sessionId: String): SessionSyncEntity?
+
+    @Upsert
+    suspend fun putMark(mark: SessionSyncEntity)
+
+    @Query("UPDATE session_sync SET stale = 1 WHERE serverId = :serverId")
+    suspend fun startOver(serverId: String)
 
     /** Adds the messages and trims the session to its newest [limit], together or not at all. */
     @Transaction
     suspend fun keep(serverId: String, sessionId: String, messages: List<SessionMessageEntity>, limit: Int) {
         upsert(messages)
-        trim(serverId, sessionId, limit)
+        if (trim(serverId, sessionId, limit) > 0) mark(serverId, sessionId)?.let { putMark(it.copy(hasOlder = true)) }
+    }
+
+    @Transaction
+    suspend fun syncMark(serverId: String, sessionId: String): SyncMark {
+        val mark = mark(serverId, sessionId) ?: return SyncMark(newest = newest(serverId, sessionId))
+        val newest = newest(serverId, sessionId)
+        val after = mark.cursor?.takeIf { it > 0 && !mark.stale && newest != null }
+        return SyncMark(after, newest, mark.hasOlder, mark.drops)
+    }
+
+    /** See `MessageCache.sync`: [messages] are the rows of a page asked for with `after=`[after]. */
+    @Transaction
+    suspend fun sync(from: SyncMark, after: Long?, page: SyncedPage, limit: Int): Boolean {
+        val (serverId, sessionId) = page
+        val mark = mark(serverId, sessionId) ?: SessionSyncEntity(serverId, sessionId)
+        if (mark.drops != from.drops) return false
+        val ids = page.rows.map { it.messageId }
+        val first = ids.minOrNull()
+        val last = ids.maxOrNull() ?: 0
+        // What was kept when the page was asked for and it does not hold is gone from the server.
+        // A row past that arrived live meanwhile: it stays.
+        val reach = if (page.reachesNewest) maxOf(last, from.newest ?: 0) else last
+        // The newest page continues the copy only from a row the copy got by catching up: one that
+        // arrived live may have a hole before it.
+        val continues = after != null || (first != null && first <= (mark.cursor ?: 0) && has(serverId, sessionId, first))
+        deleteBetween(serverId, sessionId, if (after != null) after + 1 else if (continues) first!! else 0, reach)
+        upsert(page.rows)
+        val trimmed = trim(serverId, sessionId, limit) > 0
+        putMark(
+            mark.copy(
+                cursor = page.settled ?: if (after != null) mark.cursor else first?.minus(1) ?: 0,
+                stale = mark.stale && after != null,
+                hasOlder = trimmed || if (continues) mark.hasOlder else page.hasOlder,
+            ),
+        )
+        return true
+    }
+
+    /** See `MessageCache.keepOlder`. */
+    @Transaction
+    suspend fun keepOlder(before: Long, page: SyncedPage, limit: Int) {
+        val (serverId, sessionId) = page
+        val mark = mark(serverId, sessionId) ?: return
+        if (oldest(serverId, sessionId) != before) return
+        upsert(page.rows)
+        val trimmed = trim(serverId, sessionId, limit) > 0
+        putMark(mark.copy(hasOlder = trimmed || page.hasOlder))
+    }
+
+    /** Forgets the messages from [fromId] on; the next catch-up asks from before them. */
+    @Transaction
+    suspend fun dropFrom(serverId: String, sessionId: String, fromId: Long) {
+        deleteFrom(serverId, sessionId, fromId)
+        val mark = mark(serverId, sessionId) ?: SessionSyncEntity(serverId, sessionId)
+        putMark(mark.copy(cursor = mark.cursor?.coerceAtMost(fromId - 1), drops = mark.drops + 1))
     }
 }
 

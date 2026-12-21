@@ -19,6 +19,7 @@ import dev.inaki.core.servers.MessageCache
 import dev.inaki.core.servers.ServerManager
 import dev.inaki.core.servers.ServerRepository
 import dev.inaki.core.servers.PendingUnread
+import dev.inaki.core.servers.SessionSync
 import dev.inaki.core.servers.ServerResult
 import java.io.File
 import kotlinx.coroutines.flow.Flow
@@ -42,6 +43,8 @@ class LiveChatSource(
     private val outbox: Outbox,
     /** The device copy of the session's newest messages (offline history). */
     private val messages: MessageCache,
+    /** Brings that copy up to date with the server. */
+    private val sync: SessionSync,
     /** Asks for the offline queue to be sent as soon as the network allows. */
     private val scheduleOutbox: () -> Unit,
     /** Renames a session and updates the cached list (`SessionDirectory.rename`). */
@@ -65,15 +68,20 @@ class LiveChatSource(
 
     override suspend fun lastSeq(): Long? = servers.lastEventId(serverId)
 
-    override suspend fun page(before: Long?): ApiResult<MessagePage> = call { it.messages(sessionId, before) }
+    override suspend fun latest(): ApiResult<MessagePage> = sync.latest(serverId, sessionId)
+
+    override suspend fun newestPage(): ApiResult<MessagePage> = call { it.messages(sessionId) }
+
+    override suspend fun olderPage(before: Long): ApiResult<MessagePage> =
+        call { it.messages(sessionId, before) }.also {
+            if (it is ApiResult.Ok) messages.keepOlder(serverId, sessionId, before, it.value)
+        }
 
     override suspend fun pageAround(messageId: Long): ApiResult<MessagePage> = call { it.messages(sessionId, around = messageId) }
 
     override suspend fun pageAfter(messageId: Long): ApiResult<MessagePage> = call { it.messages(sessionId, after = messageId) }
 
     override suspend fun cached(): List<Message> = messages.recent(serverId, sessionId)
-
-    override suspend fun keep(messages: List<Message>) = this.messages.keep(serverId, sessionId, messages)
 
     override suspend fun send(text: String): ApiResult<SendResult> = call { it.sendText(sessionId, text) }
 

@@ -32,12 +32,13 @@ class ChatViewModelMergeTest {
         override suspend fun cancelQueued(id: Long) = Unit
         override suspend fun session(): Session? = null
         override suspend fun lastSeq(): Long? = null
-        override suspend fun page(before: Long?) = pages.removeFirst().await()
+        override suspend fun latest() = pages.removeFirst().await()
+        override suspend fun newestPage() = pages.removeFirst().await()
+        override suspend fun olderPage(before: Long) = pages.removeFirst().await()
         override suspend fun pageAround(messageId: Long): ApiResult<MessagePage> = error("unused")
         override suspend fun pageAfter(messageId: Long): ApiResult<MessagePage> = error("unused")
         var cached: List<Message> = emptyList()
         override suspend fun cached() = cached
-        override suspend fun keep(messages: List<Message>) = Unit
         override suspend fun send(text: String): ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
         override suspend fun sendRewind(text: String, fromId: Long): ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
         override suspend fun dropFrom(fromId: Long) = Unit

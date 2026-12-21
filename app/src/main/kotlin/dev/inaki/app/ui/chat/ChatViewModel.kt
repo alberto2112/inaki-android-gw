@@ -64,7 +64,17 @@ interface ChatSource {
     /** The last durable event seen from this server: what "read up to here" means. */
     suspend fun lastSeq(): Long?
 
-    suspend fun page(before: Long?): ApiResult<MessagePage>
+    /**
+     * Asks the server for what comes after the last message held, stores it on this device, and
+     * gives what is stored, newest first (chat-sync S1). The one way the chat gets up to date.
+     */
+    suspend fun latest(): ApiResult<MessagePage>
+
+    /** The page right before [before], kept on this device when it continues what is there. */
+    suspend fun olderPage(before: Long): ApiResult<MessagePage>
+
+    /** The server's newest page, neither stored nor mixed with what is: what the server holds right now. */
+    suspend fun newestPage(): ApiResult<MessagePage>
 
     /** The page holding [messageId] with neighbours on both sides (`around`); 404 `mensaje_no_encontrado` if it is gone. */
     suspend fun pageAround(messageId: Long): ApiResult<MessagePage>
@@ -75,8 +85,6 @@ interface ChatSource {
     /** The session's messages kept on this device (offline history), oldest first. */
     suspend fun cached(): List<Message>
 
-    /** Keeps messages the server returned on this device, so they can be read offline. */
-    suspend fun keep(messages: List<Message>)
     suspend fun send(text: String): ApiResult<SendResult>
 
     /** Rewinds to the message [fromId] and sends [text] in its place: one request, never queued. */
@@ -366,8 +374,8 @@ class ChatViewModel(
 
     private var localKeys = 0
 
-    /** Where each rewind seen started: a page asked for before one of them may hold erased messages. */
-    private val truncatedFrom = mutableListOf<Long>()
+    /** Rewinds seen: a page asked for before one of them may hold erased messages. */
+    private var truncations = 0
 
     /** Messages that arrived live while newer history is still to be paged in: shown when it is reached. */
     private val held = mutableListOf<Pair<Message, Long?>>()
@@ -415,7 +423,6 @@ class ChatViewModel(
         val window = ++windowId
         mutable.update { it.copy(loading = true, problem = null) }
         val result = source.pageAround(mark)
-        if (result is ApiResult.Ok) source.keep(result.value.messages)
         if (window != windowId) return
         val bubbles = (result as? ApiResult.Ok)?.value?.bubbles().orEmpty()
         // After the last bubble the mark covers, the first one the agent made: tool calls go below the line, and
@@ -469,9 +476,8 @@ class ChatViewModel(
         mutable.update { it.copy(loadingOlder = true) }
         val window = windowId
         viewModelScope.launch {
-            when (val result = source.page(cursor)) {
+            when (val result = source.olderPage(cursor)) {
                 is ApiResult.Ok -> {
-                    source.keep(result.value.messages)
                     if (window != windowId) return@launch
                     mutable.update { state ->
                         val known = state.messages.mapNotNull { it.id }.toSet()
@@ -496,7 +502,6 @@ class ChatViewModel(
         viewModelScope.launch {
             when (val result = source.pageAfter(cursor)) {
                 is ApiResult.Ok -> {
-                    source.keep(result.value.messages)
                     if (window != windowId) return@launch
                     val reached = result.value.recientes == null
                     mutable.update { state ->
@@ -573,7 +578,6 @@ class ChatViewModel(
         mutable.update { it.copy(loading = true, problem = null) }
         when (val result = source.pageAround(id)) {
             is ApiResult.Ok -> {
-                source.keep(result.value.messages)
                 if (window != windowId) return
                 held.clear()
                 mutable.update { state ->
@@ -649,7 +653,7 @@ class ChatViewModel(
             withContext(NonCancellable) {
                 when (val result = source.sendRewind(text, rewind.fromId)) {
                     is ApiResult.Ok -> {
-                        noteTruncation(rewind.fromId)
+                        truncations++
                         source.dropFrom(rewind.fromId)
                         val key = "local-${localKeys++}"
                         mutable.update { state ->
@@ -698,7 +702,7 @@ class ChatViewModel(
         fun undecided(problem: ChatProblem) = mutable.update {
             if (refused) it.copy(rewind = null, problem = problem) else it.copy(rewind = rewind.copy(sending = false), problem = problem)
         }
-        val check = source.page(null)
+        val check = source.newestPage()
         if (check !is ApiResult.Ok) {
             return undecided(if (refused) ChatProblem.RewindFailed(error) else ChatProblem.RewindUnconfirmed)
         }
@@ -708,7 +712,7 @@ class ChatViewModel(
             rewind.fromId in ids -> undecided(ChatProblem.RewindFailed(error))
             !reaches -> undecided(if (refused) ChatProblem.RewindFailed(error) else ChatProblem.RewindUnconfirmed)
             else -> {
-                noteTruncation(rewind.fromId)
+                truncations++
                 source.dropFrom(rewind.fromId)
                 val saved = check.value.bubbles().any { it.role == ChatRole.USER && it.text == text && (it.id ?: 0) > rewind.fromId }
                 mutable.update {
@@ -727,11 +731,6 @@ class ChatViewModel(
     /** A message sent from here goes at the end of the conversation: opened on an older window, it goes back to the newest first. */
     private fun leaveWindow() {
         if (mutable.value.newerCursor != null) goToNewest()
-    }
-
-    /** A rewind erased the session from [fromId] on: pages asked for before it are stale. */
-    private fun noteTruncation(fromId: Long) {
-        truncatedFrom += fromId
     }
 
     private fun sendText(text: String) {
@@ -1147,44 +1146,41 @@ class ChatViewModel(
             val kept = source.cached().toTrail { it.toBubble() }
             mutable.update { if (it.messages.isEmpty()) it.copy(messages = kept) else it }
         }
-        when (val result = source.page(null)) {
+        when (val result = source.latest()) {
             is ApiResult.Ok -> mergeNewestPage(result.value)
             else -> mutable.update { it.copy(loading = false, problem = ChatProblem.LoadFailed) }
         }
     }
 
-    /** The server's newest page replaces what [load] shows, keeping what is newer or on its way. */
-    private suspend fun mergeNewestPage(newest: MessagePage) {
-        source.keep(newest.messages)
+    /** The copy, up to date, replaces what [load] shows, keeping what is newer or on its way. */
+    private fun mergeNewestPage(newest: MessagePage) {
         mutable.update { state ->
             val page = newest.bubbles()
-            state.copy(messages = page + state.messages.notIn(page), olderCursor = newest.next, loading = false)
+            // A turn already running when the chat opened: the calls the page holds show as history, so
+            // the live ones are the calls after it.
+            val turn = state.turn?.let { if (it.after == null && it.items.isEmpty()) it.copy(after = newest.messages.mapNotNull { m -> m.id }.maxOrNull()) else it }
+            state.copy(messages = page + state.messages.notIn(page), olderCursor = newest.next, loading = false, turn = turn)
         }
     }
 
     /**
-     * S7: the newest page again, with no spinner and no error: the message a text turn echoed
+     * S7: up to date again, with no spinner and no error: the message a text turn echoed
      * without id gets its id, so it can be rewound to. A failure leaves the screen as it is.
      */
     private suspend fun refresh() {
         if (mutable.value.newerCursor != null) return
-        val seen = truncatedFrom.size
-        val result = source.page(null)
+        val seen = truncations
+        val result = source.latest()
         // A rewind landed meanwhile: this page may still hold what it erased.
-        if (result is ApiResult.Ok && seen == truncatedFrom.size) mergeRefreshed(result.value)
+        if (result is ApiResult.Ok && seen == truncations) mergeRefreshed(result.value)
     }
 
     /**
      * Like [mergeNewestPage], but older history already paged in stays in front, with its cursor,
      * while the page still meets it: the refresh only brings the newest page up to date. A page
      * that no longer meets it (more came than one page holds) starts over, like [load].
-     * A rewind landing while the page is kept wins: the page is dropped and so is what it re-kept.
      */
-    private suspend fun mergeRefreshed(newest: MessagePage) {
-        val seen = truncatedFrom.size
-        source.keep(newest.messages)
-        val since = truncatedFrom.drop(seen)
-        if (since.isNotEmpty()) return source.dropFrom(since.min())
+    private fun mergeRefreshed(newest: MessagePage) {
         mutable.update { state ->
             val page = newest.bubbles()
             val oldest = page.mapNotNull { it.id }.minOrNull()
@@ -1209,7 +1205,7 @@ class ChatViewModel(
             }
             // The device copy is dropped by the live events for every session; here only the screen.
             is ServerEvent.MessagesTruncated -> if (event.sessionId == source.sessionId) {
-                noteTruncation(event.fromId)
+                truncations++
                 held.removeAll { (message, _) -> (message.id ?: Long.MAX_VALUE) >= event.fromId }
                 mutable.update { it.withoutMessagesFrom(event.fromId) }
                 // Newer history that was erased is not there to page in: what is left is the newest.
@@ -1330,7 +1326,7 @@ class ChatViewModel(
         toolDetailJob?.cancel()
         toolDetailJob = viewModelScope.launch {
             delay(TOOL_DETAIL_DELAY_MS)
-            val page = source.page(null) as? ApiResult.Ok ?: return@launch
+            val page = source.latest() as? ApiResult.Ok ?: return@launch
             mutable.update { state -> state.copy(turn = state.turn?.withToolDetail(page.value.messages)) }
         }
     }
