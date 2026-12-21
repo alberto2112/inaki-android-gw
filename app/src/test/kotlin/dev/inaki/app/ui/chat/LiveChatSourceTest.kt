@@ -212,6 +212,21 @@ class LiveChatSourceTest {
         assertEquals(listOf("hola"), source.cached().map { it.content })
     }
 
+    /** chat-sync S1: the server was restored from a backup and its numbers went back; what it says now shows. */
+    @Test
+    fun `a restored server's messages replace the copy`() = runTest {
+        pairedWithCanned()
+        fun row(id: Int, text: String, day: Int) = """{"id":$id,"role":"assistant","content":"$text","timestamp":"2026-12-0${day}T10:00:00Z"}"""
+        canned.answers += 200 to """{"mensajes":[${row(3, "c", 3)},${row(2, "b", 2)},${row(1, "a", 1)}],"siguiente":null}"""
+        source().latest()
+
+        canned.answers += 200 to """{"mensajes":[],"siguiente":null}"""
+        canned.answers += 200 to """{"mensajes":[${row(2, "nuevo", 9)},${row(1, "a", 1)}],"siguiente":null}"""
+        source().latest()
+
+        assertEquals(listOf("a", "nuevo"), source().cached().map { it.content })
+    }
+
     /** chat-sync S9: an old server refuses the field with a 422, so it does not get it. */
     @Test
     fun `an old server is not sent the client id`() = runTest {
@@ -254,14 +269,14 @@ class LiveChatSourceTest {
         api = canned.api
         val turn = """{"id":5,"role":"assistant","content":"","tool_calls":[{"id":"c"}]},{"id":4,"role":"user","content":"busca"}"""
         canned.answers += 200 to """{"mensajes":[$turn,{"id":3,"role":"assistant","content":"hola"}],"siguiente":null}"""
-        canned.answers += 200 to """{"mensajes":[$turn],"siguiente":3}"""
+        canned.answers += 200 to """{"mensajes":[$turn,{"id":3,"role":"assistant","content":"hola"}],"siguiente":null}"""
 
         assertIs<ApiResult.Ok<*>>(source().latest())
         val back = source()
 
         assertEquals(listOf<Long?>(3, 4, 5), back.cached().map { it.id })
         assertIs<ApiResult.Ok<*>>(back.latest())
-        assertEquals(listOf(null, "3"), canned.requests.map { it.url.queryParameter("after") })
+        assertEquals(listOf(null, "2"), canned.requests.map { it.url.queryParameter("after") })
     }
 
     @Test

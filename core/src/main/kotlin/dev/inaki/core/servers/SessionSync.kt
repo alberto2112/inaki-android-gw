@@ -53,7 +53,11 @@ class SessionSync(
     /** False when a rewind landed meanwhile. */
     private suspend fun askOnce(api: InakiApi, serverId: String, sessionId: String): ApiResult<Boolean> {
         val from = messages.mark(serverId, sessionId)
-        var after = from.after
+        // The last message held is asked for again: finding it there says this is still the server the
+        // copy came from. One restored from a backup numbers its new messages below it, and asking
+        // only for what comes after would never bring them.
+        var anchor = from.anchor
+        var after = if (anchor == null) from.after else from.after?.minus(1)?.takeIf { it > 0 }
         for (request in 0..MAX_PAGES) {
             // More is missing than the device keeps: start over from the newest page.
             if (request == MAX_PAGES) after = null
@@ -62,6 +66,12 @@ class SessionSync(
                 is ApiResult.HttpError -> return result
                 is ApiResult.NetworkError -> return result
             }
+            if (anchor != null && after != null && page.messages.none { it.id == anchor?.id && it.timestamp == anchor?.timestamp }) {
+                anchor = null
+                after = null
+                continue
+            }
+            anchor = null
             if (!messages.sync(serverId, sessionId, from, after, page)) return ApiResult.Ok(false)
             after = page.recientes ?: break
         }

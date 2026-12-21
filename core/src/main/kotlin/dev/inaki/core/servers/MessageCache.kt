@@ -62,6 +62,11 @@ data class SyncMark(
     val hasOlder: Boolean = false,
     /** Rewinds seen: a page asked for before the last one is not stored. */
     val drops: Long = 0,
+    /**
+     * The kept message [after] names, when it is kept. A server that no longer has it is not the one
+     * the copy came from: it was restored from a backup, and its numbers went back.
+     */
+    val anchor: Message? = null,
 )
 
 /**

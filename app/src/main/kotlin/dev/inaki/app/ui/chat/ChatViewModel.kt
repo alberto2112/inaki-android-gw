@@ -1130,24 +1130,28 @@ class ChatViewModel(
         if (mutable.value.newerCursor != null) return
         mutable.update { it.copy(loading = true, problem = null) }
         // The kept copy first (offline history): readable at once, and when the server is out of reach.
+        var kept = emptyList<ChatBubble>()
         if (mutable.value.messages.isEmpty()) {
-            val kept = source.cached().toTrail { it.toBubble() }
+            kept = source.cached().toTrail { it.toBubble() }
             mutable.update { if (it.messages.isEmpty()) it.copy(messages = kept) else it }
         }
         when (val result = source.latest()) {
-            is ApiResult.Ok -> mergeNewestPage(result.value)
+            is ApiResult.Ok -> mergeNewestPage(result.value, kept.mapNotNull { it.id }.toSet())
             else -> mutable.update { it.copy(loading = false, problem = ChatProblem.LoadFailed) }
         }
     }
 
-    /** The copy, up to date, replaces what [load] shows, keeping what is newer or on its way. */
-    private fun mergeNewestPage(newest: MessagePage) {
+    /**
+     * The copy, up to date, replaces what [load] shows, keeping what is newer or on its way. What
+     * was in the copy before ([kept]) and no longer is, is gone from the server.
+     */
+    private fun mergeNewestPage(newest: MessagePage, kept: Set<Long>) {
         mutable.update { state ->
             val page = newest.bubbles()
             // A turn already running when the chat opened: the calls the page holds show as history, so
             // the live ones are the calls after it.
             val turn = state.turn?.let { if (it.after == null && it.items.isEmpty()) it.copy(after = newest.messages.mapNotNull { m -> m.id }.maxOrNull()) else it }
-            state.copy(messages = page + state.messages.notIn(page), olderCursor = newest.next, loading = false, turn = turn)
+            state.copy(messages = page + state.messages.notIn(page).filterNot { it.id in kept }, olderCursor = newest.next, loading = false, turn = turn)
         }
     }
 

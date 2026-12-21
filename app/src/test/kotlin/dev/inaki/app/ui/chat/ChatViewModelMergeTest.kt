@@ -60,6 +60,21 @@ class ChatViewModelMergeTest {
     private fun msg(id: Long?, role: String, text: String) = Message(id, role, text, "2026-12-03T10:00:00+00:00", emptyList())
     private fun page(vararg newestFirst: Message) = CompletableDeferred<ApiResult<MessagePage>>(ApiResult.Ok(MessagePage(newestFirst.toList(), null)))
 
+    /** chat-sync S1: a server restored from a backup has lower numbers; what it lost does not stay on screen. */
+    @Test
+    fun `what the refreshed copy no longer holds leaves the screen, and a live message stays`() {
+        src.cached = listOf(msg(1, "user", "a"), msg(8, "assistant", "perdido"))
+        val pending = CompletableDeferred<ApiResult<MessagePage>>()
+        src.pages += pending
+        val vm = ChatViewModel("t", src)
+        check(src.events.tryEmit(ServerEvent.MessageCreated("s1", msg(9, "assistant", "en vivo"), 1)))
+        vm.setDraft("a"); vm.send()
+
+        pending.complete(ApiResult.Ok(MessagePage(listOf(msg(2, "assistant", "nuevo"), msg(1, "user", "a")), null)))
+
+        assertEquals(listOf("a", "nuevo", "en vivo", "a"), vm.state.value.messages.map { it.text })
+    }
+
     /** Offline history S3: the kept copy shows at once, while the server's page is on its way. */
     @Test
     fun `the kept copy shows while the page loads`() {

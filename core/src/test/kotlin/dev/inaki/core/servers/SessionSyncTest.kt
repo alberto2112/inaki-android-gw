@@ -2,6 +2,7 @@ package dev.inaki.core.servers
 
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.InakiApi
+import dev.inaki.core.api.Message
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -58,6 +59,41 @@ class SessionSyncTest {
         sync.catchUp("srv", "s1")
 
         assertEquals(listOf<String?>("40"), asked())
+    }
+
+    /** The last number held goes in the question too: a server that has it is still the same one. */
+    @Test
+    fun `the last message held is asked for again to see it is still there`() = runTest {
+        messages.mark = SyncMark(after = 40, anchor = Message(40, "assistant", "m40"))
+        page(41, 40)
+
+        sync.catchUp("srv", "s1")
+
+        assertEquals(listOf<String?>("39"), asked())
+    }
+
+    /** A server restored from a backup numbers new messages below the last one held here. */
+    @Test
+    fun `a server that no longer has the last message held is read from its newest page`() = runTest {
+        messages.mark = SyncMark(after = 40, anchor = Message(40, "assistant", "m40"))
+        page()
+        page(12, 11)
+
+        assertIs<ApiResult.Ok<Unit>>(sync.catchUp("srv", "s1"))
+
+        assertEquals(listOf<String?>("39", null), asked())
+        assertEquals(listOf<Long?>(null), messages.asked, "the answer that does not fit is not stored")
+    }
+
+    @Test
+    fun `the same number on another message is not the last message held`() = runTest {
+        messages.mark = SyncMark(after = 40, anchor = Message(40, "assistant", "m40", timestamp = "2026-12-01T10:00:00Z"))
+        page(41, 40)
+        page(41, 40)
+
+        sync.catchUp("srv", "s1")
+
+        assertEquals(listOf<String?>("39", null), asked())
     }
 
     @Test

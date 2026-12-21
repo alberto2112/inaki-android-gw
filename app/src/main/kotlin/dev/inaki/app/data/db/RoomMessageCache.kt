@@ -45,7 +45,10 @@ class RoomMessageCache(
         if (ids.isNotEmpty()) confirm(serverId, sessionId, ids)
     }
 
-    override suspend fun mark(serverId: String, sessionId: String): SyncMark = dao.syncMark(serverId, sessionId)
+    override suspend fun mark(serverId: String, sessionId: String): SyncMark {
+        val mark = dao.syncMark(serverId, sessionId)
+        return mark.copy(anchor = mark.after?.let { dao.message(serverId, sessionId, it) }?.let(::decodeOrNull))
+    }
 
     override suspend fun sync(serverId: String, sessionId: String, from: SyncMark, after: Long?, page: MessagePage): Boolean =
         dao.sync(from, after, synced(serverId, sessionId, page), MessageCache.LIMIT).also { stored ->

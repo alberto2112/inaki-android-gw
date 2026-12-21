@@ -176,6 +176,9 @@ interface SessionMessageDao {
     @Query("SELECT MAX(messageId) FROM session_messages WHERE serverId = :serverId AND sessionId = :sessionId")
     suspend fun newest(serverId: String, sessionId: String): Long?
 
+    @Query("SELECT message FROM session_messages WHERE serverId = :serverId AND sessionId = :sessionId AND messageId = :messageId")
+    suspend fun message(serverId: String, sessionId: String, messageId: Long): String?
+
     @Query(
         "SELECT EXISTS(SELECT 1 FROM session_messages WHERE serverId = :serverId AND sessionId = :sessionId " +
             "AND messageId = :messageId)",
