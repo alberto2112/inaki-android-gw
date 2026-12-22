@@ -104,7 +104,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -127,6 +134,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 private val UserBubble = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
@@ -1049,19 +1057,22 @@ internal fun Composer(
     // RF-I8: the server takes up to 50 MB a file; a bigger one is caught before it is sent.
     val tooLarge = attachments.filter { (it.size ?: 0) > ShareViewModel.MAX_UPLOAD_BYTES }.map { it.name }
     val hasContent = draft.isNotBlank() || attachments.isNotEmpty()
+    val field = rememberDraftField(draft, onDraft, editing = rewindCount != null)
     Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
         if (rewindCount != null) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // Away from Send, which is right under the other end: a hurried tap must not mix them up.
+                TextButton(onClick = onCancelRewind) { Text(stringResource(R.string.cancel)) }
                 Text(
                     pluralStringResource(R.plurals.chat_rewind_erases, rewindCount, rewindCount),
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End,
                 )
-                TextButton(onClick = onCancelRewind) { Text(stringResource(R.string.cancel)) }
             }
         }
         if (attachments.isNotEmpty()) {
@@ -1126,8 +1137,8 @@ internal fun Composer(
                     RecordingBar(note, Modifier.weight(1f))
                 } else {
                     TextField(
-                        value = draft,
-                        onValueChange = onDraft,
+                        value = field.value,
+                        onValueChange = field.onChange,
                         placeholder = { Text(hint) },
                         shape = RoundedCornerShape(24.dp),
                         maxLines = 5,
@@ -1138,7 +1149,7 @@ internal fun Composer(
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent,
                         ),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).focusRequester(field.focus),
                     )
                 }
                 // A note goes alone: with text or files in the draft, or a rewind open, there is no mic.
@@ -1168,6 +1179,44 @@ internal fun Composer(
         }
     }
 }
+
+/** The composer's text field: the draft plus the cursor, which only the screen knows. */
+private class DraftField(val value: TextFieldValue, val onChange: (TextFieldValue) -> Unit, val focus: FocusRequester)
+
+/**
+ * When [editing] a sent message starts, the field takes the focus with all its text selected: typing
+ * replaces it, a tap places the cursor. Only then, so rebuilding the screen keeps the user's cursor.
+ */
+@Composable
+private fun rememberDraftField(draft: String, onDraft: (String) -> Unit, editing: Boolean): DraftField {
+    var typed by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(draft)) }
+    var wasEditing by rememberSaveable { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val window = LocalWindowInfo.current
+    val value = typed.copy(text = draft)
+    LaunchedEffect(editing) {
+        if (editing == wasEditing) return@LaunchedEffect
+        wasEditing = editing
+        typed = TextFieldValue(draft, if (editing) TextRange(0, draft.length) else TextRange(draft.length))
+        if (editing) {
+            // The menu that started this may still hold the window's focus, and the keyboard only opens with it.
+            withTimeoutOrNull(WINDOW_FOCUS_WAIT_MS) { snapshotFlow { window.isWindowFocused }.first { it } }
+            focus.requestFocus()
+            keyboard?.show()
+        }
+    }
+    return DraftField(
+        value,
+        onChange = {
+            typed = it
+            if (it.text != draft) onDraft(it.text)
+        },
+        focus,
+    )
+}
+
+private const val WINDOW_FOCUS_WAIT_MS = 500L
 
 /** Where the composer's attach menu picks from (S17). */
 enum class AttachSource { PHOTOS, CAMERA, FILES }
