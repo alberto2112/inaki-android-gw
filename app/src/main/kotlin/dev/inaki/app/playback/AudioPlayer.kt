@@ -24,12 +24,12 @@ private const val FILE_MARK = "/file:"
 data class TrackLabel(val title: String?, val subtitle: String?)
 
 /**
- * Where a cascade takes the audios that follow the one played (audio-cascade S2, S3): the list as
- * it is shown, of [serverId]. The cascade asks it for audio only, one past the last one queued.
+ * Where a cascade takes the audios that follow the one played (audio-cascade S2, S3): a list
+ * of [serverId], walked in the order of [query]. The cascade asks it for audio only, one past the last one queued.
  */
 data class CascadeFrom(
     val serverId: String,
-    /** The filters and the order of the list; paging fields are ignored. */
+    /** The filters of the list and the order to play it in; paging fields are ignored. */
     val query: FilesQuery,
     /** By session id: how the notification names the chat of each audio. */
     val chats: Map<String, TrackLabel> = emptyMap(),

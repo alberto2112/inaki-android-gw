@@ -92,7 +92,7 @@ class CascadePlayer(
     override fun follows(serverId: String, sessionId: String): Boolean {
         val run = run ?: return false
         val query = run.from.query
-        // A chat's cascade, or a library walking one chat oldest first and showing the agent's audio.
+        // A chat's cascade, or that of a library on one chat, showing the agent's audio.
         return !run.failed && run.from.serverId == serverId && query.sessionId == sessionId &&
             query.order == FilesOrder.OLDEST && query.origin != FileOrigin.USER && query.q.isNullOrBlank()
     }

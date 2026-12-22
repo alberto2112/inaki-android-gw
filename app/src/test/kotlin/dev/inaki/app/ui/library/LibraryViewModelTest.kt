@@ -499,21 +499,26 @@ class LibraryViewModelTest {
         assertFalse(player.tracks.single().speech)
     }
 
-    /** audio-cascade S3: the next audio is the one below in the list as shown, filters and sort included. */
+    /** audio-cascade S3: the next audio is the next newer one with the filters of the list, whatever its sort. */
     @Test
-    fun `playing an audio asks to cascade down the list as shown`() {
+    fun `playing an audio asks to cascade from oldest to newest whatever the sort of the list`() {
         val vm = vm()
         vm.toggleOrigin(FileOrigin.AGENT)
-        vm.toggleOrder()
-
-        vm.toggleAudio(song)
-
         val expected = CascadeFrom(
             "srv-1",
             FilesQuery(origin = FileOrigin.AGENT, order = FilesOrder.OLDEST),
             mapOf("s1" to TrackLabel("Lisboa", "Lisboa"), "s2" to TrackLabel(null, "Iñaki")),
         )
-        assertEquals(expected, player.afters.single())
+
+        assertEquals(FilesOrder.NEWEST, vm.state.value.order)
+        vm.toggleAudio(song)
+        assertEquals(expected, player.afters.last())
+
+        player.stop()
+        vm.toggleOrder()
+        assertEquals(FilesOrder.OLDEST, vm.state.value.order)
+        vm.toggleAudio(song)
+        assertEquals(listOf<CascadeFrom?>(expected, expected), player.afters)
     }
 
     /** audio-cascade S8: a cascade moving on to the next audio marks its row. */
