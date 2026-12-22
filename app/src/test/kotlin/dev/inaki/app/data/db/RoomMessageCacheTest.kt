@@ -6,10 +6,16 @@ import dev.inaki.core.api.Attachment
 import dev.inaki.core.api.Message
 import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.Session
+import dev.inaki.core.servers.KeptMessages
 import dev.inaki.core.servers.MessageCache
 import dev.inaki.core.servers.Server
 import dev.inaki.core.servers.SyncMark
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -20,6 +26,9 @@ import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+
+/** The kept messages of a session, oldest first. */
+internal suspend fun MessageCache.recent(serverId: String, sessionId: String): List<Message> = observe(serverId, sessionId).first().messages
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -360,5 +369,46 @@ class RoomMessageCacheTest {
         catchUp(answer(2))
         servers.clearAccountData("srv-1")
         assertEquals(never, cache.mark("srv-1", "s1"))
+    }
+
+    // --- shown by an open chat (chat-sync S12, S14) --------------------------------------------
+
+    @Test
+    fun `whoever observes the copy sees each change, with whether there is older history`() = runTest {
+        catchUp(user(5), answer(6), next = 5)
+        val opened = CompletableDeferred<Unit>()
+        val seen = async {
+            cache.observe("srv-1", "s1").onEach { opened.complete(Unit) }.takeWhile { 7L !in it }.toList()
+        }
+        opened.await()
+
+        cache.keepOlder("srv-1", "s1", 5, MessagePage(listOf(answer(4)), null))
+        val now = cache.observe("srv-1", "s1").first()
+        cache.keep("srv-1", "s1", listOf(user(7)))
+
+        assertEquals(KeptMessages(listOf(user(5), answer(6)), hasOlder = true), seen.await().first())
+        assertEquals(KeptMessages(listOf(answer(4), user(5), answer(6)), hasOlder = false), now)
+    }
+
+    @Test
+    fun `older pages stay while the chat is open and go when it is closed`() = runTest {
+        val rows = (101L..356L).map { if (it % 2 == 0L) answer(it) else user(it) }
+        catchUp(*rows.toTypedArray(), next = 101)
+        val opened = CompletableDeferred<Unit>()
+        val closing = CompletableDeferred<Unit>()
+        val chat = async { cache.observe("srv-1", "s1").onEach { opened.complete(Unit) }.takeWhile { !closing.isCompleted }.toList() }
+        opened.await()
+
+        cache.keepOlder("srv-1", "s1", 101, MessagePage((1L..100L).map(::user).reversed(), null))
+        cache.keep("srv-1", "s1", listOf(user(357)))
+        assertEquals((1L..357L).toList(), ids())
+        assertFalse(cache.mark("srv-1", "s1").hasOlder)
+
+        closing.complete(Unit)
+        cache.keep("srv-1", "s1", listOf(answer(358)))
+        chat.await()
+
+        assertEquals((103L..358L).toList(), ids())
+        assertTrue(cache.mark("srv-1", "s1").hasOlder)
     }
 }

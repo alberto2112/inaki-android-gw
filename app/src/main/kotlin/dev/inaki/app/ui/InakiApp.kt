@@ -403,7 +403,7 @@ fun InakiApp(
                     updates = graph.live.updates,
                     outbox = graph.outbox,
                     sender = graph.outboxSender,
-                    messages = graph.messages,
+                    copy = graph.messages,
                     sync = graph.sync,
                     scheduleOutbox = graph.scheduleOutbox,
                     renameSession = graph.sessions::rename,

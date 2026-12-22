@@ -23,10 +23,10 @@ internal fun TurnActivity.withIntermediate(text: String): TurnActivity {
     return copy(items = items + ChatBubble("live-$startedAt-$nextKey", ChatRole.AGENT, text), nextKey = nextKey + 1)
 }
 
-/** A tool call of the live turn: joins the group under the latest message, or opens a new one. */
-internal fun TurnActivity.withToolStarted(name: String): TurnActivity {
+/** A tool call of the live turn: joins the group under the latest message, or opens a new one, also when it goes [apart]. */
+internal fun TurnActivity.withToolStarted(name: String, apart: Boolean = false): TurnActivity {
     val last = items.lastOrNull()
-    if (last?.role == ChatRole.TOOLS) {
+    if (last?.role == ChatRole.TOOLS && !apart) {
         return copy(items = items.dropLast(1) + last.copy(tools = last.tools + ToolRun(name, null)))
     }
     return copy(items = items + ChatBubble("live-$startedAt-$nextKey", ChatRole.TOOLS, "", tools = listOf(ToolRun(name, null))), nextKey = nextKey + 1)
@@ -55,15 +55,17 @@ val TurnActivity.intermediate: String? get() = items.lastOrNull { it.role == Cha
  * Oldest-first server messages as what a person reads: their messages, the agent's (including
  * what it said between tool calls) and the tool calls grouped between them. Tool results are not
  * bubbles of their own: each goes with its call, which is marked as failed when the result says so.
+ * While a turn is [running], its calls without a result are still going on.
  */
-internal fun List<Message>.toTrail(bubble: (Message) -> ChatBubble?): List<ChatBubble> {
+internal fun List<Message>.toTrail(running: Boolean = false, bubble: (Message) -> ChatBubble?): List<ChatBubble> {
     val results = toolResults()
+    val answered = indexOfLast { it.role == "assistant" && it.toolCalls.isNullOrEmpty() }
     val out = mutableListOf<ChatBubble>()
-    for (message in this) {
+    for ((index, message) in withIndex()) {
         bubble(message)?.let { out += it }
         val calls = message.toolCalls.orEmpty()
         if (message.role != "assistant" || calls.isEmpty()) continue
-        val runs = calls.map { it.toolRun(results) }
+        val runs = calls.map { it.toolRun(results) }.map { if (running && index > answered && it.output == null) it.copy(ok = null) else it }
         val last = out.lastOrNull()
         if (last?.role == ChatRole.TOOLS) {
             out[out.lastIndex] = last.copy(tools = last.tools + runs)
@@ -75,28 +77,29 @@ internal fun List<Message>.toTrail(bubble: (Message) -> ChatBubble?): List<ChatB
 }
 
 /**
- * The running turn's calls with what the history already holds of them: their arguments, and the
- * result of the ones that ended. [history] is a page of the server's messages, in any order; the
- * turn's calls are the ones after [TurnActivity.after], matched in order and by name. The state
- * stays the live events': a call the history does not match is left as it is, and so are the
- * ones after it.
+ * The running turn's calls with what the device copy already holds of them: their arguments, and
+ * the result of the ones that ended. [turn] are the messages kept since the turn is followed, oldest
+ * first; its calls are matched in order and by name. The state stays the live events': a call that
+ * does not match is left as it is, and so are the ones after it. [found] is told the message where
+ * each matched group of calls (by key) begins.
  */
-internal fun TurnActivity.withToolDetail(history: List<Message>): TurnActivity {
-    val mine = history.filter { message -> message.id?.let { after == null || it > after } == true }.sortedBy { it.id }
-    val results = mine.toolResults()
-    val known = mine.filter { it.role == "assistant" }.flatMap { it.toolCalls.orEmpty() }.map { it.toolRun(results) }.drop(foldedTools)
+internal fun TurnActivity.withToolDetail(turn: List<Message>, found: (key: String, id: Long) -> Unit = { _, _ -> }): TurnActivity {
+    if (turn.isEmpty()) return this
+    val results = turn.toolResults()
+    val known = turn.filter { it.role == "assistant" }.flatMap { row -> row.toolCalls.orEmpty().map { row.id to it.toolRun(results) } }
     var index = 0
     var matching = true
     val filled = items.map { group ->
         if (group.role != ChatRole.TOOLS) return@map group
         group.copy(
-            tools = group.tools.map { live ->
-                val found = known.getOrNull(index++)?.takeIf { matching && it.name == live.name }
-                if (found == null) {
+            tools = group.tools.mapIndexed { position, live ->
+                val (id, run) = known.getOrNull(index++)?.takeIf { matching && it.second.name == live.name } ?: (null to null)
+                if (position == 0 && id != null) found(group.key, id)
+                if (run == null) {
                     matching = false
                     live
                 } else {
-                    live.copy(args = found.args, output = found.output ?: live.output)
+                    live.copy(args = run.args, output = run.output ?: live.output)
                 }
             },
         )

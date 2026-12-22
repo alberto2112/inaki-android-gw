@@ -157,20 +157,8 @@ class SessionSyncTest {
     fun `a failure is told and stores nothing`() = runTest {
         web.enqueue(MockResponse.Builder().code(500).body("""{"error":"interno","detalle":"x"}""").build())
 
-        assertIs<ApiResult.HttpError>(sync.latest("srv", "s1"))
+        assertIs<ApiResult.HttpError>(sync.catchUp("srv", "s1"))
         assertIs<ApiResult.HttpError>(sync.catchUp("unpaired", "s1"))
         assertEquals(emptyMap(), messages.kept)
-    }
-
-    @Test
-    fun `the latest page is the copy, newest first, and says where older history starts`() = runTest {
-        messages.keep("srv", "s1", listOf(dev.inaki.core.api.Message(5, "user", "hola")))
-        messages.mark = SyncMark(after = 5, hasOlder = true)
-        page(6)
-
-        val latest = assertIs<ApiResult.Ok<dev.inaki.core.api.MessagePage>>(sync.latest("srv", "s1")).value
-
-        assertEquals(listOf<Long?>(6, 5), latest.messages.map { it.id })
-        assertEquals(5, latest.next)
     }
 }

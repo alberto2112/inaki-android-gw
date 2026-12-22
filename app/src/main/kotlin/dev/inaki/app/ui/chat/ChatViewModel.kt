@@ -19,11 +19,8 @@ import dev.inaki.app.playback.TrackLabel
 import dev.inaki.app.playback.CascadeFrom
 import dev.inaki.app.playback.ChatTarget
 import dev.inaki.core.api.ApiResult
-import dev.inaki.core.api.AgentFileBody
 import dev.inaki.core.api.Attachment
-import dev.inaki.core.api.Message
 import dev.inaki.core.api.DownloadedFileInfo
-import dev.inaki.core.api.MessageBody
 import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.SendState
@@ -31,12 +28,14 @@ import dev.inaki.core.api.Session
 import dev.inaki.core.api.Upload
 import dev.inaki.core.events.ServerEvent
 import dev.inaki.core.outbox.QueuedMessage
+import dev.inaki.core.servers.KeptMessages
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
@@ -66,30 +65,26 @@ interface ChatSource {
     /** The last durable event seen from this server: what "read up to here" means. */
     suspend fun lastSeq(): Long?
 
-    /**
-     * Asks the server for what comes after the last message held, stores it on this device, and
-     * gives what is stored, newest first (chat-sync S1). The one way the chat gets up to date.
-     */
-    suspend fun latest(): ApiResult<MessagePage>
+    /** The session's messages kept on this device, now and each time they change: what the chat shows. */
+    val messages: Flow<KeptMessages>
 
-    /** The page right before [before], kept on this device when it continues what is there. */
+    /**
+     * Asks the server for what comes after the last message held and stores it in [messages]
+     * (chat-sync S1). The one way the chat gets up to date.
+     */
+    suspend fun catchUp(): ApiResult<Unit>
+
+    /** The page right before [before], stored in [messages] when it continues what is there. */
     suspend fun olderPage(before: Long): ApiResult<MessagePage>
 
-    /** The server's newest page, neither stored nor mixed with what is: what the server holds right now. */
-    suspend fun newestPage(): ApiResult<MessagePage>
+    /** Stores a [page] of messages right before [before], the oldest one held, in [messages]. */
+    suspend fun keepOlder(before: Long, page: MessagePage)
 
     /** The page holding [messageId] with neighbours on both sides (`around`); 404 `mensaje_no_encontrado` if it is gone. */
     suspend fun pageAround(messageId: Long): ApiResult<MessagePage>
 
     /** The page of messages right after [messageId], towards the newest (`after`). */
     suspend fun pageAfter(messageId: Long): ApiResult<MessagePage>
-
-    /** The session's messages kept on this device (offline history), oldest first. */
-    suspend fun cached(): List<Message>
-
-    /** Brings the device copy up to date without showing it: the chat is on an older window. */
-    suspend fun catchUp() = Unit
-
 
     /**
      * Sends a message: text, with [files], or a [voice] note (S11, S12). It is stored on this device
@@ -213,10 +208,6 @@ data class TurnActivity(
      * mid-turn keeps its keys there, so a new bubble must not reuse them.
      */
     val nextKey: Int = 0,
-    /** The newest history message before the turn: the turn's calls are the ones after it. */
-    val after: Long? = null,
-    /** Calls already folded out of [items] into the conversation, oldest first. */
-    val foldedTools: Int = 0,
 )
 
 sealed interface ChatProblem {
@@ -310,8 +301,6 @@ data class ChatState(
     /** Newer messages exist past the last one shown (opened on a message): pass this as `after`. Null at the newest. */
     val newerCursor: Long? = null,
     val loadingNewer: Boolean = false,
-    /** Opened on a given message: the list does not jump to the bottom by itself while this is set. */
-    val anchored: Boolean = false,
     /** The message id the screen must scroll to now; it answers with [ChatViewModel.focusHandled]. */
     val focusId: Long? = null,
     /** The message id that carries the highlight (it stays after the fade, until the next focus). */
@@ -390,11 +379,23 @@ class ChatViewModel(
 
     private var localKeys = 0
 
-    /** Rewinds seen: a page asked for before one of them may hold erased messages. */
-    private var truncations = 0
+    /** What the messages on screen are worked out from: changed only through [show]. */
+    private var content = ChatContent()
 
-    /** Messages that arrived live while newer history is still to be paged in: shown when it is reached. */
-    private val held = mutableListOf<Pair<Message, Long?>>()
+    /** The copy waits to be shown until the chat knows where in the history it opens. */
+    private var held = true
+
+    /** Tool events seen: one that comes while the copy is brought up to date may be missing from it. */
+    private var toolEvents = 0
+
+    /** The last rewind the server told about: our own may be told before its answer arrives. */
+    private var truncatedFrom: Long? = null
+
+    /** The newest event not marked read yet: newer history is still to be paged in. */
+    private var unreadSeq: Long? = null
+
+    /** Times the copy was shown because it changed: a reading that began before one may be older than it. */
+    private var changes = 0
 
     /** Bumped when the window on the history is replaced: an answer for an older one is dropped. */
     private var windowId = 0
@@ -406,6 +407,11 @@ class ChatViewModel(
         viewModelScope.keepDraft(draft, state.map { if (it.deleted) "" else it.draft }) { saved ->
             mutable.update { if (it.draft.isEmpty()) it.copy(draft = saved) else it }
         }
+        viewModelScope.launch { source.messages.collect { kept ->
+                changes++
+                if (!held) show { withCopy(kept) }
+            }
+        }
         viewModelScope.launch { source.events.collect(::onEvent) }
         viewModelScope.launch {
             val commands = SlashCommands.forRole(source.role())
@@ -415,58 +421,123 @@ class ChatViewModel(
         viewModelScope.launch { source.queued.collect { queued -> mutable.update { it.copy(queued = queued) } } }
         player?.let { audio -> viewModelScope.launch { audio.current.collect(::onPlayback) } }
         viewModelScope.launch {
-            val session = source.session()
-            if (session?.working == true) mutable.update { it.copy(turn = it.newTurn()) }
+            if (source.session()?.working == true) show { started(clock()) }
             // Read before markOpened, which marks the session read.
             val mark = if (focus == null && readMark != null && source.readsUnread()) readMark.read() else null
             when {
-                focus != null -> loadAround(focus)
+                focus != null -> openOn(focus)
                 mark != null -> openOnUnread(mark)
-                else -> load()
+                else -> openCopy()
             }
             // Kept from now on: markOpened may wait on the network.
             readMark?.let(::keepReadMark)
             source.markOpened()
-            // Opened on an older window: the copy is brought up to date all the same, for the next time offline.
-            if (mutable.value.anchored) source.catchUp()
+        }
+    }
+
+    /** Changes what there is to show, and shows it. */
+    private fun show(change: ChatContent.() -> ChatContent) {
+        content = content.change().settled()
+        val shown = content.shown()
+        mutable.update { state ->
+            val next = state.copy(messages = shown.messages, turn = shown.turn, olderCursor = content.older, newerCursor = content.newer)
+            // An open rewind whose message went is over. Our own on its way is not: its answer closes it.
+            if (state.rewind?.let { !it.sending && content.lost(it.fromId) } == true) next.endRewind() else next
+        }
+        if (content.newer == null) unreadSeq?.let { seq ->
+            unreadSeq = null
+            viewModelScope.launch { source.markRead(seq) }
+        }
+    }
+
+    /** Shows the copy as it is now, without waiting to be told that it changed. */
+    private suspend fun showCopy(change: ChatContent.() -> ChatContent = { this }) {
+        val now = copyNow()
+        held = false
+        show { withCopy(now).change() }
+    }
+
+    /** The copy as it is now, read again if it changed while it was being read. */
+    private suspend fun copyNow(): KeptMessages {
+        while (true) {
+            val seen = changes
+            val now = source.messages.first()
+            if (seen == changes) return now
+        }
+    }
+
+    /** Opens at the newest: what is on this device at once, then what the server has. */
+    private suspend fun openCopy() {
+        showCopy()
+        load()
+    }
+
+    /** Opens on the message [id]: from the copy when it holds it, else from the page around it. */
+    private suspend fun openOn(id: Long) {
+        if (id in copyNow()) {
+            windowId++
+            showCopy { copy(window = null) }
+            mutable.update { it.copy(loadingOlder = false, loadingNewer = false) }
+            startHighlight(id)
+            load()
+        } else if (loadAround(id)) {
+            catchUp()
         }
     }
 
     /**
-     * Opens on the first message after [mark] (first-unread S2): the page around the mark, with the
-     * "new messages" line above what follows it. With the mark's message gone, the server out of reach
-     * or nothing after it, the chat opens at the newest, as it would without a mark.
+     * Opens on the first message after [mark] (first-unread S2), with the "new messages" line above
+     * it: from the copy when it reaches back to the mark, else from the page around the mark. With
+     * the mark's message gone, the server out of reach or nothing after it, the chat opens at the
+     * newest, as it would without a mark.
      */
     private suspend fun openOnUnread(mark: Long) {
-        val window = ++windowId
         mutable.update { it.copy(loading = true, problem = null) }
-        val result = source.pageAround(mark)
-        if (window != windowId) return
-        val bubbles = (result as? ApiResult.Ok)?.value?.bubbles().orEmpty()
-        // After the last bubble the mark covers, the first one the agent made: tool calls go below the line, and
-        // what the person wrote is not new to them (a message sent right before leaving has no id yet, so no mark).
-        val lastRead = bubbles.indexOfLast { it.id != null && it.id <= mark }
-        val after = if (lastRead >= 0) bubbles.drop(lastRead + 1) else bubbles.filter { it.id != null && it.id > mark }
-        val first = after.firstOrNull { it.role != ChatRole.USER }
-        if (result !is ApiResult.Ok || first == null) {
-            windowId++
+        copyNow().firstAfter(mark)?.let { line ->
+            showCopy()
+            mutable.update { it.copy(newFromKey = line, unreadScroll = true) }
             return load()
         }
-        held.clear()
-        mutable.update { state ->
-            state.copy(
-                messages = bubbles + state.messages.filter { it.pending },
-                olderCursor = result.value.next,
-                newerCursor = result.value.recientes,
-                loading = false,
-                loadingNewer = false,
-                loadingOlder = false,
-                anchored = true,
-                newFromKey = first.key,
-                unreadScroll = true,
-            )
-        }
+        val seen = toolEvents
+        if (source.catchUp() !is ApiResult.Ok) return openCopy()
+        openCaughtUp(mark)
+        // A call announced meanwhile may not be in what the server answered.
+        if (seen != toolEvents) catchUp()
     }
+
+    /** [openOnUnread], with the copy up to date. */
+    private suspend fun openCaughtUp(mark: Long) {
+        val now = copyNow()
+        val line = now.firstAfter(mark)
+        if (line != null) {
+            showCopy { fromCopy() }
+            mutable.update { it.copy(loading = false, newFromKey = line, unreadScroll = true) }
+            return
+        }
+        val oldest = now.oldest
+        val page = if (oldest == null || mark < oldest) source.pageAround(mark) as? ApiResult.Ok else null
+        val window = page?.value?.window()
+        val first = window?.messages?.bubbles()?.firstAfter(mark)
+        showCopy { if (first == null) fromCopy() else fromCopy().copy(window = window) }
+        mutable.update { it.copy(loading = false, newFromKey = first, unreadScroll = first != null) }
+        meetCopy()
+    }
+
+    /** The line for [mark] in the copy; null when the copy does not hold the mark's message. */
+    private fun KeptMessages.firstAfter(mark: Long): String? = if (mark in this) messages.bubbles().firstAfter(mark) else null
+
+    /**
+     * The bubble the line goes above: after the last one the mark covers, the first one the agent made.
+     * Tool calls go below the line, and what the person wrote is not new to them (a message sent right
+     * before leaving has no id yet, so no mark).
+     */
+    private fun List<ChatBubble>.firstAfter(mark: Long): String? {
+        val lastRead = indexOfLast { it.id != null && it.id <= mark }
+        val after = if (lastRead >= 0) drop(lastRead + 1) else filter { it.id != null && it.id > mark }
+        return after.firstOrNull { it.role != ChatRole.USER }?.key
+    }
+
+    private fun MessagePage.window() = HistoryWindow(messages.asReversed(), older = next, newer = recientes)
 
     /** The screen scrolled to the "new messages" line. */
     fun unreadHandled() = mutable.update { it.copy(unreadScroll = false) }
@@ -497,11 +568,10 @@ class ChatViewModel(
             when (val result = source.olderPage(cursor)) {
                 is ApiResult.Ok -> {
                     if (window != windowId) return@launch
-                    mutable.update { state ->
-                        val known = state.messages.mapNotNull { it.id }.toSet()
-                        val older = result.value.bubbles().filter { it.id == null || it.id !in known }
-                        state.copy(messages = older + state.messages, olderCursor = result.value.next, loadingOlder = false)
-                    }
+                    // Without a window the page is in the copy already.
+                    showCopy { withOlder(result.value.messages.asReversed(), result.value.next) }
+                    mutable.update { it.copy(loadingOlder = false) }
+                    meetCopy()
                 }
                 else -> if (window == windowId) mutable.update { it.copy(loadingOlder = false, problem = ChatProblem.LoadFailed) }
             }
@@ -510,7 +580,7 @@ class ChatViewModel(
 
     /**
      * The next newer page, while the chat was opened on a message and the newest is not reached
-     * (media-library S9). Reaching it brings in what arrived live meanwhile, in order.
+     * (media-library S9). Once it meets the copy, the copy is shown.
      */
     fun loadNewer() {
         val cursor = mutable.value.newerCursor ?: return
@@ -521,18 +591,11 @@ class ChatViewModel(
             when (val result = source.pageAfter(cursor)) {
                 is ApiResult.Ok -> {
                     if (window != windowId) return@launch
-                    val reached = result.value.recientes == null
-                    mutable.update { state ->
-                        val known = state.messages.mapNotNull { it.id }.toSet()
-                        val newer = result.value.bubbles().filter { it.id == null || it.id !in known }
-                        state.copy(
-                            messages = state.messages + newer,
-                            newerCursor = result.value.recientes,
-                            loadingNewer = false,
-                            anchored = state.anchored && !reached,
-                        )
-                    }
-                    if (reached) releaseHeld()
+                    showCopy { withNewer(result.value.messages.asReversed(), result.value.recientes) }
+                    mutable.update { it.copy(loadingNewer = false) }
+                    meetCopy()
+                    // At the newest end without meeting the copy: it is behind.
+                    if (content.window != null && content.newer == null) catchUp()
                 }
                 else -> if (window == windowId) mutable.update { it.copy(loadingNewer = false, problem = ChatProblem.LoadFailed) }
             }
@@ -540,43 +603,47 @@ class ChatViewModel(
     }
 
     /**
-     * Back to the normal chat: the newest page replaces the window opened on a message. When that
-     * window already reaches the newest, it stays and the list follows new messages again.
+     * The window is dropped as soon as it meets the copy: what it has before the copy goes into it,
+     * and the copy, which reaches the newest, is all there is to show.
      */
+    private suspend fun meetCopy() {
+        val window = content.window ?: return
+        val oldest = content.kept?.oldest ?: return
+        // Not there yet, or the copy is the one behind: a catch-up brings it.
+        if ((window.messages.lastOrNull()?.id ?: 0) !in oldest..(content.kept?.newest ?: 0)) return
+        val before = window.messages.filter { (it.id ?: oldest) < oldest }
+        if (before.isNotEmpty()) source.keepOlder(oldest, MessagePage(before.asReversed(), next = window.older))
+        val now = copyNow()
+        // Not stored (the copy changed meanwhile), or another window by now: it goes on as it was.
+        if (content.window === window && window.messages.first().id!! >= (now.oldest ?: Long.MAX_VALUE)) {
+            windowId++
+            show { withCopy(now).copy(window = null) }
+            mutable.update { it.copy(loadingOlder = false, loadingNewer = false) }
+        }
+    }
+
+    /** Back to the newest: the copy replaces a window opened on a message that did not reach it. */
     fun goToNewest() {
-        val state = mutable.value
-        if (!state.anchored && state.newerCursor == null) return
-        if (state.newerCursor == null) {
-            highlightJob?.cancel()
-            mutable.update { it.copy(anchored = false, focusId = null, highlightOn = false, unreadScroll = false) }
+        highlightJob?.cancel()
+        if (mutable.value.newerCursor == null) {
+            mutable.update { it.copy(focusId = null, highlightOn = false, unreadScroll = false) }
             return
         }
         windowId++
-        held.clear()
-        highlightJob?.cancel()
         mutable.update {
-            it.copy(
-                messages = it.messages.filter { bubble -> bubble.pending },
-                olderCursor = null,
-                newerCursor = null,
-                loadingNewer = false,
-                loadingOlder = false,
-                anchored = false,
-                focusId = null,
-                highlightId = null,
-                highlightOn = false,
-            )
+            it.copy(loadingNewer = false, loadingOlder = false, focusId = null, highlightId = null, highlightOn = false)
         }
+        show { copy(window = null) }
         viewModelScope.launch { load() }
     }
 
     /**
      * Shows the message [id] (media-library S9): scrolled to and highlighted when it is already
-     * on screen, else the page around it replaces the window (404: the chat opens normally).
+     * on screen, else the chat opens on it (404: the chat opens normally).
      */
     fun focusOn(id: Long) {
         if (mutable.value.messages.any { it.id == id }) return startHighlight(id)
-        viewModelScope.launch { loadAround(id) }
+        viewModelScope.launch { openOn(id) }
     }
 
     /** The screen scrolled to [ChatState.focusId]. */
@@ -591,45 +658,27 @@ class ChatViewModel(
         }
     }
 
-    private suspend fun loadAround(id: Long) {
-        val window = ++windowId
+    /** Shows the page around [id] apart from the copy. False when it could not: the chat is at the newest, or elsewhere by now. */
+    private suspend fun loadAround(id: Long): Boolean {
+        val asked = ++windowId
         mutable.update { it.copy(loading = true, problem = null) }
-        when (val result = source.pageAround(id)) {
-            is ApiResult.Ok -> {
-                if (window != windowId) return
-                held.clear()
-                mutable.update { state ->
-                    state.copy(
-                        messages = result.value.bubbles() + state.messages.filter { it.pending },
-                        olderCursor = result.value.next,
-                        newerCursor = result.value.recientes,
-                        loading = false,
-                        loadingNewer = false,
-                        loadingOlder = false,
-                        anchored = true,
-                    )
-                }
-                startHighlight(id)
-            }
-            else -> {
-                if (window != windowId) return
-                // The message is gone (rewound since) or the server is out of reach: the normal chat.
-                windowId++
-                load()
-                if (result is ApiResult.HttpError && result.error == NOT_FOUND) {
-                    mutable.update { if (it.problem == null) it.copy(problem = ChatProblem.MessageNotFound) else it }
-                }
-            }
+        val result = source.pageAround(id)
+        if (asked != windowId) return false
+        if (result is ApiResult.Ok) {
+            showCopy { copy(window = result.value.window()) }
+            mutable.update { it.copy(loading = false, loadingNewer = false, loadingOlder = false) }
+            startHighlight(id)
+            meetCopy()
+            return true
         }
-    }
-
-    /** The newest is reached: what arrived live while newer history was being paged in takes its place. */
-    private suspend fun releaseHeld() {
-        val arrived = held.toList()
-        held.clear()
-        if (arrived.isEmpty()) return
-        arrived.forEach { (message, _) -> applyCreated(message) }
-        arrived.mapNotNull { it.second }.maxOrNull()?.let { source.markRead(it) }
+        // The message is gone (rewound since) or the server is out of reach: the normal chat.
+        windowId++
+        show { copy(window = null) }
+        openCopy()
+        if (result is ApiResult.HttpError && result.error == NOT_FOUND) {
+            mutable.update { if (it.problem == null) it.copy(problem = ChatProblem.MessageNotFound) else it }
+        }
+        return false
     }
 
     fun setDraft(text: String) = mutable.update { it.copy(draft = text) }
@@ -667,24 +716,19 @@ class ChatViewModel(
     private fun sendRewind(rewind: Rewind, text: String) {
         if (rewind.sending) return
         mutable.update { it.copy(rewind = rewind.copy(sending = true), problem = null) }
+        truncatedFrom = null
         viewModelScope.launch {
             withContext(NonCancellable) {
                 when (val result = source.sendRewind(text, rewind.fromId)) {
                     is ApiResult.Ok -> {
-                        truncations++
-                        source.dropFrom(rewind.fromId)
-                        val key = "local-${localKeys++}"
-                        mutable.update { state ->
-                            val first = state.messages.indexOfFirst { it.key == rewind.key }
-                            val kept = if (first < 0) state.messages else state.messages.take(first)
-                            // The stream can outrun this answer: the new message may already be here.
-                            val echoed = kept.lastOrNull { it.role == ChatRole.USER }?.let { it.id == null && it.text == text } == true
-                            state.copy(
-                                messages = if (echoed) kept else kept + ChatBubble(key, ChatRole.USER, text, pending = true, sentAt = clock()),
-                                rewind = null,
-                                draft = "",
-                            )
+                        // The stream can outrun this answer: the messages may be gone already, and the new one here.
+                        if (truncatedFrom != rewind.fromId) {
+                            source.dropFrom(rewind.fromId)
+                            show { truncated(rewind.fromId) }
                         }
+                        val bubble = ChatBubble("local-${localKeys++}", ChatRole.USER, text, pending = true, sentAt = clock())
+                        show { sent(bubble, place = rewind.fromId - 1).taken(bubble.key, result.value.messageId) }
+                        mutable.update { it.copy(rewind = null, draft = "") }
                     }
                     is ApiResult.HttpError ->
                         if (result.error == INVALID_REWIND) reconcileRewind(rewind, text, result) else rewindRefused(rewind, result)
@@ -698,21 +742,15 @@ class ChatViewModel(
         it.copy(rewind = rewind.copy(sending = false), problem = ChatProblem.RewindFailed(error))
     }
 
-    /** The bubble [rewind] starts at and every one after it, gone from the screen. */
-    private fun List<ChatBubble>.before(rewind: Rewind): List<ChatBubble> {
-        val first = indexOfFirst { it.key == rewind.key }
-        return if (first < 0) this else take(first)
-    }
-
     /**
      * What happened to a rewind the server's answer does not settle: a lost answer (the server
      * may have erased already) or a `rebobinado_invalido` (the message may be gone). Nothing is
-     * erased here until the server's newest page shows the message gone:
+     * erased here until the copy, brought up to date, shows the message gone:
      * - still there: nothing happened. A lost answer keeps the rewind; a refusal closes it.
-     * - gone, the page reaching back to it: the erase stands; the page finishes the screen. What
-     *   was typed stays in the composer unless the page already holds it as the new message.
-     * - unknown (no page, or one that does not reach back): a lost answer says so and keeps the
-     *   rewind; a refusal closes it.
+     * - gone, the copy reaching back to it: the erase stands. What was typed stays in the composer
+     *   unless the copy already holds it as the new message.
+     * - unknown (no catch-up, or a copy that does not reach back): a lost answer says so and keeps
+     *   the rewind; a refusal closes it.
      * A refusal always keeps what was typed and shows why.
      */
     private suspend fun reconcileRewind(rewind: Rewind, text: String, error: ApiResult<Nothing>) {
@@ -720,28 +758,24 @@ class ChatViewModel(
         fun undecided(problem: ChatProblem) = mutable.update {
             if (refused) it.copy(rewind = null, problem = problem) else it.copy(rewind = rewind.copy(sending = false), problem = problem)
         }
-        val check = source.newestPage()
-        if (check !is ApiResult.Ok) {
+        if (source.catchUp() !is ApiResult.Ok) {
             return undecided(if (refused) ChatProblem.RewindFailed(error) else ChatProblem.RewindUnconfirmed)
         }
-        val ids = check.value.messages.mapNotNull { it.id }
-        val reaches = check.value.next == null || (ids.minOrNull() ?: Long.MAX_VALUE) <= rewind.fromId
+        val now = copyNow()
         when {
-            rewind.fromId in ids -> undecided(ChatProblem.RewindFailed(error))
-            !reaches -> undecided(if (refused) ChatProblem.RewindFailed(error) else ChatProblem.RewindUnconfirmed)
+            rewind.fromId in now -> undecided(ChatProblem.RewindFailed(error))
+            now.hasOlder && (now.oldest ?: Long.MAX_VALUE) > rewind.fromId ->
+                undecided(if (refused) ChatProblem.RewindFailed(error) else ChatProblem.RewindUnconfirmed)
             else -> {
-                truncations++
-                source.dropFrom(rewind.fromId)
-                val saved = check.value.bubbles().any { it.role == ChatRole.USER && it.text == text && (it.id ?: 0) > rewind.fromId }
+                val saved = now.messages.bubbles().any { it.role == ChatRole.USER && it.text == text && (it.id ?: 0) > rewind.fromId }
+                show { truncated(rewind.fromId).withCopy(now) }
                 mutable.update {
                     it.copy(
-                        messages = it.messages.before(rewind),
                         rewind = null,
                         draft = if (saved) "" else it.draft,
                         problem = if (refused) ChatProblem.RewindFailed(error) else null,
                     )
                 }
-                mergeRefreshed(check.value)
             }
         }
     }
@@ -780,7 +814,8 @@ class ChatViewModel(
             key, ChatRole.USER, text, files.map(Upload::shown),
             pending = true, clientMessageId = clientId, voice = voice != null, sentAt = clock(),
         )
-        mutable.update { it.copy(problem = null).withSent(bubble) }
+        mutable.update { it.copy(problem = null) }
+        show { sent(bubble) }
         // Leaving the chat while the message is on its way does not stop it.
         viewModelScope.launch {
             val chat = coroutineContext.job
@@ -793,18 +828,14 @@ class ChatViewModel(
                 when (result) {
                     is ApiResult.Ok -> {
                         taken()
-                        val joined = result.value.state == SendState.QUEUED
-                        mutable.update { state ->
-                            state.mapSent(key) { if (joined) it.copy(acknowledged = true) else it }.copy(
-                                // A voice note kept without a turn stays in the conversation, unanswered.
-                                problem = result.value.warning?.let(ChatProblem::VoiceNotTranscribed) ?: state.problem,
-                            )
-                        }
+                        show { taken(key, result.value.messageId, joined = result.value.state == SendState.QUEUED) }
+                        // A voice note kept without a turn stays in the conversation, unanswered.
+                        result.value.warning?.let { warning -> mutable.update { it.copy(problem = ChatProblem.VoiceNotTranscribed(warning)) } }
                     }
                     is ApiResult.HttpError -> refused(key, result)
                     is ApiResult.NetworkError -> {
                         taken()
-                        mutable.update { it.withoutSent(key) }
+                        show { unsent(key) }
                     }
                 }
             }
@@ -870,8 +901,9 @@ class ChatViewModel(
         return true
     }
 
-    private fun unsentVoice(key: String, error: ApiResult<Nothing>) = mutable.update { state ->
-        state.withoutSent(key).copy(problem = ChatProblem.SendFailed(error))
+    private fun unsentVoice(key: String, error: ApiResult<Nothing>) {
+        show { unsent(key) }
+        mutable.update { it.copy(problem = ChatProblem.SendFailed(error)) }
     }
 
     private var voiceJob: Job? = null
@@ -1066,12 +1098,15 @@ class ChatViewModel(
     }
 
     /** Takes back a message the server did not accept and returns its text to the draft. */
-    private fun unsent(key: String, text: String, error: ApiResult<Nothing>, files: List<SharedFile> = emptyList()) = mutable.update { state ->
-        state.withoutSent(key).copy(
-            draft = state.draft.ifEmpty { text },
-            problem = ChatProblem.SendFailed(error),
-            returnedFiles = state.returnedFiles + files,
-        )
+    private fun unsent(key: String, text: String, error: ApiResult<Nothing>, files: List<SharedFile> = emptyList()) {
+        show { unsent(key) }
+        mutable.update {
+            it.copy(
+                draft = it.draft.ifEmpty { text },
+                problem = ChatProblem.SendFailed(error),
+                returnedFiles = it.returnedFiles + files,
+            )
+        }
     }
 
     fun stop() {
@@ -1135,63 +1170,30 @@ class ChatViewModel(
     }
 
     private suspend fun load() {
-        // Opened on an older window of the history: a reconnect does not pull it to the newest page.
-        if (mutable.value.newerCursor != null) return
+        // Still deciding where to open: that shows the copy, and only that.
+        if (held) return Unit.also { source.catchUp() }
         mutable.update { it.copy(loading = true, problem = null) }
-        // The kept copy first (offline history): readable at once, and when the server is out of reach.
-        val kept = source.cached().toTrail { it.toBubble() }
-        if (mutable.value.messages.isEmpty()) {
-            mutable.update { if (it.messages.isEmpty()) it.copy(messages = kept) else it }
-        }
-        when (val result = source.latest()) {
-            is ApiResult.Ok -> mergeNewestPage(result.value, kept.mapNotNull { it.id }.toSet())
-            else -> mutable.update { it.copy(loading = false, problem = ChatProblem.LoadFailed) }
-        }
+        val done = catchUp()
+        mutable.update { it.copy(loading = false, problem = if (done) it.problem else ChatProblem.LoadFailed) }
     }
 
     /**
-     * The copy, up to date, replaces what [load] shows, keeping what is newer or on its way. What
-     * was in the copy before ([kept]) and no longer is, is gone from the server.
+     * Brings the copy up to date, quietly, and lets its rows take the place of the steps shown live.
+     * False when the server could not be asked: the screen stays as it is.
      */
-    private fun mergeNewestPage(newest: MessagePage, kept: Set<Long>) {
-        mutable.update { state ->
-            val page = newest.bubbles()
-            // A turn already running when the chat opened: the calls the page holds show as history, so
-            // the live ones are the calls after it.
-            val turn = state.turn?.let { if (it.after == null && it.items.isEmpty()) it.copy(after = newest.messages.mapNotNull { m -> m.id }.maxOrNull()) else it }
-            state.copy(messages = page + state.messages.notIn(page).filterNot { it.id in kept }, olderCursor = newest.next, loading = false, turn = turn)
+    private suspend fun catchUp(): Boolean {
+        repeat(MAX_CATCH_UPS) { round ->
+            val seen = toolEvents
+            if (source.catchUp() !is ApiResult.Ok) return false
+            if (held) return true
+            // A call announced meanwhile may not be in what the server answered: once more.
+            if (seen == toolEvents || round == MAX_CATCH_UPS - 1) {
+                showCopy { fromCopy() }
+                meetCopy()
+                return true
+            }
         }
-    }
-
-    /**
-     * S7: up to date again, with no spinner and no error: the message a text turn echoed
-     * without id gets its id, so it can be rewound to. A failure leaves the screen as it is.
-     */
-    private suspend fun refresh() {
-        if (mutable.value.newerCursor != null) return
-        val seen = truncations
-        val result = source.latest()
-        // A rewind landed meanwhile: this page may still hold what it erased.
-        if (result is ApiResult.Ok && seen == truncations) mergeRefreshed(result.value)
-    }
-
-    /**
-     * Like [mergeNewestPage], but older history already paged in stays in front, with its cursor,
-     * while the page still meets it: the refresh only brings the newest page up to date. A page
-     * that no longer meets it (more came than one page holds) starts over, like [load].
-     */
-    private fun mergeRefreshed(newest: MessagePage) {
-        mutable.update { state ->
-            val page = newest.bubbles()
-            val oldest = page.mapNotNull { it.id }.minOrNull()
-            val known = state.messages.mapNotNull { it.id }.toSet()
-            val meets = page.any { it.id != null && it.id in known }
-            val older = if (oldest == null || !meets) emptyList() else state.messages.filter { it.id != null && it.id < oldest }
-            state.copy(
-                messages = older + page + state.messages.notIn(page),
-                olderCursor = if (older.isEmpty()) newest.next else state.olderCursor,
-            )
-        }
+        return true
     }
 
     private suspend fun onEvent(event: ServerEvent) {
@@ -1205,14 +1207,8 @@ class ChatViewModel(
             }
             // The device copy is dropped by the live events for every session; here only the screen.
             is ServerEvent.MessagesTruncated -> if (event.sessionId == source.sessionId) {
-                truncations++
-                held.removeAll { (message, _) -> (message.id ?: Long.MAX_VALUE) >= event.fromId }
-                mutable.update { it.withoutMessagesFrom(event.fromId) }
-                // Newer history that was erased is not there to page in: what is left is the newest.
-                if (mutable.value.newerCursor?.let { it >= event.fromId } == true) {
-                    mutable.update { it.copy(newerCursor = null, loadingNewer = false, anchored = false) }
-                    releaseHeld()
-                }
+                truncatedFrom = event.fromId
+                show { truncated(event.fromId) }
             }
             else -> if (event.sessionIdOrNull() == source.sessionId) onSessionEvent(event)
         }
@@ -1221,155 +1217,70 @@ class ChatViewModel(
     private suspend fun onSessionEvent(event: ServerEvent) {
         when (event) {
             is ServerEvent.MessageCreated -> {
-                // Newer history is still to be paged in: this one would land out of order, so it waits for it.
-                if (mutable.value.newerCursor != null) {
-                    held += event.message to event.seq
-                    return
-                }
-                applyCreated(event.message)
-                event.seq?.let { source.markRead(it) }
+                // The copy holds it already. Without an id (an older server) it does not: ask for it.
+                if (event.message.id == null) viewModelScope.launch { catchUp() }
+                val seq = event.seq ?: return
+                // Not read while newer history is still to be paged in: this one is not on screen.
+                if (content.newer != null) unreadSeq = maxOf(seq, unreadSeq ?: seq) else source.markRead(seq)
             }
             // A turn running ends the chance to rewind (S1): an open rewind is cancelled, but not our own sending.
-            is ServerEvent.TurnStarted -> mutable.update { it.endRewind().copy(turn = it.turn ?: it.newTurn()) }
+            is ServerEvent.TurnStarted -> {
+                mutable.update { it.endRewind() }
+                show { started(clock()) }
+            }
             is ServerEvent.TurnThinking -> updateTurn { it.copy(thinking = true) }
             is ServerEvent.TurnIntermediate -> updateTurn { it.withIntermediate(event.text) }
             is ServerEvent.ToolStarted -> {
-                updateTurn { it.withToolStarted(event.name) }
+                toolEvents++
+                show { calling(clock(), event.name) }
                 askToolDetail()
             }
             is ServerEvent.ToolFinished -> {
+                toolEvents++
                 updateTurn { it.withToolFinished(event.name, event.ok) }
                 askToolDetail()
             }
             is ServerEvent.TurnFinished -> {
                 toolDetailJob?.cancel()
-                mutable.update { it.foldTrail().copy(turn = null) }
+                show { ended() }
                 // Not awaited: a slow page must not hold back the events behind this one.
-                viewModelScope.launch { refresh() }
+                viewModelScope.launch { catchUp() }
             }
-            is ServerEvent.TurnFailed -> mutable.update { it.foldTrail().copy(turn = null, problem = ChatProblem.TurnFailed(event.errorClass)) }
-            is ServerEvent.InflightAck -> mutable.update { state ->
-                // A message sent during the turn waits in its trail: that is the one taken in.
-                val trail = state.turn?.items.orEmpty()
-                val inTrail = trail.indexOfLast { it.role == ChatRole.USER }
-                if (inTrail >= 0) return@update state.copy(turn = state.turn!!.copy(items = trail.toMutableList().also { it[inTrail] = it[inTrail].copy(acknowledged = true) }))
-                val last = state.messages.indexOfLast { it.role == ChatRole.USER }
-                if (last < 0) state else state.copy(messages = state.messages.toMutableList().also { it[last] = it[last].copy(acknowledged = true) })
+            is ServerEvent.TurnFailed -> {
+                toolDetailJob?.cancel()
+                show { ended() }
+                mutable.update { it.copy(problem = ChatProblem.TurnFailed(event.errorClass)) }
+                viewModelScope.launch { catchUp() }
+            }
+            is ServerEvent.InflightAck -> {
+                // The last one sent: in the running turn, or before it.
+                val state = mutable.value
+                val last = (state.messages + state.turn?.items.orEmpty()).lastOrNull { it.role == ChatRole.USER }
+                if (last != null) show { acknowledged(last.key, last.id) }
             }
             else -> Unit
         }
     }
 
-    private fun applyCreated(message: Message) {
-        // The answer goes after what the agent said and called on the way to it.
-        mutable.update { state ->
-            // A message the trail already shows live is not shown twice.
-            val shown = if (message.role == "assistant") message.content else null
-            val trail = state.turn?.let { turn -> turn.copy(items = turn.items.filterNot { it.role == ChatRole.AGENT && it.text == shown }) }
-            state.copy(turn = trail).foldTrail().let { it.copy(messages = it.messages.withServerMessage(message)) }
-        }
-    }
-
-    /**
-     * The bubbles a rewind erased (S6): from the first with id [fromId] or later, and the ones
-     * without id after it (the echo of a text turn). Messages still on their way from here stay.
-     * An open rewind whose message went is over.
-     */
-    private fun ChatState.withoutMessagesFrom(fromId: Long): ChatState {
-        val first = messages.indexOfFirst { it.id != null && it.id >= fromId }
-        if (first < 0) return this
-        val kept = messages.take(first) + messages.drop(first).filter { it.pending }
-        // Our own rewind on its way stays open: its answer closes it, or a second tap would resend.
-        val gone = rewind != null && !rewind.sending && kept.none { it.key == rewind.key }
-        return copy(messages = kept, rewind = if (gone) null else rewind, draft = if (gone) rewind!!.draft else draft)
-    }
-
-    /**
-     * Moves the live turn's trail into the conversation, where it stays until a reload brings
-     * the server's copy of it.
-     */
-    private fun ChatState.foldTrail(): ChatState {
-        val trail = turn?.items.orEmpty()
-        // Newer history is still to be paged in: the trail would land out of order, and comes with it.
-        if (trail.isEmpty() || newerCursor != null) return this
-        return copy(messages = messages + trail, turn = turn?.copy(items = emptyList(), foldedTools = turn.foldedTools + turn.tools.size))
-    }
-
-    /**
-     * A message sent from here shows where the conversation is: during a turn, in its trail
-     * after what the agent already said and called, which is where the server keeps it too.
-     */
-    private fun ChatState.withSent(bubble: ChatBubble): ChatState =
-        if (turn != null) copy(turn = turn.copy(items = turn.items + bubble)) else copy(messages = messages + bubble)
-
-    /** Changes the message sent from here as [key], in the conversation or in the live trail. */
-    private fun ChatState.mapSent(key: String, change: (ChatBubble) -> ChatBubble): ChatState {
-        fun List<ChatBubble>.changed() = map { if (it.key == key) change(it) else it }
-        return copy(messages = messages.changed(), turn = turn?.copy(items = turn.items.changed()))
-    }
-
-    /** Takes back the message sent from here as [key], wherever it shows, unless the server's copy confirmed it. */
-    private fun ChatState.withoutSent(key: String): ChatState {
-        fun List<ChatBubble>.without() = filterNot { it.key == key && it.pending }
-        return copy(messages = messages.without(), turn = turn?.copy(items = turn.items.without()))
-    }
-
-    /** A turn starting now: its calls are the ones the history gets after what is shown. */
-    private fun ChatState.newTurn() = TurnActivity(clock(), after = messages.mapNotNull { it.id }.maxOrNull())
-
     private var toolDetailJob: Job? = null
 
     /**
-     * Asks the history for the running turn's calls once the burst of tool events settles: the
-     * server writes each call before it runs and its result when it ends. A failure leaves the
-     * calls as they are; the reload at the end of the turn brings them anyway.
+     * Brings the copy up to date once the burst of tool events settles: the server writes each call
+     * before it runs and its result when it ends, and the calls on screen take their detail from there.
      */
     private fun askToolDetail() {
         toolDetailJob?.cancel()
         toolDetailJob = viewModelScope.launch {
             delay(TOOL_DETAIL_DELAY_MS)
-            val page = source.latest() as? ApiResult.Ok ?: return@launch
-            mutable.update { state -> state.copy(turn = state.turn?.withToolDetail(page.value.messages)) }
+            source.catchUp()
         }
     }
 
-    private fun updateTurn(change: (TurnActivity) -> TurnActivity) =
-        mutable.update { it.copy(turn = change(it.turn ?: it.newTurn())) }
-
-    /** Adds a message from the server: it confirms one sent from here, or is new. */
-    private fun List<ChatBubble>.withServerMessage(message: Message): List<ChatBubble> {
-        val bubble = message.toBubble() ?: return this
-        if (bubble.id != null && any { it.id == bubble.id }) return this
-        if (bubble.role == ChatRole.USER) {
-            val mine = indexOfFirst { it.pending && it.confirmedBy(bubble) }
-            if (mine >= 0) return toMutableList().also { it[mine] = bubble.copy(key = it[mine].key, acknowledged = it[mine].acknowledged) }
-            // An echo without id of the user message a page already brought with its id.
-            if (bubble.id == null && lastOrNull { it.role == ChatRole.USER }?.let { it.id != null && it.sameAs(bubble) } == true) return this
-        }
-        return this + bubble
-    }
-
-    /**
-     * What a freshly loaded [page] does not hold yet: messages sent from here still unconfirmed and
-     * messages that arrived live, newer than the page's newest. A page message already shown here
-     * with its id confirms nothing: it is another one, even with the same text.
-     */
-    private fun List<ChatBubble>.notIn(page: List<ChatBubble>): List<ChatBubble> {
-        val newest = page.mapNotNull { it.id }.maxOrNull() ?: Long.MIN_VALUE
-        val shown = mapNotNull { it.id }.toSet()
-        val arrived = page.filter { it.role == ChatRole.USER && it.id !in shown }.toMutableList()
-        return filter { bubble ->
-            when {
-                bubble.pending -> {
-                    val copy = arrived.firstOrNull { bubble.confirmedBy(it) }
-                    copy == null || !arrived.remove(copy)
-                }
-                else -> bubble.id != null && bubble.id > newest
-            }
-        }
-    }
+    private fun updateTurn(change: (TurnActivity) -> TurnActivity) = show { doing(clock(), change) }
 
     private companion object {
+        /** How many times the copy is brought up to date in a row while calls keep coming. */
+        const val MAX_CATCH_UPS = 3
         const val UNLEARNED = "sin_consolidar"
         const val GONE = "sesion_no_encontrada"
         const val INVALID_REWIND = "rebobinado_invalido"
@@ -1380,39 +1291,6 @@ class ChatViewModel(
 /** A file on its way, shown like the server's attachments until the server's copy replaces it. */
 internal fun Upload.shown(): Attachment =
     Attachment("", fileName, mimeType, runCatching { body.contentLength() }.getOrDefault(-1L))
-
-/** What identifies a message sent from here in the copy of a server that gives no client id: its text, and whether it is a voice note. */
-private fun ChatBubble.sentAs() = text to voice
-
-private fun ChatBubble.sameAs(other: ChatBubble) = sentAs() == other.sentAs()
-
-/** Whether [copy], from the server, is this message sent from here: by its id, or by its text when one has none. */
-private fun ChatBubble.confirmedBy(copy: ChatBubble) =
-    if (clientMessageId != null && copy.clientMessageId != null) clientMessageId == copy.clientMessageId else sameAs(copy)
-
-/** Oldest first, only what a person reads: their messages and the agent's answers. */
-private fun MessagePage.bubbles(): List<ChatBubble> = messages.asReversed().toTrail { it.toBubble() }
-
-private fun Message.toBubble(): ChatBubble? {
-    val role = when (role) {
-        "user" -> ChatRole.USER
-        "assistant" -> ChatRole.AGENT
-        else -> return null
-    }
-    if (content.isBlank() && attachments.isEmpty()) return null
-    // The user message of a text turn arrives without an id (`turnos.py`): key it by its content.
-    val key = id?.let { "m$it" } ?: "t$timestamp-${content.hashCode()}"
-    val sentAt = parseServerTime(timestamp)
-    if (role == ChatRole.AGENT) {
-        // A message with files (send_file) carries their `@…` lines: the caption goes with the files.
-        // An answer that only echoes them (no files of its own) drops them: its files are shown already.
-        val files = AgentFileBody.parse(content)
-        val caption = files.caption.takeIf { attachments.isNotEmpty() }
-        return ChatBubble(key, role, files.text, attachments, id = id, sentAt = sentAt, caption = caption, filePaths = files.paths)
-    }
-    val body = MessageBody.parse(content)
-    return ChatBubble(key, role, body.text, attachments, clientMessageId = clientMessageId, id = id, voice = body.voice, transcription = body.transcription, sentAt = sentAt)
-}
 
 private fun ServerEvent.sessionIdOrNull(): String? = when (this) {
     is ServerEvent.MessageCreated -> sessionId

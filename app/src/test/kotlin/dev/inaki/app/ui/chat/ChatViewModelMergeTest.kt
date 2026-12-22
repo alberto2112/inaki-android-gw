@@ -32,13 +32,13 @@ class ChatViewModelMergeTest {
         override suspend fun cancelQueued(id: Long) = Unit
         override suspend fun session(): Session? = null
         override suspend fun lastSeq(): Long? = null
-        override suspend fun latest() = pages.removeFirst().await()
-        override suspend fun newestPage() = pages.removeFirst().await()
-        override suspend fun olderPage(before: Long) = pages.removeFirst().await()
+        val copy = FakeCopy()
+        override val messages = copy.messages
+        override suspend fun catchUp() = if (pages.isEmpty()) ApiResult.Ok(Unit) else copy.catchUp { pages.removeFirst().await() }
+        override suspend fun olderPage(before: Long): ApiResult<MessagePage> = error("unused")
+        override suspend fun keepOlder(before: Long, page: MessagePage) = copy.keepOlder(before, page)
         override suspend fun pageAround(messageId: Long): ApiResult<MessagePage> = error("unused")
         override suspend fun pageAfter(messageId: Long): ApiResult<MessagePage> = error("unused")
-        var cached: List<Message> = emptyList()
-        override suspend fun cached() = cached
         val sentIds = mutableListOf<String>()
         override suspend fun send(text: String, files: List<dev.inaki.core.api.Upload>, voice: dev.inaki.core.api.Upload?, clientMessageId: String, wanted: () -> Boolean): ApiResult<SendResult> {
             sentIds += clientMessageId
@@ -56,6 +56,11 @@ class ChatViewModelMergeTest {
         override suspend fun markOpened() = Unit
     }
 
+    private fun Src.emit(event: ServerEvent): Boolean {
+        copy.apply(event, "s1")
+        return events.tryEmit(event)
+    }
+
     private val src = Src()
     private fun msg(id: Long?, role: String, text: String) = Message(id, role, text, "2026-12-03T10:00:00+00:00", emptyList())
     private fun page(vararg newestFirst: Message) = CompletableDeferred<ApiResult<MessagePage>>(ApiResult.Ok(MessagePage(newestFirst.toList(), null)))
@@ -63,11 +68,11 @@ class ChatViewModelMergeTest {
     /** chat-sync S1: a server restored from a backup has lower numbers; what it lost does not stay on screen. */
     @Test
     fun `what the refreshed copy no longer holds leaves the screen, and a live message stays`() {
-        src.cached = listOf(msg(1, "user", "a"), msg(8, "assistant", "perdido"))
+        src.copy.holds(msg(1, "user", "a"), msg(8, "assistant", "perdido"))
         val pending = CompletableDeferred<ApiResult<MessagePage>>()
         src.pages += pending
         val vm = ChatViewModel("t", src)
-        check(src.events.tryEmit(ServerEvent.MessageCreated("s1", msg(9, "assistant", "en vivo"), 1)))
+        check(src.emit(ServerEvent.MessageCreated("s1", msg(9, "assistant", "en vivo"), 1)))
         vm.setDraft("a"); vm.send()
 
         pending.complete(ApiResult.Ok(MessagePage(listOf(msg(2, "assistant", "nuevo"), msg(1, "user", "a")), null)))
@@ -80,7 +85,7 @@ class ChatViewModelMergeTest {
     fun `reconnecting drops what the copy no longer holds`() {
         src.pages += page(msg(8, "assistant", "perdido"), msg(1, "user", "a"))
         val vm = ChatViewModel("t", src)
-        src.cached = listOf(msg(1, "user", "a"), msg(8, "assistant", "perdido"))
+        src.copy.holds(msg(1, "user", "a"), msg(8, "assistant", "perdido"))
         src.pages += page(msg(1, "user", "a"))
 
         check(src.reconnected.tryEmit(Unit))
@@ -91,7 +96,7 @@ class ChatViewModelMergeTest {
     /** Offline history S3: the kept copy shows at once, while the server's page is on its way. */
     @Test
     fun `the kept copy shows while the page loads`() {
-        src.cached = listOf(msg(1, "user", "hola"), msg(2, "assistant", "qué tal"))
+        src.copy.holds(msg(1, "user", "hola"), msg(2, "assistant", "qué tal"))
         val pending = CompletableDeferred<ApiResult<MessagePage>>()
         src.pages += pending
         val vm = ChatViewModel("t", src)
@@ -101,7 +106,8 @@ class ChatViewModelMergeTest {
 
         pending.complete(ApiResult.Ok(MessagePage(listOf(msg(3, "user", "nuevo"), msg(2, "assistant", "qué tal")), 2)))
 
-        assertEquals(listOf("qué tal", "nuevo"), vm.state.value.messages.map { it.text })
+        // The older message continues the page: it stays.
+        assertEquals(listOf("hola", "qué tal", "nuevo"), vm.state.value.messages.map { it.text })
         assertEquals(false, vm.state.value.loading)
     }
 
@@ -113,7 +119,7 @@ class ChatViewModelMergeTest {
         vm.setDraft("hola"); vm.send()
         src.pages += page(msg(5, "user", "hola"))
 
-        check(src.events.tryEmit(ServerEvent.Resync))
+        check(src.emit(ServerEvent.Resync))
 
         assertEquals(listOf("hola"), vm.state.value.messages.map { it.text })
     }
@@ -127,7 +133,7 @@ class ChatViewModelMergeTest {
         vm.setDraft("sí"); vm.send()
         val (first, second) = src.sentIds
 
-        check(src.events.tryEmit(ServerEvent.MessageCreated("s1", msg(6, "user", "sí").copy(clientMessageId = second), 1)))
+        check(src.emit(ServerEvent.MessageCreated("s1", msg(6, "user", "sí").copy(clientMessageId = second), 1)))
 
         assertEquals(listOf(true, false), vm.state.value.messages.map { it.pending })
         src.pages += page(msg(6, "user", "sí").copy(clientMessageId = second), msg(5, "user", "sí").copy(clientMessageId = first))
@@ -155,7 +161,7 @@ class ChatViewModelMergeTest {
         val first = CompletableDeferred<ApiResult<MessagePage>>()
         src.pages += first
         val vm = ChatViewModel("T", src)
-        check(src.events.tryEmit(ServerEvent.MessageCreated("s1", msg(9, "assistant", "nuevo"), 3)))
+        check(src.emit(ServerEvent.MessageCreated("s1", msg(9, "assistant", "nuevo"), 3)))
         first.complete(ApiResult.Ok(MessagePage(listOf(msg(1, "user", "viejo")), null)))
 
         assertEquals(listOf("viejo", "nuevo"), vm.state.value.messages.map { it.text })
@@ -167,7 +173,7 @@ class ChatViewModelMergeTest {
         src.pages += page(msg(5, "user", "hola"))
         val vm = ChatViewModel("T", src)
 
-        check(src.events.tryEmit(ServerEvent.MessageCreated("s1", msg(null, "user", "hola"), 10)))
+        check(src.emit(ServerEvent.MessageCreated("s1", msg(null, "user", "hola"), 10)))
 
         assertEquals(listOf("hola"), vm.state.value.messages.map { it.text })
     }
@@ -177,7 +183,7 @@ class ChatViewModelMergeTest {
     fun `an event of another session never marks this session read`() {
         src.pages += page()
         ChatViewModel("T", src)
-        check(src.events.tryEmit(ServerEvent.MessageCreated("other", msg(5, "assistant", "x"), 3)))
+        check(src.emit(ServerEvent.MessageCreated("other", msg(5, "assistant", "x"), 3)))
         assertEquals(emptyList(), src.reads)
     }
 

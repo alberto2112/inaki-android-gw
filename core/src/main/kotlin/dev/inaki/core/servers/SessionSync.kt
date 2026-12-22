@@ -3,7 +3,6 @@ package dev.inaki.core.servers
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.HttpErrors
 import dev.inaki.core.api.InakiApi
-import dev.inaki.core.api.MessagePage
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
@@ -24,18 +23,6 @@ class SessionSync(
     /** Brings the copy of a session up to date. On failure, what already arrived stays stored. */
     suspend fun catchUp(serverId: String, sessionId: String): ApiResult<Unit> =
         locks.getOrPut(serverId to sessionId, ::Mutex).withLock { catchUpLocked(serverId, sessionId) }
-
-    /** [catchUp], then the copy as one page, newest first; its `next` pages the older history. */
-    suspend fun latest(serverId: String, sessionId: String): ApiResult<MessagePage> =
-        when (val result = catchUp(serverId, sessionId)) {
-            is ApiResult.Ok -> {
-                val kept = messages.recent(serverId, sessionId).asReversed()
-                val hasOlder = messages.mark(serverId, sessionId).hasOlder
-                ApiResult.Ok(MessagePage(kept, next = kept.lastOrNull()?.id?.takeIf { hasOlder }))
-            }
-            is ApiResult.HttpError -> result
-            is ApiResult.NetworkError -> result
-        }
 
     private suspend fun catchUpLocked(serverId: String, sessionId: String): ApiResult<Unit> {
         val api = api(serverId) ?: return HttpErrors.noToken()
