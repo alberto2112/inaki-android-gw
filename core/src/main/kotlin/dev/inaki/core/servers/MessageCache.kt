@@ -2,6 +2,7 @@ package dev.inaki.core.servers
 
 import dev.inaki.core.api.Message
 import dev.inaki.core.api.MessagePage
+import kotlinx.coroutines.flow.Flow
 
 /**
  * The device copy of each persistent session's newest messages, so a chat can be read
@@ -33,13 +34,16 @@ interface MessageCache {
     /** Events of this server were lost: the next [sync] of each session starts from its newest page. */
     suspend fun startOver(serverId: String)
 
-    /** The kept messages of a session, oldest first; empty when nothing was kept. */
-    suspend fun recent(serverId: String, sessionId: String): List<Message>
+    /**
+     * The copy of a session, now and each time it changes: what an open chat shows. While it is
+     * observed nothing is dropped for being past [LIMIT], so the older pages asked for stay in it.
+     */
+    fun observe(serverId: String, sessionId: String): Flow<KeptMessages>
 
     /**
      * Adds [messages] that arrived live to the copy of a session (a message already kept is replaced),
      * except the ones [sync] already went past: an old event replayed says nothing new. Drops
-     * all but the newest [LIMIT].
+     * all but the newest [LIMIT], unless the session is being observed.
      */
     suspend fun keep(serverId: String, sessionId: String, messages: List<Message>)
 
@@ -56,9 +60,21 @@ interface MessageCache {
     suspend fun dropFrom(serverId: String, sessionId: String, fromId: Long)
 
     companion object {
-        /** Messages kept per session. */
+        /** Messages kept per session while its chat is closed. */
         const val LIMIT = 256
     }
+}
+
+/** The messages of a session kept on this device, oldest first and without holes. */
+data class KeptMessages(
+    val messages: List<Message> = emptyList(),
+    /** The server has messages older than these. */
+    val hasOlder: Boolean = false,
+) {
+    val oldest: Long? get() = messages.firstOrNull()?.id
+    val newest: Long? get() = messages.lastOrNull()?.id
+
+    operator fun contains(id: Long) = messages.any { it.id == id }
 }
 
 /** Where the device copy of a session stands against the server. */

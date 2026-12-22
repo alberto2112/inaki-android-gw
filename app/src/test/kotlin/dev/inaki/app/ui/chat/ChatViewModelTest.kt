@@ -31,6 +31,8 @@ import dev.inaki.core.outbox.QueuedMessage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.StateFlow
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -109,13 +111,25 @@ class ChatViewModelTest {
 
         override suspend fun session() = session
         override suspend fun lastSeq() = lastSeq
-        var cached: List<Message> = emptyList()
-        override suspend fun cached() = cached
+        val copy = FakeCopy()
+        /** Set to hold a reading of the copy, with what it held when it began. */
+        var readGate: CompletableDeferred<Unit>? = null
+        override val messages = flow {
+            val now = copy.messages.value
+            readGate?.await()
+            emit(now)
+            emitAll(copy.messages)
+        }
         /** Set to hold the next page request until it completes. */
         var pageGate: CompletableDeferred<Unit>? = null
-        override suspend fun latest() = page(null)
-        override suspend fun newestPage() = page(null)
-        override suspend fun olderPage(before: Long) = page(before)
+        var caughtUp = 0
+        /** With no page queued the server has nothing new. */
+        override suspend fun catchUp(): ApiResult<Unit> {
+            caughtUp++
+            return if (pages.isEmpty()) ApiResult.Ok(Unit) else copy.catchUp { page(null) }
+        }
+        override suspend fun olderPage(before: Long) = page(before).also { if (it is ApiResult.Ok) keepOlder(before, it.value) }
+        override suspend fun keepOlder(before: Long, page: MessagePage) = copy.keepOlder(before, page)
         private suspend fun page(before: Long?): ApiResult<MessagePage> {
             pageCursors += before
             pageGate?.await()
@@ -143,6 +157,7 @@ class ChatViewModelTest {
         val droppedFrom = mutableListOf<Long>()
         override suspend fun dropFrom(fromId: Long) {
             droppedFrom += fromId
+            copy.dropFrom(fromId)
         }
         val voices = mutableListOf<Upload>()
         var voiceAnswer: ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
@@ -163,9 +178,7 @@ class ChatViewModelTest {
             if (answer is ApiResult.NetworkError) queue(text, files, voice)
             return answer
         }
-        var caughtUp = 0
         var wanted: () -> Boolean = { true }
-        override suspend fun catchUp() { caughtUp++ }
         val downloads = mutableListOf<String>()
         var downloadAnswer: ApiResult<DownloadedFile> = ApiResult.Ok(DownloadedFile("audio/mp4", "voz.m4a", byteArrayOf(9, 9)))
         /** Set to hold downloads until it completes. */
@@ -236,7 +249,10 @@ class ChatViewModelTest {
 
     private fun ChatViewModel.texts() = state.value.messages.map { it.text }
 
-    private fun emit(event: ServerEvent) = check(source.events.tryEmit(event))
+    private fun emit(event: ServerEvent) {
+        source.copy.apply(event, "s1")
+        check(source.events.tryEmit(event))
+    }
 
     private fun page(vararg newestFirst: Message, next: Long? = null) =
         ApiResult.Ok(MessagePage(newestFirst.toList(), next))
@@ -284,7 +300,7 @@ class ChatViewModelTest {
     /** Offline history S3: without the server the kept copy is still there to read. */
     @Test
     fun `without the server the kept messages are shown and the failure is told`() {
-        source.cached = listOf(message(1, "user", "hola"), message(2, "assistant", "qué tal"))
+        source.copy.holds(message(1, "user", "hola"), message(2, "assistant", "qué tal"))
         source.pages += ApiResult.NetworkError(IOException("offline"))
 
         val vm = vm()
@@ -298,7 +314,7 @@ class ChatViewModelTest {
     /** Offline history S3, S4: the server's page replaces the kept copy and is kept in turn. */
     @Test
     fun `the copy brought up to date replaces the one shown at once`() {
-        source.cached = listOf(message(1, "user", "viejo"))
+        source.copy.holds(message(1, "user", "viejo"))
         val newestFirst = listOf(message(3, "assistant", "b"), message(2, "user", "a"))
         source.pages += ApiResult.Ok(MessagePage(newestFirst, 2))
 
@@ -325,7 +341,7 @@ class ChatViewModelTest {
     /** Offline history S5: when the stream comes back the open chat reloads its newest page and keeps it. */
     @Test
     fun `a reconnect brings the open chat up to date`() {
-        source.cached = listOf(message(1, "user", "hola"))
+        source.copy.holds(message(1, "user", "hola"), hasOlder = true)
         source.pages += ApiResult.NetworkError(IOException("offline"))
         val vm = vm()
         val fresh = listOf(message(2, "assistant", "te escribí"), message(1, "user", "hola"))
@@ -382,6 +398,8 @@ class ChatViewModelTest {
         assertEquals(listOf("Y que admita perros"), source.sent)
         assertTrue(vm.state.value.messages.single().pending)
 
+        // An echo without an id (an older server): the copy is asked for.
+        source.pages += page(message(1, "user", "Y que admita perros"))
         emit(ServerEvent.MessageCreated("s1", message(null, "user", "Y que admita perros"), 10))
 
         assertEquals(listOf("Y que admita perros"), vm.texts())
@@ -1216,6 +1234,7 @@ class ChatViewModelTest {
         emit(ServerEvent.TurnIntermediate("s1", "Busco"))
         vm.setDraft("Y con piscina")
         vm.send()
+        source.pages += page(message(3, "user", "Y con piscina"), message(2, "assistant", "Busco"), message(1, "user", "Busca casas"))
         emit(ServerEvent.MessageCreated("s1", message(null, "user", "Y con piscina"), 10))
         emit(ServerEvent.TurnIntermediate("s1", "Tres casas"))
 
@@ -2082,7 +2101,7 @@ class ChatViewModelTest {
         emit(ServerEvent.TurnStarted("s1"))
         answer.complete(ApiResult.Ok(SendResult(SendState.STARTED)))
 
-        assertEquals(listOf("a", "b", "c editado"), vm.texts())
+        assertEquals(listOf("a", "b", "c editado"), vm.texts() + vm.state.value.turn!!.items.map { it.text })
         assertNull(vm.state.value.rewind)
         assertEquals("", vm.state.value.draft)
     }
@@ -2127,8 +2146,9 @@ class ChatViewModelTest {
     fun `a finished turn refreshes the newest page quietly so the last user message gets its id`() {
         source.pages += page(message(1, "assistant", "hola"))
         val vm = vm()
+        vm.setDraft("pregunta")
+        vm.send()
         emit(ServerEvent.TurnStarted("s1"))
-        emit(ServerEvent.MessageCreated("s1", message(null, "user", "pregunta"), 5))
         emit(ServerEvent.MessageCreated("s1", message(3, "assistant", "respuesta"), 6))
         assertNull(vm.state.value.messages.first { it.text == "pregunta" }.id)
         source.pages += page(message(3, "assistant", "respuesta"), message(2, "user", "pregunta"), message(1, "assistant", "hola"))
@@ -2220,7 +2240,6 @@ class ChatViewModelTest {
 
         val state = vm.state.value
         assertEquals(listOf("a", "b", "nuevo"), vm.texts())
-        assertEquals(listOf(3L), source.droppedFrom)
         assertNull(state.rewind)
         assertEquals("", state.draft)
         assertNull(state.problem)
@@ -2306,12 +2325,12 @@ class ChatViewModelTest {
         vm.startRewind("m3")
         vm.setDraft("nuevo")
         source.rewindAnswer = ApiResult.NetworkError(IOException("timeout"))
-        source.pages += page(message(4, "assistant", "d"), next = 4)
+        source.pages += page(message(40, "assistant", "z"), next = 40)
 
         vm.send()
 
         val state = vm.state.value
-        assertEquals(listOf("a", "b", "c", "d"), vm.texts())
+        assertEquals(listOf("z"), vm.texts())
         assertEquals(Rewind("m3", 3, "", sending = false), state.rewind)
         assertEquals(ChatProblem.RewindUnconfirmed, state.problem)
     }
@@ -2404,6 +2423,7 @@ class ChatViewModelTest {
     @Test
     fun `older pages of an opened window go before it and newer ones after it, in order`() {
         source.aroundPages += around(message(6, "user", "f"), message(5, "assistant", "e"), next = 5, newer = 6)
+        source.pages += page(message(9, "assistant", "i"), next = 9)
         source.pages += page(message(4, "user", "d"), message(3, "assistant", "c"), next = 3)
         source.afterPages += around(message(8, "user", "h"), message(7, "assistant", "g"), newer = 8)
         source.afterPages += around(message(9, "assistant", "i"))
@@ -2416,7 +2436,7 @@ class ChatViewModelTest {
         vm.loadNewer()
 
         assertEquals(listOf("c", "d", "e", "f", "g", "h", "i"), vm.texts())
-        assertEquals(listOf<Long?>(5), source.pageCursors)
+        assertEquals(listOf<Long?>(null, 5), source.pageCursors)
         assertEquals(listOf(6L, 8L), source.afters)
         assertNull(vm.state.value.newerCursor)
         assertEquals(3L, vm.state.value.olderCursor)
@@ -2472,7 +2492,6 @@ class ChatViewModelTest {
         assertEquals(listOf<Long?>(null), source.pageCursors)
         assertEquals(listOf("k", "l"), vm.texts())
         assertNull(vm.state.value.newerCursor)
-        assertFalse(vm.state.value.anchored)
         assertNull(vm.state.value.highlightId)
         emit(ServerEvent.MessageCreated("s1", message(13, "user", "m"), 40))
         assertEquals(listOf("k", "l", "m"), vm.texts())
@@ -2490,12 +2509,11 @@ class ChatViewModelTest {
         assertEquals(ChatProblem.MessageNotFound, vm.state.value.problem)
         assertNull(vm.state.value.newerCursor)
         assertNull(vm.state.value.focusId)
-        assertFalse(vm.state.value.anchored)
     }
 
     @Test
     fun `without network the focus falls back to the kept copy and the load failure`() {
-        source.cached = listOf(message(1, "user", "hola"))
+        source.copy.holds(message(1, "user", "hola"))
         source.aroundPages += ApiResult.NetworkError(IOException("offline"))
         source.pages += ApiResult.NetworkError(IOException("offline"))
 
@@ -2567,7 +2585,6 @@ class ChatViewModelTest {
         assertTrue(source.arounds.isEmpty() && source.afters.isEmpty())
         assertEquals(listOf<Long?>(null), source.pageCursors)
         assertNull(vm.state.value.newerCursor)
-        assertFalse(vm.state.value.anchored)
         assertNull(vm.state.value.focusId)
         assertEquals("e", vm.texts().last())
     }
@@ -2594,7 +2611,6 @@ class ChatViewModelTest {
         assertEquals("m6", vm.state.value.newFromKey)
         assertEquals(3, vm.state.value.newCount())
         assertTrue(vm.state.value.unreadScroll)
-        assertTrue(vm.state.value.anchored)
         assertNull(vm.state.value.focusId)
         assertNull(vm.state.value.highlightId)
         assertFalse(vm.state.value.loading)
@@ -2625,7 +2641,6 @@ class ChatViewModelTest {
         assertEquals(listOf<Long?>(null), source.pageCursors)
         assertNull(vm.state.value.newFromKey)
         assertFalse(vm.state.value.unreadScroll)
-        assertFalse(vm.state.value.anchored)
     }
 
     @Test
@@ -2637,7 +2652,6 @@ class ChatViewModelTest {
 
         assertTrue(source.arounds.isEmpty())
         assertNull(vm.state.value.newFromKey)
-        assertFalse(vm.state.value.anchored)
     }
 
     @Test
@@ -2651,7 +2665,6 @@ class ChatViewModelTest {
 
         assertEquals(listOf<Long?>(null), source.pageCursors)
         assertNull(vm.state.value.newFromKey)
-        assertFalse(vm.state.value.anchored)
         assertFalse(vm.state.value.unreadScroll)
     }
 
@@ -2667,7 +2680,6 @@ class ChatViewModelTest {
         assertEquals(listOf("i"), vm.texts())
         assertNull(vm.state.value.newFromKey)
         assertNull(vm.state.value.problem)
-        assertFalse(vm.state.value.anchored)
     }
 
     @Test
@@ -2719,7 +2731,6 @@ class ChatViewModelTest {
 
         vm.goToNewest()
 
-        assertFalse(vm.state.value.anchored)
         assertEquals(listOf("e", "f"), vm.texts())
         assertEquals("m6", vm.state.value.newFromKey)
         assertTrue(source.pageCursors.isEmpty())
@@ -2749,6 +2760,275 @@ class ChatViewModelTest {
         val vm = vm()
 
         assertNull(vm.state.value.newFromKey)
-        assertFalse(vm.state.value.anchored)
+    }
+
+    // --- everything shown comes from the device copy (chat-sync S12-S15) -------------------------
+
+    private fun ChatViewModel.running() = state.value.turn!!.items.flatMap { it.tools }.map { it.name }
+
+    @Test
+    fun `what reaches the copy shows without asking the server`() {
+        conversation()
+        val vm = vm()
+
+        source.copy.holds(message(3, "user", "c"), message(4, "assistant", "d"), message(5, "user", "desde Telegram"))
+
+        assertEquals(listOf("c", "d", "desde Telegram"), vm.texts())
+        assertEquals(1, source.caughtUp)
+    }
+
+    /** The original problem: leaving during a turn and coming back showed neither the message nor the steps. */
+    @Test
+    fun `opened during a turn, the message and the steps so far show from the copy, offline too`() {
+        source.session = session(working = true)
+        val step = Message(4, "assistant", "Busco", null, toolCalls = listOf(call("c1", "web", "{}")))
+        source.copy.holds(message(1, "user", "a"), message(2, "assistant", "b"), message(3, "user", "Busca casas"), step)
+        source.pages += ApiResult.NetworkError(IOException("offline"))
+
+        val vm = vm()
+
+        assertEquals(listOf("a", "b", "Busca casas", "Busco", ""), vm.texts())
+        assertEquals(listOf(ToolRun("web", null)), vm.state.value.messages.last().tools)
+        assertNotNull(vm.state.value.turn)
+
+        // What comes next is live, and what was there stays once.
+        emit(ServerEvent.ToolStarted("s1", "maps"))
+        assertEquals(listOf("a", "b", "Busca casas", "Busco", ""), vm.texts())
+        assertEquals(listOf("maps"), vm.running())
+    }
+
+    @Test
+    fun `a step that comes while the chat decides where to open is not lost`() {
+        source.unread = true
+        source.session = session(working = true)
+        readMark.mark = 5
+        val answer = CompletableDeferred<Unit>()
+        source.pageGate = answer
+        source.pages += page(message(6, "assistant", "f"), message(5, "user", "e"))
+        val vm = vm()
+        // The server answered already without this call; the answer is still on its way.
+        emit(ServerEvent.ToolStarted("s1", "web"))
+        source.pages += page(Message(7, "assistant", "", null, toolCalls = listOf(call("c1", "web", "{}"))), message(6, "assistant", "f"), message(5, "user", "e"))
+
+        answer.complete(Unit)
+
+        val calls = vm.state.value.messages.flatMap { it.tools }.map { it.name } + vm.running()
+        assertEquals(listOf("web"), calls)
+        assertEquals("m6", vm.state.value.newFromKey)
+    }
+
+    @Test
+    fun `an old reading of the copy does not cover a newer one`() {
+        conversation()
+        val vm = vm()
+        val reading = CompletableDeferred<Unit>()
+        source.readGate = reading
+        emit(ServerEvent.TurnFinished("s1", 5))
+
+        emit(ServerEvent.MessageCreated("s1", message(5, "assistant", "e"), 6))
+        source.readGate = null
+        reading.complete(Unit)
+
+        assertEquals(listOf("a", "b", "c", "d", "e"), vm.texts())
+    }
+
+    @Test
+    fun `the unread line comes from the copy, offline too`() {
+        source.unread = true
+        readMark.mark = 2
+        source.copy.holds(message(1, "user", "a"), message(2, "assistant", "b"), message(3, "user", "c"), message(4, "assistant", "d"))
+        source.pages += ApiResult.NetworkError(IOException("offline"))
+
+        val vm = vm()
+
+        assertEquals(listOf("a", "b", "c", "d"), vm.texts())
+        assertEquals("m4", vm.state.value.newFromKey)
+        assertTrue(source.arounds.isEmpty())
+    }
+
+    @Test
+    fun `a message the copy holds is opened from it, offline too`() {
+        source.copy.holds(message(1, "user", "a"), message(2, "assistant", "b"), message(3, "user", "c"))
+        source.pages += ApiResult.NetworkError(IOException("offline"))
+
+        val vm = vm(focus = 2)
+
+        assertEquals(listOf("a", "b", "c"), vm.texts())
+        assertEquals(2L, vm.state.value.highlightId)
+        assertTrue(source.arounds.isEmpty())
+    }
+
+    @Test
+    fun `going from a window to a message the copy holds shows the copy`() {
+        source.copy.holds(message(40, "user", "x"), message(41, "assistant", "y"), hasOlder = true)
+        source.aroundPages += around(message(6, "user", "f"), message(5, "assistant", "e"), next = 5, newer = 6)
+        val vm = vm(focus = 5)
+        assertEquals(listOf("e", "f"), vm.texts())
+
+        vm.focusOn(41)
+
+        assertEquals(listOf("x", "y"), vm.texts())
+        assertEquals(41L, vm.state.value.highlightId)
+        assertNull(vm.state.value.newerCursor)
+        assertEquals(listOf(5L), source.arounds)
+    }
+
+    @Test
+    fun `older history stays on screen when the copy changes`() {
+        source.pages += page(message(4, "assistant", "d"), message(3, "user", "c"), next = 3)
+        source.pages += page(message(2, "assistant", "b"), message(1, "user", "a"))
+        val vm = vm()
+        vm.loadOlder()
+
+        emit(ServerEvent.MessageCreated("s1", message(5, "user", "e"), 6))
+
+        assertEquals(listOf("a", "b", "c", "d", "e"), vm.texts())
+        assertNull(vm.state.value.olderCursor)
+    }
+
+    // --- live steps and the copy's, each once (chat-sync S13) -------------------------------------
+
+    private val c1 = call("c1", "maps", "{}")
+    private val c2 = call("c2", "tts", "{}")
+    private fun ChatViewModel.everyTool() =
+        (state.value.messages + state.value.turn?.items.orEmpty()).flatMap { it.tools }.map { it.name }
+    private fun ChatViewModel.everyText() =
+        (state.value.messages + state.value.turn?.items.orEmpty()).filter { it.role != ChatRole.TOOLS }.map { it.text }
+
+    /** Chat opened mid-turn, one assistant row with two calls; the second starts afterwards. */
+    @Test
+    fun `a message with two calls shows each once when opened during the first`() {
+        val user = message(1, "user", "hola")
+        val calls = Message(2, "assistant", "", null, toolCalls = listOf(c1, c2))
+        source.session = session(working = true)
+        source.pages += page(calls, user)
+        val vm = vm()
+        assertEquals(listOf("maps", "tts"), vm.everyTool())
+        emit(ServerEvent.ToolFinished("s1", "maps", true))
+        emit(ServerEvent.ToolStarted("s1", "tts"))
+        assertEquals(listOf("maps", "tts"), vm.everyTool())
+        waitToolDetail()
+        assertEquals(listOf("maps", "tts"), vm.everyTool())
+    }
+
+    /** Same with a reconnect in the middle of a turn followed live. */
+    @Test
+    fun `a message with two calls shows each once after a reconnect during the first`() {
+        val user = message(1, "user", "hola")
+        val calls = Message(2, "assistant", "", null, toolCalls = listOf(c1, c2))
+        source.copy.holds(user)
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        emit(ServerEvent.ToolStarted("s1", "maps"))
+        source.pages += page(calls, user)
+        check(source.reconnected.tryEmit(Unit))
+        assertEquals(listOf("maps", "tts"), vm.everyTool())
+        emit(ServerEvent.ToolFinished("s1", "maps", true))
+        emit(ServerEvent.ToolStarted("s1", "tts"))
+        assertEquals(listOf("maps", "tts"), vm.everyTool())
+    }
+
+    /** The events of a row arrive after the catch-up that already brought it. */
+    @Test
+    fun `events told after the copy holds their message add nothing`() {
+        val user = message(1, "user", "hola")
+        val row = Message(2, "assistant", "Miro", null, toolCalls = listOf(c1))
+        source.session = session(working = true)
+        source.pages += page(row, user)
+        val vm = vm()
+        emit(ServerEvent.TurnIntermediate("s1", "Miro"))
+        emit(ServerEvent.ToolStarted("s1", "maps"))
+        assertEquals(listOf("hola", "Miro"), vm.everyText())
+        assertEquals(listOf("maps"), vm.everyTool())
+    }
+
+    /** Calls keep coming while the server answers. */
+    @Test
+    fun `calls announced while the server answers are not lost`() {
+        val user = message(1, "user", "hola")
+        source.copy.holds(user)
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        val gate = CompletableDeferred<Unit>()
+        source.pageGate = gate
+        fun row(id: Long, name: String) = Message(id, "assistant", "", null, toolCalls = listOf(call("k$id", name, "{}")))
+        // each catch-up holds the rows stored before it was asked
+        source.pages += page(user)
+        source.pages += page(row(2, "t0"), user)
+        source.pages += page(row(3, "t1"), row(2, "t0"), user)
+        check(source.reconnected.tryEmit(Unit))
+        // one call announced while each of the three catch-ups is in flight
+        val gates = listOf(gate, CompletableDeferred(), CompletableDeferred<Unit>())
+        for (i in 0..2) {
+            source.pageGate = gates.getOrNull(i + 1)
+            emit(ServerEvent.ToolStarted("s1", "t$i"))
+            gates[i].complete(Unit)
+        }
+        assertEquals(listOf("t0", "t1", "t2"), vm.everyTool())
+        // the debounced detail catch-up brings the third row too
+        source.pageGate = null
+        source.pages += page(row(4, "t2"), row(3, "t1"), row(2, "t0"), user)
+        waitToolDetail()
+        assertEquals(listOf("t0", "t1", "t2"), vm.everyTool())
+    }
+
+    /** A rewind made elsewhere whose new message reaches the copy before the chat hears of the erase. */
+    @Test
+    fun `a rewind told late does not take the new message with it`() {
+        source.copy.holds(message(1, "user", "a"), message(2, "assistant", "b"))
+        val vm = vm()
+        val truncated = ServerEvent.MessagesTruncated("s1", 1, 10)
+        val created = ServerEvent.MessageCreated("s1", message(3, "user", "a2"), 11)
+        source.copy.apply(truncated, "s1")
+        source.copy.apply(created, "s1")
+        check(source.events.tryEmit(truncated))
+        check(source.events.tryEmit(created))
+        assertEquals(listOf("a2"), vm.everyText())
+    }
+
+    /** Focus on a message that is gone while an older page of the window is loading. */
+    @Test
+    fun `older history can be asked for again after going to a message that is gone`() {
+        source.copy.holds(message(9, "user", "z"), hasOlder = true)
+        source.aroundPages += ApiResult.Ok(MessagePage(listOf(message(3, "user", "c")), 3, 3))
+        val vm = vm(focus = 3)
+        val gate = CompletableDeferred<Unit>()
+        source.pageGate = gate
+        source.pages += page(message(9, "user", "z"), next = 9)
+        vm.loadOlder()
+        source.pages += page(message(2, "user", "b"))
+        source.aroundPages += ApiResult.HttpError(404, "mensaje_no_encontrado", "x")
+        source.pageGate = null
+        source.pages += page(message(9, "user", "z"), next = 9)
+        vm.focusOn(100)
+        gate.complete(Unit)
+        assertFalse(vm.state.value.loadingOlder)
+    }
+    /** A server that stores no tool rows (persist_tool_calls off): live steps must not depend on them. */
+    @Test
+    fun `on a server that stores no steps, a reconnect keeps the live ones`() {
+        val user = message(1, "user", "hola")
+        source.copy.holds(user)
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        emit(ServerEvent.TurnIntermediate("s1", "Miro"))
+        emit(ServerEvent.ToolStarted("s1", "maps"))
+        check(source.reconnected.tryEmit(Unit))
+        assertEquals(listOf("maps"), vm.everyTool())
+        assertEquals(listOf("hola", "Miro"), vm.everyText())
+    }
+
+    /** The turn before was cut (failed or stopped) with no final answer; the next one calls the same tool. No reconnect. */
+    @Test
+    fun `a new turn leaves the steps of a cut turn where they were`() {
+        val old = Message(2, "assistant", "", null, toolCalls = listOf(call("old", "maps", """{"q":"viejo"}""")))
+        source.copy.holds(message(1, "user", "uno"), old, Message(3, "tool", "resultado viejo", null, toolCallId = "old"), message(4, "user", "dos"))
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        emit(ServerEvent.ToolStarted("s1", "maps"))
+        fun shape() = (vm.state.value.messages + vm.state.value.turn?.items.orEmpty()).map { bubble ->
+            if (bubble.role == ChatRole.TOOLS) bubble.tools.joinToString { "${it.name}:${it.output}" } else bubble.text
+        }
+        assertEquals(listOf("uno", "maps:resultado viejo", "dos", "maps:null"), shape())
     }
 }

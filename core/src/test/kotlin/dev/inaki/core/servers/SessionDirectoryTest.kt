@@ -672,7 +672,10 @@ class SessionDirectoryTest {
 class FakeMessageCache : MessageCache {
     val kept = mutableMapOf<Pair<String, String>, MutableList<dev.inaki.core.api.Message>>()
 
-    override suspend fun recent(serverId: String, sessionId: String) = kept[serverId to sessionId].orEmpty().toList()
+    fun recent(serverId: String, sessionId: String) = kept[serverId to sessionId].orEmpty().toList()
+
+    override fun observe(serverId: String, sessionId: String): Flow<KeptMessages> =
+        kotlinx.coroutines.flow.flowOf(KeptMessages(recent(serverId, sessionId)))
 
     override suspend fun keep(serverId: String, sessionId: String, messages: List<dev.inaki.core.api.Message>) {
         kept.getOrPut(serverId to sessionId) { mutableListOf() } += messages

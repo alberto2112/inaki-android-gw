@@ -138,15 +138,24 @@ data class SyncedPage(
     val reachesNewest: Boolean,
 )
 
+/** A kept message and whether the server has older ones than the copy it is in. */
+data class KeptRow(val messageId: Long, val message: String, val hasOlder: Boolean)
+
 @Dao
 interface SessionMessageDao {
-    @Query("SELECT message FROM session_messages WHERE serverId = :serverId AND sessionId = :sessionId ORDER BY messageId")
-    suspend fun messages(serverId: String, sessionId: String): List<String>
+    /** The copy of a session, oldest first, each time it changes. */
+    @Query(
+        "SELECT m.messageId, m.message, COALESCE((SELECT s.hasOlder FROM session_sync s " +
+            "WHERE s.serverId = m.serverId AND s.sessionId = m.sessionId), 0) AS hasOlder " +
+            "FROM session_messages m WHERE m.serverId = :serverId AND m.sessionId = :sessionId ORDER BY m.messageId",
+    )
+    fun observe(serverId: String, sessionId: String): Flow<List<KeptRow>>
 
     /** The newest [perSession] messages of every session, oldest first within each (chat-list-cards S7). */
     @Query(
-        "SELECT * FROM session_messages m WHERE (SELECT COUNT(*) FROM session_messages n " +
-            "WHERE n.serverId = m.serverId AND n.sessionId = m.sessionId AND n.messageId > m.messageId) < :perSession " +
+        "SELECT * FROM session_messages m WHERE m.messageId >= COALESCE((SELECT n.messageId FROM session_messages n " +
+            "WHERE n.serverId = m.serverId AND n.sessionId = m.sessionId " +
+            "ORDER BY n.messageId DESC LIMIT 1 OFFSET :perSession - 1), 0) " +
             "ORDER BY serverId, sessionId, messageId",
     )
     fun observeNewest(perSession: Int): Flow<List<SessionMessageEntity>>

@@ -90,7 +90,7 @@ class LiveChatSourceTest {
         cached = store.observe(),
         updates = updates,
         outbox = RoomOutbox(db, dev.inaki.app.data.outbox.AttachmentVault(java.io.File(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "vault"))),
-        messages = messages,
+        copy = messages,
         sync = dev.inaki.core.servers.SessionSync(messages) { api },
         scheduleOutbox = { scheduled++ },
         renameSession = { serverId, sessionId, title -> renamed += Triple(serverId, sessionId, title); renameAnswer },
@@ -172,7 +172,7 @@ class LiveChatSourceTest {
         dev.inaki.app.data.db.RoomMessageCache(db).keep("srv-1", "s1", listOf(hola))
         dev.inaki.app.data.db.RoomMessageCache(db).keep("srv-1", "otra", listOf(hola.copy(content = "ajena")))
 
-        assertEquals(listOf(hola), source().cached())
+        assertEquals(listOf(hola), source().messages.first().messages)
     }
 
     private val meNew = 200 to """{"usuario":{"id":"marta","nombre":"Marta","rol":"usuario"},"agentes":[],"capacidades":["client_message_id"]}"""
@@ -188,7 +188,7 @@ class LiveChatSourceTest {
         assertIs<ApiResult.Ok<*>>(source().send("hola", clientMessageId = "c-1"))
 
         assertEquals(listOf("""{"texto":"hola","client_message_id":"c-1"}"""), canned.posted())
-        assertEquals(listOf<Triple<Long?, String, String?>>(Triple(9, "hola", "c-1")), source().cached().map { Triple(it.id, it.content, it.clientMessageId) })
+        assertEquals(listOf<Triple<Long?, String, String?>>(Triple(9, "hola", "c-1")), source().messages.first().messages.map { Triple(it.id, it.content, it.clientMessageId) })
         assertEquals(emptyList(), source().queued.first())
         assertEquals(1, scheduled)
     }
@@ -202,14 +202,14 @@ class LiveChatSourceTest {
 
         assertIs<ApiResult.NetworkError>(source.send("hola", clientMessageId = "c-1"))
         assertEquals(listOf("hola"), source.queued.first().map { it.text })
-        assertEquals(emptyList(), source.cached())
+        assertEquals(emptyList(), source.messages.first().messages)
 
         canned.answers += 200 to """{"mensajes":[{"id":9,"role":"user","content":"hola","client_message_id":"c-1"}],"siguiente":null}"""
         assertEquals(dev.inaki.core.outbox.OutboxSender.Outcome.DONE, sender.drain("srv-1"))
 
         assertEquals(1, canned.posted().size)
         assertEquals(emptyList(), source.queued.first())
-        assertEquals(listOf("hola"), source.cached().map { it.content })
+        assertEquals(listOf("hola"), source.messages.first().messages.map { it.content })
     }
 
     /** chat-sync S1: the server was restored from a backup and its numbers went back; what it says now shows. */
@@ -218,13 +218,13 @@ class LiveChatSourceTest {
         pairedWithCanned()
         fun row(id: Int, text: String, day: Int) = """{"id":$id,"role":"assistant","content":"$text","timestamp":"2026-12-0${day}T10:00:00Z"}"""
         canned.answers += 200 to """{"mensajes":[${row(3, "c", 3)},${row(2, "b", 2)},${row(1, "a", 1)}],"siguiente":null}"""
-        source().latest()
+        source().catchUp()
 
         canned.answers += 200 to """{"mensajes":[],"siguiente":null}"""
         canned.answers += 200 to """{"mensajes":[${row(2, "nuevo", 9)},${row(1, "a", 1)}],"siguiente":null}"""
-        source().latest()
+        source().catchUp()
 
-        assertEquals(listOf("a", "nuevo"), source().cached().map { it.content })
+        assertEquals(listOf("a", "nuevo"), source().messages.first().messages.map { it.content })
     }
 
     /** chat-sync S9: an old server refuses the field with a 422, so it does not get it. */
@@ -287,11 +287,11 @@ class LiveChatSourceTest {
         canned.answers += 200 to """{"mensajes":[$turn,{"id":3,"role":"assistant","content":"hola"}],"siguiente":null}"""
         canned.answers += 200 to """{"mensajes":[$turn,{"id":3,"role":"assistant","content":"hola"}],"siguiente":null}"""
 
-        assertIs<ApiResult.Ok<*>>(source().latest())
+        assertIs<ApiResult.Ok<*>>(source().catchUp())
         val back = source()
 
-        assertEquals(listOf<Long?>(3, 4, 5), back.cached().map { it.id })
-        assertIs<ApiResult.Ok<*>>(back.latest())
+        assertEquals(listOf<Long?>(3, 4, 5), back.messages.first().messages.map { it.id })
+        assertIs<ApiResult.Ok<*>>(back.catchUp())
         assertEquals(listOf(null, "2"), canned.requests.map { it.url.queryParameter("after") })
     }
 
@@ -315,7 +315,7 @@ class LiveChatSourceTest {
         val note = dev.inaki.core.api.Upload("voz.m4a", "audio/mp4", ByteArray(1).toRequestBody())
         assertIs<ApiResult.HttpError>(source().send("", voice = note, clientMessageId = "c-2"))
         repo.delete("srv-1")
-        assertIs<ApiResult.HttpError>(source().latest())
+        assertIs<ApiResult.HttpError>(source().catchUp())
     }
 
     @Test

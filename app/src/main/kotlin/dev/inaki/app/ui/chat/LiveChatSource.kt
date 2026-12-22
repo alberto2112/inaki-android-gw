@@ -4,7 +4,6 @@ import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.DownloadedFileInfo
 import dev.inaki.core.api.HttpErrors
 import dev.inaki.core.api.InakiApi
-import dev.inaki.core.api.Message
 import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.Session
@@ -15,6 +14,7 @@ import dev.inaki.core.outbox.Outbox
 import dev.inaki.core.outbox.OutboxSender
 import dev.inaki.core.outbox.QueuedMessage
 import dev.inaki.core.servers.CachedSession
+import dev.inaki.core.servers.KeptMessages
 import dev.inaki.core.servers.LiveUpdate
 import dev.inaki.core.servers.MessageCache
 import dev.inaki.core.servers.ServerManager
@@ -47,8 +47,8 @@ class LiveChatSource(
     updates: Flow<LiveUpdate>,
     private val outbox: Outbox,
     private val sender: OutboxSender,
-    /** The device copy of the session's newest messages (offline history). */
-    private val messages: MessageCache,
+    /** Where the messages of every session are kept on this device. */
+    private val copy: MessageCache,
     /** Brings that copy up to date with the server. */
     private val sync: SessionSync,
     /** Asks for the offline queue to be sent as soon as the network allows. */
@@ -74,24 +74,20 @@ class LiveChatSource(
 
     override suspend fun lastSeq(): Long? = servers.lastEventId(serverId)
 
-    override suspend fun latest(): ApiResult<MessagePage> = sync.latest(serverId, sessionId)
+    override val messages: Flow<KeptMessages> = copy.observe(serverId, sessionId)
 
-    override suspend fun newestPage(): ApiResult<MessagePage> = call { it.messages(sessionId) }
+    override suspend fun catchUp(): ApiResult<Unit> = sync.catchUp(serverId, sessionId)
 
     override suspend fun olderPage(before: Long): ApiResult<MessagePage> =
         call { it.messages(sessionId, before) }.also {
-            if (it is ApiResult.Ok) messages.keepOlder(serverId, sessionId, before, it.value)
+            if (it is ApiResult.Ok) keepOlder(before, it.value)
         }
+
+    override suspend fun keepOlder(before: Long, page: MessagePage) = copy.keepOlder(serverId, sessionId, before, page)
 
     override suspend fun pageAround(messageId: Long): ApiResult<MessagePage> = call { it.messages(sessionId, around = messageId) }
 
     override suspend fun pageAfter(messageId: Long): ApiResult<MessagePage> = call { it.messages(sessionId, after = messageId) }
-
-    override suspend fun catchUp() {
-        sync.catchUp(serverId, sessionId)
-    }
-
-    override suspend fun cached(): List<Message> = messages.recent(serverId, sessionId)
 
     /** Messages this chat already shows on their way: they are in the queue, but do not show as waiting. */
     private val onTheirWay = MutableStateFlow<Set<String>>(emptySet())
@@ -107,7 +103,7 @@ class LiveChatSource(
     override suspend fun sendRewind(text: String, fromId: Long): ApiResult<SendResult> =
         call { it.sendText(sessionId, text, rewindFrom = fromId) }
 
-    override suspend fun dropFrom(fromId: Long) = messages.dropFrom(serverId, sessionId, fromId)
+    override suspend fun dropFrom(fromId: Long) = copy.dropFrom(serverId, sessionId, fromId)
 
     override suspend fun downloadTo(fileId: String, target: File): ApiResult<DownloadedFileInfo> =
         call { it.downloadFileTo(fileId, target) }
