@@ -86,6 +86,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import dev.inaki.app.R
+import dev.inaki.app.ui.player.MiniPlayerStrip
 import dev.inaki.app.ui.chat.AttachmentActions
 import dev.inaki.app.ui.chat.AudioBubble
 import dev.inaki.app.ui.chat.AudioControls
@@ -184,7 +185,7 @@ fun LibraryScreen(
     val lockedName = lockedChat?.let { chatName(it) } ?: lockedTitle ?: stringResource(R.string.session_untitled)
 
     Scaffold(
-        topBar = {
+        topBar = { Column {
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -235,7 +236,8 @@ fun LibraryScreen(
                     }
                 },
             )
-        },
+            MiniPlayerStrip()
+        } },
         snackbarHost = { DismissibleSnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {

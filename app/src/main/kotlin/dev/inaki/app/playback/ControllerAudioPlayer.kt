@@ -112,7 +112,7 @@ class ControllerAudioPlayer(context: Context) : AudioPlayer {
         val stale = staleBefore(player.currentMediaItemIndex)
         if (stale > 0) player.removeMediaItems(0, stale)
         val state = audioPlaybackOf(player.currentMediaItem?.mediaId, player.playWhenReady, player.playbackState)
-        mutableCurrent.value = state
+        mutableCurrent.value = state?.copy(info = player.currentMediaItem?.trackInfo())
         // The file of a track no longer in the playlist can be evicted again. A cascade's track that
         // ended stays in it, waiting for the next one, until it is unloaded.
         val loaded = (0 until player.mediaItemCount).mapTo(HashSet()) { player.getMediaItemAt(it).mediaId }

@@ -119,6 +119,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
+import dev.inaki.app.ui.player.MiniPlayerStrip
 import dev.inaki.app.data.voice.NoteRecorder
 import dev.inaki.app.ui.library.LibraryIcon
 import dev.inaki.core.outbox.QueuedFile
@@ -305,6 +306,7 @@ fun ChatScreen(
                     )
                 },
             )
+            MiniPlayerStrip()
             if (autoPlay != null && autoPlayState?.on == true) {
                 AutoPlayStrip(autoPlayState.minutesLeft, onTurnOff = autoPlay::turnOff)
             }

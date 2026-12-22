@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
+import dev.inaki.app.ui.player.MiniPlayerStrip
 import dev.inaki.app.ui.settings.ToolCard
 import dev.inaki.app.ui.settings.ToolRow
 import dev.inaki.core.api.Agent
@@ -57,7 +58,7 @@ fun ExportScreen(agentName: String, viewModel: ExportViewModel, onBack: () -> Un
     }
 
     Scaffold(
-        topBar = {
+        topBar = { Column {
             TopAppBar(
                 title = { Text(stringResource(R.string.export_title)) },
                 navigationIcon = {
@@ -66,7 +67,8 @@ fun ExportScreen(agentName: String, viewModel: ExportViewModel, onBack: () -> Un
                     }
                 },
             )
-        },
+            MiniPlayerStrip()
+        } },
     ) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),

@@ -24,6 +24,11 @@ interface AudioSettingsStore {
     val discreetAutoPlay: Flow<Boolean>
 
     suspend fun setDiscreetAutoPlay(on: Boolean)
+
+    /** The mini player is a tab on the side instead of a strip under the top bar; off by default. */
+    val sidePlayer: Flow<Boolean>
+
+    suspend fun setSidePlayer(on: Boolean)
 }
 
 class DataStoreAudioSettingsStore(private val store: DataStore<Preferences>) : AudioSettingsStore {
@@ -39,11 +44,18 @@ class DataStoreAudioSettingsStore(private val store: DataStore<Preferences>) : A
         store.edit { it[DISCREET_AUTO_PLAY] = on }
     }
 
+    override val sidePlayer: Flow<Boolean> = store.data.map { it[SIDE_PLAYER] ?: false }
+
+    override suspend fun setSidePlayer(on: Boolean) {
+        store.edit { it[SIDE_PLAYER] = on }
+    }
+
     companion object {
         fun create(scope: CoroutineScope, produceFile: () -> File): AudioSettingsStore =
             DataStoreAudioSettingsStore(PreferenceDataStoreFactory.create(scope = scope, produceFile = produceFile))
 
         private val CASCADE = booleanPreferencesKey("cascade")
         private val DISCREET_AUTO_PLAY = booleanPreferencesKey("discreet_auto_play")
+        private val SIDE_PLAYER = booleanPreferencesKey("side_player")
     }
 }

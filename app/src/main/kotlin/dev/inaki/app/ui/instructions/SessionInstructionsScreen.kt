@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
+import dev.inaki.app.ui.player.MiniPlayerStrip
 import dev.inaki.app.ui.chat.MarkdownText
 import dev.inaki.app.ui.common.DismissibleSnackbarHost
 import dev.inaki.core.servers.SessionDirectory
@@ -76,7 +77,7 @@ fun SessionInstructionsScreen(
     }
 
     Scaffold(
-        topBar = {
+        topBar = { Column {
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = viewModel::back) {
@@ -110,7 +111,8 @@ fun SessionInstructionsScreen(
                     }
                 },
             )
-        },
+            MiniPlayerStrip()
+        } },
         snackbarHost = { DismissibleSnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding()) {

@@ -124,6 +124,14 @@ class SettingsScreenTest {
         assertEquals(listOf(false), asked)
     }
 
+    /** The side player switch, in the Audio category, shows the stored value and asks for the opposite. */
+    @Test fun `the Side player switch reports the value it is turned to`() {
+        val asked = mutableListOf<Boolean>()
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, sidePlayer = false, onSidePlayer = { asked += it }) }
+        compose.onNodeWithText("Side player").assertIsOff().performClick()
+        assertEquals(listOf(true), asked)
+    }
+
     @Test fun `without the cascade value there is no Audio category`() {
         compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}) }
         compose.onNodeWithText("Audio").assertDoesNotExist()

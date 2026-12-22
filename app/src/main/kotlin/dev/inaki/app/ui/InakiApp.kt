@@ -28,11 +28,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.toRoute
 import dev.inaki.app.AppGraph
 import dev.inaki.app.R
+import dev.inaki.app.ui.player.MiniPlayerHost
 import dev.inaki.app.data.view.ListStyle
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -190,6 +192,15 @@ fun InakiApp(
     val avatarFiles by graph.agentAvatarFiles.files.collectAsStateWithLifecycle()
 
     CompositionLocalProvider(LocalAgentAvatars provides avatars, LocalAgentAvatarFiles provides avatarFiles) {
+    // Over every screen, always at the same place: what plays, to pause it or stop it from anywhere.
+    val sidePlayer by graph.audioSettings.sidePlayer.collectAsStateWithLifecycle(null)
+    val top by nav.currentBackStackEntryAsState()
+    MiniPlayerHost(
+        player = graph.audioPlayer,
+        sideTab = sidePlayer,
+        ephemeral = top?.destination?.hasRoute<EphemeralRoute>() == true,
+        onOpen = { openMessage(it.chat.serverId, it.chat.sessionId, it.messageId, it.chat.title) },
+    ) {
     NavHost(nav, startDestination = SessionsRoute) {
         composable<SessionsRoute> {
             when {
@@ -267,6 +278,8 @@ fun InakiApp(
                     onAudioCascade = { on -> scope.launch { graph.audioSettings.setCascade(on) } },
                     discreetAutoPlay = discreetAutoPlay,
                     onDiscreetAutoPlay = { on -> scope.launch { graph.audioSettings.setDiscreetAutoPlay(on) } },
+                    sidePlayer = sidePlayer,
+                    onSidePlayer = { on -> scope.launch { graph.audioSettings.setSidePlayer(on) } },
                     notificationSound = sounds?.global,
                     onNotificationSound = { sound -> scope.launch { graph.notificationSounds.setGlobal(sound) } },
                     language = AppLanguage.current(context),
@@ -532,6 +545,7 @@ fun InakiApp(
                 )
             }
         }
+    }
     }
     }
 }

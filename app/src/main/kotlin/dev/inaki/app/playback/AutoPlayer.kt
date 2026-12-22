@@ -52,7 +52,7 @@ class AutoPlayer(
     private val mayPlay: suspend () -> Boolean = { true },
     private val onError: (Throwable) -> Unit = {},
 ) {
-    private class Arrival(val serverId: String, val sessionId: String, val audios: List<Attachment>)
+    private class Arrival(val serverId: String, val sessionId: String, val messageId: Long?, val audios: List<Attachment>)
 
     /** The audios already taken, newest last: a message that arrives again is not played twice. */
     private val taken = LinkedHashSet<String>()
@@ -88,7 +88,7 @@ class AutoPlayer(
         if (sent != null && sent < opened - CLOCK_SKEW_MS) return null
         val fresh = audios.filter { take(audioTrackId(update.serverId, event.sessionId, it.fileId)) }
         if (fresh.isEmpty()) return null
-        return Arrival(update.serverId, event.sessionId, fresh)
+        return Arrival(update.serverId, event.sessionId, event.message.id, fresh)
     }
 
     private fun take(id: String): Boolean {
@@ -129,6 +129,7 @@ class AutoPlayer(
         subtitle = title,
         chat = ChatTarget(arrival.serverId, arrival.sessionId, title),
         pin = pinned.pin,
+        messageId = arrival.messageId,
     )
 
     private companion object {

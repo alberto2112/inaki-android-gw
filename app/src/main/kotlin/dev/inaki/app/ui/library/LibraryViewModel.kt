@@ -462,6 +462,8 @@ class LibraryViewModel(
                             subtitle = chat?.title ?: chat?.agentName,
                             chat = ChatTarget(serverId, file.sessionId, chat?.title),
                             pin = audio.pin,
+                            voice = file.voice,
+                            messageId = file.messageId,
                         ),
                         // With the cascade on, the next one is the next newer audio with the filters of the list,
                         // whatever its sort: that only changes what is seen (audio-cascade S3).

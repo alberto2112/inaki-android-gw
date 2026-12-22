@@ -109,6 +109,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
+import dev.inaki.app.ui.player.MiniPlayerStrip
 import dev.inaki.app.ui.library.LibraryIcon
 import dev.inaki.app.ui.common.ConnectionColors
 import dev.inaki.app.ui.common.DismissibleSnackbarHost
@@ -200,7 +201,7 @@ fun SessionsScreen(
     BackHandler(enabled = state.searching, onBack = viewModel::closeSearch)
 
     Scaffold(
-        topBar = {
+        topBar = { Column {
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
                 actions = {
@@ -226,7 +227,8 @@ fun SessionsScreen(
                     }
                 },
             )
-        },
+            MiniPlayerStrip()
+        } },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { sheetOpen = true },

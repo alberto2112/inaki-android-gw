@@ -73,6 +73,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
+import dev.inaki.app.ui.player.MiniPlayerStrip
 import dev.inaki.app.ui.common.color
 import dev.inaki.app.ui.common.label
 import dev.inaki.app.ui.common.message
@@ -106,7 +107,7 @@ fun ServerFormScreen(
     LaunchedEffect(Unit) { if (scanOnOpen) scan() }
 
     Scaffold(
-        topBar = {
+        topBar = { Column {
             TopAppBar(
                 title = { Text(stringResource(if (state.id == null) R.string.form_add_title else R.string.form_edit_title)) },
                 navigationIcon = {
@@ -115,7 +116,8 @@ fun ServerFormScreen(
                     }
                 },
             )
-        },
+            MiniPlayerStrip()
+        } },
     ) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),

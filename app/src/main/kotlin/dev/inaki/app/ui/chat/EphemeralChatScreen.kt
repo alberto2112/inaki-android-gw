@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
+import dev.inaki.app.ui.player.MiniPlayerStrip
 import dev.inaki.app.ui.theme.InakiTheme
 
 /** An ephemeral session, as in the mockup's Efimera artboard: dark, amber, kept on this phone only. */
@@ -76,7 +77,7 @@ fun EphemeralChatScreen(
     }
 
     Scaffold(
-        topBar = {
+        topBar = { Column {
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -107,7 +108,8 @@ fun EphemeralChatScreen(
                     }
                 },
             )
-        },
+            MiniPlayerStrip()
+        } },
         snackbarHost = { DismissibleSnackbarHost(snackbar) },
         bottomBar = {
             Column {

@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
+import dev.inaki.app.ui.player.MiniPlayerStrip
 import dev.inaki.app.ui.sessions.NewSessionSheet
 import java.util.Locale
 
@@ -58,14 +59,15 @@ fun ShareScreen(viewModel: ShareViewModel, onClose: () -> Unit, onOpened: (Share
     BackHandler(onBack = onClose)
 
     Scaffold(
-        topBar = {
+        topBar = { Column {
             TopAppBar(
                 title = { Text(stringResource(R.string.share_title)) },
                 navigationIcon = {
                     IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cancel)) }
                 },
             )
-        },
+            MiniPlayerStrip()
+        } },
         bottomBar = {
             Button(
                 onClick = viewModel::send,

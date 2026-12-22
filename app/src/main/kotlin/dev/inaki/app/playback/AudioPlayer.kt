@@ -52,13 +52,26 @@ class AudioTrack(
     val speech: Boolean = false,
     /** Part of a cascade: the notification offers previous and next (audio-cascade S5). */
     val cascade: Boolean = false,
+    /** The message it came in, when known: where the mini player's name leads. */
+    val messageId: Long? = null,
+    /** The person sent it as a voice note: the mini player says so instead of its file name, however it is played. */
+    val voice: Boolean = speech,
 ) {
     /** The same track, as part of a cascade. */
-    fun inCascade() = AudioTrack(id, file, title, subtitle, chat, pin, speech, cascade = true)
+    fun inCascade() = AudioTrack(id, file, title, subtitle, chat, pin, speech, cascade = true, messageId, voice)
 }
 
-/** What is loaded in the player: the track, and whether it is playing or paused. */
-data class AudioPlayback(val trackId: String, val playing: Boolean)
+/** What the mini player says of a track, wherever it was started from. */
+data class TrackInfo(
+    val title: String,
+    val subtitle: String?,
+    val chat: ChatTarget,
+    val voice: Boolean,
+    val messageId: Long?,
+)
+
+/** What is loaded in the player: the track, and whether it is playing or paused. [info] is null when the track carries none. */
+data class AudioPlayback(val trackId: String, val playing: Boolean, val info: TrackInfo? = null)
 
 /** Where the loaded track is. [durationMs] is null until the player knows the track's length. */
 data class AudioProgress(val positionMs: Long, val durationMs: Long?)

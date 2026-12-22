@@ -29,6 +29,8 @@ private const val EXTRA_SESSION_ID = "session_id"
 private const val EXTRA_CHAT_TITLE = "chat_title"
 private const val EXTRA_SPEECH = "speech"
 private const val EXTRA_CASCADE = "cascade"
+private const val EXTRA_VOICE = "voice"
+private const val EXTRA_MESSAGE_ID = "message_id"
 
 /**
  * What the notification may do while [item] is the current one: in a cascade it also skips to the
@@ -70,6 +72,8 @@ internal fun AudioTrack.toMediaItem(): MediaItem = MediaItem.Builder()
                     chat.title?.let { putString(EXTRA_CHAT_TITLE, it) }
                     putBoolean(EXTRA_SPEECH, speech)
                     putBoolean(EXTRA_CASCADE, cascade)
+                    putBoolean(EXTRA_VOICE, voice)
+                    messageId?.let { putLong(EXTRA_MESSAGE_ID, it) }
                 },
             )
             .build(),
@@ -86,6 +90,19 @@ internal fun MediaItem.chatTarget(): ChatTarget? {
     val server = extras.getString(EXTRA_SERVER_ID) ?: return null
     val session = extras.getString(EXTRA_SESSION_ID) ?: return null
     return ChatTarget(server, session, extras.getString(EXTRA_CHAT_TITLE))
+}
+
+/** What the mini player says of the item, read back from its metadata; null for an item of no chat. */
+internal fun MediaItem.trackInfo(): TrackInfo? {
+    val chat = chatTarget() ?: return null
+    val extras = mediaMetadata.extras
+    return TrackInfo(
+        title = mediaMetadata.title?.toString().orEmpty(),
+        subtitle = mediaMetadata.artist?.toString(),
+        chat = chat,
+        voice = extras?.getBoolean(EXTRA_VOICE) == true,
+        messageId = extras?.takeIf { it.containsKey(EXTRA_MESSAGE_ID) }?.getLong(EXTRA_MESSAGE_ID),
+    )
 }
 
 /**

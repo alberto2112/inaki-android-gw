@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
+import dev.inaki.app.ui.player.MiniPlayerStrip
 
 /** The permission rounds still to ask, and what the earlier rounds granted. */
 private class PendingRequest(val steps: List<List<String>>, val granted: Set<String> = emptySet())
@@ -70,7 +71,7 @@ fun DeviceToolsScreen(
     LaunchedEffect(pending) { pending?.let { launcher.launch(it.steps.first().toTypedArray()) } }
 
     Scaffold(
-        topBar = {
+        topBar = { Column {
             TopAppBar(
                 title = { Text(stringResource(R.string.device_tools_title)) },
                 navigationIcon = {
@@ -80,7 +81,8 @@ fun DeviceToolsScreen(
                 },
                 actions = { TextButton(onClick = onOpenJournal) { Text(stringResource(R.string.device_tools_journal)) } },
             )
-        },
+            MiniPlayerStrip()
+        } },
     ) { padding ->
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),

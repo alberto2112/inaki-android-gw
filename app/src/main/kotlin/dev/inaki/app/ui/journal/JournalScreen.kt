@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
+import dev.inaki.app.ui.player.MiniPlayerStrip
 import dev.inaki.core.journal.JournalOutcome
 
 /** The device tools journal (S10): what the agent asked this phone to do, newest first. */
@@ -39,7 +40,7 @@ import dev.inaki.core.journal.JournalOutcome
 fun JournalScreen(viewModel: JournalViewModel, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     Scaffold(
-        topBar = {
+        topBar = { Column {
             TopAppBar(
                 title = { Text(stringResource(R.string.journal_title)) },
                 navigationIcon = {
@@ -48,7 +49,8 @@ fun JournalScreen(viewModel: JournalViewModel, onBack: () -> Unit) {
                     }
                 },
             )
-        },
+            MiniPlayerStrip()
+        } },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             Text(

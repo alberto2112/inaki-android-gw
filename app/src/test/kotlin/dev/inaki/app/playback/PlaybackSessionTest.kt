@@ -42,6 +42,25 @@ class PlaybackSessionTest {
         assertFalse(commands.contains(Player.COMMAND_STOP))
     }
 
+    @Test
+    fun `what the mini player shows of a track is read back from its item`() {
+        val chat = ChatTarget("srv", "s1", "Lisbon")
+        val track = AudioTrack(
+            id = "srv/s1/file:f1", file = File(folder.root, "f1.m4a"), title = "f1.m4a", subtitle = "Ana", chat = chat,
+            pin = dev.inaki.app.data.media.MediaPin {}, speech = true, messageId = 42,
+        )
+
+        assertEquals(TrackInfo("f1.m4a", "Ana", chat, voice = true, messageId = 42), track.toMediaItem().trackInfo())
+        // As part of a cascade it still knows its message.
+        assertEquals(42L, track.inCascade().toMediaItem().trackInfo()?.messageId)
+    }
+
+    @Test
+    fun `a track of no known message says so and a foreign item has no info`() {
+        assertNull(track(cascade = false).toMediaItem().trackInfo()?.messageId)
+        assertNull(MediaItem.Builder().setMediaId("x").build().trackInfo())
+    }
+
     private fun track(cascade: Boolean) = AudioTrack(
         id = "srv/s1/file:f1",
         file = File(folder.root, "f1.m4a"),

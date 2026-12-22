@@ -233,6 +233,7 @@ class CascadePlayer(
             pin = pinned.pin,
             speech = file.voice,
             cascade = true,
+            messageId = file.messageId,
         )
     }
 }

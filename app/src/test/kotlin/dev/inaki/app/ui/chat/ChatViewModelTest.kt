@@ -668,6 +668,7 @@ class ChatViewModelTest {
         assertEquals("Asturias trip", track.subtitle)
         assertEquals(dev.inaki.app.playback.ChatTarget("srv", "s1", "Asturias"), track.chat)
         assertEquals("srv/s1/file:f1", track.id)
+        assertEquals(1L, track.messageId)
     }
 
     /** S7: a player that cannot play says so, and the file is not left pinned. */

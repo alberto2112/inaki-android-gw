@@ -979,6 +979,7 @@ class ChatViewModel(
             if (current.playing) player.pause() else player.resume()
             return
         }
+        val messageId = mutable.value.messages.firstOrNull { m -> m.attachments.any { it.fileId == file.fileId } }?.id
         voiceJob?.cancel()
         mutable.update { it.copy(voice = VoicePlayback(key, loading = true)) }
         voiceJob = viewModelScope.launch {
@@ -998,6 +999,7 @@ class ChatViewModel(
                             // The player owns it from here: the file stays while it is the track loaded.
                             pin = pin,
                             speech = speech,
+                            messageId = messageId,
                         ),
                         after = CascadeFrom(
                             source.serverId,

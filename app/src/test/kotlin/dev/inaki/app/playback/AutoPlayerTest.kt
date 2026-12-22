@@ -122,6 +122,7 @@ class AutoPlayerTest {
         assertEquals("a1.ogg", track.title)
         assertEquals("Lisboa", track.subtitle)
         assertEquals(ChatTarget("srv", "s1", "Lisboa"), track.chat)
+        assertEquals(50L, track.messageId)
     }
 
     @Test

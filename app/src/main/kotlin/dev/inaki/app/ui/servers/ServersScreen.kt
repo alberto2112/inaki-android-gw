@@ -33,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.inaki.app.R
+import dev.inaki.app.ui.player.MiniPlayerStrip
 import dev.inaki.app.ui.agents.AgentAvatarOf
 import dev.inaki.app.ui.common.StatusChip
 import dev.inaki.app.ui.common.label
@@ -58,7 +59,7 @@ fun ServersScreen(
     outdated: Set<String> = emptySet(),
 ) {
     Scaffold(
-        topBar = {
+        topBar = { Column {
             TopAppBar(
                 title = { Text(stringResource(R.string.servers_title)) },
                 navigationIcon = {
@@ -67,7 +68,8 @@ fun ServersScreen(
                     }
                 },
             )
-        },
+            MiniPlayerStrip()
+        } },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onAdd,

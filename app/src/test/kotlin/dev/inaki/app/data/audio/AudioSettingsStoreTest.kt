@@ -33,6 +33,19 @@ class AudioSettingsStoreTest {
         assertEquals(false, store.cascade.first())
     }
 
+    /** The mini player is the strip until the side tab is chosen, and it stays as set. */
+    @Test
+    fun `the side player is off by default and round trips`() = runTest {
+        val store = store()
+        assertEquals(false, store.sidePlayer.first())
+
+        store.setSidePlayer(true)
+        assertEquals(true, store.sidePlayer.first())
+
+        store.setSidePlayer(false)
+        assertEquals(false, store.sidePlayer.first())
+    }
+
     /** audio-autoplay S6: discreet auto-play is on until turned off, and it stays as set. */
     @Test
     fun `discreet auto-play is on by default and round trips`() = runTest {

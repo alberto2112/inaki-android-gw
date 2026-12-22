@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
+import dev.inaki.app.ui.player.MiniPlayerStrip
 import dev.inaki.app.data.lock.LockSettings
 import dev.inaki.app.data.view.ListStyle
 import dev.inaki.app.data.view.SessionGrouping
@@ -122,6 +123,9 @@ fun SettingsScreen(
     /** Discreet auto-play (audio-autoplay S6); no row without it. */
     discreetAutoPlay: Boolean? = null,
     onDiscreetAutoPlay: (Boolean) -> Unit = {},
+    /** The mini player as a side tab instead of a strip; no row without it. */
+    sidePlayer: Boolean? = null,
+    onSidePlayer: (Boolean) -> Unit = {},
     /** The sound of message notifications, unless an agent has its own; no Notifications category when null. */
     notificationSound: NotificationSound? = null,
     onNotificationSound: (NotificationSound) -> Unit = {},
@@ -137,7 +141,7 @@ fun SettingsScreen(
     val onNoDeviceLock: () -> Unit = { scope.launch { snackbar.showSnackbar(noDeviceLock) } }
     Scaffold(
         snackbarHost = { DismissibleSnackbarHost(snackbar) },
-        topBar = {
+        topBar = { Column {
             TopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
                 navigationIcon = {
@@ -146,7 +150,8 @@ fun SettingsScreen(
                     }
                 },
             )
-        },
+            MiniPlayerStrip()
+        } },
     ) { padding ->
         if (pickingLanguage && onLanguage != null) {
             AlertDialog(
@@ -266,6 +271,15 @@ fun SettingsScreen(
                                 title = stringResource(R.string.settings_discreet_auto_play),
                                 detail = stringResource(R.string.settings_discreet_auto_play_detail),
                                 modifier = Modifier.toggleable(on, role = Role.Switch, onValueChange = onDiscreetAutoPlay),
+                            ) { Switch(checked = on, onCheckedChange = null) }
+                        }
+                    },
+                    sidePlayer?.let { on ->
+                        tile {
+                            SettingRow(
+                                title = stringResource(R.string.settings_side_player),
+                                detail = stringResource(R.string.settings_side_player_detail),
+                                modifier = Modifier.toggleable(on, role = Role.Switch, onValueChange = onSidePlayer),
                             ) { Switch(checked = on, onCheckedChange = null) }
                         }
                     },
