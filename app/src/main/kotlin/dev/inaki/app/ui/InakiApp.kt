@@ -236,7 +236,7 @@ fun InakiApp(
                 }
             }
         }
-        composable<SettingsRoute> {
+        composable<SettingsRoute> { entry ->
             lock?.let {
                 val grouping by graph.viewSettings.sessionGrouping.collectAsStateWithLifecycle(null)
                 val lastMessage by graph.viewSettings.lastMessagePreview.collectAsStateWithLifecycle(null)
@@ -248,7 +248,7 @@ fun InakiApp(
                 val sounds by graph.notificationSounds.sounds.collectAsStateWithLifecycle(null)
                 SettingsScreen(
                     lock = it,
-                    onBack = { nav.popBackStack() },
+                    onBack = { nav.leave(entry) },
                     onOpenDeviceTools = { nav.navigate(DeviceToolsRoute) },
                     grouping = grouping,
                     lastMessagePreview = lastMessage,
@@ -273,24 +273,24 @@ fun InakiApp(
                 )
             }
         }
-        composable<DeviceToolsRoute> {
+        composable<DeviceToolsRoute> { entry ->
             val viewModel = viewModel { DeviceToolsViewModel(graph.deviceToolSettings, graph.agentToolGrants.grants) }
             DeviceToolsScreen(
                 viewModel,
-                onBack = { nav.popBackStack() },
+                onBack = { nav.leave(entry) },
                 onOpenJournal = { nav.navigate(JournalRoute) },
             )
         }
-        composable<JournalRoute> {
+        composable<JournalRoute> { entry ->
             val viewModel = viewModel { JournalViewModel(graph.journal, Clock.systemDefaultZone()) }
-            JournalScreen(viewModel, onBack = { nav.popBackStack() })
+            JournalScreen(viewModel, onBack = { nav.leave(entry) })
         }
-        composable<ServersRoute> {
+        composable<ServersRoute> { entry ->
             val grants by graph.agentToolGrants.grants.collectAsStateWithLifecycle(emptyMap())
             val outdated by graph.deviceToolsOutdated.collectAsStateWithLifecycle()
             ServersScreen(
                 servers = servers.orEmpty(),
-                onBack = { nav.popBackStack() },
+                onBack = { nav.leave(entry) },
                 onAdd = { nav.navigate(ServerFormRoute()) },
                 onEdit = { id -> nav.navigate(ServerFormRoute(serverId = id)) },
                 onPair = { id -> nav.navigate(ServerFormRoute(serverId = id, pair = true)) },
@@ -329,7 +329,7 @@ fun InakiApp(
             AgentScreen(
                 key = key,
                 viewModel = viewModel,
-                onBack = { nav.popBackStack() },
+                onBack = { nav.leave(entry) },
                 onOpenDeviceTools = { nav.navigate(DeviceToolsRoute) },
                 confirmSharing = { onNoDeviceLock -> lock?.confirmSharing(key, onNoDeviceLock) ?: onNoDeviceLock() },
                 onExport = if (operator) ({ nav.navigate(ExportRoute(key.serverId, key.agentId)) }) else null,
@@ -347,7 +347,7 @@ fun InakiApp(
             ExportScreen(
                 agentName = name ?: route.agentId,
                 viewModel = viewModel,
-                onBack = { nav.popBackStack() },
+                onBack = { nav.leave(entry) },
                 onSent = { inboxId ->
                     nav.navigate(ChatRoute(route.serverId, inboxId, inboxTitle)) { popUpTo<AgentRoute>() }
                 },
@@ -360,8 +360,8 @@ fun InakiApp(
                 viewModel = viewModel,
                 scanOnOpen = route.scan,
                 pairOnOpen = route.pair,
-                onBack = { nav.popBackStack() },
-                onDone = { nav.popBackStack() },
+                onBack = { nav.leave(entry) },
+                onDone = { nav.leave(entry) },
             )
         }
         composable<ShareRoute> {
@@ -461,7 +461,7 @@ fun InakiApp(
                 onOpenInstructions = {
                     nav.navigate(InstructionsRoute(route.serverId, route.sessionId, session?.title ?: untitled))
                 },
-                onBack = { nav.popBackStack() },
+                onBack = { nav.leave(entry) },
                 onDeleted = { nav.popBackStack(SessionsRoute, inclusive = false) },
                 onOpenLibrary = { nav.navigate(LibraryRoute(route.serverId, route.sessionId, session?.title)) },
                 autoPlay = autoPlay,
@@ -487,7 +487,7 @@ fun InakiApp(
             }
             LibraryScreen(
                 viewModel,
-                onBack = { nav.popBackStack() },
+                onBack = { nav.leave(entry) },
                 lockedTitle = route.title,
                 onGoToMessage = ::openMessage,
             )
@@ -500,7 +500,7 @@ fun InakiApp(
                     save = { text -> graph.sessions.setInstructions(route.serverId, route.sessionId, text) },
                 )
             }
-            SessionInstructionsScreen(viewModel, sessionTitle = route.title, onLeave = { nav.popBackStack() })
+            SessionInstructionsScreen(viewModel, sessionTitle = route.title, onLeave = { nav.leave(entry) })
         }
         composable<EphemeralRoute> { entry ->
             val route = entry.toRoute<EphemeralRoute>()
@@ -523,7 +523,7 @@ fun InakiApp(
             EphemeralChatScreen(
                 viewModel = viewModel,
                 agentName = agentName,
-                onBack = { nav.popBackStack() },
+                onBack = { nav.leave(entry) },
                 onClosed = { nav.popBackStack(SessionsRoute, inclusive = false) },
             )
         }
