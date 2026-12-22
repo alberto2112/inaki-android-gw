@@ -227,10 +227,10 @@ class CascadePlayerTest {
     }
 
     @Test
-    fun `in the library the next one is the audio below in the list as shown`() {
+    fun `in the library the next one is asked with the filters and the order of the cascade`() {
         val library = CascadeFrom(
             "srv",
-            FilesQuery(origin = FileOrigin.AGENT, q = "nota", order = FilesOrder.NEWEST),
+            FilesQuery(origin = FileOrigin.AGENT, q = "nota", order = FilesOrder.OLDEST),
             mapOf("s2" to TrackLabel("Oporto", "Iñaki")),
         )
         source.answers += next(audio("b7", session = "s2"))
@@ -238,7 +238,7 @@ class CascadePlayerTest {
         play(track("a1"), from = library)
 
         assertEquals(
-            FilesQuery(kind = FileKind.AUDIO, origin = FileOrigin.AGENT, q = "nota", limit = 1, afterFile = "a1"),
+            FilesQuery(kind = FileKind.AUDIO, origin = FileOrigin.AGENT, q = "nota", order = FilesOrder.OLDEST, limit = 1, afterFile = "a1"),
             source.queries.single().second,
         )
         val queued = inner.playlist.last()

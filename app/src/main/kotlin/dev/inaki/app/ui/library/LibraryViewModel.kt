@@ -463,10 +463,11 @@ class LibraryViewModel(
                             chat = ChatTarget(serverId, file.sessionId, chat?.title),
                             pin = audio.pin,
                         ),
-                        // With the cascade on, the next one is the audio below in the list as shown (audio-cascade S3).
+                        // With the cascade on, the next one is the next newer audio with the filters of the list,
+                        // whatever its sort: that only changes what is seen (audio-cascade S3).
                         after = CascadeFrom(
                             serverId,
-                            queryOf(state),
+                            queryOf(state).copy(order = FilesOrder.OLDEST),
                             state.chats.associate { it.sessionId to TrackLabel(it.title, it.title ?: it.agentName) },
                         ),
                     )
