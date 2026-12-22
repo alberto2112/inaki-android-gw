@@ -450,7 +450,9 @@
     <string name="settings_discreet_auto_play">Reproducción automática discreta</string>
     <string name="settings_discreet_auto_play_detail">Solo suena con auriculares conectados y el móvil sin silencio ni vibración.</string>
     <string name="settings_side_player">Reproductor lateral</string>
-    <string name="settings_side_player_detail">Muestra lo que suena en una pestaña del borde derecho, en lugar de una franja bajo la barra superior.</string>
+    <string name="settings_side_player_detail">Muestra lo que suena en una pestaña del borde derecho, en lugar de una franja bajo la barra superior. Mantén pulsada la pestaña para subirla o bajarla.</string>
+    <string name="mini_player_move_up">Subir</string>
+    <string name="mini_player_move_down">Bajar</string>
     <string name="slash_model">Ver o cambiar el modelo del LLM</string>
     <string name="slash_effort">Ver o cambiar el reasoning effort</string>
     <string name="slash_temperature">Ver o cambiar la temperatura</string>

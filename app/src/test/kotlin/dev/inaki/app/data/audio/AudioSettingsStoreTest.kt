@@ -46,6 +46,25 @@ class AudioSettingsStoreTest {
         assertEquals(false, store.sidePlayer.first())
     }
 
+    /** The side tab stays at the height it was dragged to; whatever is stored is a place on the screen. */
+    @Test
+    fun `the side player's height round trips and is always within the screen`() = runTest {
+        val store = store()
+        assertEquals(DEFAULT_SIDE_PLAYER_HEIGHT, store.sidePlayerHeight.first())
+
+        store.setSidePlayerHeight(0.8f)
+        assertEquals(0.8f, store.sidePlayerHeight.first())
+
+        store.setSidePlayerHeight(7f)
+        assertEquals(1f, store.sidePlayerHeight.first())
+
+        store.setSidePlayerHeight(-3f)
+        assertEquals(0f, store.sidePlayerHeight.first())
+
+        store.setSidePlayerHeight(Float.NaN)
+        assertEquals(DEFAULT_SIDE_PLAYER_HEIGHT, store.sidePlayerHeight.first())
+    }
+
     /** audio-autoplay S6: discreet auto-play is on until turned off, and it stays as set. */
     @Test
     fun `discreet auto-play is on by default and round trips`() = runTest {

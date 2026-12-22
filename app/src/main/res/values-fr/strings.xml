@@ -456,7 +456,9 @@
     <string name="settings_discreet_auto_play">Lecture automatique discrète</string>
     <string name="settings_discreet_auto_play_detail">Ne se lit qu’avec des écouteurs connectés et le téléphone ni en silencieux ni en vibreur.</string>
     <string name="settings_side_player">Lecteur latéral</string>
-    <string name="settings_side_player_detail">Affiche l’audio en cours dans un onglet au bord droit, au lieu d’un bandeau sous la barre supérieure.</string>
+    <string name="settings_side_player_detail">Affiche l’audio en cours dans un onglet au bord droit, au lieu d’un bandeau sous la barre supérieure. Maintenez l’onglet appuyé pour le monter ou le descendre.</string>
+    <string name="mini_player_move_up">Monter</string>
+    <string name="mini_player_move_down">Descendre</string>
     <string name="slash_model">Voir ou changer le modèle du LLM</string>
     <string name="slash_effort">Voir ou changer l\'effort de raisonnement</string>
     <string name="slash_temperature">Voir ou changer la température</string>

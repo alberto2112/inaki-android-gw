@@ -7,7 +7,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -27,6 +30,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -49,8 +53,11 @@ class MiniPlayerTest {
     private val opened = mutableListOf<TrackInfo>()
     private var side by mutableStateOf<Boolean?>(false)
 
+    private var height by mutableStateOf<Float?>(0.5f)
+    private val placed = mutableListOf<Float>()
+
     private fun show(player: FakePlayer) = compose.setContent {
-        MiniPlayerHost(player, sideTab = side, onOpen = { opened += it }) {
+        MiniPlayerHost(player, sideTab = side, sideHeight = height, onSideHeight = { placed += it; height = it }, onOpen = { opened += it }) {
             Column(Modifier.fillMaxSize()) {
                 Text("Top bar")
                 MiniPlayerStrip()
@@ -173,5 +180,102 @@ class MiniPlayerTest {
         pass(600)
         compose.onNodeWithText("walk.mp3", substring = true).assertDoesNotExist()
         compose.onNodeWithContentDescription("Pause").assertExists()
+    }
+
+    // --- moving the side tab ----------------------------------------------------------------
+
+    private fun button(name: String = "Pause") = compose.onNodeWithContentDescription(name).getUnclippedBoundsInRoot()
+
+    /** Holds the button until it lifts, drags it by [by] pixels in steps, and lets go. */
+    private fun dragBy(vararg by: Float) {
+        val node = compose.onNodeWithContentDescription("Pause")
+        node.performTouchInput { down(center) }
+        pass(700)
+        for (step in by) {
+            node.performTouchInput { moveBy(Offset(0f, step)) }
+            pass(50)
+        }
+        node.performTouchInput { up() }
+        pass(600)
+    }
+
+    @Test fun `held and dragged, the side tab stays where it is left, without pausing`() {
+        side = true
+        val player = FakePlayer(info)
+        held(player)
+        val before = button()
+        dragBy(60f, 40f)
+        val after = button()
+        assertEquals(100f, (after.top - before.top).value, 1.5f)
+        assertEquals(before.left, after.left)
+        assertEquals(true, player.current.value?.playing)
+        compose.onNodeWithText("walk.mp3", substring = true).assertDoesNotExist()
+        assertEquals(1, placed.size)
+        // A tap still pauses, there.
+        compose.onNodeWithContentDescription("Pause").performClick()
+        pass(600)
+        assertEquals(false, player.current.value?.playing)
+        assertEquals(after.top, button("Play").top)
+    }
+
+    @Test fun `no drag, however wild, takes the side tab off the screen`() {
+        side = true
+        held(FakePlayer(info))
+        val screen = compose.onRoot().getUnclippedBoundsInRoot()
+        for (jump in listOf(100_000f, -100_000f)) {
+            dragBy(jump)
+            val at = button()
+            assertTrue(at.top >= screen.top && at.bottom <= screen.bottom, "$jump left it at $at of $screen")
+            assertTrue(placed.last() in 0f..1f)
+        }
+    }
+
+    @Test fun `a stored height out of range is still drawn on the screen`() {
+        side = true
+        for (wrong in listOf(-5f, 9f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            val top = sideTabTop(wrong, min = 20f, max = 500f, keyboardMax = 900f)
+            assertTrue(top in 20f..500f, "$wrong -> $top")
+        }
+    }
+
+    @Test fun `the keyboard lifts the side tab only while it would cover it`() {
+        assertEquals(260f, sideTabTop(0.5f, min = 20f, max = 500f, keyboardMax = 300f))
+        assertEquals(300f, sideTabTop(0.9f, min = 20f, max = 500f, keyboardMax = 300f))
+        // A window smaller than the tab still shows its top.
+        assertEquals(20f, sideTabTop(0.9f, min = 20f, max = 5f, keyboardMax = -40f))
+    }
+
+    @Test fun `holding without dragging changes nothing`() {
+        side = true
+        val player = FakePlayer(info)
+        held(player)
+        val before = button()
+        dragBy()
+        assertEquals(before, button())
+        assertEquals(emptyList(), placed)
+        assertEquals(true, player.current.value?.playing)
+    }
+
+    @Test fun `a screen reader can move the side tab too`() {
+        side = true
+        held(FakePlayer(info))
+        val before = button()
+        val actions = compose.onNodeWithContentDescription("Pause").fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        compose.runOnUiThread { actions.first { it.label == "Move down" }.action() }
+        pass(100)
+        assertTrue(button().top > before.top)
+    }
+
+    @Test fun `a drag starts from where the tab is now, also after it was moved another way`() {
+        side = true
+        held(FakePlayer(info))
+        dragBy(40f)
+        compose.runOnUiThread { height = 0.2f }
+        // One frame to notice the change, the next to draw it.
+        pass(16)
+        pass(100)
+        val before = button()
+        dragBy(30f)
+        assertEquals(30f, (button().top - before.top).value, 1.5f)
     }
 }

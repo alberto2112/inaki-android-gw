@@ -194,10 +194,14 @@ fun InakiApp(
     CompositionLocalProvider(LocalAgentAvatars provides avatars, LocalAgentAvatarFiles provides avatarFiles) {
     // Over every screen, always at the same place: what plays, to pause it or stop it from anywhere.
     val sidePlayer by graph.audioSettings.sidePlayer.collectAsStateWithLifecycle(null)
+    val sidePlayerHeight by graph.audioSettings.sidePlayerHeight.collectAsStateWithLifecycle(null)
+    val playerScope = rememberCoroutineScope()
     val top by nav.currentBackStackEntryAsState()
     MiniPlayerHost(
         player = graph.audioPlayer,
         sideTab = sidePlayer,
+        sideHeight = sidePlayerHeight,
+        onSideHeight = { height -> playerScope.launch { graph.audioSettings.setSidePlayerHeight(height) } },
         ephemeral = top?.destination?.hasRoute<EphemeralRoute>() == true,
         onOpen = { openMessage(it.chat.serverId, it.chat.sessionId, it.messageId, it.chat.title) },
     ) {
