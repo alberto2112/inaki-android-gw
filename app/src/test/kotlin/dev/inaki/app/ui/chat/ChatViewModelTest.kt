@@ -2885,4 +2885,136 @@ class ChatViewModelTest {
         assertEquals(listOf("a", "b", "c", "d", "e"), vm.texts())
         assertNull(vm.state.value.olderCursor)
     }
+
+    // --- live steps and the copy's, each once (chat-sync S13) -------------------------------------
+
+    private val c1 = call("c1", "maps", "{}")
+    private val c2 = call("c2", "tts", "{}")
+    private fun ChatViewModel.everyTool() =
+        (state.value.messages + state.value.turn?.items.orEmpty()).flatMap { it.tools }.map { it.name }
+    private fun ChatViewModel.everyText() =
+        (state.value.messages + state.value.turn?.items.orEmpty()).filter { it.role != ChatRole.TOOLS }.map { it.text }
+
+    /** Chat opened mid-turn, one assistant row with two calls; the second starts afterwards. */
+    @Test
+    fun `a message with two calls shows each once when opened during the first`() {
+        val user = message(1, "user", "hola")
+        val calls = Message(2, "assistant", "", null, toolCalls = listOf(c1, c2))
+        source.session = session(working = true)
+        source.pages += page(calls, user)
+        val vm = vm()
+        assertEquals(listOf("maps", "tts"), vm.everyTool())
+        emit(ServerEvent.ToolFinished("s1", "maps", true))
+        emit(ServerEvent.ToolStarted("s1", "tts"))
+        assertEquals(listOf("maps", "tts"), vm.everyTool())
+        waitToolDetail()
+        assertEquals(listOf("maps", "tts"), vm.everyTool())
+    }
+
+    /** Same with a reconnect in the middle of a turn followed live. */
+    @Test
+    fun `a message with two calls shows each once after a reconnect during the first`() {
+        val user = message(1, "user", "hola")
+        val calls = Message(2, "assistant", "", null, toolCalls = listOf(c1, c2))
+        source.copy.holds(user)
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        emit(ServerEvent.ToolStarted("s1", "maps"))
+        source.pages += page(calls, user)
+        check(source.reconnected.tryEmit(Unit))
+        assertEquals(listOf("maps", "tts"), vm.everyTool())
+        emit(ServerEvent.ToolFinished("s1", "maps", true))
+        emit(ServerEvent.ToolStarted("s1", "tts"))
+        assertEquals(listOf("maps", "tts"), vm.everyTool())
+    }
+
+    /** The events of a row arrive after the catch-up that already brought it. */
+    @Test
+    fun `events told after the copy holds their message add nothing`() {
+        val user = message(1, "user", "hola")
+        val row = Message(2, "assistant", "Miro", null, toolCalls = listOf(c1))
+        source.session = session(working = true)
+        source.pages += page(row, user)
+        val vm = vm()
+        emit(ServerEvent.TurnIntermediate("s1", "Miro"))
+        emit(ServerEvent.ToolStarted("s1", "maps"))
+        assertEquals(listOf("hola", "Miro"), vm.everyText())
+        assertEquals(listOf("maps"), vm.everyTool())
+    }
+
+    /** Calls keep coming while the server answers. */
+    @Test
+    fun `calls announced while the server answers are not lost`() {
+        val user = message(1, "user", "hola")
+        source.copy.holds(user)
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        val gate = CompletableDeferred<Unit>()
+        source.pageGate = gate
+        fun row(id: Long, name: String) = Message(id, "assistant", "", null, toolCalls = listOf(call("k$id", name, "{}")))
+        // each catch-up holds the rows stored before it was asked
+        source.pages += page(user)
+        source.pages += page(row(2, "t0"), user)
+        source.pages += page(row(3, "t1"), row(2, "t0"), user)
+        check(source.reconnected.tryEmit(Unit))
+        // one call announced while each of the three catch-ups is in flight
+        val gates = listOf(gate, CompletableDeferred(), CompletableDeferred<Unit>())
+        for (i in 0..2) {
+            source.pageGate = gates.getOrNull(i + 1)
+            emit(ServerEvent.ToolStarted("s1", "t$i"))
+            gates[i].complete(Unit)
+        }
+        assertEquals(listOf("t0", "t1", "t2"), vm.everyTool())
+        // the debounced detail catch-up brings the third row too
+        source.pageGate = null
+        source.pages += page(row(4, "t2"), row(3, "t1"), row(2, "t0"), user)
+        waitToolDetail()
+        assertEquals(listOf("t0", "t1", "t2"), vm.everyTool())
+    }
+
+    /** A rewind made elsewhere whose new message reaches the copy before the chat hears of the erase. */
+    @Test
+    fun `a rewind told late does not take the new message with it`() {
+        source.copy.holds(message(1, "user", "a"), message(2, "assistant", "b"))
+        val vm = vm()
+        val truncated = ServerEvent.MessagesTruncated("s1", 1, 10)
+        val created = ServerEvent.MessageCreated("s1", message(3, "user", "a2"), 11)
+        source.copy.apply(truncated, "s1")
+        source.copy.apply(created, "s1")
+        check(source.events.tryEmit(truncated))
+        check(source.events.tryEmit(created))
+        assertEquals(listOf("a2"), vm.everyText())
+    }
+
+    /** Focus on a message that is gone while an older page of the window is loading. */
+    @Test
+    fun `older history can be asked for again after going to a message that is gone`() {
+        source.copy.holds(message(9, "user", "z"), hasOlder = true)
+        source.aroundPages += ApiResult.Ok(MessagePage(listOf(message(3, "user", "c")), 3, 3))
+        val vm = vm(focus = 3)
+        val gate = CompletableDeferred<Unit>()
+        source.pageGate = gate
+        source.pages += page(message(9, "user", "z"), next = 9)
+        vm.loadOlder()
+        source.pages += page(message(2, "user", "b"))
+        source.aroundPages += ApiResult.HttpError(404, "mensaje_no_encontrado", "x")
+        source.pageGate = null
+        source.pages += page(message(9, "user", "z"), next = 9)
+        vm.focusOn(100)
+        gate.complete(Unit)
+        assertFalse(vm.state.value.loadingOlder)
+    }
+    /** A server that stores no tool rows (persist_tool_calls off): live steps must not depend on them. */
+    @Test
+    fun `on a server that stores no steps, a reconnect keeps the live ones`() {
+        val user = message(1, "user", "hola")
+        source.copy.holds(user)
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        emit(ServerEvent.TurnIntermediate("s1", "Miro"))
+        emit(ServerEvent.ToolStarted("s1", "maps"))
+        check(source.reconnected.tryEmit(Unit))
+        assertEquals(listOf("maps"), vm.everyTool())
+        assertEquals(listOf("hola", "Miro"), vm.everyText())
+    }
 }

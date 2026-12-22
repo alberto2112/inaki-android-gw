@@ -59,7 +59,7 @@ val TurnActivity.intermediate: String? get() = items.lastOrNull { it.role == Cha
  */
 internal fun List<Message>.toTrail(running: Boolean = false, bubble: (Message) -> ChatBubble?): List<ChatBubble> {
     val results = toolResults()
-    val answered = indexOfLast { it.role == "assistant" && it.toolCalls.isNullOrEmpty() }
+    val answered = answered()
     val out = mutableListOf<ChatBubble>()
     for ((index, message) in withIndex()) {
         bubble(message)?.let { out += it }
@@ -76,35 +76,54 @@ internal fun List<Message>.toTrail(running: Boolean = false, bubble: (Message) -
     return out
 }
 
+/** A live call, number [position] of the group [key], that is the one stored as number [call] of the message [id]. */
+internal class StoredCall(val key: String, val position: Int, val id: Long, val call: Int)
+
 /**
- * The running turn's calls with what the device copy already holds of them: their arguments, and
- * the result of the ones that ended. [turn] are the messages kept since the turn is followed, oldest
- * first; its calls are matched in order and by name. The state stays the live events': a call that
- * does not match is left as it is, and so are the ones after it. [found] is told the message where
- * each matched group of calls (by key) begins.
+ * The live calls with what the device copy already holds of them: their arguments, and the result
+ * of the ones that ended. [turn] are the messages kept since the turn is followed, oldest first.
+ * Both are the same calls in the same order, but either may miss some: each live call is the next
+ * stored one of its name. The state stays the live events'. [found] is told each match.
  */
-internal fun TurnActivity.withToolDetail(turn: List<Message>, found: (key: String, id: Long) -> Unit = { _, _ -> }): TurnActivity {
-    if (turn.isEmpty()) return this
+internal fun TurnActivity.withToolDetail(turn: List<Message>, found: (StoredCall) -> Unit = {}): TurnActivity {
     val results = turn.toolResults()
-    val known = turn.filter { it.role == "assistant" }.flatMap { row -> row.toolCalls.orEmpty().map { row.id to it.toolRun(results) } }
-    var index = 0
-    var matching = true
+    val known = turn.flatMap { row -> row.toolCalls.orEmpty().mapIndexed { call, it -> Triple(row.id, call, it.toolRun(results)) } }
+    if (known.isEmpty()) return this
+    var from = 0
     val filled = items.map { group ->
         if (group.role != ChatRole.TOOLS) return@map group
         group.copy(
             tools = group.tools.mapIndexed { position, live ->
-                val (id, run) = known.getOrNull(index++)?.takeIf { matching && it.second.name == live.name } ?: (null to null)
-                if (position == 0 && id != null) found(group.key, id)
-                if (run == null) {
-                    matching = false
-                    live
-                } else {
-                    live.copy(args = run.args, output = run.output ?: live.output)
-                }
+                val at = (from until known.size).firstOrNull { known[it].third.name == live.name } ?: return@mapIndexed live
+                from = at + 1
+                val (id, call, run) = known[at]
+                if (id != null) found(StoredCall(group.key, position, id, call))
+                live.copy(args = run.args, output = run.output ?: live.output)
             },
         )
     }
     return copy(items = filled)
+}
+
+/** The messages after the last finished answer: what the turn that is running stored so far. */
+internal fun List<Message>.sinceAnswer(): List<Message> = drop(answered() + 1)
+
+private fun List<Message>.answered() = indexOfLast { it.role == "assistant" && it.toolCalls.isNullOrEmpty() }
+
+/** What a stored message still has to show when some of its calls ([live]) show live: its other calls that ended, and its text unless it is [said] live. */
+internal fun Message.besides(live: Set<Int>, said: Boolean, ended: Set<String>): Message = copy(
+    content = if (said) "" else content,
+    toolCalls = toolCalls?.filterIndexed { index, call -> index !in live && call.string("id") in ended },
+)
+
+/** The ids of the calls that have a result here. */
+internal fun List<Message>.endedCalls(): Set<String> = toolResults().keys
+
+/** The calls still without a result, by name. Only the last message with calls can have any: the next one waits for them. */
+internal fun List<Message>.openCalls(): List<String> {
+    val results = toolResults()
+    val last = lastOrNull { !it.toolCalls.isNullOrEmpty() } ?: return emptyList()
+    return last.toolCalls.orEmpty().filter { it.toolRun(results).output == null }.map { it.toolName() }
 }
 
 // The history stores results as "tool"; "tool_result" is kept for older servers.

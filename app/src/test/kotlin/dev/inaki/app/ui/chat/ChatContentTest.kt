@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 /** What the chat shows out of the device copy, the live steps and what was sent from here (chat-sync S12, S13). */
 class ChatContentTest {
@@ -27,7 +28,7 @@ class ChatContentTest {
         .map { bubble -> if (bubble.role == ChatRole.TOOLS) bubble.tools.joinToString("+") { it.name } else bubble.text }
 
     private fun ChatContent.call(name: String) = calling(0, name)
-    private fun ChatContent.says(text: String) = doing(0) { it.withIntermediate(text) }
+    private fun ChatContent.says(text: String) = saying(0, text)
 
     @Test
     fun `a turn shows the same while it runs and once it is stored`() {
@@ -104,4 +105,137 @@ class ChatContentTest {
         assertFalse(chat.lost(10))
         assertFalse(chat.lost(3))
     }
+
+    /**
+     * Turns with everything that can overlap: catch-ups that answer with what the server held when
+     * asked, after the events told by then, and connections that drop events. Whenever all has arrived,
+     * each step the server stored shows once; once the turn ends, the chat shows what one opened
+     * right then would.
+     */
+    @Test
+    fun `whatever the order, each step ends up once`() {
+        for (seed in 0 until 4000) Simulation(seed).run()
+    }
+
+    private inner class Simulation(private val seed: Int) {
+        private val random = Random(seed)
+        private val rows = mutableListOf(user(1, "a"), answer(2, "b"))
+        private val events = ArrayDeque<(ChatContent) -> ChatContent>()
+        private val answers = ArrayDeque<Triple<List<Message>, Boolean, Int>>()
+        private var told = 0
+        private var heard = 0
+        private val log = mutableListOf<String>()
+        private var chat = ChatContent()
+        private var opened = false
+        private var started = 0
+
+        fun run() {
+            if (random.nextBoolean()) open()
+            rows += user(3, "Busca")
+            tell("turn") { it.started(0, begins = true) }
+            repeat(random.nextInt(1, 6)) { turnStep(it) }
+            if (!opened) open()
+            arrive()
+            // Up to date, the way each tool event asks for it.
+            chat = chat.withCopy(KeptMessages(rows.toList())).settled()
+            val calls = rows.flatMap { it.toolCalls.orEmpty() }.map { it["name"]!!.toString().trim('"') }
+            assertEquals(where("calls"), calls.sorted(), chat.calls().sorted())
+            assertEquals(where("texts"), rows.filter { it.role != "tool" && it.content.isNotEmpty() }.map { it.content }, chat.texts())
+
+            rows += answer(id(), "Listo")
+            tell("end") { it.ended() }
+            arrive()
+            chat = chat.withCopy(KeptMessages(rows.toList())).settled().fromCopy()
+            assertEquals(where("end"), ChatContent().withCopy(KeptMessages(rows.toList())).lines(), chat.lines())
+        }
+
+        private fun turnStep(number: Int) {
+            val text = if (random.nextBoolean()) "Paso ${random.nextInt(3)}-$number" else ""
+            val names = List(random.nextInt(1, 4)) { "t${random.nextInt(2)}" }
+            val row = Message(
+                id(), "assistant", text,
+                toolCalls = names.mapIndexed { i, name -> buildJsonObject { put("id", JsonPrimitive("$number-$i")); put("name", JsonPrimitive(name)) } },
+            )
+            rows += row
+            if (text.isNotEmpty()) tell("says $text") { it.saying(0, text) }
+            meanwhile()
+            for ((i, name) in names.withIndex()) {
+                started++
+                tell("start $name") { it.calling(0, name) }
+                meanwhile()
+                rows += result(id(), "$number-$i")
+                tell("finish $name") { it.called(0, name, true) }
+                meanwhile()
+            }
+        }
+
+        private fun id() = rows.last().id!! + 1
+
+        private fun open() {
+            opened = true
+            log += "open"
+            dropEvents()
+            chat = ChatContent().let { if (rows.size > 2) it.started(0) else it }.withCopy(KeptMessages(rows.take(random.nextInt(0, rows.size + 1))))
+            answers.clear()
+            ask(whole = true)
+        }
+
+        private fun tell(name: String, event: (ChatContent) -> ChatContent) {
+            if (!opened) return
+            told++
+            events += { log += name; event(it) }
+        }
+
+        private fun hear() {
+            val event = events.removeFirstOrNull() ?: return
+            heard++
+            chat = event(chat).settled()
+        }
+
+        private fun dropEvents() {
+            events.clear()
+            heard = told
+        }
+
+        private fun ask(whole: Boolean) {
+            answers += Triple(rows.toList(), whole, told)
+        }
+
+        /** Some of what is on its way arrives, a catch-up is asked for, or the connection drops. */
+        private fun meanwhile() {
+            repeat(random.nextInt(4)) {
+                when (random.nextInt(8)) {
+                    0, 1, 2 -> hear()
+                    3, 4 -> answer()
+                    5 -> if (opened) ask(whole = false)
+                    6 -> if (opened && random.nextInt(3) == 0) {
+                        // Reconnected: the steps told meanwhile are not told again.
+                        log += "reconnect"
+                        dropEvents()
+                        ask(whole = true)
+                    }
+                    else -> if (!opened) open()
+                }
+            }
+        }
+
+        private fun answer() {
+            val (held, whole, before) = answers.removeFirstOrNull() ?: return
+            while (heard < before) hear()
+            log += "answer to ${held.last().id}${if (whole) " whole" else ""}"
+            chat = chat.withCopy(KeptMessages(held)).settled().let { if (whole) it.fromCopy() else it }
+        }
+
+        private fun arrive() {
+            while (events.isNotEmpty() || answers.isNotEmpty()) {
+                if (random.nextBoolean()) hear() else answer()
+            }
+        }
+
+        private fun where(what: String) = "seed $seed, $what, after $log"
+    }
+
+    private fun ChatContent.bubbles() = shown().let { it.messages + it.turn?.items.orEmpty() }
+    private fun ChatContent.calls() = bubbles().flatMap { it.tools }.map { it.name }
+    private fun ChatContent.texts() = bubbles().filter { it.role != ChatRole.TOOLS }.map { it.text }
 }

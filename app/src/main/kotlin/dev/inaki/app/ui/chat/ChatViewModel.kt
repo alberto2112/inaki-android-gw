@@ -385,9 +385,6 @@ class ChatViewModel(
     /** The copy waits to be shown until the chat knows where in the history it opens. */
     private var held = true
 
-    /** Tool events seen: one that comes while the copy is brought up to date may be missing from it. */
-    private var toolEvents = 0
-
     /** The last rewind the server told about: our own may be told before its answer arrives. */
     private var truncatedFrom: Long? = null
 
@@ -498,15 +495,7 @@ class ChatViewModel(
             mutable.update { it.copy(newFromKey = line, unreadScroll = true) }
             return load()
         }
-        val seen = toolEvents
         if (source.catchUp() !is ApiResult.Ok) return openCopy()
-        openCaughtUp(mark)
-        // A call announced meanwhile may not be in what the server answered.
-        if (seen != toolEvents) catchUp()
-    }
-
-    /** [openOnUnread], with the copy up to date. */
-    private suspend fun openCaughtUp(mark: Long) {
         val now = copyNow()
         val line = now.firstAfter(mark)
         if (line != null) {
@@ -569,7 +558,7 @@ class ChatViewModel(
                 is ApiResult.Ok -> {
                     if (window != windowId) return@launch
                     // Without a window the page is in the copy already.
-                    showCopy { withOlder(result.value.messages.asReversed(), result.value.next) }
+                    showCopy { if (window == windowId) withOlder(result.value.messages.asReversed(), result.value.next) else this }
                     mutable.update { it.copy(loadingOlder = false) }
                     meetCopy()
                 }
@@ -591,7 +580,7 @@ class ChatViewModel(
             when (val result = source.pageAfter(cursor)) {
                 is ApiResult.Ok -> {
                     if (window != windowId) return@launch
-                    showCopy { withNewer(result.value.messages.asReversed(), result.value.recientes) }
+                    showCopy { if (window == windowId) withNewer(result.value.messages.asReversed(), result.value.recientes) else this }
                     mutable.update { it.copy(loadingNewer = false) }
                     meetCopy()
                     // At the newest end without meeting the copy: it is behind.
@@ -674,6 +663,7 @@ class ChatViewModel(
         // The message is gone (rewound since) or the server is out of reach: the normal chat.
         windowId++
         show { copy(window = null) }
+        mutable.update { it.copy(loadingNewer = false, loadingOlder = false) }
         openCopy()
         if (result is ApiResult.HttpError && result.error == NOT_FOUND) {
             mutable.update { if (it.problem == null) it.copy(problem = ChatProblem.MessageNotFound) else it }
@@ -1182,17 +1172,10 @@ class ChatViewModel(
      * False when the server could not be asked: the screen stays as it is.
      */
     private suspend fun catchUp(): Boolean {
-        repeat(MAX_CATCH_UPS) { round ->
-            val seen = toolEvents
-            if (source.catchUp() !is ApiResult.Ok) return false
-            if (held) return true
-            // A call announced meanwhile may not be in what the server answered: once more.
-            if (seen == toolEvents || round == MAX_CATCH_UPS - 1) {
-                showCopy { fromCopy() }
-                meetCopy()
-                return true
-            }
-        }
+        if (source.catchUp() !is ApiResult.Ok) return false
+        if (held) return true
+        showCopy { fromCopy() }
+        meetCopy()
         return true
     }
 
@@ -1209,6 +1192,8 @@ class ChatViewModel(
             is ServerEvent.MessagesTruncated -> if (event.sessionId == source.sessionId) {
                 truncatedFrom = event.fromId
                 show { truncated(event.fromId) }
+                // What came after the erase may be in the copy already, and went with it.
+                if (!held) viewModelScope.launch { showCopy() }
             }
             else -> if (event.sessionIdOrNull() == source.sessionId) onSessionEvent(event)
         }
@@ -1226,18 +1211,16 @@ class ChatViewModel(
             // A turn running ends the chance to rewind (S1): an open rewind is cancelled, but not our own sending.
             is ServerEvent.TurnStarted -> {
                 mutable.update { it.endRewind() }
-                show { started(clock()) }
+                show { started(clock(), begins = true) }
             }
-            is ServerEvent.TurnThinking -> updateTurn { it.copy(thinking = true) }
-            is ServerEvent.TurnIntermediate -> updateTurn { it.withIntermediate(event.text) }
+            is ServerEvent.TurnThinking -> show { doing(clock()) { it.copy(thinking = true) } }
+            is ServerEvent.TurnIntermediate -> show { saying(clock(), event.text) }
             is ServerEvent.ToolStarted -> {
-                toolEvents++
                 show { calling(clock(), event.name) }
                 askToolDetail()
             }
             is ServerEvent.ToolFinished -> {
-                toolEvents++
-                updateTurn { it.withToolFinished(event.name, event.ok) }
+                show { called(clock(), event.name, event.ok) }
                 askToolDetail()
             }
             is ServerEvent.TurnFinished -> {
@@ -1276,11 +1259,7 @@ class ChatViewModel(
         }
     }
 
-    private fun updateTurn(change: (TurnActivity) -> TurnActivity) = show { doing(clock(), change) }
-
     private companion object {
-        /** How many times the copy is brought up to date in a row while calls keep coming. */
-        const val MAX_CATCH_UPS = 3
         const val UNLEARNED = "sin_consolidar"
         const val GONE = "sesion_no_encontrada"
         const val INVALID_REWIND = "rebobinado_invalido"

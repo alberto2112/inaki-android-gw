@@ -39,10 +39,15 @@ internal data class ChatContent(
     val live: TurnActivity = TurnActivity(0),
     val running: Boolean = false,
     /**
-     * The newest message there was when [live] began to be followed: the steps the copy holds after
-     * it are the ones [live] shows, so they are not shown again. Null: nothing is followed.
+     * The newest message there was when [live] began to be followed: a step may be both live and in
+     * the copy only after it. Null: nothing is followed.
      */
     private val since: Long? = null,
+    /**
+     * The calls without a result, by name, that the copy held up to [since]: it shows them, so what
+     * the server tells of them adds nothing live.
+     */
+    private val open: List<String> = emptyList(),
     /** The newest message there was when each bubble of [live] came: it goes before the ones after it. */
     private val places: Map<String, Long> = emptyMap(),
     /** The ids the server gave to messages sent from here, by key. */
@@ -83,24 +88,45 @@ internal data class ChatContent(
     // --- the copy ------------------------------------------------------------------------------
 
     fun withCopy(now: KeptMessages): ChatContent =
-        copy(kept = now, since = since ?: if (kept == null && running) now.newest ?: 0 else null)
+        copy(kept = now).let { if (kept == null && running && since == null) it.followed() else it }
+
+    /** The turn is followed from here: what the copy holds of it by now, the copy shows. */
+    private fun followed(): ChatContent {
+        val turn = kept?.messages.orEmpty().sinceAnswer()
+        // Steps told before the copy was read may be in it.
+        if (since == null && live.tools.isNotEmpty()) return followedFrom(turn)
+        return copy(since = newest ?: 0, open = turn.openCalls())
+    }
+
+    /** The turn is followed from its first step: any of [turn], what the copy holds of it, may be live too. */
+    private fun followedFrom(turn: List<Message>): ChatContent =
+        copy(since = turn.firstOrNull { !it.toolCalls.isNullOrEmpty() }?.id?.minus(1) ?: newest, open = emptyList())
 
     /**
-     * The copy is up to date, so its rows take the place of the steps shown live until now. Only what
-     * the agent is still writing stays: the server stores it when it is whole.
+     * The copy is up to date, so its rows take the place of the steps shown live until now. While
+     * the turn runs, what it does not hold stays live: a step told while the server answered, or
+     * all of them on a server that does not store them. One taken for another of the same name is
+     * not lost: it shows as soon as the copy holds it.
      */
     fun fromCopy(): ChatContent {
-        val lastCall = live.items.indexOfLast { it.role == ChatRole.TOOLS }
-        val said = if (since == null) emptySet() else kept?.messages.orEmpty().filter { it.after(since) }.mapNotNull { it.toBubble()?.text }.toSet()
         val confirmed = confirmedKeys()
-        val left = live.items.filterIndexed { index, bubble ->
+        if (!running) {
+            val left = live.items.filter { it.role == ChatRole.USER && it.key !in confirmed }
+            return copy(live = live.copy(items = left), since = null, open = emptyList())
+        }
+        val turn = kept?.messages.orEmpty().filter { it.after(since ?: 0) }
+        val said = turn.mapNotNull { it.toBubble()?.text }.toSet()
+        val stored = mutableMapOf<String, Set<Int>>()
+        live.withToolDetail(turn) { stored[it.key] = stored[it.key].orEmpty() + it.position }
+        val lastStored = live.items.indexOfLast { it.key in stored }
+        val left = live.items.mapIndexedNotNull { index, bubble ->
             when (bubble.role) {
-                ChatRole.USER -> bubble.key !in confirmed
-                ChatRole.AGENT -> running && index > lastCall && bubble.text !in said
-                ChatRole.TOOLS -> false
+                ChatRole.USER -> bubble.takeIf { it.key !in confirmed }
+                ChatRole.AGENT -> bubble.takeIf { index > lastStored && it.text !in said }
+                ChatRole.TOOLS -> bubble.copy(tools = bubble.tools.filterIndexed { at, _ -> at !in stored[bubble.key].orEmpty() }).takeIf { it.tools.isNotEmpty() }
             }
         }
-        return copy(live = live.copy(items = left), since = if (running) newest ?: 0 else null, places = places.filterKeys { key -> left.any { it.key == key } })
+        return copy(live = live.copy(items = left)).followed()
     }
 
     /** The messages from [fromId] on were erased, with everything that came after them. One still on its way stays. */
@@ -115,6 +141,7 @@ internal data class ChatContent(
                 ?.takeIf { it.messages.isNotEmpty() },
             live = live.copy(items = left),
             since = since?.coerceAtMost(fromId - 1),
+            open = emptyList(),
             places = places.mapValues { (_, place) -> place.coerceAtMost(fromId - 1) },
             mine = mine.filterKeys { it < fromId },
         )
@@ -122,17 +149,38 @@ internal data class ChatContent(
 
     // --- the running turn ------------------------------------------------------------------------
 
-    fun started(now: Long): ChatContent =
-        if (running) this else copy(running = true, live = live.copy(startedAt = now, thinking = false), since = since ?: newest)
+    /** A turn runs. With [begins] it is known to begin now, so all its steps are told live, also the ones the copy holds by then. */
+    fun started(now: Long, begins: Boolean = false): ChatContent {
+        if (running) return this
+        val turn = copy(running = true, live = live.copy(startedAt = now, thinking = false))
+        if (since != null || newest == null) return turn
+        return if (begins) turn.followedFrom(kept?.messages.orEmpty().sinceAnswer()) else turn.followed()
+    }
 
     /** The agent did something: [change] says what. It also tells of a turn that began unseen. */
-    fun doing(now: Long, change: (TurnActivity) -> TurnActivity): ChatContent = started(now).let { it.copy(live = change(it.live)).placed() }
+    fun doing(now: Long, change: (TurnActivity) -> TurnActivity): ChatContent = started(now).followed(change)
+
+    private fun followed(change: (TurnActivity) -> TurnActivity) = copy(live = change(live)).placed()
+
+    /** The agent says [text] along the way. */
+    fun saying(now: Long, text: String): ChatContent = started(now).run {
+        // Told late: the copy shows it already, with the calls it goes before.
+        val shown = open.isNotEmpty() && kept?.messages?.lastOrNull { !it.toolCalls.isNullOrEmpty() }?.toBubble()?.text == text
+        if (shown) this else followed { it.withIntermediate(text) }
+    }
 
     /** The agent calls a tool: under the calls before it, unless a message from elsewhere came in between. */
-    fun calling(now: Long, name: String): ChatContent {
+    fun calling(now: Long, name: String): ChatContent = started(now).run {
+        if (name in open) return this
         val place = live.items.lastOrNull()?.let { places[it.key] }
         val apart = place != null && kept?.messages.orEmpty().any { it.role == "user" && it.after(place) && it.id !in mine }
-        return doing(now) { it.withToolStarted(name, apart) }
+        // The calls of a message start once the ones of the message before it ended.
+        copy(open = emptyList()).followed { it.withToolStarted(name, apart) }
+    }
+
+    /** A call ended: one [open] in the copy, or a live one. */
+    fun called(now: Long, name: String, ok: Boolean?): ChatContent = started(now).run {
+        if (name in open) copy(open = open - name) else followed { it.withToolFinished(name, ok) }
     }
 
     fun ended(): ChatContent = copy(running = false)
@@ -193,15 +241,22 @@ internal data class ChatContent(
     // --- on screen --------------------------------------------------------------------------------
 
     fun shown(): Shown {
-        val said = history.of(rows, since, running).map { bubble ->
-            mine[bubble.id]?.let { bubble.copy(key = it.key, acknowledged = it.acknowledged) } ?: bubble
-        }
         val turn = if (since == null) emptyList() else kept?.messages.orEmpty().filter { it.after(since) }
         // Where the copy holds a step, that is its place, whenever the event came.
         val rowOf = mutableMapOf<String, Long>()
-        val followed = live.withToolDetail(turn) { key, id -> rowOf[key] = id }
-        for (step in turn.filter { !it.toolCalls.isNullOrEmpty() && it.content.isNotBlank() }) {
-            followed.items.firstOrNull { it.role == ChatRole.AGENT && it.key !in rowOf && it.text == step.toBubble()?.text }?.let { rowOf[it.key] = step.id!! }
+        val liveRows = mutableMapOf<Long, LiveRow>()
+        val texts = turn.filter { !it.toolCalls.isNullOrEmpty() }.associate { it.id to it.toBubble()?.text }
+        val followed = live.withToolDetail(turn) { call ->
+            rowOf.getOrPut(call.key) { call.id }
+            val before = live.items.takeWhile { it.key != call.key }.lastOrNull { it.role != ChatRole.USER }
+            // Its text may come a bit different live (the paths in it), but never be another message's.
+            val said = call.position == 0 && before?.role == ChatRole.AGENT && (before.text == texts[call.id] || before.text !in texts.values)
+            if (said) rowOf[before!!.key] = call.id
+            val row = liveRows[call.id] ?: LiveRow()
+            liveRows[call.id] = LiveRow(row.calls + call.call, row.said || said)
+        }
+        val said = history.of(rows, liveRows, running).map { bubble ->
+            mine[bubble.id]?.let { bubble.copy(key = it.key, acknowledged = it.acknowledged) } ?: bubble
         }
         val stored = if (since == null) emptySet() else said.filter { it.role == ChatRole.AGENT && it.after(since) }.map { it.text }.toSet()
         val confirmed = confirmedKeys()
@@ -238,20 +293,23 @@ internal data class ChatContent(
     }
 }
 
+/** A kept message that shows live: which of its [calls], and whether what the agent [said] with them does. */
+internal data class LiveRow(val calls: Set<Int> = emptySet(), val said: Boolean = false)
+
 /** The bubbles of the kept rows, worked out again only when those change: the agent's writing changes far more often. */
 internal class HistoryBubbles {
     private var rows: List<Message>? = null
-    private var since: Long? = null
+    private var live = emptyMap<Long, LiveRow>()
     private var running = false
     private var bubbles = emptyList<ChatBubble>()
 
-    /** The calls after [since] are left out: they show live. */
-    fun of(rows: List<Message>, since: Long?, running: Boolean): List<ChatBubble> {
-        if (rows !== this.rows || since != this.since || running != this.running) {
-            val steps = { row: Message -> since != null && row.after(since) && row.role == "assistant" && !row.toolCalls.isNullOrEmpty() }
-            bubbles = rows.filterNot(steps).toTrail(running) { it.toBubble() }
+    /** What shows [live] is left out. */
+    fun of(rows: List<Message>, live: Map<Long, LiveRow>, running: Boolean): List<ChatBubble> {
+        if (rows != this.rows || live != this.live || running != this.running) {
+            val ended = if (live.isEmpty()) emptySet() else rows.endedCalls()
+            bubbles = rows.map { row -> live[row.id]?.let { row.besides(it.calls, it.said, ended) } ?: row }.toTrail(running) { it.toBubble() }
             this.rows = rows
-            this.since = since
+            this.live = live
             this.running = running
         }
         return bubbles
