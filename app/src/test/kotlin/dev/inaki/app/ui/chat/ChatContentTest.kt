@@ -119,6 +119,9 @@ class ChatContentTest {
 
     private inner class Simulation(private val seed: Int) {
         private val random = Random(seed)
+        /** Calls told apart by name: then each one heard must show once at every moment, not only at the end. */
+        private val distinct = seed % 2 == 0
+        private val heardCalls = mutableListOf<String>()
         private val rows = mutableListOf(user(1, "a"), answer(2, "b"))
         private val events = ArrayDeque<(ChatContent) -> ChatContent>()
         private val answers = ArrayDeque<Triple<List<Message>, Boolean, Int>>()
@@ -127,12 +130,19 @@ class ChatContentTest {
         private val log = mutableListOf<String>()
         private var chat = ChatContent()
         private var opened = false
-        private var started = 0
+        private var before = 0
 
         fun run() {
+            if (random.nextInt(3) == 0) {
+                // A turn cut before its answer.
+                rows += user(id(), "Antes")
+                rows += step(id(), if (distinct) "cut" else "t0")
+                if (random.nextBoolean()) rows += result(id(), "${id() - 1}-${if (distinct) "cut" else "t0"}")
+            }
+            before = rows.size
             if (random.nextBoolean()) open()
-            rows += user(3, "Busca")
-            tell("turn") { it.started(0, begins = true) }
+            rows += user(id(), "Busca")
+            tell("turn") { it.started(0) }
             repeat(random.nextInt(1, 6)) { turnStep(it) }
             if (!opened) open()
             arrive()
@@ -151,7 +161,7 @@ class ChatContentTest {
 
         private fun turnStep(number: Int) {
             val text = if (random.nextBoolean()) "Paso ${random.nextInt(3)}-$number" else ""
-            val names = List(random.nextInt(1, 4)) { "t${random.nextInt(2)}" }
+            val names = List(random.nextInt(1, 4)) { if (distinct) "t$number.$it" else "t${random.nextInt(2)}" }
             val row = Message(
                 id(), "assistant", text,
                 toolCalls = names.mapIndexed { i, name -> buildJsonObject { put("id", JsonPrimitive("$number-$i")); put("name", JsonPrimitive(name)) } },
@@ -160,8 +170,7 @@ class ChatContentTest {
             if (text.isNotEmpty()) tell("says $text") { it.saying(0, text) }
             meanwhile()
             for ((i, name) in names.withIndex()) {
-                started++
-                tell("start $name") { it.calling(0, name) }
+                tell("start $name") { heardCalls += name; it.calling(0, name) }
                 meanwhile()
                 rows += result(id(), "$number-$i")
                 tell("finish $name") { it.called(0, name, true) }
@@ -175,7 +184,7 @@ class ChatContentTest {
             opened = true
             log += "open"
             dropEvents()
-            chat = ChatContent().let { if (rows.size > 2) it.started(0) else it }.withCopy(KeptMessages(rows.take(random.nextInt(0, rows.size + 1))))
+            chat = ChatContent().let { if (rows.size > before) it.started(0) else it }.withCopy(KeptMessages(rows.take(random.nextInt(0, rows.size + 1))))
             answers.clear()
             ask(whole = true)
         }
@@ -190,6 +199,7 @@ class ChatContentTest {
             val event = events.removeFirstOrNull() ?: return
             heard++
             chat = event(chat).settled()
+            checkNow()
         }
 
         private fun dropEvents() {
@@ -224,6 +234,14 @@ class ChatContentTest {
             while (heard < before) hear()
             log += "answer to ${held.last().id}${if (whole) " whole" else ""}"
             chat = chat.withCopy(KeptMessages(held)).settled().let { if (whole) it.fromCopy() else it }
+            checkNow()
+        }
+
+        private fun checkNow() {
+            if (!distinct) return
+            val calls = chat.calls()
+            assertEquals(where("repeated"), calls.distinct(), calls)
+            assertEquals(where("missing"), emptyList<String>(), heardCalls - calls.toSet())
         }
 
         private fun arrive() {

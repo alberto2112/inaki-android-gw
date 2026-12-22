@@ -93,14 +93,15 @@ internal data class ChatContent(
     /** The turn is followed from here: what the copy holds of it by now, the copy shows. */
     private fun followed(): ChatContent {
         val turn = kept?.messages.orEmpty().sinceAnswer()
-        // Steps told before the copy was read may be in it.
-        if (since == null && live.tools.isNotEmpty()) return followedFrom(turn)
+        if (since == null && live.tools.isNotEmpty()) {
+            // Steps told before the copy was read may be in it: after the message that asked for them,
+            // as a turn cut without an answer may come before it.
+            val asked = turn.lastOrNull { it.role == "user" }?.id ?: 0
+            val first = turn.firstOrNull { it.after(asked) && !it.toolCalls.isNullOrEmpty() }?.id
+            return copy(since = first?.minus(1) ?: newest ?: 0, open = emptyList())
+        }
         return copy(since = newest ?: 0, open = turn.openCalls())
     }
-
-    /** The turn is followed from its first step: any of [turn], what the copy holds of it, may be live too. */
-    private fun followedFrom(turn: List<Message>): ChatContent =
-        copy(since = turn.firstOrNull { !it.toolCalls.isNullOrEmpty() }?.id?.minus(1) ?: newest, open = emptyList())
 
     /**
      * The copy is up to date, so its rows take the place of the steps shown live until now. While
@@ -149,12 +150,10 @@ internal data class ChatContent(
 
     // --- the running turn ------------------------------------------------------------------------
 
-    /** A turn runs. With [begins] it is known to begin now, so all its steps are told live, also the ones the copy holds by then. */
-    fun started(now: Long, begins: Boolean = false): ChatContent {
+    fun started(now: Long): ChatContent {
         if (running) return this
         val turn = copy(running = true, live = live.copy(startedAt = now, thinking = false))
-        if (since != null || newest == null) return turn
-        return if (begins) turn.followedFrom(kept?.messages.orEmpty().sinceAnswer()) else turn.followed()
+        return if (since != null || newest == null) turn else turn.followed()
     }
 
     /** The agent did something: [change] says what. It also tells of a turn that began unseen. */

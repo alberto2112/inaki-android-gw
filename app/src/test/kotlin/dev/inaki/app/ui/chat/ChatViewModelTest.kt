@@ -3017,4 +3017,18 @@ class ChatViewModelTest {
         assertEquals(listOf("maps"), vm.everyTool())
         assertEquals(listOf("hola", "Miro"), vm.everyText())
     }
+
+    /** The turn before was cut (failed or stopped) with no final answer; the next one calls the same tool. No reconnect. */
+    @Test
+    fun `a new turn leaves the steps of a cut turn where they were`() {
+        val old = Message(2, "assistant", "", null, toolCalls = listOf(call("old", "maps", """{"q":"viejo"}""")))
+        source.copy.holds(message(1, "user", "uno"), old, Message(3, "tool", "resultado viejo", null, toolCallId = "old"), message(4, "user", "dos"))
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        emit(ServerEvent.ToolStarted("s1", "maps"))
+        fun shape() = (vm.state.value.messages + vm.state.value.turn?.items.orEmpty()).map { bubble ->
+            if (bubble.role == ChatRole.TOOLS) bubble.tools.joinToString { "${it.name}:${it.output}" } else bubble.text
+        }
+        assertEquals(listOf("uno", "maps:resultado viejo", "dos", "maps:null"), shape())
+    }
 }

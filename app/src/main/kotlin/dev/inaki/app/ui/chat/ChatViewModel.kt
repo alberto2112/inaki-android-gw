@@ -1211,7 +1211,7 @@ class ChatViewModel(
             // A turn running ends the chance to rewind (S1): an open rewind is cancelled, but not our own sending.
             is ServerEvent.TurnStarted -> {
                 mutable.update { it.endRewind() }
-                show { started(clock(), begins = true) }
+                show { started(clock()) }
             }
             is ServerEvent.TurnThinking -> show { doing(clock()) { it.copy(thinking = true) } }
             is ServerEvent.TurnIntermediate -> show { saying(clock(), event.text) }
