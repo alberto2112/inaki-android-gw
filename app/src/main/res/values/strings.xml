@@ -253,6 +253,8 @@
     <string name="chat_delete_learning_failed">Learning failed, so nothing was deleted. Try again, or delete without learning.</string>
     <string name="chat_delete_in_progress">The session is already being deleted.</string>
     <string name="chat_edit_from_here">Edit from here</string>
+    <string name="chat_copy_formatted">Copy with formatting</string>
+    <string name="chat_copy_plain">Copy without formatting</string>
     <string name="chat_select_text">Select text</string>
     <string name="chat_message_options">Message options</string>
     <plurals name="chat_rewind_erases">

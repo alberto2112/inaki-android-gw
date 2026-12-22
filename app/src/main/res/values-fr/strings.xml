@@ -251,6 +251,8 @@
     <string name="chat_delete_learning_failed">L’apprentissage a échoué, donc rien n’a été supprimé. Réessayez, ou supprimez sans apprendre.</string>
     <string name="chat_delete_in_progress">La session est déjà en cours de suppression.</string>
     <string name="chat_edit_from_here">Modifier à partir d’ici</string>
+    <string name="chat_copy_formatted">Copier avec la mise en forme</string>
+    <string name="chat_copy_plain">Copier sans la mise en forme</string>
     <string name="chat_select_text">Sélectionner le texte</string>
     <string name="chat_message_options">Options du message</string>
     <plurals name="chat_rewind_erases">
