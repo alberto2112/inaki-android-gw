@@ -134,6 +134,8 @@
     <string name="chat_attach_files">Archivo</string>
     <string name="chat_attach_remove">Quitar %1$s</string>
     <string name="chat_stop">Detener</string>
+    <string name="chat_stopping">Deteniendo…</string>
+    <string name="chat_stop_failed">No se pudo detener. Prueba de nuevo.</string>
     <string name="chat_queued">Pendiente · se enviará al reconectar</string>
     <string name="chat_queued_failed">No se pudo enviar (%1$s)</string>
     <string name="chat_sending">Enviando…</string>

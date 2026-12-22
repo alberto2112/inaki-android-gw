@@ -61,6 +61,9 @@ class ChatViewModelTest {
         val sent = mutableListOf<String>()
         val reads = mutableListOf<Long>()
         val cancels = mutableListOf<Unit>()
+        var cancelAnswer: ApiResult<Boolean> = ApiResult.Ok(true)
+        /** Set to hold the answer to a stop until it completes. */
+        var cancelGate: CompletableDeferred<Unit>? = null
         val deletes = mutableListOf<Boolean?>()
         val deleteAnswers = ArrayDeque<ApiResult<Boolean>>()
         val renames = mutableListOf<String>()
@@ -201,7 +204,8 @@ class ChatViewModelTest {
         }
         override suspend fun cancel(): ApiResult<Boolean> {
             cancels += Unit
-            return ApiResult.Ok(true)
+            cancelGate?.await()
+            return cancelAnswer
         }
         override suspend fun delete(consolidate: Boolean?): ApiResult<Boolean> {
             deletes += consolidate
@@ -1392,6 +1396,99 @@ class ChatViewModelTest {
         vm.stop()
 
         assertEquals(1, source.cancels.size)
+    }
+
+    @Test
+    fun `a turn asked to stop says so at once, and only asks once, until it ends`() {
+        source.pages += page()
+        source.cancelGate = CompletableDeferred()
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        assertFalse(vm.state.value.turn!!.stopping)
+
+        vm.stop()
+        assertTrue(vm.state.value.turn!!.stopping)
+        source.cancelGate!!.complete(Unit)
+        emit(ServerEvent.ToolFinished("s1", "shell_exec", false))
+        vm.stop()
+
+        assertTrue(vm.state.value.turn!!.stopping)
+        assertEquals(1, source.cancels.size)
+
+        emit(ServerEvent.TurnFinished("s1", 12))
+        assertNull(vm.state.value.turn)
+        emit(ServerEvent.TurnStarted("s1"))
+        assertFalse(vm.state.value.turn!!.stopping)
+    }
+
+    @Test
+    fun `a stop that does not reach the server says so and can be asked again`() {
+        source.pages += page()
+        source.cancelAnswer = ApiResult.NetworkError(IOException("offline"))
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+
+        vm.stop()
+
+        assertFalse(vm.state.value.turn!!.stopping)
+        assertEquals(ChatProblem.StopFailed, vm.state.value.problem)
+        vm.stop()
+        assertEquals(2, source.cancels.size)
+    }
+
+    @Test
+    fun `a failed stop says nothing when the turn ended meanwhile`() {
+        source.pages += page()
+        source.cancelGate = CompletableDeferred()
+        source.cancelAnswer = ApiResult.NetworkError(IOException("offline"))
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        vm.stop()
+        emit(ServerEvent.TurnFinished("s1", 12))
+
+        source.cancelGate!!.complete(Unit)
+
+        assertNull(vm.state.value.turn)
+        assertNull(vm.state.value.problem)
+    }
+
+    @Test
+    fun `stopping a turn the server no longer runs ends it here and asks for what was missed`() {
+        source.pages += page()
+        source.cancelAnswer = ApiResult.Ok(false)
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        source.pages += page(message(2, "assistant", "Listo"), message(1, "user", "Dale"))
+
+        vm.stop()
+
+        assertNull(vm.state.value.turn)
+        assertNull(vm.state.value.problem)
+        assertEquals(listOf("Dale", "Listo"), vm.texts())
+    }
+
+    @Test
+    fun `a new turn is not stopping, even if the end of the stopped one was missed`() {
+        source.pages += page()
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        vm.stop()
+
+        emit(ServerEvent.TurnStarted("s1"))
+
+        assertFalse(vm.state.value.turn!!.stopping)
+    }
+
+    @Test
+    fun `a stop can be asked again after a reconnection`() {
+        source.pages += page()
+        val vm = vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        vm.stop()
+
+        emit(ServerEvent.Resync)
+
+        assertFalse(vm.state.value.turn!!.stopping)
     }
 
     @Test

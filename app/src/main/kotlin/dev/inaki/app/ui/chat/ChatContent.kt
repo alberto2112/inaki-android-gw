@@ -152,7 +152,7 @@ internal data class ChatContent(
 
     fun started(now: Long): ChatContent {
         if (running) return this
-        val turn = copy(running = true, live = live.copy(startedAt = now, thinking = false))
+        val turn = copy(running = true, live = live.copy(startedAt = now, thinking = false, stopping = false))
         return if (since != null || newest == null) turn else turn.followed()
     }
 
@@ -183,6 +183,9 @@ internal data class ChatContent(
     }
 
     fun ended(): ChatContent = copy(running = false)
+
+    /** The person asked to stop the running turn, or that request came to nothing. */
+    fun stopping(on: Boolean): ChatContent = if (running) copy(live = live.copy(stopping = on)) else this
 
     // --- sent from here --------------------------------------------------------------------------
 

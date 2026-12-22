@@ -144,6 +144,8 @@
     <string name="chat_attach_files">File</string>
     <string name="chat_attach_remove">Remove %1$s</string>
     <string name="chat_stop">Stop</string>
+    <string name="chat_stopping">Stopping…</string>
+    <string name="chat_stop_failed">Could not stop. Try again.</string>
     <string name="chat_queued">Pending · will be sent when back online</string>
     <string name="chat_queued_failed">Could not be sent (%1$s)</string>
     <string name="chat_sending">Sending…</string>

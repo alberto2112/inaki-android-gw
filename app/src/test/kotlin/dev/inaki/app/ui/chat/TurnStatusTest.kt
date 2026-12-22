@@ -70,6 +70,17 @@ class TurnStatusTest {
     }
 
     @Test
+    fun `a turn asked to stop says so instead of the words`() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { TurnStatus(TurnActivity(startedAt = System.currentTimeMillis(), stopping = true)) }
+
+        val stopping = ApplicationProvider.getApplicationContext<Context>().getString(R.string.chat_stopping)
+        compose.onNodeWithTag("turn-word").assertTextEquals(stopping)
+        advance(TYPE_MS * 5)
+        compose.onNodeWithTag("turn-word").assertTextEquals(stopping)
+    }
+
+    @Test
     fun `the next word never repeats the current one`() {
         val random = Random(7)
         var previous = 0
