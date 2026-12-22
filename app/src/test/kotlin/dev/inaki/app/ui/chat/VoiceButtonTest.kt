@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -72,7 +73,7 @@ class VoiceButtonTest {
         shadowOf(ApplicationProvider.getApplicationContext<Application>()).grantPermissions(Manifest.permission.RECORD_AUDIO)
     }
 
-    private fun show(working: Boolean = false) = compose.setContent {
+    private fun show(working: Boolean = false, stopping: Boolean = false) = compose.setContent {
         Composer(
             draft = "",
             working = working,
@@ -81,6 +82,7 @@ class VoiceButtonTest {
             onStop = { stopped++ },
             onVoice = { sent += it },
             recorder = recorder,
+            stopping = stopping,
         )
     }
 
@@ -210,6 +212,13 @@ class VoiceButtonTest {
             up()
         }
         assertEquals(listOf(recorder.note), sent)
+    }
+
+    @Test
+    fun `Stop cannot be pressed again while the turn is stopping`() {
+        show(working = true, stopping = true)
+
+        compose.onNodeWithContentDescription(stop).assertIsNotEnabled()
     }
 
     @Test

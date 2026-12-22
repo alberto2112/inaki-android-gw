@@ -83,7 +83,7 @@ internal fun nextWordIndex(size: Int, previous: Int, random: Random = Random): I
 
 /**
  * "Inaki is working": the clock since the turn began, then a word typed letter by letter that
- * gives way, every few seconds, to another one picked at random.
+ * gives way, every few seconds, to another one picked at random. Once asked to stop, it says so instead.
  */
 @Composable
 internal fun TurnStatus(turn: TurnActivity) {
@@ -126,7 +126,11 @@ internal fun TurnStatus(turn: TurnActivity) {
         Text("·", style = style, color = color.copy(alpha = 0.35f))
         // The ellipsis follows the letters while they are typed; nothing is shown between words.
         Text(
-            if (shown.isEmpty()) "" else "$shown…",
+            when {
+                turn.stopping -> stringResource(R.string.chat_stopping)
+                shown.isEmpty() -> ""
+                else -> "$shown…"
+            },
             style = style,
             color = color,
             modifier = Modifier.testTag("turn-word"),

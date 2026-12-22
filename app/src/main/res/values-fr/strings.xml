@@ -140,6 +140,8 @@
     <string name="chat_attach_files">Fichier</string>
     <string name="chat_attach_remove">Retirer %1$s</string>
     <string name="chat_stop">Arrêter</string>
+    <string name="chat_stopping">Arrêt en cours…</string>
+    <string name="chat_stop_failed">Impossible d’arrêter. Réessayez.</string>
     <string name="chat_queued">En attente · sera envoyé au retour de la connexion</string>
     <string name="chat_queued_failed">Envoi impossible (%1$s)</string>
     <string name="chat_sending">Envoi…</string>

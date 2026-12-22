@@ -314,6 +314,7 @@ fun ChatScreen(
             Composer(
                 draft = state.draft,
                 working = state.turn != null,
+                stopping = state.turn?.stopping == true,
                 onDraft = viewModel::setDraft,
                 onSend = {
                     // A message sent opens the listening window again (audio-autoplay S3).
@@ -1072,6 +1073,8 @@ internal fun Composer(
     /** How many messages an open rewind erases (S2); null when none is open. Attach and voice are hidden then. */
     rewindCount: Int? = null,
     onCancelRewind: () -> Unit = {},
+    /** The running turn was asked to stop: asking again does nothing. */
+    stopping: Boolean = false,
     /** The slash commands offered while a `/` is being typed (gateway-slash-commands S6). */
     commands: List<SlashCommand> = emptyList(),
     /** Records voice notes; the device's microphone unless a test gives another. */
@@ -1193,7 +1196,7 @@ internal fun Composer(
                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.chat_send_voice))
                         }
                     }
-                    working && !hasContent -> FilledIconButton(onClick = onStop, modifier = Modifier.size(48.dp)) {
+                    working && !hasContent -> FilledIconButton(onClick = onStop, enabled = !stopping, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.chat_stop))
                     }
                     else -> FilledIconButton(onClick = onSend, enabled = tooLarge.isEmpty() && hasContent, modifier = Modifier.size(48.dp)) {
@@ -1319,6 +1322,7 @@ internal fun problemMessage(problem: ChatProblem, agentName: String): String = w
     is ChatProblem.TurnFailed -> problem.errorClass
         ?.let { stringResource(R.string.chat_turn_failed, agentName, it) }
         ?: stringResource(R.string.chat_turn_failed_unknown, agentName)
+    ChatProblem.StopFailed -> stringResource(R.string.chat_stop_failed)
     ChatProblem.TurnInterrupted -> stringResource(R.string.chat_turn_interrupted, agentName)
     ChatProblem.VoicePlaybackFailed -> stringResource(R.string.chat_voice_play_failed)
     is ChatProblem.FileSaved -> stringResource(R.string.chat_file_saved, problem.name)

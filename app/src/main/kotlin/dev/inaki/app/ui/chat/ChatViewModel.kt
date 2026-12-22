@@ -208,6 +208,8 @@ data class TurnActivity(
      * mid-turn keeps its keys there, so a new bubble must not reuse them.
      */
     val nextKey: Int = 0,
+    /** The person asked to stop it: the server cuts what it can, then the agent sums up what was left. */
+    val stopping: Boolean = false,
 )
 
 sealed interface ChatProblem {
@@ -223,6 +225,9 @@ sealed interface ChatProblem {
     /** A voice note the server could not turn into text (`voz_deshabilitada`, ...). */
     data class VoiceNotTranscribed(val warning: String) : ChatProblem
     data class TurnFailed(val errorClass: String?) : ChatProblem
+
+    /** The server could not be asked to stop the turn: it goes on. */
+    data object StopFailed : ChatProblem
 
     /** The answer's stream ended without an outcome (ephemeral turns). */
     data object TurnInterrupted : ChatProblem
@@ -1100,7 +1105,24 @@ class ChatViewModel(
     }
 
     fun stop() {
-        viewModelScope.launch { source.cancel() }
+        if (mutable.value.turn?.stopping == true) return
+        show { stopping(true) }
+        viewModelScope.launch {
+            val answer = source.cancel()
+            // The turn ended meanwhile, or another one runs: this answer is not about it.
+            if (mutable.value.turn?.stopping != true) return@launch
+            when {
+                answer !is ApiResult.Ok -> {
+                    show { stopping(false) }
+                    mutable.update { it.copy(problem = ChatProblem.StopFailed) }
+                }
+                // No turn was running: its end was missed here.
+                !answer.value -> {
+                    show { ended() }
+                    catchUp()
+                }
+            }
+        }
     }
 
     fun problemShown() = mutable.update { it.copy(problem = null) }
@@ -1163,6 +1185,8 @@ class ChatViewModel(
         // Still deciding where to open: that shows the copy, and only that.
         if (held) return Unit.also { source.catchUp() }
         mutable.update { it.copy(loading = true, problem = null) }
+        // The end of the turn may have been missed: Stop can be pressed again, and finds out.
+        show { stopping(false) }
         val done = catchUp()
         mutable.update { it.copy(loading = false, problem = if (done) it.problem else ChatProblem.LoadFailed) }
     }
@@ -1211,7 +1235,8 @@ class ChatViewModel(
             // A turn running ends the chance to rewind (S1): an open rewind is cancelled, but not our own sending.
             is ServerEvent.TurnStarted -> {
                 mutable.update { it.endRewind() }
-                show { started(clock()) }
+                // Another turn, even if the end of the one asked to stop was missed.
+                show { started(clock()).stopping(false) }
             }
             is ServerEvent.TurnThinking -> show { doing(clock()) { it.copy(thinking = true) } }
             is ServerEvent.TurnIntermediate -> show { saying(clock(), event.text) }
