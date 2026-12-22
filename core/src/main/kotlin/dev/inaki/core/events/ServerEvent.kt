@@ -28,6 +28,9 @@ sealed interface ServerEvent {
     data class ToolFinished(val sessionId: String, val name: String, val ok: Boolean?) : Transient
     data class InflightAck(val sessionId: String) : Transient
 
+    /** A registration token to show until the person closes it: the server does not keep it. */
+    data class SecretNotice(val sessionId: String, val text: String) : Transient
+
     /** The server asks this device to run a tool (`device.tool_call`, never replayed). */
     data class DeviceToolCallRequested(val call: DeviceToolCall) : Transient
 

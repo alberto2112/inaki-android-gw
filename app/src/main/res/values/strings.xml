@@ -519,4 +519,6 @@
         <item quantity="other">%d phone tools on</item>
     </plurals>
     <string name="chat_open_agent">Open %1$s</string>
+    <string name="secret_notice_title">Registration token</string>
+    <string name="secret_notice_once">It will not be shown again once you close this.</string>
 </resources>

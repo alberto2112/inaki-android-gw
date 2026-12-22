@@ -523,4 +523,6 @@
         <item quantity="other">%d outils du téléphone activés</item>
     </plurals>
     <string name="chat_open_agent">Ouvrir %1$s</string>
+    <string name="secret_notice_title">Jeton d\'enregistrement</string>
+    <string name="secret_notice_once">Il ne sera plus affiché une fois cet avis fermé.</string>
 </resources>

@@ -46,6 +46,9 @@ object ServerEvents {
                     ServerEvent.ToolFinished(it.sessionId, it.name, it.ok)
                 }
                 "inflight.ack" -> ServerEvent.InflightAck(read(SessionRef.serializer(), data).sessionId)
+                "secret.notice" -> read(Intermediate.serializer(), data).let {
+                    ServerEvent.SecretNotice(it.sessionId, it.text)
+                }
                 "device.tool_call" -> read(ToolCall.serializer(), data).let {
                     ServerEvent.DeviceToolCallRequested(
                         DeviceToolCall(

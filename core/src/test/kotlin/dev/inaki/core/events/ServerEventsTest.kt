@@ -72,6 +72,14 @@ class ServerEventsTest {
     }
 
     @Test
+    fun `a secret notice is transient and carries its text`() {
+        val event = ServerEvents.parse("secret.notice", """{"session_id":"s1","text":"ABCD-EFGH"}""", null)
+
+        assertEquals(ServerEvent.SecretNotice("s1", "ABCD-EFGH"), event)
+        assertNull(event.seq)
+    }
+
+    @Test
     fun `control events`() {
         assertIs<ServerEvent.Resync>(ServerEvents.parse("resync", "{}", null))
         assertIs<ServerEvent.ServerRestarting>(ServerEvents.parse("server.restarting", "{}", null))

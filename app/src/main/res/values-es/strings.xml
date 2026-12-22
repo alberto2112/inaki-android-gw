@@ -517,4 +517,6 @@
         <item quantity="other">%d herramientas del teléfono activas</item>
     </plurals>
     <string name="chat_open_agent">Abrir %1$s</string>
+    <string name="secret_notice_title">Token de registro</string>
+    <string name="secret_notice_once">Al cerrar este aviso no se vuelve a mostrar.</string>
 </resources>

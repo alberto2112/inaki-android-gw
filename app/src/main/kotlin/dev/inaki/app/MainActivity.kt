@@ -41,6 +41,7 @@ import dev.inaki.app.ui.lock.LockPromptModel
 import dev.inaki.app.ui.lock.PromptRequests
 import dev.inaki.app.ui.lock.UnlockRoute
 import dev.inaki.app.ui.lock.unlockRoute
+import dev.inaki.app.ui.secret.SecretNoticeHost
 import dev.inaki.app.ui.settings.LockControl
 import dev.inaki.app.ui.share.SharedContent
 import dev.inaki.core.devicetools.AgentKey
@@ -133,6 +134,8 @@ class MainActivity : FragmentActivity() {
                                 openChat = chatToOpen.takeUnless { locked },
                                 onOpenChatHandled = { chatToOpen = null },
                             )
+                            // A dialog is its own window: it would show over the lock screen.
+                            if (!locked) SecretNoticeHost(it.secretNotices)
                         } ?: Loading()
                     }
                 }

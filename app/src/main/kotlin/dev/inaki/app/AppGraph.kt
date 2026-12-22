@@ -81,6 +81,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import dev.inaki.app.ui.secret.SecretNotices
 import dev.inaki.app.ui.share.ShareHandoffs
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -148,6 +149,9 @@ class AppGraph private constructor(
 ) {
     /** A share on its way from the picker to the chat that sends it (S12). */
     val shares = ShareHandoffs()
+
+    /** Registration tokens on show until the person closes them; never stored. */
+    val secretNotices = SecretNotices()
 
     /** A new ephemeral with [agentId] of [serverId], kept here until it is closed (S9). */
     suspend fun newEphemeral(serverId: String, agentId: String): Ephemeral {
@@ -323,7 +327,7 @@ class AppGraph private constructor(
                 autoPlay,
                 notificationSounds,
                 (key as? DatabaseKey.Loaded.Created)?.previousLost == true,
-            )
+            ).also { graph -> scope.launch { graph.secretNotices.follow(live.updates) } }
         }
     }
 }
