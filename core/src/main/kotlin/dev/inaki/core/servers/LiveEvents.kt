@@ -101,7 +101,10 @@ class LiveEvents(
             is ServerEvent.TurnStarted -> store.setWorking(serverId, event.sessionId, true)
             is ServerEvent.TurnFinished -> store.setWorking(serverId, event.sessionId, false)
             is ServerEvent.TurnFailed -> store.setWorking(serverId, event.sessionId, false)
-            ServerEvent.Resync -> resync(serverId)
+            ServerEvent.Resync -> {
+                messages.startOver(serverId)
+                resync(serverId)
+            }
             else -> Unit
         }
         // Only once applied, so a crash in between replays the event instead of losing it.

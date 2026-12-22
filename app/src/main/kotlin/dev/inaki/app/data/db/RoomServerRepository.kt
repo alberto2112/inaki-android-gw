@@ -58,6 +58,7 @@ class RoomServerRepository(private val db: InakiDatabase) : ServerRepository {
     override suspend fun clearAccountData(serverId: String) {
         sessionsDao.deleteForServer(serverId)
         sessionsDao.deleteMessagesForServer(serverId)
+        sessionsDao.deleteMarksForServer(serverId)
         ephemeralsDao.deleteForServer(serverId)
         outboxDao.deleteForServer(serverId)
     }

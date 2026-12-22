@@ -126,6 +126,24 @@ class ServerManager(
         }
     }
 
+    /** What each server said it can do, by the address that said it: another address may be another version. */
+    private val capabilities = ConcurrentHashMap<Triple<String, String, Int?>, Set<String>>()
+
+    private fun Server.where() = Triple(id, url, port)
+
+    /**
+     * Whether [server] has a capability of [Me.capabilities]. Known from its last `GET /v1/me`;
+     * asked now if there was none since the app started.
+     */
+    suspend fun can(server: Server, api: InakiApi, capability: String): ApiResult<Boolean> {
+        val known = capabilities[server.where()] ?: when (val me = api.me()) {
+            is ApiResult.Ok -> me.value.capabilities.toSet().also { capabilities[server.where()] = it }
+            is ApiResult.HttpError -> return me
+            is ApiResult.NetworkError -> return me
+        }
+        return ApiResult.Ok(capability in known)
+    }
+
     /**
      * Stores what a `GET /v1/me` answer says: the agents, the avatars (see [syncAvatars]) and who this
      * user is. The role is kept on the pairing because the avatar editor depends on it and must not
@@ -133,6 +151,7 @@ class ServerManager(
      * here, a different user is not (that is a new pairing, not a refresh).
      */
     suspend fun applyMe(serverId: String, api: InakiApi, me: Me) {
+        repository.get(serverId)?.let { capabilities[it.where()] = me.capabilities.toSet() }
         repository.replaceAgents(serverId, me.agents)
         locked(serverId) {
             val current = repository.get(serverId)

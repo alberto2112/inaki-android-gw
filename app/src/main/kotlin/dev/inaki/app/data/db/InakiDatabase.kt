@@ -27,8 +27,9 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         AgentAvatarEntity::class,
         ReadMarkEntity::class,
         AutoPlayEntity::class,
+        SessionSyncEntity::class,
     ],
-    version = 16,
+    version = 18,
     exportSchema = true,
 )
 abstract class InakiDatabase : RoomDatabase() {
@@ -245,8 +246,32 @@ abstract class InakiDatabase : RoomDatabase() {
             }
         }
 
+        /** 16 → 17: how far each session's copy got with the server (chat-sync). Only adds a table. */
+        private val ADD_SESSION_SYNC = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `session_sync` (`serverId` TEXT NOT NULL, `sessionId` TEXT NOT NULL, " +
+                        "`cursor` INTEGER, `stale` INTEGER NOT NULL, `hasOlder` INTEGER NOT NULL, `drops` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`serverId`, `sessionId`), " +
+                        "FOREIGN KEY(`serverId`) REFERENCES `servers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_session_sync_serverId` ON `session_sync` (`serverId`)")
+            }
+        }
+
+        /**
+         * 17 → 18: every message sent from here has an id of its own (chat-sync). Only adds a
+         * column; the ones already waiting get a random one.
+         */
+        private val ADD_CLIENT_MESSAGE_ID = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `outbox` ADD COLUMN `clientMessageId` TEXT")
+                db.execSQL("UPDATE `outbox` SET `clientMessageId` = lower(hex(randomblob(16)))")
+            }
+        }
+
         /** Every schema step, oldest first: an installed database is migrated, never dropped. */
-        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS, ADD_AUTO_PLAY, ADD_JOURNAL_AGENT, AGENT_AVATARS, AGENT_AVATAR_COLOR_ONLY)
+        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS, ADD_AUTO_PLAY, ADD_JOURNAL_AGENT, AGENT_AVATARS, AGENT_AVATAR_COLOR_ONLY, ADD_SESSION_SYNC, ADD_CLIENT_MESSAGE_ID)
 
         /** The [DatabaseKey] for this database: a new passphrase drops the old file first. */
         fun key(context: Context, keyFile: java.io.File, cipher: AesGcmCipher): DatabaseKey =

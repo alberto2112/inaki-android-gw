@@ -757,7 +757,7 @@ internal fun Conversation(
         }
         // Waiting for the network: below everything already said, the newest last.
         items(state.queued.asReversed(), key = { "queued-${it.id}" }) { queued ->
-            QueuedMessageItem(queued.text, queued.failure, onCancel = { onCancelQueued(queued.id) }, onRetry = { onRetryQueued(queued.id) }, files = queued.files)
+            QueuedMessageItem(queued.text, queued.failure, onCancel = { onCancelQueued(queued.id) }, onRetry = { onRetryQueued(queued.id) }, files = queued.files, sending = queued.sending)
         }
         // Messages sent during the turn show in its trail, where the agent was when they went.
         state.turn?.let { turn -> turnTrail(turn) { bubble -> UserMessage(bubble, agentName, voice = state.voice, onVoice = onVoice, actions = actions) } }
@@ -927,6 +927,8 @@ internal fun QueuedMessageItem(
     onCancel: () -> Unit,
     onRetry: (() -> Unit)? = null,
     files: List<QueuedFile> = emptyList(),
+    /** On its way right now: too late to cancel it. */
+    sending: Boolean = false,
 ) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Surface(
@@ -944,17 +946,17 @@ internal fun QueuedMessageItem(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Note(
-                if (failure == null) {
-                    stringResource(R.string.chat_queued)
-                } else {
-                    stringResource(R.string.chat_queued_failed, failure)
+                when {
+                    failure != null -> stringResource(R.string.chat_queued_failed, failure)
+                    sending -> stringResource(R.string.chat_sending)
+                    else -> stringResource(R.string.chat_queued)
                 },
             )
             // A refused message (a revoked token, before re-pairing) can be tried again.
             if (failure != null && onRetry != null) {
                 TextButton(onClick = onRetry) { Text(stringResource(R.string.chat_retry)) }
             }
-            TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+            if (!sending) TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
         }
     }
 }

@@ -4,9 +4,11 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.api.Message
+import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.Session
 import dev.inaki.core.servers.MessageCache
 import dev.inaki.core.servers.Server
+import dev.inaki.core.servers.SyncMark
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -16,6 +18,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -167,5 +171,194 @@ class RoomMessageCacheTest {
 
         assertEquals(emptyList(), cache.recent("srv-1", "s1"))
         assertEquals(emptyList(), cache.recent("srv-2", "s1"))
+    }
+
+    // --- catching up with the server (chat-sync) ---------------------------------------------
+
+    private fun user(id: Long, content: String = "u$id") = Message(id, "user", content)
+    private fun answer(id: Long) = Message(id, "assistant", "a$id")
+    private fun call(id: Long) = Message(id, "assistant", "", toolCalls = listOf(kotlinx.serialization.json.JsonObject(emptyMap())))
+    private fun result(id: Long) = Message(id, "tool", "ok", toolCallId = "c")
+
+    private suspend fun after() = cache.mark("srv-1", "s1").after
+    private suspend fun ids() = cache.recent("srv-1", "s1").map { it.id }
+
+    /** Stores what the server holds the way a catch-up does: asked from where the copy stands. */
+    private suspend fun catchUp(vararg oldestFirst: Message, next: Long? = null, newer: Long? = null): Boolean {
+        val from = cache.mark("srv-1", "s1")
+        return cache.sync("srv-1", "s1", from, from.after, MessagePage(oldestFirst.reversed(), next, newer))
+    }
+
+    @Test
+    fun `the last number is the last finished answer, so a running turn is asked for again`() = runTest {
+        assertEquals(null, after())
+        catchUp(user(1), answer(2), user(3), call(4), result(5))
+        assertEquals(2, after())
+
+        catchUp(user(3), call(4), result(5), answer(6))
+
+        assertEquals(6, after())
+        assertEquals(listOf<Long?>(1, 2, 3, 4, 5, 6), ids())
+    }
+
+    @Test
+    fun `a row the server edited during the turn is brought up to date`() = runTest {
+        catchUp(user(1), answer(2), user(3, "@photo"))
+        catchUp(user(3, "@photo @analysis: un perro"), answer(4))
+
+        assertEquals("@photo @analysis: un perro", cache.recent("srv-1", "s1")[2].content)
+    }
+
+    /** The answer's event arrives before the app has the turn's tool rows: they are not skipped. */
+    @Test
+    fun `an answer that arrives live does not move the last number past the rows before it`() = runTest {
+        catchUp(user(1), answer(2))
+        cache.keep("srv-1", "s1", listOf(user(3), answer(6)))
+        assertEquals(2, after())
+
+        catchUp(user(3), call(4), result(5), answer(6))
+
+        assertEquals(listOf<Long?>(1, 2, 3, 4, 5, 6), ids())
+        assertEquals(6, after())
+    }
+
+    @Test
+    fun `rows the server no longer has leave the copy, one that arrived meanwhile stays`() = runTest {
+        catchUp(user(1), answer(2), user(3), user(4))
+        val from = cache.mark("srv-1", "s1")
+        cache.keep("srv-1", "s1", listOf(answer(9)))
+
+        cache.sync("srv-1", "s1", from, from.after, MessagePage(listOf(user(3)), null))
+
+        assertEquals(listOf<Long?>(1, 2, 3, 9), ids())
+    }
+
+    @Test
+    fun `a page asked for before a rewind stores nothing`() = runTest {
+        catchUp(user(1), answer(2), user(3), answer(4))
+        val from = cache.mark("srv-1", "s1")
+        cache.dropFrom("srv-1", "s1", 3)
+
+        assertFalse(cache.sync("srv-1", "s1", from, from.after, MessagePage(listOf(user(5)), null)))
+
+        assertEquals(listOf<Long?>(1, 2), ids())
+        assertEquals(2, after())
+    }
+
+    @Test
+    fun `a rewind that lands before the first catch-up is noticed too`() = runTest {
+        val from = cache.mark("srv-1", "s1")
+        cache.dropFrom("srv-1", "s1", 1)
+
+        assertFalse(cache.sync("srv-1", "s1", from, null, MessagePage(listOf(user(1)), null)))
+    }
+
+    /** Copies kept by earlier versions may have holes: the first catch-up replaces them. */
+    @Test
+    fun `the first catch-up replaces what was kept before`() = runTest {
+        cache.keep("srv-1", "s1", listOf(user(1), answer(2), user(50)))
+
+        catchUp(answer(49), user(50), answer(51), next = 49)
+
+        assertEquals(listOf<Long?>(49, 50, 51), ids())
+        assertTrue(cache.mark("srv-1", "s1").hasOlder)
+    }
+
+    @Test
+    fun `starting over keeps the older rows only when the newest page continues them`() = runTest {
+        catchUp(user(1), answer(2), user(3), answer(4))
+        cache.startOver("srv-1")
+        assertEquals(null, after())
+
+        catchUp(user(3), answer(4), user(5), answer(6), next = 3)
+        assertEquals(listOf<Long?>(1, 2, 3, 4, 5, 6), ids())
+        assertFalse(cache.mark("srv-1", "s1").hasOlder)
+        assertEquals(6, after())
+
+        // An answer that came live is not a row to continue from: there is a hole before it.
+        cache.keep("srv-1", "s1", listOf(answer(40)))
+        cache.startOver("srv-1")
+        catchUp(answer(40), user(41), next = 40)
+        assertEquals(listOf<Long?>(40, 41), ids())
+        assertTrue(cache.mark("srv-1", "s1").hasOlder)
+    }
+
+    /** The server stamps an event with its own clock, and replays old ones: what the catch-up brought stands. */
+    @Test
+    fun `an old event replayed after a catch-up changes nothing`() = runTest {
+        catchUp(answer(30), user(31), answer(32).copy(timestamp = "row"), next = 30)
+
+        cache.keep("srv-1", "s1", listOf(answer(12), answer(32).copy(timestamp = "event")))
+
+        assertEquals(listOf<Long?>(30, 31, 32), ids())
+        assertEquals("row", cache.mark("srv-1", "s1").anchor?.timestamp)
+    }
+
+    /** A restored server may reuse a number: meeting the copy by id alone does not make it the same history. */
+    @Test
+    fun `a copy from another history is replaced whole`() = runTest {
+        catchUp(user(1), answer(2), user(3), answer(4))
+        val from = cache.mark("srv-1", "s1")
+
+        cache.sync("srv-1", "s1", from, null, MessagePage(listOf(answer(4), user(3, "otro")), next = 3), replace = true)
+
+        assertEquals(listOf<Long?>(3, 4), ids())
+        assertTrue(cache.mark("srv-1", "s1").hasOlder)
+    }
+
+    @Test
+    fun `starting over is only for its server`() = runTest {
+        catchUp(user(1), answer(2))
+        cache.startOver("srv-2")
+        assertEquals(2, after())
+    }
+
+    @Test
+    fun `an older page is kept only where it continues the copy`() = runTest {
+        catchUp(user(5), answer(6), next = 5)
+
+        cache.keepOlder("srv-1", "s1", 3, MessagePage(listOf(answer(2)), null))
+        assertEquals(listOf<Long?>(5, 6), ids())
+
+        cache.keepOlder("srv-1", "s1", 5, MessagePage(listOf(answer(4), user(3)), null))
+        assertEquals(listOf<Long?>(3, 4, 5, 6), ids())
+        assertFalse(cache.mark("srv-1", "s1").hasOlder)
+        assertEquals(6, after())
+    }
+
+    @Test
+    fun `a trimmed copy says there is older history on the server`() = runTest {
+        catchUp(user(1), answer(2))
+        assertFalse(cache.mark("srv-1", "s1").hasOlder)
+
+        cache.keep("srv-1", "s1", (3L..300L).map { answer(it) })
+
+        assertTrue(cache.mark("srv-1", "s1").hasOlder)
+    }
+
+    @Test
+    fun `a session emptied on the server ends up empty here`() = runTest {
+        catchUp(user(1), user(2))
+        cache.startOver("srv-1")
+
+        catchUp()
+
+        assertEquals(emptyList(), ids())
+    }
+
+    @Test
+    fun `a session, account or server that goes takes its last number with it`() = runTest {
+        val never = SyncMark()
+        catchUp(answer(2))
+        sessions.replace("srv-1", emptyList())
+        assertEquals(never, cache.mark("srv-1", "s1"))
+
+        catchUp(answer(2))
+        sessions.remove("srv-1", "s1")
+        assertEquals(never, cache.mark("srv-1", "s1"))
+
+        catchUp(answer(2))
+        servers.clearAccountData("srv-1")
+        assertEquals(never, cache.mark("srv-1", "s1"))
     }
 }

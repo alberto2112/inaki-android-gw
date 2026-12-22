@@ -120,7 +120,32 @@ data class SessionMessageEntity(
     val message: String,
 )
 
-/** The offline queue (S10): messages written without network, kept encrypted until sent. */
+/**
+ * How far the copy of a session ([SessionMessageEntity]) got with the server. Kept apart from the
+ * messages: ones that arrive live are stored ahead of rows still to be asked for.
+ */
+@Entity(
+    tableName = "session_sync",
+    primaryKeys = ["serverId", "sessionId"],
+    foreignKeys = [
+        ForeignKey(ServerEntity::class, ["id"], ["serverId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("serverId")],
+)
+data class SessionSyncEntity(
+    val serverId: String,
+    val sessionId: String,
+    /** Everything up to this id is here and will not change; null when never caught up. */
+    val cursor: Long? = null,
+    /** Events were lost: the next catch-up starts from the newest page. */
+    val stale: Boolean = false,
+    /** The server has messages older than the ones kept. */
+    val hasOlder: Boolean = false,
+    /** Rewinds applied to the copy. */
+    val drops: Long = 0,
+)
+
+/** Messages on their way (S10): every one is kept here, encrypted, until the server has it. */
 @Entity(
     tableName = "outbox",
     foreignKeys = [
@@ -135,6 +160,8 @@ data class OutboxEntity(
     val text: String,
     val createdAt: Long,
     val failure: String? = null,
+    /** Sent with it, so the server recognises the message if it is sent again. */
+    val clientMessageId: String? = null,
 )
 
 /**

@@ -39,12 +39,14 @@ class ListOutbox : Outbox {
         now: Long,
         files: List<dev.inaki.core.api.Upload>,
         voice: dev.inaki.core.api.Upload?,
+        clientMessageId: String,
     ): QueuedMessage = error("unused")
     override suspend fun parts(id: Long): dev.inaki.core.outbox.QueuedParts? = null
     override suspend fun waiting() = rows.toList()
     override suspend fun remove(id: Long) {
         rows.removeAll { it.id == id }
     }
+    override suspend fun confirm(serverId: String, sessionId: String, clientMessageIds: Collection<String>) = Unit
     override suspend fun fail(id: Long, errorClass: String) = Unit
     override suspend fun retry(id: Long) = Unit
 }

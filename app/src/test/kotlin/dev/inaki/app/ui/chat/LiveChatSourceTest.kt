@@ -61,7 +61,28 @@ class LiveChatSourceTest {
     @After
     fun tearDown() = db.close()
 
-    private fun source() = LiveChatSource(
+    private val vault = dev.inaki.app.data.outbox.AttachmentVault(java.io.File(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "vault"))
+    private val outbox by lazy { RoomOutbox(db, vault) }
+    private val messages by lazy { dev.inaki.app.data.db.RoomMessageCache(db, confirm = outbox::confirm) }
+    private var manager: ServerManager? = null
+    private val sender by lazy {
+        val manager = manager ?: ServerManager(repo, NoTokens, OkHttpClient()) { "x" }
+        val sync = dev.inaki.core.servers.SessionSync(messages) { repo.get(it)?.let(manager::api) }
+        dev.inaki.app.data.outbox.outboxSender(repo, manager, outbox, messages, sync)
+    }
+
+    /** A paired server that answers what the test puts in [canned]. */
+    private suspend fun pairedWithCanned() {
+        val pairing = dev.inaki.core.servers.ServerPairing("dev1", dev.inaki.core.api.User("marta", "Marta", "usuario"))
+        repo.insert(Server("srv-1", "Casa", "https://a", null, pairing))
+        val tokens = object : TokenVault by NoTokens {
+            override suspend fun get(serverId: String) = "tok"
+        }
+        manager = ServerManager(repo, tokens, canned.client) { "x" }
+        api = canned.api
+    }
+
+    private fun source(sender: dev.inaki.core.outbox.OutboxSender = this.sender) = LiveChatSource(
         serverId = "srv-1",
         sessionId = "s1",
         servers = repo,
@@ -69,11 +90,13 @@ class LiveChatSourceTest {
         cached = store.observe(),
         updates = updates,
         outbox = RoomOutbox(db, dev.inaki.app.data.outbox.AttachmentVault(java.io.File(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "vault"))),
-        messages = dev.inaki.app.data.db.RoomMessageCache(db),
+        messages = messages,
+        sync = dev.inaki.core.servers.SessionSync(messages) { api },
         scheduleOutbox = { scheduled++ },
         renameSession = { serverId, sessionId, title -> renamed += Triple(serverId, sessionId, title); renameAnswer },
         setUnread = { serverId, sessionId, unread -> unreadSent += Triple(serverId, sessionId, unread); unreadAnswer },
         pendingUnreads = pendingUnreads,
+        sender = sender,
         clock = { 5 },
     )
 
@@ -96,6 +119,8 @@ class LiveChatSourceTest {
     }
 
     private var scheduled = 0
+    private var api: dev.inaki.core.api.InakiApi? = null
+    private val canned = CannedServer()
 
     /** S10: a message queued from the chat is kept encrypted and its sending is scheduled. */
     @Test
@@ -138,16 +163,136 @@ class LiveChatSourceTest {
         assertEquals(1, reconnects)
     }
 
-    /** Offline history S4: the source keeps and reads its session's copy, not another's. */
+    /** Offline history S4: the source reads its session's copy, not another's. */
     @Test
-    fun `it keeps and reads its own session's copy`() = runTest {
+    fun `it reads its own session's copy`() = runTest {
         repo.insert(Server("srv-1", "Casa", "https://a", null, null))
         val hola = dev.inaki.core.api.Message(3, "user", "hola")
 
-        source().keep(listOf(hola))
+        dev.inaki.app.data.db.RoomMessageCache(db).keep("srv-1", "s1", listOf(hola))
+        dev.inaki.app.data.db.RoomMessageCache(db).keep("srv-1", "otra", listOf(hola.copy(content = "ajena")))
 
         assertEquals(listOf(hola), source().cached())
-        assertEquals(emptyList(), dev.inaki.app.data.db.RoomMessageCache(db).recent("srv-1", "otra"))
+    }
+
+    private val meNew = 200 to """{"usuario":{"id":"marta","nombre":"Marta","rol":"usuario"},"agentes":[],"capacidades":["client_message_id"]}"""
+    private val meOld = 200 to """{"usuario":{"id":"marta","nombre":"Marta","rol":"usuario"},"agentes":[]}"""
+
+    /** chat-sync S6: leaving right after sending finds the message on the device, even before its event arrives. */
+    @Test
+    fun `a sent message is in the copy as soon as the server has it`() = runTest {
+        pairedWithCanned()
+        canned.answers += meNew
+        canned.answers += 202 to """{"estado":"iniciado","mensaje_id":9,"client_message_id":"c-1"}"""
+
+        assertIs<ApiResult.Ok<*>>(source().send("hola", clientMessageId = "c-1"))
+
+        assertEquals(listOf("""{"texto":"hola","client_message_id":"c-1"}"""), canned.posted())
+        assertEquals(listOf<Triple<Long?, String, String?>>(Triple(9, "hola", "c-1")), source().cached().map { Triple(it.id, it.content, it.clientMessageId) })
+        assertEquals(emptyList(), source().queued.first())
+        assertEquals(1, scheduled)
+    }
+
+    /** chat-sync S6, S8: the network was cut after the server took it. Coming back receives first, so it is not sent again. */
+    @Test
+    fun `a message whose answer was lost is confirmed by the server's copy, not sent again`() = runTest {
+        pairedWithCanned()
+        canned.answers += meNew
+        val source = source()
+
+        assertIs<ApiResult.NetworkError>(source.send("hola", clientMessageId = "c-1"))
+        assertEquals(listOf("hola"), source.queued.first().map { it.text })
+        assertEquals(emptyList(), source.cached())
+
+        canned.answers += 200 to """{"mensajes":[{"id":9,"role":"user","content":"hola","client_message_id":"c-1"}],"siguiente":null}"""
+        assertEquals(dev.inaki.core.outbox.OutboxSender.Outcome.DONE, sender.drain("srv-1"))
+
+        assertEquals(1, canned.posted().size)
+        assertEquals(emptyList(), source.queued.first())
+        assertEquals(listOf("hola"), source.cached().map { it.content })
+    }
+
+    /** chat-sync S1: the server was restored from a backup and its numbers went back; what it says now shows. */
+    @Test
+    fun `a restored server's messages replace the copy`() = runTest {
+        pairedWithCanned()
+        fun row(id: Int, text: String, day: Int) = """{"id":$id,"role":"assistant","content":"$text","timestamp":"2026-12-0${day}T10:00:00Z"}"""
+        canned.answers += 200 to """{"mensajes":[${row(3, "c", 3)},${row(2, "b", 2)},${row(1, "a", 1)}],"siguiente":null}"""
+        source().latest()
+
+        canned.answers += 200 to """{"mensajes":[],"siguiente":null}"""
+        canned.answers += 200 to """{"mensajes":[${row(2, "nuevo", 9)},${row(1, "a", 1)}],"siguiente":null}"""
+        source().latest()
+
+        assertEquals(listOf("a", "nuevo"), source().cached().map { it.content })
+    }
+
+    /** chat-sync S9: an old server refuses the field with a 422, so it does not get it. */
+    @Test
+    fun `an old server is not sent the client id`() = runTest {
+        pairedWithCanned()
+        canned.answers += meOld
+        canned.answers += 202 to """{"estado":"iniciado"}"""
+        canned.answers += 202 to """{"estado":"encolado"}"""
+
+        source().send("uno", clientMessageId = "c-1")
+        source().send("dos", clientMessageId = "c-2")
+
+        assertEquals(listOf("""{"texto":"uno"}""", """{"texto":"dos"}"""), canned.posted())
+        assertEquals(listOf("GET /v1/me", "POST /v1/sessions/s1/messages", "POST /v1/sessions/s1/messages"), canned.asked(), "what it can do is asked once")
+        assertEquals(emptyList(), outbox.waiting())
+    }
+
+    /** chat-sync S7: on its way it shows as a sent bubble, not as waiting; another screen sees it waiting. */
+    @Test
+    fun `a message on its way does not show as waiting where it was written`() = runTest {
+        pairedWithCanned()
+        val source = source()
+        outbox.add("srv-1", "s1", "antes", 1)
+
+        val seen = mutableListOf<List<String>>()
+        backgroundScope.launch { source.queued.collect { rows -> seen += rows.map { it.text } } }
+        canned.answers += meNew
+        canned.answers += 202 to """{"estado":"iniciado","mensaje_id":8}"""
+        canned.answers += 422 to """{"error":"solicitud_invalida","detalle":"x"}"""
+        assertIs<ApiResult.HttpError>(source.send("hola", clientMessageId = "c-1"))
+        runCurrent()
+
+        assertEquals(true, seen.none { "hola" in it }, seen.toString())
+        assertEquals(emptyList(), outbox.waiting())
+    }
+
+    /** chat-sync S7: back in the chat while the message is on its way, it does not claim to wait for the network. */
+    @Test
+    fun `a message on its way shows as being sent to whoever opens the chat`() = runTest {
+        repo.insert(Server("srv-1", "Casa", "https://a", null, null))
+        val gate = kotlinx.coroutines.CompletableDeferred<ApiResult<dev.inaki.core.api.SendResult>>()
+        val slow = dev.inaki.core.outbox.OutboxSender(outbox) { gate.await() }
+        val send = launch { source(slow).send("hola", clientMessageId = "c-1") }
+        slow.sending.first { it.isNotEmpty() }
+
+        assertEquals(listOf("hola" to true), source(slow).queued.first().map { it.text to it.sending })
+        gate.complete(ApiResult.NetworkError(java.io.IOException("cut")))
+        send.join()
+
+        assertEquals(listOf("hola" to false), source(slow).queued.first().map { it.text to it.sending })
+    }
+
+    /** chat-sync S1: what the running turn wrote is on the device, so coming back mid-turn shows it at once. */
+    @Test
+    fun `leaving and coming back during a turn finds the message and its tools on the device`() = runTest {
+        repo.insert(Server("srv-1", "Casa", "https://a", null, null))
+        api = canned.api
+        val turn = """{"id":5,"role":"assistant","content":"","tool_calls":[{"id":"c"}]},{"id":4,"role":"user","content":"busca"}"""
+        canned.answers += 200 to """{"mensajes":[$turn,{"id":3,"role":"assistant","content":"hola"}],"siguiente":null}"""
+        canned.answers += 200 to """{"mensajes":[$turn,{"id":3,"role":"assistant","content":"hola"}],"siguiente":null}"""
+
+        assertIs<ApiResult.Ok<*>>(source().latest())
+        val back = source()
+
+        assertEquals(listOf<Long?>(3, 4, 5), back.cached().map { it.id })
+        assertIs<ApiResult.Ok<*>>(back.latest())
+        assertEquals(listOf(null, "2"), canned.requests.map { it.url.queryParameter("after") })
     }
 
     @Test
@@ -165,12 +310,12 @@ class LiveChatSourceTest {
     fun `an unpaired or removed server answers that there is no device token, sending nothing`() = runTest {
         repo.insert(Server("srv-1", "Casa", "https://a", null, null))
 
-        val error = assertIs<ApiResult.HttpError>(source().send("hola"))
+        val error = assertIs<ApiResult.HttpError>(source().send("hola", clientMessageId = "c-1"))
         assertEquals(ApiResult.NOT_AUTHENTICATED, error.error)
         val note = dev.inaki.core.api.Upload("voz.m4a", "audio/mp4", ByteArray(1).toRequestBody())
-        assertIs<ApiResult.HttpError>(source().sendVoice(note))
+        assertIs<ApiResult.HttpError>(source().send("", voice = note, clientMessageId = "c-2"))
         repo.delete("srv-1")
-        assertIs<ApiResult.HttpError>(source().page(null))
+        assertIs<ApiResult.HttpError>(source().latest())
     }
 
     @Test

@@ -40,7 +40,7 @@ class SessionDirectoryTest {
         web.serve(TlsFixtures.caSigned)
         web.start()
         val manager = ServerManager(repo, vault, TlsFixtures.baseClient()) { "x" }
-        directory = SessionDirectory(repo, manager, store, messages, renames, unreads, instructions)
+        directory = SessionDirectory(repo, manager, store, SessionSync(messages) { manager.api(repo.get(it)!!) }, renames, unreads, instructions)
     }
 
     @After
@@ -84,7 +84,7 @@ class SessionDirectoryTest {
         val root = java.nio.file.Files.createTempDirectory("dir-avatars").toFile().apply { deleteOnExit() }
         val avatars = AgentAvatarStore(root)
         val manager = ServerManager(repo, vault, TlsFixtures.baseClient(), avatars) { "x" }
-        val withAvatars = SessionDirectory(repo, manager, store, messages, renames, unreads, instructions)
+        val withAvatars = SessionDirectory(repo, manager, store, SessionSync(messages) { manager.api(repo.get(it)!!) }, renames, unreads, instructions)
         paired()
         json(200, """{"usuario":{"id":"marta","nombre":"Marta","rol":"operator"},"agentes":[{"id":"inaki","nombre":"Iñaki","avatar":"aaaaaaaaaaaa"}]}""")
         web.enqueue(MockResponse.Builder().code(200).addHeader("ETag", "\"aaaaaaaaaaaa\"").body("WEBP").build())
@@ -133,11 +133,18 @@ class SessionDirectoryTest {
     fun `a copy that cannot be written does not fail the refresh`() = runTest {
         paired()
         val broken = object : MessageCache by messages {
-            override suspend fun keep(serverId: String, sessionId: String, messages: List<dev.inaki.core.api.Message>) =
+            override suspend fun sync(
+                serverId: String,
+                sessionId: String,
+                from: SyncMark,
+                after: Long?,
+                page: dev.inaki.core.api.MessagePage,
+                replace: Boolean,
+            ): Boolean =
                 error("disk full")
         }
         val manager = ServerManager(repo, vault, TlsFixtures.baseClient()) { "x" }
-        val directory = SessionDirectory(repo, manager, store, broken, renames, unreads, instructions)
+        val directory = SessionDirectory(repo, manager, store, SessionSync(broken) { manager.api(repo.get(it)!!) }, renames, unreads, instructions)
         json(200, me)
         json(200, """{"sesiones":[${sessionWith("nuevo", 1)}]}""")
         json(200, """{"mensajes":[{"id":8,"role":"assistant","content":"hola"}],"siguiente":null}""")
@@ -669,6 +676,38 @@ class FakeMessageCache : MessageCache {
 
     override suspend fun keep(serverId: String, sessionId: String, messages: List<dev.inaki.core.api.Message>) {
         kept.getOrPut(serverId to sessionId) { mutableListOf() } += messages
+    }
+
+    /** What [mark] says, and whether [sync] stores; false once for each rewind queued in [rewinds]. */
+    var mark = SyncMark()
+    var rewinds = 0
+    val asked = mutableListOf<Long?>()
+    val startedOver = mutableListOf<String>()
+
+    override suspend fun keepSent(serverId: String, sessionId: String, message: dev.inaki.core.api.Message) =
+        keep(serverId, sessionId, listOf(message))
+
+    override suspend fun mark(serverId: String, sessionId: String) = mark
+
+    override suspend fun sync(
+        serverId: String,
+        sessionId: String,
+        from: SyncMark,
+        after: Long?,
+        page: dev.inaki.core.api.MessagePage,
+        replace: Boolean,
+    ): Boolean {
+        asked += after
+        if (rewinds > 0) return false.also { rewinds-- }
+        keep(serverId, sessionId, page.messages)
+        return true
+    }
+
+    override suspend fun keepOlder(serverId: String, sessionId: String, before: Long, page: dev.inaki.core.api.MessagePage) =
+        keep(serverId, sessionId, page.messages)
+
+    override suspend fun startOver(serverId: String) {
+        startedOver += serverId
     }
 
     val dropped = mutableListOf<Triple<String, String, Long>>()

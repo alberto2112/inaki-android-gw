@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withContext
 
 /**
- * [Outbox] in the encrypted database: what waits for the network is not kept in the clear.
+ * [Outbox] in the encrypted database: what waits to be sent is not kept in the clear.
  * The files of a queued message (S16) are sealed in [vault]; their keys stay in the database.
  */
 class RoomOutbox(db: InakiDatabase, private val vault: AttachmentVault) : Outbox {
@@ -31,6 +31,7 @@ class RoomOutbox(db: InakiDatabase, private val vault: AttachmentVault) : Outbox
         now: Long,
         files: List<Upload>,
         voice: Upload?,
+        clientMessageId: String,
     ): QueuedMessage {
         val uploads = files.map { it to false } + listOfNotNull(voice?.let { it to true })
         val sealed = mutableListOf<OutboxFileEntity>()
@@ -50,7 +51,7 @@ class RoomOutbox(db: InakiDatabase, private val vault: AttachmentVault) : Outbox
                     )
                 }
             }
-            val row = OutboxEntity(serverId = serverId, sessionId = sessionId, text = text, createdAt = now)
+            val row = OutboxEntity(serverId = serverId, sessionId = sessionId, text = text, createdAt = now, clientMessageId = clientMessageId)
             val id = dao.insertWithFiles(row, sealed)
             return row.copy(id = id).toQueued(sealed)
         } catch (failure: Throwable) {
@@ -82,6 +83,9 @@ class RoomOutbox(db: InakiDatabase, private val vault: AttachmentVault) : Outbox
         withContext(Dispatchers.IO) { blobs.forEach(vault::delete) }
     }
 
+    override suspend fun confirm(serverId: String, sessionId: String, clientMessageIds: Collection<String>) =
+        dao.idsOf(serverId, sessionId, clientMessageIds).forEach { remove(it) }
+
     override suspend fun fail(id: Long, errorClass: String) = dao.fail(id, errorClass)
 
     override suspend fun retry(id: Long) = dao.retry(id)
@@ -95,5 +99,6 @@ class RoomOutbox(db: InakiDatabase, private val vault: AttachmentVault) : Outbox
     private fun OutboxEntity.toQueued(files: List<OutboxFileEntity>) = QueuedMessage(
         id, serverId, sessionId, text, createdAt, failure,
         files.map { QueuedFile(it.fileName, it.mimeType, it.voice) },
+        clientMessageId,
     )
 }

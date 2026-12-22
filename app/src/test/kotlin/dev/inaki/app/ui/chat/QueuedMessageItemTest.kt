@@ -39,6 +39,15 @@ class QueuedMessageItemTest {
         compose.onNodeWithText(retry).assertDoesNotExist()
     }
 
+    @Test
+    fun `a message on its way cannot be cancelled`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        compose.setContent { QueuedMessageItem("hola", failure = null, onCancel = {}, sending = true) }
+
+        compose.onNodeWithText(context.getString(R.string.chat_sending)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.cancel)).assertDoesNotExist()
+    }
+
     private val voiceNote = ApplicationProvider.getApplicationContext<Context>().getString(R.string.chat_voice_note)
 
     /** S16: a queued share shows the files that will go with it. */

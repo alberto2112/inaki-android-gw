@@ -32,17 +32,20 @@ class ChatViewModelMergeTest {
         override suspend fun cancelQueued(id: Long) = Unit
         override suspend fun session(): Session? = null
         override suspend fun lastSeq(): Long? = null
-        override suspend fun page(before: Long?) = pages.removeFirst().await()
+        override suspend fun latest() = pages.removeFirst().await()
+        override suspend fun newestPage() = pages.removeFirst().await()
+        override suspend fun olderPage(before: Long) = pages.removeFirst().await()
         override suspend fun pageAround(messageId: Long): ApiResult<MessagePage> = error("unused")
         override suspend fun pageAfter(messageId: Long): ApiResult<MessagePage> = error("unused")
         var cached: List<Message> = emptyList()
         override suspend fun cached() = cached
-        override suspend fun keep(messages: List<Message>) = Unit
-        override suspend fun send(text: String): ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
+        val sentIds = mutableListOf<String>()
+        override suspend fun send(text: String, files: List<dev.inaki.core.api.Upload>, voice: dev.inaki.core.api.Upload?, clientMessageId: String, wanted: () -> Boolean): ApiResult<SendResult> {
+            sentIds += clientMessageId
+            return ApiResult.Ok(SendResult(SendState.STARTED))
+        }
         override suspend fun sendRewind(text: String, fromId: Long): ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
         override suspend fun dropFrom(fromId: Long) = Unit
-        override suspend fun sendFiles(text: String, files: List<dev.inaki.core.api.Upload>): ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
-        override suspend fun sendVoice(voice: dev.inaki.core.api.Upload): ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED))
         override suspend fun markRead(seq: Long): ApiResult<Int> { reads += seq; return ApiResult.Ok(0) }
         override suspend fun downloadTo(fileId: String, target: java.io.File): ApiResult<DownloadedFileInfo> = error("unused")
         override suspend fun cancel(): ApiResult<Boolean> = ApiResult.Ok(true)
@@ -56,6 +59,34 @@ class ChatViewModelMergeTest {
     private val src = Src()
     private fun msg(id: Long?, role: String, text: String) = Message(id, role, text, "2026-12-03T10:00:00+00:00", emptyList())
     private fun page(vararg newestFirst: Message) = CompletableDeferred<ApiResult<MessagePage>>(ApiResult.Ok(MessagePage(newestFirst.toList(), null)))
+
+    /** chat-sync S1: a server restored from a backup has lower numbers; what it lost does not stay on screen. */
+    @Test
+    fun `what the refreshed copy no longer holds leaves the screen, and a live message stays`() {
+        src.cached = listOf(msg(1, "user", "a"), msg(8, "assistant", "perdido"))
+        val pending = CompletableDeferred<ApiResult<MessagePage>>()
+        src.pages += pending
+        val vm = ChatViewModel("t", src)
+        check(src.events.tryEmit(ServerEvent.MessageCreated("s1", msg(9, "assistant", "en vivo"), 1)))
+        vm.setDraft("a"); vm.send()
+
+        pending.complete(ApiResult.Ok(MessagePage(listOf(msg(2, "assistant", "nuevo"), msg(1, "user", "a")), null)))
+
+        assertEquals(listOf("a", "nuevo", "en vivo", "a"), vm.state.value.messages.map { it.text })
+    }
+
+    /** The same with the chat open: the server comes back with less than it had. */
+    @Test
+    fun `reconnecting drops what the copy no longer holds`() {
+        src.pages += page(msg(8, "assistant", "perdido"), msg(1, "user", "a"))
+        val vm = ChatViewModel("t", src)
+        src.cached = listOf(msg(1, "user", "a"), msg(8, "assistant", "perdido"))
+        src.pages += page(msg(1, "user", "a"))
+
+        check(src.reconnected.tryEmit(Unit))
+
+        assertEquals(listOf("a"), vm.state.value.messages.map { it.text })
+    }
 
     /** Offline history S3: the kept copy shows at once, while the server's page is on its way. */
     @Test
@@ -85,6 +116,37 @@ class ChatViewModelMergeTest {
         check(src.events.tryEmit(ServerEvent.Resync))
 
         assertEquals(listOf("hola"), vm.state.value.messages.map { it.text })
+    }
+
+    /** chat-sync S10: the same text twice in a row is two messages, whichever the server's copy brings first. */
+    @Test
+    fun `two identical texts in a row stay two messages`() {
+        src.pages += page()
+        val vm = ChatViewModel("T", src)
+        vm.setDraft("sí"); vm.send()
+        vm.setDraft("sí"); vm.send()
+        val (first, second) = src.sentIds
+
+        check(src.events.tryEmit(ServerEvent.MessageCreated("s1", msg(6, "user", "sí").copy(clientMessageId = second), 1)))
+
+        assertEquals(listOf(true, false), vm.state.value.messages.map { it.pending })
+        src.pages += page(msg(6, "user", "sí").copy(clientMessageId = second), msg(5, "user", "sí").copy(clientMessageId = first))
+        check(src.reconnected.tryEmit(Unit))
+        assertEquals(listOf<Long?>(5, 6), vm.state.value.messages.map { it.id })
+        assertEquals(listOf(false, false), vm.state.value.messages.map { it.pending })
+    }
+
+    /** chat-sync S10: an old message with the same text does not confirm the one on its way. */
+    @Test
+    fun `a message on its way survives a page with an older one of the same text`() {
+        src.pages += page(msg(1, "user", "sí"))
+        val vm = ChatViewModel("T", src)
+        vm.setDraft("sí"); vm.send()
+
+        src.pages += page(msg(1, "user", "sí"))
+        check(src.reconnected.tryEmit(Unit))
+
+        assertEquals(listOf("sí" to false, "sí" to true), vm.state.value.messages.map { it.text to it.pending })
     }
 
     /** S5: an event applied while the first page is in flight must survive the page landing. */

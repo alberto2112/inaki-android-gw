@@ -151,6 +151,8 @@ class LiveEventsTest {
         send("srv-2", ServerEvent.Resync)
 
         assertEquals(listOf("srv-2"), resynced)
+        // chat-sync S3: events were lost, so its copies start over too.
+        assertEquals(listOf("srv-2"), messages.startedOver)
     }
 
     @Test

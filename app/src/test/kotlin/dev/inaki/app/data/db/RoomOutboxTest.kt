@@ -61,6 +61,21 @@ class RoomOutboxTest {
         assertEquals(listOf("uno", "otro", "dos"), outbox.waiting().map { it.text })
     }
 
+    /** chat-sync S6: the server's copy arrived, so the message and its files leave the device; the rest stay. */
+    @Test
+    fun `a confirmed message leaves the queue with its files`() = runTest {
+        val photo = Upload("a.jpg", "image/jpeg", byteArrayOf(1, 2).toRequestBody())
+        outbox.add("srv-1", "s1", "foto", now = 1, files = listOf(photo), clientMessageId = "c-1")
+        outbox.add("srv-1", "s2", "otra sesión", now = 2, clientMessageId = "c-1")
+        outbox.add("srv-1", "s1", "dos", now = 3, clientMessageId = "c-2")
+
+        RoomMessageCache(db, confirm = outbox::confirm)
+            .keep("srv-1", "s1", listOf(dev.inaki.core.api.Message(9, "user", "foto", clientMessageId = "c-1")))
+
+        assertEquals(listOf("otra sesión", "dos"), outbox.waiting().map { it.text })
+        assertEquals(0, vaultDir.listFiles()?.size ?: 0)
+    }
+
     /** S10: a message the server refused for good is shown as failed and no longer sent. */
     @Test
     fun `a failed message is kept but no longer waiting`() = runTest {

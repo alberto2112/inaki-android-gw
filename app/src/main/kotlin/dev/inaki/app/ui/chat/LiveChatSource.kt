@@ -12,6 +12,7 @@ import dev.inaki.core.api.Upload
 import dev.inaki.core.events.ServerEvent
 import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.outbox.Outbox
+import dev.inaki.core.outbox.OutboxSender
 import dev.inaki.core.outbox.QueuedMessage
 import dev.inaki.core.servers.CachedSession
 import dev.inaki.core.servers.LiveUpdate
@@ -19,14 +20,19 @@ import dev.inaki.core.servers.MessageCache
 import dev.inaki.core.servers.ServerManager
 import dev.inaki.core.servers.ServerRepository
 import dev.inaki.core.servers.PendingUnread
+import dev.inaki.core.servers.SessionSync
 import dev.inaki.core.servers.ServerResult
 import java.io.File
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.update
 
 /**
  * [ChatSource] over the server's API and its live event stream. The server row is read on
@@ -40,8 +46,11 @@ class LiveChatSource(
     private val cached: Flow<List<CachedSession>>,
     updates: Flow<LiveUpdate>,
     private val outbox: Outbox,
+    private val sender: OutboxSender,
     /** The device copy of the session's newest messages (offline history). */
     private val messages: MessageCache,
+    /** Brings that copy up to date with the server. */
+    private val sync: SessionSync,
     /** Asks for the offline queue to be sent as soon as the network allows. */
     private val scheduleOutbox: () -> Unit,
     /** Renames a session and updates the cached list (`SessionDirectory.rename`). */
@@ -65,32 +74,49 @@ class LiveChatSource(
 
     override suspend fun lastSeq(): Long? = servers.lastEventId(serverId)
 
-    override suspend fun page(before: Long?): ApiResult<MessagePage> = call { it.messages(sessionId, before) }
+    override suspend fun latest(): ApiResult<MessagePage> = sync.latest(serverId, sessionId)
+
+    override suspend fun newestPage(): ApiResult<MessagePage> = call { it.messages(sessionId) }
+
+    override suspend fun olderPage(before: Long): ApiResult<MessagePage> =
+        call { it.messages(sessionId, before) }.also {
+            if (it is ApiResult.Ok) messages.keepOlder(serverId, sessionId, before, it.value)
+        }
 
     override suspend fun pageAround(messageId: Long): ApiResult<MessagePage> = call { it.messages(sessionId, around = messageId) }
 
     override suspend fun pageAfter(messageId: Long): ApiResult<MessagePage> = call { it.messages(sessionId, after = messageId) }
 
+    override suspend fun catchUp() {
+        sync.catchUp(serverId, sessionId)
+    }
+
     override suspend fun cached(): List<Message> = messages.recent(serverId, sessionId)
 
-    override suspend fun keep(messages: List<Message>) = this.messages.keep(serverId, sessionId, messages)
+    /** Messages this chat already shows on their way: they are in the queue, but do not show as waiting. */
+    private val onTheirWay = MutableStateFlow<Set<String>>(emptySet())
 
-    override suspend fun send(text: String): ApiResult<SendResult> = call { it.sendText(sessionId, text) }
+    override suspend fun send(text: String, files: List<Upload>, voice: Upload?, clientMessageId: String, wanted: () -> Boolean): ApiResult<SendResult> {
+        onTheirWay.update { it + clientMessageId }
+        val result = sender.send(serverId, sessionId, text, clock(), files, voice, clientMessageId, wanted, stored = scheduleOutbox)
+        // Only one still in the queue shows again, now as waiting.
+        if (result is ApiResult.NetworkError) onTheirWay.update { it - clientMessageId }
+        return result
+    }
 
     override suspend fun sendRewind(text: String, fromId: Long): ApiResult<SendResult> =
         call { it.sendText(sessionId, text, rewindFrom = fromId) }
 
     override suspend fun dropFrom(fromId: Long) = messages.dropFrom(serverId, sessionId, fromId)
 
-    override suspend fun sendFiles(text: String, files: List<Upload>): ApiResult<SendResult> =
-        call { it.sendMultipart(sessionId, text = text, files = files) }
-
-    override suspend fun sendVoice(voice: Upload): ApiResult<SendResult> = call { it.sendMultipart(sessionId, voice = voice) }
-
     override suspend fun downloadTo(fileId: String, target: File): ApiResult<DownloadedFileInfo> =
         call { it.downloadFileTo(fileId, target) }
 
-    override val queued: Flow<List<QueuedMessage>> = outbox.observe(serverId, sessionId)
+    override val queued: Flow<List<QueuedMessage>> =
+        combine(outbox.observe(serverId, sessionId), onTheirWay, sender.sending) { rows, shown, sending ->
+            rows.filter { it.clientMessageId !in shown }.map { it.copy(sending = it.clientMessageId in sending) }
+        }
+            .distinctUntilChanged()
 
     override suspend fun queue(text: String, files: List<Upload>, voice: Upload?) {
         outbox.add(serverId, sessionId, text, clock(), files, voice)
