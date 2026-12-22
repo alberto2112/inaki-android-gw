@@ -11,13 +11,13 @@ private fun glyph(name: String, path: String): ImageVector =
         .addPath(addPathNodes(path), fill = SolidColor(Color.Black))
         .build()
 
-/** Material's "photo_library" glyph (Apache 2.0); the icon set the app ships does not include it. */
+/** Books on a shelf: two upright and a third on the right leaning on them. */
 internal val LibraryIcon: ImageVector by lazy {
     glyph(
-        "PhotoLibrary",
-        "M22,16V4c0,-1.1 -0.9,-2 -2,-2H8c-1.1,0 -2,0.9 -2,2v12c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2z" +
-            "M11,12l2.03,2.71L16,11l4,5H8l3,-4z" +
-            "M2,6v14c0,1.1 0.9,2 2,2h14v-2H4V6H2z",
+        "Library",
+        "M3,4h4v16H3z M4,7v1.5h2V7z" +
+            "M8,4h4v16H8z M9,7v1.5h2V7z" +
+            "M12.6,5.5L16.5,4.5L20.4,19L16.5,20z M14.3,8.1L14.7,9.6L16.7,9.1L16.3,7.6z",
     )
 }
 

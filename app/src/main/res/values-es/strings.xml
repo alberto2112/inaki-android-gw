@@ -304,6 +304,7 @@
     <string name="settings_language">Idioma</string>
     <string name="settings_language_system">Predeterminado del sistema</string>
     <string name="settings_title">Ajustes</string>
+    <string name="settings_version">Versión %1$s</string>
     <string name="settings_storage">Almacenamiento</string>
     <string name="settings_cache_limit">Límite de la caché de medios</string>
     <string name="settings_cache_2gb">2 GB</string>

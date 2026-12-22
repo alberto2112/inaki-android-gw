@@ -305,4 +305,14 @@ class SettingsScreenTest {
 
         assertEquals(0, storage.cleared)
     }
+
+    @Test fun `the app version closes the page`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, storage = Storage().settings()) }
+
+        val text = compose.onNodeWithText("Version $version").getUnclippedBoundsInRoot()
+        val lastRow = compose.onNodeWithText("Clear cache").getUnclippedBoundsInRoot()
+        assertTrue(text.top >= lastRow.bottom)
+    }
 }

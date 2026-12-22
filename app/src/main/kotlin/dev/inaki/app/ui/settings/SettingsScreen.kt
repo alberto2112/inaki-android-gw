@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -318,8 +319,25 @@ fun SettingsScreen(
                 R.string.settings_storage,
                 listOfNotNull(storage?.let { cache -> tile { CacheLimitSlider(cache, onClear = { confirmingClear = true }) } }),
             )
+            AppVersion()
         }
     }
+}
+
+/** The installed app's version, discreet at the end of the page. */
+@Composable
+private fun AppVersion() {
+    val context = LocalContext.current
+    val version = remember(context) {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+    }
+    Text(
+        stringResource(R.string.settings_version, version),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+    )
 }
 
 /** One row of a category's block. */
