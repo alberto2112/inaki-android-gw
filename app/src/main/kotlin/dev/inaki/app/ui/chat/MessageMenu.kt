@@ -52,6 +52,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.DpOffset
@@ -59,7 +61,13 @@ import androidx.compose.ui.unit.dp
 import dev.inaki.app.R
 
 /** One entry of a message's menu. */
-internal class MessageAction(val label: String, val icon: ImageVector, val onClick: () -> Unit)
+internal class MessageAction(
+    val label: String,
+    val icon: ImageVector,
+    /** Has a gesture of its own, so a screen reader gets it without opening the menu too. */
+    val shortcut: Boolean = false,
+    val onClick: () -> Unit,
+)
 
 /**
  * A message that opens a menu of [actions] when it is held (message-menu S2). The menu floats over
@@ -98,7 +106,11 @@ internal fun MessageMenu(
         Box(
             if (!enabled) Modifier else Modifier
                 .graphicsLayer { scaleX = scale; scaleY = scale }
-                .semantics(mergeDescendants = true) { onLongClick(label) { open = true; true } }
+                .semantics(mergeDescendants = true) {
+                    onLongClick(label) { open = true; true }
+                    customActions = actions.filter { it.shortcut }
+                        .map { CustomAccessibilityAction(it.label) { it.onClick(); true } }
+                }
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onPress = {
