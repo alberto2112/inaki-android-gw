@@ -310,6 +310,7 @@
     <string name="settings_language">Langue</string>
     <string name="settings_language_system">Par défaut du système</string>
     <string name="settings_title">Réglages</string>
+    <string name="settings_version">Version %1$s</string>
     <string name="settings_storage">Stockage</string>
     <string name="settings_cache_limit">Limite du cache multimédia</string>
     <string name="settings_cache_2gb">2 Go</string>
