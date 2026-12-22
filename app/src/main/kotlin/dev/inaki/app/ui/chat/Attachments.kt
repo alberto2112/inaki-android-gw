@@ -8,6 +8,7 @@ import android.view.SurfaceView
 import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -135,7 +136,13 @@ internal fun captionOwner(files: List<Attachment>): Attachment? {
  * details strip, with [caption] on the [captionOwner]'s.
  */
 @Composable
-internal fun Attachments(files: List<Attachment>, actions: AttachmentActions?, caption: String? = null) {
+internal fun Attachments(
+    files: List<Attachment>,
+    actions: AttachmentActions?,
+    caption: String? = null,
+    /** Holding a photo, which takes its own touches, does what holding the message does. */
+    onHold: (() -> Unit)? = null,
+) {
     if (files.isEmpty()) return
     if (actions == null) {
         files.forEach { AttachmentChip(it) }
@@ -150,14 +157,14 @@ internal fun Attachments(files: List<Attachment>, actions: AttachmentActions?, c
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         when {
-            photos.size == 1 -> WithDetails({ InlineImage(photos.single(), actions, MediaWidth) }) { details(photos.single()) }
+            photos.size == 1 -> WithDetails({ InlineImage(photos.single(), actions, MediaWidth, onHold = onHold) }) { details(photos.single()) }
             // An album: its strips, one a photo, under the grid and as wide as it.
             photos.size > 1 -> WithDetails(
                 media = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         photos.chunked(2).forEach { row ->
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                row.forEach { InlineImage(it, actions, AlbumTile, square = true) }
+                                row.forEach { InlineImage(it, actions, AlbumTile, square = true, onHold = onHold) }
                             }
                         }
                     }
@@ -189,7 +196,7 @@ internal sealed interface Loaded<out T> {
 }
 
 @Composable
-private fun InlineImage(file: Attachment, actions: AttachmentActions, width: Dp, square: Boolean = false) {
+private fun InlineImage(file: Attachment, actions: AttachmentActions, width: Dp, square: Boolean = false, onHold: (() -> Unit)? = null) {
     // On screen, the image is in use: the cache does not evict its file.
     DisposableEffect(file.fileId) {
         val pin = actions.pin(file)
@@ -242,7 +249,7 @@ private fun InlineImage(file: Attachment, actions: AttachmentActions, width: Dp,
                     else -> Unit
                 }
             },
-            modifier = Modifier.fillMaxSize().clip(MediaShape).clickable { actions.onOpenImage(file) },
+            modifier = Modifier.fillMaxSize().clip(MediaShape).combinedClickable(onLongClick = onHold) { actions.onOpenImage(file) },
         )
         if (loading) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
     }

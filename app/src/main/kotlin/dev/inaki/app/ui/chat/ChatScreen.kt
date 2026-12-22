@@ -9,7 +9,6 @@ import androidx.compose.ui.semantics.contentDescription
 import android.content.Intent
 import dev.inaki.app.ui.sessions.RenameSessionDialog
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.ui.graphics.SolidColor
@@ -104,12 +103,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
@@ -876,53 +877,56 @@ internal fun UserMessage(
     actions: AttachmentActions? = null,
     /** Part of what an open rewind will erase: grayed out. */
     rewound: Boolean = false,
-    /** Starts a rewind to this message; null when none is offered (S1). A tap shows its icon. */
+    /** Starts a rewind to this message; null when none is offered (S1). */
     onRewind: (() -> Unit)? = null,
 ) {
-    // Tapping the bubble toggles the discreet icon under it; gone as soon as a rewind is not offered.
-    // Keyed on whether it is offered: when it comes back, the icon waits for a new tap.
-    var showRewind by remember(onRewind != null) { mutableStateOf(false) }
+    val text = bubble.rewindText()
+    var selecting by remember { mutableStateOf(false) }
+    if (selecting) SelectTextSheet(text, onDismiss = { selecting = false })
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Surface(
-            shape = UserBubble,
-            color = if (rewound) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer,
-            contentColor = if (rewound) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.widthIn(max = 300.dp).then(
-                if (onRewind != null) Modifier.clickable { showRewind = !showRewind } else Modifier,
-            ),
-        ) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (bubble.voice) {
-                    // Only the server's copy can be played: a note still on its way has no file yet.
-                    val note = bubble.attachments.firstOrNull { it.mime.startsWith("audio/") }
-                    val playable = onVoice != null && note != null
-                    VoiceNote(
-                        bubble.transcription,
-                        // Marked by its file, also when a cascade started it (audio-cascade S8).
-                        playback = voice?.takeIf { note != null && it.key == "file:${note.fileId}" },
-                        onToggle = if (playable) ({ onVoice?.invoke(bubble.key) }) else null,
-                        controls = actions?.audio,
-                        durationMs = note?.durationMs,
-                    )
+        MessageMenu(userActions(text, onRewind, onSelect = { selecting = true }), UserBubble) { openMenu ->
+            Surface(
+                shape = UserBubble,
+                color = if (rewound) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer,
+                contentColor = if (rewound) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.widthIn(max = 300.dp),
+            ) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (bubble.voice) {
+                        // Only the server's copy can be played: a note still on its way has no file yet.
+                        val note = bubble.attachments.firstOrNull { it.mime.startsWith("audio/") }
+                        val playable = onVoice != null && note != null
+                        VoiceNote(
+                            bubble.transcription,
+                            // Marked by its file, also when a cascade started it (audio-cascade S8).
+                            playback = voice?.takeIf { note != null && it.key == "file:${note.fileId}" },
+                            onToggle = if (playable) ({ onVoice?.invoke(bubble.key) }) else null,
+                            controls = actions?.audio,
+                            durationMs = note?.durationMs,
+                        )
+                    }
+                    // The note's own audio file is the voice row above.
+                    Attachments(bubble.attachments.filterNot { bubble.voice && it.mime.startsWith("audio/") }, actions, onHold = openMenu)
+                    if (bubble.text.isNotBlank()) Text(bubble.text, style = MaterialTheme.typography.bodyLarge)
                 }
-                // The note's own audio file is the voice row above.
-                Attachments(bubble.attachments.filterNot { bubble.voice && it.mime.startsWith("audio/") }, actions)
-                if (bubble.text.isNotBlank()) SelectionContainer { Text(bubble.text, style = MaterialTheme.typography.bodyLarge) }
             }
         }
         when {
             bubble.acknowledged -> Note(stringResource(R.string.chat_taken_in, agentName))
             bubble.pending -> Note(stringResource(R.string.chat_sending))
         }
-        if (onRewind != null && showRewind) {
-            IconButton(onClick = { showRewind = false; onRewind() }) {
-                Icon(
-                    UndoIcon,
-                    contentDescription = stringResource(R.string.chat_rewind),
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+    }
+}
+
+/** What holding one of the user's messages offers: a photo without text has nothing to copy. */
+@Composable
+private fun userActions(text: String, onRewind: (() -> Unit)?, onSelect: () -> Unit): List<MessageAction> {
+    val clipboard = LocalClipboardManager.current
+    return buildList {
+        if (onRewind != null) add(MessageAction(stringResource(R.string.chat_edit_from_here), Icons.Filled.Edit, onRewind))
+        if (text.isNotBlank()) {
+            add(MessageAction(stringResource(R.string.chat_copy), CopyIcon) { clipboard.setText(AnnotatedString(text)) })
+            add(MessageAction(stringResource(R.string.chat_select_text), SelectTextIcon, onSelect))
         }
     }
 }
@@ -1316,19 +1320,6 @@ internal fun problemMessage(problem: ChatProblem, agentName: String): String = w
     ChatProblem.RenameFailed -> stringResource(R.string.chat_rename_failed)
     ChatProblem.MarkUnreadFailed -> stringResource(R.string.unread_failed)
     ChatProblem.MessageNotFound -> stringResource(R.string.chat_message_not_found)
-}
-
-/** Material's "undo" glyph (Apache 2.0); the icon set the app ships does not include it. */
-internal val UndoIcon: ImageVector by lazy {
-    ImageVector.Builder("Undo", 24.dp, 24.dp, 24f, 24f)
-        .addPath(
-            addPathNodes(
-                "M12.5,8c-2.65,0 -5.05,0.99 -6.9,2.6L2,7v9h9l-3.62,-3.62c1.39,-1.16 3.16,-1.88 5.12,-1.88 3.54,0 6.55,2.31 7.6,5.5" +
-                    "l2.37,-0.78C21.08,11.03 17.15,8 12.5,8z",
-            ),
-            fill = SolidColor(Color.Black),
-        )
-        .build()
 }
 
 /** A plain square: material-icons-core has no stop icon. */
