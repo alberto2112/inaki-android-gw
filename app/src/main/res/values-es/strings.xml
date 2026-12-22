@@ -244,7 +244,9 @@
     <string name="chat_delete_busy">Todavía está terminando un turno. Prueba de nuevo en un momento.</string>
     <string name="chat_delete_learning_failed">No se pudo aprender, así que no se borró nada. Prueba de nuevo o borra sin aprender.</string>
     <string name="chat_delete_in_progress">La sesión ya se está borrando.</string>
-    <string name="chat_rewind">Rebobinar hasta aquí</string>
+    <string name="chat_edit_from_here">Editar desde aquí</string>
+    <string name="chat_select_text">Seleccionar texto</string>
+    <string name="chat_message_options">Opciones del mensaje</string>
     <plurals name="chat_rewind_erases">
         <item quantity="one">Se borrará %d mensaje</item>
         <item quantity="other">Se borrarán %d mensajes</item>

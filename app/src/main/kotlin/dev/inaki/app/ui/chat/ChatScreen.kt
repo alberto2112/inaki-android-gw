@@ -9,7 +9,6 @@ import androidx.compose.ui.semantics.contentDescription
 import android.content.Intent
 import dev.inaki.app.ui.sessions.RenameSessionDialog
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.ui.graphics.SolidColor
@@ -104,7 +103,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -127,6 +135,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 private val UserBubble = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
@@ -868,53 +877,58 @@ internal fun UserMessage(
     actions: AttachmentActions? = null,
     /** Part of what an open rewind will erase: grayed out. */
     rewound: Boolean = false,
-    /** Starts a rewind to this message; null when none is offered (S1). A tap shows its icon. */
+    /** Starts a rewind to this message; null when none is offered (S1). */
     onRewind: (() -> Unit)? = null,
 ) {
-    // Tapping the bubble toggles the discreet icon under it; gone as soon as a rewind is not offered.
-    // Keyed on whether it is offered: when it comes back, the icon waits for a new tap.
-    var showRewind by remember(onRewind != null) { mutableStateOf(false) }
+    val text = bubble.rewindText()
+    var selecting by remember { mutableStateOf(false) }
+    if (selecting) SelectTextSheet(text, onDismiss = { selecting = false })
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Surface(
-            shape = UserBubble,
-            color = if (rewound) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer,
-            contentColor = if (rewound) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.widthIn(max = 300.dp).then(
-                if (onRewind != null) Modifier.clickable { showRewind = !showRewind } else Modifier,
-            ),
-        ) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (bubble.voice) {
-                    // Only the server's copy can be played: a note still on its way has no file yet.
-                    val note = bubble.attachments.firstOrNull { it.mime.startsWith("audio/") }
-                    val playable = onVoice != null && note != null
-                    VoiceNote(
-                        bubble.transcription,
-                        // Marked by its file, also when a cascade started it (audio-cascade S8).
-                        playback = voice?.takeIf { note != null && it.key == "file:${note.fileId}" },
-                        onToggle = if (playable) ({ onVoice?.invoke(bubble.key) }) else null,
-                        controls = actions?.audio,
-                        durationMs = note?.durationMs,
-                    )
+        SwipeToEdit(onRewind) {
+            MessageMenu(userActions(text, onRewind, onSelect = { selecting = true }), UserBubble) { openMenu ->
+                Surface(
+                    shape = UserBubble,
+                    color = if (rewound) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = if (rewound) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.widthIn(max = 300.dp),
+                ) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (bubble.voice) {
+                            // Only the server's copy can be played: a note still on its way has no file yet.
+                            val note = bubble.attachments.firstOrNull { it.mime.startsWith("audio/") }
+                            val playable = onVoice != null && note != null
+                            VoiceNote(
+                                bubble.transcription,
+                                // Marked by its file, also when a cascade started it (audio-cascade S8).
+                                playback = voice?.takeIf { note != null && it.key == "file:${note.fileId}" },
+                                onToggle = if (playable) ({ onVoice?.invoke(bubble.key) }) else null,
+                                controls = actions?.audio,
+                                durationMs = note?.durationMs,
+                            )
+                        }
+                        // The note's own audio file is the voice row above.
+                        Attachments(bubble.attachments.filterNot { bubble.voice && it.mime.startsWith("audio/") }, actions, onHold = openMenu)
+                        if (bubble.text.isNotBlank()) Text(bubble.text, style = MaterialTheme.typography.bodyLarge)
+                    }
                 }
-                // The note's own audio file is the voice row above.
-                Attachments(bubble.attachments.filterNot { bubble.voice && it.mime.startsWith("audio/") }, actions)
-                if (bubble.text.isNotBlank()) SelectionContainer { Text(bubble.text, style = MaterialTheme.typography.bodyLarge) }
             }
         }
         when {
             bubble.acknowledged -> Note(stringResource(R.string.chat_taken_in, agentName))
             bubble.pending -> Note(stringResource(R.string.chat_sending))
         }
-        if (onRewind != null && showRewind) {
-            IconButton(onClick = { showRewind = false; onRewind() }) {
-                Icon(
-                    UndoIcon,
-                    contentDescription = stringResource(R.string.chat_rewind),
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+    }
+}
+
+/** What holding one of the user's messages offers: a photo without text has nothing to copy. */
+@Composable
+private fun userActions(text: String, onRewind: (() -> Unit)?, onSelect: () -> Unit): List<MessageAction> {
+    val clipboard = LocalClipboardManager.current
+    return buildList {
+        if (onRewind != null) add(MessageAction(stringResource(R.string.chat_edit_from_here), Icons.Filled.Edit, shortcut = true, onRewind))
+        if (text.isNotBlank()) {
+            add(MessageAction(stringResource(R.string.chat_copy), CopyIcon) { clipboard.setText(AnnotatedString(text)) })
+            add(MessageAction(stringResource(R.string.chat_select_text), SelectTextIcon, onClick = onSelect))
         }
     }
 }
@@ -1049,19 +1063,22 @@ internal fun Composer(
     // RF-I8: the server takes up to 50 MB a file; a bigger one is caught before it is sent.
     val tooLarge = attachments.filter { (it.size ?: 0) > ShareViewModel.MAX_UPLOAD_BYTES }.map { it.name }
     val hasContent = draft.isNotBlank() || attachments.isNotEmpty()
+    val field = rememberDraftField(draft, onDraft, editing = rewindCount != null)
     Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
         if (rewindCount != null) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // Away from Send, which is right under the other end: a hurried tap must not mix them up.
+                TextButton(onClick = onCancelRewind) { Text(stringResource(R.string.cancel)) }
                 Text(
                     pluralStringResource(R.plurals.chat_rewind_erases, rewindCount, rewindCount),
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.End,
                 )
-                TextButton(onClick = onCancelRewind) { Text(stringResource(R.string.cancel)) }
             }
         }
         if (attachments.isNotEmpty()) {
@@ -1126,8 +1143,8 @@ internal fun Composer(
                     RecordingBar(note, Modifier.weight(1f))
                 } else {
                     TextField(
-                        value = draft,
-                        onValueChange = onDraft,
+                        value = field.value,
+                        onValueChange = field.onChange,
                         placeholder = { Text(hint) },
                         shape = RoundedCornerShape(24.dp),
                         maxLines = 5,
@@ -1138,7 +1155,7 @@ internal fun Composer(
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent,
                         ),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).focusRequester(field.focus),
                     )
                 }
                 // A note goes alone: with text or files in the draft, or a rewind open, there is no mic.
@@ -1168,6 +1185,44 @@ internal fun Composer(
         }
     }
 }
+
+/** The composer's text field: the draft plus the cursor, which only the screen knows. */
+private class DraftField(val value: TextFieldValue, val onChange: (TextFieldValue) -> Unit, val focus: FocusRequester)
+
+/**
+ * When [editing] a sent message starts, the field takes the focus with all its text selected: typing
+ * replaces it, a tap places the cursor. Only then, so rebuilding the screen keeps the user's cursor.
+ */
+@Composable
+private fun rememberDraftField(draft: String, onDraft: (String) -> Unit, editing: Boolean): DraftField {
+    var typed by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(draft)) }
+    var wasEditing by rememberSaveable { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val window = LocalWindowInfo.current
+    val value = typed.copy(text = draft)
+    LaunchedEffect(editing) {
+        if (editing == wasEditing) return@LaunchedEffect
+        wasEditing = editing
+        typed = TextFieldValue(draft, if (editing) TextRange(0, draft.length) else TextRange(draft.length))
+        if (editing) {
+            // The menu that started this may still hold the window's focus, and the keyboard only opens with it.
+            withTimeoutOrNull(WINDOW_FOCUS_WAIT_MS) { snapshotFlow { window.isWindowFocused }.first { it } }
+            focus.requestFocus()
+            keyboard?.show()
+        }
+    }
+    return DraftField(
+        value,
+        onChange = {
+            typed = it
+            if (it.text != draft) onDraft(it.text)
+        },
+        focus,
+    )
+}
+
+private const val WINDOW_FOCUS_WAIT_MS = 500L
 
 /** Where the composer's attach menu picks from (S17). */
 enum class AttachSource { PHOTOS, CAMERA, FILES }
@@ -1267,19 +1322,6 @@ internal fun problemMessage(problem: ChatProblem, agentName: String): String = w
     ChatProblem.RenameFailed -> stringResource(R.string.chat_rename_failed)
     ChatProblem.MarkUnreadFailed -> stringResource(R.string.unread_failed)
     ChatProblem.MessageNotFound -> stringResource(R.string.chat_message_not_found)
-}
-
-/** Material's "undo" glyph (Apache 2.0); the icon set the app ships does not include it. */
-internal val UndoIcon: ImageVector by lazy {
-    ImageVector.Builder("Undo", 24.dp, 24.dp, 24f, 24f)
-        .addPath(
-            addPathNodes(
-                "M12.5,8c-2.65,0 -5.05,0.99 -6.9,2.6L2,7v9h9l-3.62,-3.62c1.39,-1.16 3.16,-1.88 5.12,-1.88 3.54,0 6.55,2.31 7.6,5.5" +
-                    "l2.37,-0.78C21.08,11.03 17.15,8 12.5,8z",
-            ),
-            fill = SolidColor(Color.Black),
-        )
-        .build()
 }
 
 /** A plain square: material-icons-core has no stop icon. */

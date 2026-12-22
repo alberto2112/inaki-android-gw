@@ -43,6 +43,7 @@ import dev.inaki.app.ui.agents.ExportViewModel
 import dev.inaki.app.ui.agents.LiveBackupExport
 import dev.inaki.app.ui.chat.AutoPlayViewModel
 import dev.inaki.app.ui.chat.ChatScreen
+import dev.inaki.app.ui.chat.MessageMenuHost
 import dev.inaki.app.ui.chat.ContentFileSaver
 import dev.inaki.app.ui.chat.ContentPickedFiles
 import dev.inaki.app.ui.chat.ChatViewModel
@@ -452,22 +453,24 @@ fun InakiApp(
             val agentId = session?.agentId
             val agentName = view?.agents?.firstOrNull { it.id == agentId }?.name ?: agentId ?: stringResource(R.string.app_name)
             val untitled = stringResource(if (session?.isInbox == true) R.string.inbox_title else R.string.session_untitled)
-            ChatScreen(
-                viewModel = viewModel,
-                agentName = agentName,
-                kindLabel = stringResource(if (session?.isInbox == true) R.string.chat_kind_inbox else R.string.chat_kind_persistent),
-                renamable = session?.isInbox == false,
-                untitled = untitled,
-                onOpenInstructions = {
-                    nav.navigate(InstructionsRoute(route.serverId, route.sessionId, session?.title ?: untitled))
-                },
-                onBack = { nav.leave(entry) },
-                onDeleted = { nav.popBackStack(SessionsRoute, inclusive = false) },
-                onOpenLibrary = { nav.navigate(LibraryRoute(route.serverId, route.sessionId, session?.title)) },
-                autoPlay = autoPlay,
-                agent = agentId?.let { AgentKey(route.serverId, it) },
-                onOpenAgent = { agentId?.let { nav.navigate(AgentRoute(route.serverId, it)) } },
-            )
+            MessageMenuHost {
+                ChatScreen(
+                    viewModel = viewModel,
+                    agentName = agentName,
+                    kindLabel = stringResource(if (session?.isInbox == true) R.string.chat_kind_inbox else R.string.chat_kind_persistent),
+                    renamable = session?.isInbox == false,
+                    untitled = untitled,
+                    onOpenInstructions = {
+                        nav.navigate(InstructionsRoute(route.serverId, route.sessionId, session?.title ?: untitled))
+                    },
+                    onBack = { nav.leave(entry) },
+                    onDeleted = { nav.popBackStack(SessionsRoute, inclusive = false) },
+                    onOpenLibrary = { nav.navigate(LibraryRoute(route.serverId, route.sessionId, session?.title)) },
+                    autoPlay = autoPlay,
+                    agent = agentId?.let { AgentKey(route.serverId, it) },
+                    onOpenAgent = { agentId?.let { nav.navigate(AgentRoute(route.serverId, it)) } },
+                )
+            }
         }
         composable<LibraryRoute> { entry ->
             val route = entry.toRoute<LibraryRoute>()
@@ -520,12 +523,14 @@ fun InakiApp(
             val agentId = ephemerals.firstOrNull { it.serverId == route.serverId && it.ephId == route.ephId }?.agentId
             val view = servers.orEmpty().firstOrNull { it.server.id == route.serverId }
             val agentName = view?.agents?.firstOrNull { it.id == agentId }?.name ?: agentId ?: stringResource(R.string.app_name)
-            EphemeralChatScreen(
-                viewModel = viewModel,
-                agentName = agentName,
-                onBack = { nav.leave(entry) },
-                onClosed = { nav.popBackStack(SessionsRoute, inclusive = false) },
-            )
+            MessageMenuHost {
+                EphemeralChatScreen(
+                    viewModel = viewModel,
+                    agentName = agentName,
+                    onBack = { nav.leave(entry) },
+                    onClosed = { nav.popBackStack(SessionsRoute, inclusive = false) },
+                )
+            }
         }
     }
     }

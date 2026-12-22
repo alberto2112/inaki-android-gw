@@ -77,7 +77,7 @@ internal fun MarkdownText(
 }
 
 /** Material's "content_copy" glyph (Apache 2.0); the icon set the app ships does not include it. */
-private val CopyIcon: ImageVector by lazy {
+internal val CopyIcon: ImageVector by lazy {
     ImageVector.Builder("Copy", 24.dp, 24.dp, 24f, 24f)
         .addPath(
             addPathNodes(
