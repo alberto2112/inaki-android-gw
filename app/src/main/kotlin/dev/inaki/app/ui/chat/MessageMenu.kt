@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import dev.inaki.app.R
@@ -81,6 +82,8 @@ internal fun MessageMenu(
     /** The message's outline, left lit while the rest dims. */
     shape: Shape,
     modifier: Modifier = Modifier,
+    /** How far the lit part reaches around the message: room for a text without a bubble. */
+    litMargin: Dp = 0.dp,
     content: @Composable (openMenu: (() -> Unit)?) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -94,7 +97,7 @@ internal fun MessageMenu(
     var place by remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
     if (open && spotlight != null) {
         DisposableEffect(spotlight, place) {
-            spotlight.show(place, shape)
+            spotlight.show(place, shape, litMargin)
             onDispose { }
         }
         DisposableEffect(spotlight) { onDispose { spotlight.hide() } }
@@ -147,12 +150,15 @@ internal class MenuSpotlight {
         private set
     var shape by mutableStateOf<Shape?>(null)
         private set
+    var margin by mutableStateOf(0.dp)
+        private set
     var lit by mutableStateOf(false)
         private set
 
-    fun show(place: LayoutCoordinates?, shape: Shape) {
+    fun show(place: LayoutCoordinates?, shape: Shape, margin: Dp) {
         this.place = place
         this.shape = shape
+        this.margin = margin
         lit = true
     }
 
@@ -179,7 +185,7 @@ internal fun MessageMenuHost(content: @Composable () -> Unit) {
             val within = host?.takeIf { it.isAttached }
             val message = spotlight.place?.takeIf { it.isAttached }
             if (within != null && message != null) {
-                val bounds: Rect = within.localBoundingBoxOf(message, clipBounds = true)
+                val bounds: Rect = within.localBoundingBoxOf(message, clipBounds = true).inflate(spotlight.margin.toPx())
                 val outline: Outline? = spotlight.shape?.createOutline(bounds.size, layoutDirection, this)
                 if (outline != null) hole.addOutline(outline)
                 hole.translate(bounds.topLeft)
@@ -194,14 +200,14 @@ internal fun MessageMenuHost(content: @Composable () -> Unit) {
 /** A message's text on its own, to select a part of it: in the chat, holding it opens the menu. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SelectTextSheet(text: String, onDismiss: () -> Unit) {
+internal fun SelectTextSheet(onDismiss: () -> Unit, text: @Composable () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(stringResource(R.string.chat_select_text), style = MaterialTheme.typography.titleMedium)
-            SelectionContainer { Text(text, Modifier.fillMaxWidth().testTag("select-text"), style = MaterialTheme.typography.bodyLarge) }
+            SelectionContainer(Modifier.fillMaxWidth().testTag("select-text")) { text() }
         }
     }
 }
@@ -210,5 +216,12 @@ internal fun SelectTextSheet(text: String, onDismiss: () -> Unit) {
 internal val SelectTextIcon: ImageVector by lazy {
     ImageVector.Builder("SelectText", 24.dp, 24.dp, 24f, 24f)
         .addPath(addPathNodes("M2.5,4v3h5v12h3L10.5,7h5L15.5,4h-13zM21.5,9h-9v3h3v7h3v-7h3L21.5,9z"), fill = SolidColor(Color.Black))
+        .build()
+}
+
+/** Material's "notes" glyph (Apache 2.0): text with nothing but its lines. */
+internal val PlainTextIcon: ImageVector by lazy {
+    ImageVector.Builder("PlainText", 24.dp, 24.dp, 24f, 24f)
+        .addPath(addPathNodes("M3,18h12v-2H3v2zM3,6v2h18V6H3zM3,13h18v-2H3v2z"), fill = SolidColor(Color.Black))
         .build()
 }

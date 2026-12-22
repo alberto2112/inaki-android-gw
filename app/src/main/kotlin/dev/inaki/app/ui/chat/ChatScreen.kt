@@ -6,6 +6,7 @@ import dev.inaki.app.ui.agents.AgentAvatarOf
 import dev.inaki.core.devicetools.AgentKey
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
+import android.content.ClipData
 import android.content.Intent
 import dev.inaki.app.ui.sessions.RenameSessionDialog
 import androidx.compose.foundation.combinedClickable
@@ -110,6 +111,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -882,7 +884,7 @@ internal fun UserMessage(
 ) {
     val text = bubble.rewindText()
     var selecting by remember { mutableStateOf(false) }
-    if (selecting) SelectTextSheet(text, onDismiss = { selecting = false })
+    if (selecting) SelectTextSheet(onDismiss = { selecting = false }) { Text(text, style = MaterialTheme.typography.bodyLarge) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         SwipeToEdit(onRewind) {
             MessageMenu(userActions(text, onRewind, onSelect = { selecting = true }), UserBubble) { openMenu ->
@@ -981,8 +983,25 @@ internal fun AgentMessage(bubble: ChatBubble, actions: AttachmentActions? = null
     val wide = actions?.artifact != null && bubble.attachments.any { it.fileId.isNotEmpty() && it.isArtifact }
     Column(Modifier.widthIn(max = if (wide) Dp.Infinity else 330.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Attachments(bubble.attachments, actions, bubble.caption)
-        if (bubble.text.isNotBlank()) MarkdownText(bubble.text)
+        if (bubble.text.isNotBlank()) AgentText(bubble.text)
     }
+}
+
+/** An agent's words: holding them opens the menu (message-menu S4). Its files keep their own touches. */
+@Composable
+private fun AgentText(text: String) {
+    var selecting by remember { mutableStateOf(false) }
+    if (selecting) SelectTextSheet(onDismiss = { selecting = false }) { MarkdownText(text, selectable = false) }
+    val clipboard = LocalClipboardManager.current
+    val actions = listOf(
+        // Rich text where it is understood; an app that takes only text gets the Markdown.
+        MessageAction(stringResource(R.string.chat_copy_formatted), CopyIcon) {
+            clipboard.setClip(ClipEntry(ClipData.newHtmlText(null, text, markdownToHtml(text))))
+        },
+        MessageAction(stringResource(R.string.chat_copy_plain), PlainTextIcon) { clipboard.setText(AnnotatedString(markdownToPlain(text))) },
+        MessageAction(stringResource(R.string.chat_select_text), SelectTextIcon) { selecting = true },
+    )
+    MessageMenu(actions, RoundedCornerShape(12.dp), litMargin = 8.dp) { MarkdownText(text, selectable = false) }
 }
 
 /** A voice note in a bubble, with what it said under it (CA-9). */
