@@ -59,9 +59,15 @@ internal fun MarkdownText(
     modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.bodyLarge,
     color: Color = Color.Unspecified,
+    /** Holding it selects text; off where holding opens a menu instead. */
+    selectable: Boolean = true,
 ) {
+    if (selectable) SelectionContainer(modifier) { Blocks(text, style, color) } else Box(modifier) { Blocks(text, style, color) }
+}
+
+@Composable
+private fun Blocks(text: String, style: TextStyle, color: Color) {
     val blocks = remember(text) { markdownBlocks(text) }
-    SelectionContainer(modifier) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         blocks.forEach { block ->
             when (block) {
@@ -72,7 +78,6 @@ internal fun MarkdownText(
                 MarkdownBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 2.dp))
             }
         }
-    }
     }
 }
 
