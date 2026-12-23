@@ -16,6 +16,21 @@ Native Android client for the [Iñaki](https://github.com/alberto2112/inaki) age
 - **Works offline.** Read your history without a connection; unread messages open where you left off.
 - **Built for comfort.** Slash command suggestions, copyable code blocks, tool call details and settings grouped by category.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/sessions.png" width="260" alt="Session list with unread counts">
+  <img src="docs/screenshots/chat.png" width="260" alt="Chat with a table and an inline artifact">
+  <img src="docs/screenshots/tools.png" width="260" alt="Chat with a code block from an agent">
+</p>
+<p align="center">
+  <img src="docs/screenshots/library.png" width="260" alt="Media library">
+  <img src="docs/screenshots/agent.png" width="260" alt="Agent page with phone tools">
+  <img src="docs/screenshots/mini-player.png" width="260" alt="Session list with the audio mini player">
+</p>
+
+All data shown is made up.
+
 ## Tech stack
 
 Kotlin, Jetpack Compose and Material 3. Requires Android 10 (API 29) or later.
@@ -50,6 +65,12 @@ Run the tests:
 1. Start an Iñaki harness with the gateway listener (`listeners.gateway`) and declare `channels.gateway` on each agent the app should reach.
 2. On the harness, create your user and get a registration token: `inaki users add <id> --operator --qr`, or `inaki users token <id> --qr` for an existing user. The token works once and lasts 24 hours.
 3. Open the app, add the server, and scan the QR or paste the token. The QR shown by the harness's browser first run also carries the server address: scanning it adds and pairs the server in one step, with nothing to type.
+
+## Demo
+
+<p align="center">
+  <img src="docs/screenshots/demo.gif" width="360" alt="Walkthrough: sessions, tool calls, a chat, audio playback and the library">
+</p>
 
 ## License
 
