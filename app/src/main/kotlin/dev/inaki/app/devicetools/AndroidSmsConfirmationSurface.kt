@@ -50,7 +50,7 @@ class AndroidSmsConfirmationSurface(private val context: Context) : SmsNotificat
             .setOngoing(true)
             .setContentIntent(
                 PendingIntent.getActivity(
-                    context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    context, 0, MainActivity.reuseIntent(context),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 ),
             )

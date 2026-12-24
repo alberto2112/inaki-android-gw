@@ -107,14 +107,13 @@ class AndroidMessageNotificationSurface(
 
         /** What opens the chat of a session: a tapped message notification, or the audio notification. */
         fun openChatIntent(context: Context, serverId: String, sessionId: String, title: String): PendingIntent {
-            val intent = Intent(context, MainActivity::class.java)
+            val intent = MainActivity.reuseIntent(context)
                 .setAction(ACTION_OPEN_CHAT)
                 // One PendingIntent per session: the extras of another chat must not replace these.
                 .setData("inaki://chat/${Uri.encode(serverId)}/${Uri.encode(sessionId)}".toUri())
                 .putExtra(EXTRA_SERVER_ID, serverId)
                 .putExtra(EXTRA_SESSION_ID, sessionId)
                 .putExtra(EXTRA_TITLE, title)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
             return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
 

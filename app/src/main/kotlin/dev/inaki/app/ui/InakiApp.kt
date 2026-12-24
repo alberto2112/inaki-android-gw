@@ -86,7 +86,7 @@ import java.time.Clock
 import kotlinx.serialization.Serializable
 
 @Serializable
-private data object SessionsRoute
+internal data object SessionsRoute
 
 @Serializable
 private data object ServersRoute
@@ -159,7 +159,7 @@ fun InakiApp(
     // A tapped message notification opens its chat over the sessions.
     LaunchedEffect(openChat) {
         openChat?.let {
-            nav.navigate(ChatRoute(it.serverId, it.sessionId, it.title)) { popUpTo(SessionsRoute) }
+            nav.openConversation(ChatRoute(it.serverId, it.sessionId, it.title))
             onOpenChatHandled()
         }
     }
@@ -179,7 +179,7 @@ fun InakiApp(
         }
         val existing = chatToReturnTo(chats, serverId, sessionId)?.let { stack[it] }
         if (existing == null) {
-            nav.navigate(ChatRoute(serverId, sessionId, title, focus = messageId))
+            nav.openConversation(ChatRoute(serverId, sessionId, title, focus = messageId))
         } else {
             if (messageId != null) existing.savedStateHandle[FOCUS_MESSAGE] = messageId
             nav.popBackStack(existing.destination.id, inclusive = false)
@@ -248,8 +248,8 @@ fun InakiApp(
                     SessionsScreen(
                         viewModel = viewModel,
                         listStyle = listStyle,
-                        onOpen = { serverId, sessionId, title -> nav.navigate(ChatRoute(serverId, sessionId, title)) },
-                        onOpenEphemeral = { serverId, ephId -> nav.navigate(EphemeralRoute(serverId, ephId)) },
+                        onOpen = { serverId, sessionId, title -> nav.openConversation(ChatRoute(serverId, sessionId, title)) },
+                        onOpenEphemeral = { serverId, ephId -> nav.openConversation(EphemeralRoute(serverId, ephId)) },
                         onServers = { nav.navigate(ServersRoute) },
                         onSettings = lock?.let { { nav.navigate(SettingsRoute) } },
                         onLibrary = { serverId -> nav.navigate(LibraryRoute(serverId)) },
@@ -374,7 +374,7 @@ fun InakiApp(
                 viewModel = viewModel,
                 onBack = { nav.leave(entry) },
                 onSent = { inboxId ->
-                    nav.navigate(ChatRoute(route.serverId, inboxId, inboxTitle)) { popUpTo<AgentRoute>() }
+                    nav.openConversation(ChatRoute(route.serverId, inboxId, inboxTitle))
                 },
             )
         }
@@ -412,7 +412,7 @@ fun InakiApp(
                         is ShareTarget.Session -> ChatRoute(target.serverId, target.sessionId, target.title)
                         is ShareTarget.New -> return@ShareScreen
                     }
-                    nav.navigate(destination) { popUpTo(ShareRoute) { inclusive = true } }
+                    nav.openConversation(destination)
                 },
             )
         }

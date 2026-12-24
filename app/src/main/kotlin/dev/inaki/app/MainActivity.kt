@@ -1,6 +1,7 @@
 package dev.inaki.app
 
 import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -252,15 +253,23 @@ class MainActivity : FragmentActivity() {
         if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) finish()
     }
 
-    private companion object {
-        const val SHARE_HANDLED = "share_handled"
-        const val ENABLE_REQUESTED = "lock_enable_requested"
-        const val SHARE_REQUESTED = "share_tools_requested"
-        const val SHARE_SERVER = "share_tools_server"
-        const val SHARE_AGENT = "share_tools_agent"
+    companion object {
+        /**
+         * What a notification opens the app with: the copy already open, brought back to the front
+         * with whatever was over it closed. Without both flags a tap can stack a second copy of the
+         * app, and Back would go through every one of them.
+         */
+        fun reuseIntent(context: Context): Intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+        private const val SHARE_HANDLED = "share_handled"
+        private const val ENABLE_REQUESTED = "lock_enable_requested"
+        private const val SHARE_REQUESTED = "share_tools_requested"
+        private const val SHARE_SERVER = "share_tools_server"
+        private const val SHARE_AGENT = "share_tools_agent"
 
         /** D-22. Android 10 cannot combine a strong biometric with the device credential. */
-        val AUTHENTICATORS = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        private val AUTHENTICATORS = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             BIOMETRIC_STRONG or DEVICE_CREDENTIAL
         } else {
             BIOMETRIC_WEAK or DEVICE_CREDENTIAL
