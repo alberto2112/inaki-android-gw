@@ -2,6 +2,7 @@ package dev.inaki.app.ui.share
 
 import dev.inaki.app.ui.MainDispatcherRule
 import dev.inaki.app.ui.servers.ServerView
+import dev.inaki.app.ui.sessions.ListEntry
 import dev.inaki.core.api.Agent
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Session
@@ -13,6 +14,7 @@ import dev.inaki.core.servers.ServerError
 import dev.inaki.core.servers.ServerPairing
 import dev.inaki.core.servers.ServerResult
 import dev.inaki.core.servers.ServerStatus
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import java.io.IOException
@@ -58,6 +60,7 @@ class ShareViewModelTest {
     /** RF-I6, mockup Compartir: the person picks where to leave it among their sessions, newest first. */
     @Test
     fun `the destinations are the sessions and ephemerals, and nothing is chosen yet`() {
+        servers.value = listOf(casa.copy(agents = casa.agents + Agent("nova", "Nova", null)))
         val vm = vm()
 
         val state = vm.state.value
@@ -108,6 +111,75 @@ class ShareViewModelTest {
         val opened = ShareTarget.Ephemeral("srv-1", "cccccccc")
         assertEquals(opened, vm.state.value.opened)
         assertEquals("https://ejemplo.com", handoffs.take(opened)?.text)
+    }
+
+    /** With one agent there is nothing to choose: a new session with it, unless another place is picked. */
+    @Test
+    fun `a single agent is already chosen`() {
+        val vm = vm()
+
+        assertEquals(ShareTarget.New("srv-1", "inaki", ephemeral = false), vm.state.value.selected)
+        assertEquals(emptyList(), created)
+        vm.setEphemeral(true)
+        assertEquals(ShareTarget.New("srv-1", "inaki", ephemeral = true), vm.state.value.selected)
+        val session = ShareTarget.Session("srv-1", "s1", "Cumple de Marta")
+        vm.select(session)
+        assertEquals(session, vm.state.value.selected)
+    }
+
+    @Test
+    fun `changing the type changes the new session already chosen, not an existing one`() {
+        val vm = vm()
+
+        vm.select(ShareTarget.New("srv-1", "inaki", ephemeral = false))
+        vm.setEphemeral(true)
+        assertEquals(ShareTarget.New("srv-1", "inaki", ephemeral = true), vm.state.value.selected)
+
+        val session = ShareTarget.Session("srv-1", "s1", "Cumple de Marta")
+        vm.select(session)
+        vm.setEphemeral(false)
+        assertEquals(session, vm.state.value.selected)
+    }
+
+    @Test
+    fun `the search narrows the conversations and keeps what was chosen`() {
+        val vm = vm()
+        val session = ShareTarget.Session("srv-1", "s1", "Cumple de Marta")
+        vm.select(session)
+
+        vm.setQuery("astur")
+
+        assertEquals(listOf("Viaje a Asturias"), vm.state.value.conversations.map { (it as ListEntry.Persistent).row.title })
+        assertEquals(session, vm.state.value.selected)
+        vm.setQuery(null)
+        assertEquals(3, vm.state.value.conversations.size)
+    }
+
+    @Test
+    fun `sending twice creates one session, and the choice stays while it is created`() {
+        val answer = CompletableDeferred<ServerResult<CachedSession>>()
+        val vm = vm(create = { s, a -> created += s to a; answer.await() })
+        val target = ShareTarget.New("srv-1", "inaki", ephemeral = false)
+        vm.select(target)
+
+        vm.send()
+        vm.send()
+        vm.select(ShareTarget.Session("srv-1", "s1", null))
+        vm.setEphemeral(true)
+        assertEquals(target, vm.state.value.selected)
+        answer.complete(ServerResult.Ok(CachedSession("srv-1", session("s-new", null, "2026-12-04T10:00:00+00:00"))))
+        vm.send()
+
+        assertEquals(listOf("srv-1" to "inaki"), created)
+    }
+
+    @Test
+    fun `a text that is only a web address is a link`() {
+        assertEquals(SharedLink("youtube.com", "/watch?v=abc"), sharedLink(" https://www.youtube.com/watch?v=abc "))
+        assertEquals(SharedLink("example.com", ""), sharedLink("http://example.com/"))
+        assertNull(sharedLink("mira https://example.com"))
+        assertNull(sharedLink("mailto:a@example.com"))
+        assertNull(sharedLink("hola"))
     }
 
     @Test

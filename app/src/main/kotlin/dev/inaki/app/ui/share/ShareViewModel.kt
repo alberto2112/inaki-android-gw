@@ -2,9 +2,14 @@ package dev.inaki.app.ui.share
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.inaki.app.data.view.SessionGrouping
 import dev.inaki.app.ui.servers.ServerView
+import dev.inaki.app.ui.sessions.ListEntry
+import dev.inaki.app.ui.sessions.NewSessionChoice
 import dev.inaki.app.ui.sessions.SessionFilter
 import dev.inaki.app.ui.sessions.SessionSections
+import dev.inaki.app.ui.sessions.byDate
+import dev.inaki.app.ui.sessions.newSessionLayout
 import dev.inaki.app.ui.sessions.sessionSections
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.servers.CachedSession
@@ -21,10 +26,19 @@ import kotlinx.coroutines.launch
 data class ShareState(
     val content: SharedContent,
     val comment: String = "",
-    /** Where it can go: the sessions screen's rows, newest first. */
+    /** The servers are known: until then, nothing to choose from does not mean there is nothing. */
+    val loaded: Boolean = false,
+    /** Where it can go: every session of the sessions screen. */
     val sections: SessionSections = SessionSections(emptyList(), emptyList()),
-    /** Paired servers with agents: where a new session can start. */
-    val targets: List<ServerView> = emptyList(),
+    /** The sessions to go on with, newest first: all of them, or those the search finds. */
+    val conversations: List<ListEntry> = emptyList(),
+    /** What is searched among the sessions; null while the search is closed. */
+    val query: String? = null,
+    /** The agents a new session can start with. */
+    val agents: List<NewSessionChoice> = emptyList(),
+    /** The type of a new session. */
+    val ephemeral: Boolean = false,
+    /** Where it goes. With a single agent, a new session with it unless another place is chosen. */
     val selected: ShareTarget? = null,
     /** Files over the upload limit, by name: they cannot be sent (RF-I8). */
     val tooLarge: List<String> = emptyList(),
@@ -55,18 +69,35 @@ class ShareViewModel(
     )
 
     val state: StateFlow<ShareState> = combine(servers, sessions, ephemerals, controls) { servers, sessions, ephemerals, controls ->
-        val loaded = servers.orEmpty()
+        val known = servers.orEmpty()
+        fun rows(query: String) = sessionSections(sessions, known, SessionFilter.ALL, query, ephemerals)
+        val agents = newSessionLayout(known.filter { it.server.pairing != null && it.agents.isNotEmpty() }, SessionGrouping.NONE).choices
         controls.copy(
-            sections = sessionSections(sessions, loaded, SessionFilter.ALL, "", ephemerals),
-            targets = loaded.filter { it.server.pairing != null && it.agents.isNotEmpty() },
+            loaded = servers != null,
+            sections = rows(""),
+            conversations = rows(controls.query.orEmpty()).copy(inbox = emptyList()).byDate(),
+            agents = agents,
+            selected = controls.selected
+                ?: agents.singleOrNull()?.let { ShareTarget.New(it.key.serverId, it.key.agentId, controls.ephemeral) },
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, controls.value)
 
     fun setComment(text: String) = controls.update { it.copy(comment = text) }
 
-    fun select(target: ShareTarget) = controls.update { it.copy(selected = target, createFailed = false) }
+    fun setQuery(query: String?) = controls.update { it.copy(query = query) }
+
+    fun select(target: ShareTarget) = controls.update { if (it.busy) it else it.copy(selected = target, createFailed = false) }
+
+    /** The type of a new session, also of the one already chosen. */
+    fun setEphemeral(ephemeral: Boolean) = controls.update {
+        if (it.busy) return@update it
+        val selected = (it.selected as? ShareTarget.New)?.copy(ephemeral = ephemeral) ?: it.selected
+        it.copy(ephemeral = ephemeral, selected = selected, createFailed = false)
+    }
 
     fun send() {
+        // A second tap before the chat opens must not send, or create, twice.
+        if (controls.value.busy || controls.value.opened != null) return
         val current = state.value
         val target = current.selected ?: return
         if (!current.canSend) return

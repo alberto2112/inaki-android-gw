@@ -1,5 +1,7 @@
 package dev.inaki.app.ui.share
 
+import java.net.URI
+
 /** One file another app shared (RF-I6); [ref] is how the app reads it back (a content URI). */
 data class SharedFile(val ref: String, val name: String, val mime: String, val size: Long?)
 
@@ -33,4 +35,16 @@ class ShareHandoffs {
     /** The share for [target], once; null if there is none for it. */
     @Synchronized
     fun take(target: ShareTarget): Handoff? = pending?.takeIf { it.target == target }?.also { pending = null }
+}
+
+/** A shared link in two parts, so the site is read at a glance. */
+data class SharedLink(val site: String, val rest: String)
+
+/** [text] as a link when it is a web address and nothing else. */
+fun sharedLink(text: String): SharedLink? {
+    val uri = runCatching { URI(text.trim()) }.getOrNull() ?: return null
+    if (uri.scheme?.lowercase() !in setOf("http", "https")) return null
+    val site = uri.host?.removePrefix("www.") ?: return null
+    val rest = listOfNotNull(uri.rawPath?.takeUnless { it == "/" }, uri.rawQuery?.let { "?$it" }, uri.rawFragment?.let { "#$it" })
+    return SharedLink(site, rest.joinToString(""))
 }

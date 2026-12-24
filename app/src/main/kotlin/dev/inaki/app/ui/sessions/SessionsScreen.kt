@@ -931,7 +931,7 @@ private fun SessionFilter.label(): Int = when (this) {
 }
 
 /** Time today, date otherwise; the raw text when the server sent something unexpected. */
-private fun shortTime(iso: String): String = runCatching {
+internal fun shortTime(iso: String): String = runCatching {
     val local = OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault())
     val formatter = if (local.toLocalDate() == LocalDate.now()) DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
     else DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
@@ -939,7 +939,7 @@ private fun shortTime(iso: String): String = runCatching {
 }.getOrDefault(iso)
 
 /** Time today, date otherwise, for a moment kept on this device. */
-private fun shortTime(millis: Long): String {
+internal fun shortTime(millis: Long): String {
     val local = java.time.Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
     val formatter = if (local.toLocalDate() == LocalDate.now()) DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
     else DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)

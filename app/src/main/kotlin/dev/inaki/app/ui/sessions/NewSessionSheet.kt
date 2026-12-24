@@ -56,6 +56,9 @@ private const val MAX_ROWS = 4
 /** The least width of an agent in the grid, at the normal text size. */
 private val TILE_WIDTH = 80.dp
 
+/** The avatar's size in a grid tile. */
+internal val TILE_AVATAR = 52.dp
+
 /**
  * Starts a session with one tap on an agent. The type is chosen above, and the sheet takes the
  * ephemeral colors with it. There is no button to confirm, so nothing can end up out of sight;
@@ -193,13 +196,18 @@ private fun Agents(
 
 @Composable
 private fun AgentGrid(choices: List<NewSessionChoice>, enabled: Boolean, onStart: (NewSessionChoice) -> Unit) {
+    TileGrid(choices) { choice, modifier -> AgentTile(choice, modifier.startsSession(choice, enabled) { onStart(choice) }) }
+}
+
+/** As many tiles per line as fit; larger text takes wider tiles, so names stay readable. */
+@Composable
+internal fun <T> TileGrid(items: List<T>, tile: @Composable (T, Modifier) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // Larger text takes wider tiles, so names stay readable.
         val columns = (maxWidth / (TILE_WIDTH * LocalDensity.current.fontScale.coerceAtLeast(1f))).toInt().coerceAtLeast(2)
         Column {
-            choices.chunked(columns).forEach { line ->
+            items.chunked(columns).forEach { line ->
                 Row(Modifier.fillMaxWidth()) {
-                    line.forEach { choice -> AgentTile(choice, enabled, Modifier.weight(1f)) { onStart(choice) } }
+                    line.forEach { tile(it, Modifier.weight(1f)) }
                     repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
@@ -207,22 +215,25 @@ private fun AgentGrid(choices: List<NewSessionChoice>, enabled: Boolean, onStart
     }
 }
 
+/** An agent in a grid: avatar, name and, where servers have to be told apart, its server. */
 @Composable
-private fun AgentTile(choice: NewSessionChoice, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Column(
-        modifier.startsSession(choice, enabled, onClick).padding(horizontal = 4.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Avatar(choice, 52.dp)
+internal fun AgentTile(choice: NewSessionChoice, modifier: Modifier) {
+    Tile(choice.name, choice.serverAlias, modifier) { Avatar(choice, TILE_AVATAR) }
+}
+
+@Composable
+internal fun Tile(name: String, detail: String?, modifier: Modifier, mark: @Composable () -> Unit) {
+    Column(modifier.padding(horizontal = 4.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        mark()
         Text(
-            choice.name,
+            name,
             style = MaterialTheme.typography.labelLarge,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 4.dp),
         )
-        choice.serverAlias?.let {
+        detail?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -293,7 +304,7 @@ private fun Modifier.startsSession(choice: NewSessionChoice, enabled: Boolean, o
 
 /** The status dot in words, when there is something to say. */
 @Composable
-private fun ServerStatus?.spoken(): String? = if (this == null || this == ServerStatus.ONLINE) null else stringResource(label())
+internal fun ServerStatus?.spoken(): String? = if (this == null || this == ServerStatus.ONLINE) null else stringResource(label())
 
 private fun Boolean.kindName(): Int = if (this) R.string.new_session_ephemeral else R.string.new_session_persistent
 

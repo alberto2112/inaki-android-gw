@@ -405,6 +405,7 @@ fun InakiApp(
             ShareScreen(
                 viewModel = viewModel,
                 onClose = onShareClosed,
+                onServers = { nav.navigate(ServersRoute) },
                 onOpened = { target ->
                     onShareHandled()
                     val destination: Any = when (target) {
