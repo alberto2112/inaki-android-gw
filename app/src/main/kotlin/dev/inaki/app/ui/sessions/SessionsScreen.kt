@@ -1,6 +1,6 @@
 package dev.inaki.app.ui.sessions
 
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import dev.inaki.app.notifications.AttachmentKind
 import dev.inaki.app.notifications.labelRes
 import androidx.activity.compose.BackHandler
@@ -949,6 +949,6 @@ internal fun shortTime(millis: Long): String {
 /** A file kind's word in the app's language, for the last-message previews. */
 @Composable
 private fun kindLabel(): (AttachmentKind) -> String {
-    val context = LocalContext.current
-    return remember(context) { { kind -> context.getString(kind.labelRes) } }
+    val resources = LocalResources.current
+    return remember(resources) { { kind -> resources.getString(kind.labelRes) } }
 }
