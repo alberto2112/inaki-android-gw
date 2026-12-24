@@ -43,8 +43,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
+import dev.inaki.app.data.view.SessionGrouping
 import dev.inaki.app.ui.player.MiniPlayerStrip
 import dev.inaki.app.ui.sessions.NewSessionSheet
+import dev.inaki.app.ui.sessions.newSessionLayout
 import java.util.Locale
 
 /** Mockup "Compartir": what was shared, an optional comment, where to send it, and Send. */
@@ -156,7 +158,7 @@ fun ShareScreen(viewModel: ShareViewModel, onClose: () -> Unit, onOpened: (Share
 
     newSheet?.let { ephemeral ->
         NewSessionSheet(
-            targets = state.targets,
+            layout = newSessionLayout(state.targets, SessionGrouping.NONE),
             onCreate = { serverId, agentId, chosen ->
                 newSheet = null
                 viewModel.select(ShareTarget.New(serverId, agentId, chosen))

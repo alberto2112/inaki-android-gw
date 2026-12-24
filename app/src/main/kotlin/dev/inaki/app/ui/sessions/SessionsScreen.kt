@@ -170,7 +170,11 @@ fun SessionsScreen(
         }
     }
     LaunchedEffect(state.createFailed) {
-        if (state.createFailed) snackbar.showSnackbar(failed)
+        if (state.createFailed) {
+            // The sheet would cover the message.
+            sheetOpen = false
+            snackbar.showSnackbar(failed)
+        }
     }
     val unreadFailed = stringResource(R.string.unread_failed)
     LaunchedEffect(state.unreadFailed) {
@@ -268,11 +272,15 @@ fun SessionsScreen(
 
     if (sheetOpen) {
         NewSessionSheet(
-            targets = state.targets,
+            layout = state.newSession,
             onCreate = { serverId, agentId, ephemeral ->
                 if (ephemeral) viewModel.createEphemeral(serverId, agentId) else viewModel.create(serverId, agentId)
             },
             onDismiss = { sheetOpen = false },
+            // From the ephemerals' tab, what is wanted is another one.
+            initiallyEphemeral = state.byKind && state.kind == SessionKind.EPHEMERAL,
+            busy = state.creating,
+            onServers = { sheetOpen = false; onServers() },
         )
     }
 }

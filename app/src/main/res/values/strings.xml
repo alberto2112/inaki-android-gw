@@ -27,8 +27,7 @@
     <string name="sessions_empty_search">No session matches the search.</string>
     <string name="ephemeral_empty">No ephemeral sessions on this device.</string>
     <string name="new_session">New session</string>
-    <string name="new_session_agent">Agent</string>
-    <string name="new_session_create">Create session</string>
+    <string name="new_session_with">New session with %1$s</string>
     <string name="new_session_no_targets">Pair a server with at least one agent first.</string>
     <string name="new_session_failed">The session could not be created. Check the connection and try again.</string>
     <string name="open_servers">Servers</string>
@@ -281,11 +280,10 @@
     <string name="delete_learn">Learn and delete</string>
     <string name="delete_no_learn">Delete without learning</string>
     <!-- Ephemeral sessions (S6, S9) -->
-    <string name="new_session_kind">Type</string>
     <string name="new_session_persistent">Persistent</string>
-    <string name="new_session_persistent_body">Kept on the server, seen from every device, and feeds Inaki\'s memory.</string>
+    <string name="new_session_persistent_body">Kept on the server and seen from all your devices.</string>
     <string name="new_session_ephemeral">Ephemeral</string>
-    <string name="new_session_ephemeral_body">Lives only on this phone. Inaki looks things up in its memory but keeps nothing said here. Gone once closed.</string>
+    <string name="new_session_ephemeral_body">Lives only on this phone. Gone once closed.</string>
     <string name="ephemeral_row_detail">%1$s · not kept on the server</string>
     <string name="ephemeral_untitled">Ephemeral session</string>
     <string name="ephemeral_kind">Ephemeral · this device only</string>

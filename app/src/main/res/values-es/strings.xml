@@ -21,8 +21,7 @@
     <string name="sessions_empty_search">Ninguna sesión coincide con la búsqueda.</string>
     <string name="ephemeral_empty">No hay sesiones efímeras en este dispositivo.</string>
     <string name="new_session">Nueva sesión</string>
-    <string name="new_session_agent">Agente</string>
-    <string name="new_session_create">Crear sesión</string>
+    <string name="new_session_with">Nueva sesión con %1$s</string>
     <string name="new_session_no_targets">Primero empareja un servidor con al menos un agente.</string>
     <string name="new_session_failed">No se pudo crear la sesión. Revisa la conexión y prueba de nuevo.</string>
     <string name="open_servers">Servidores</string>
@@ -275,11 +274,10 @@
     <string name="delete_learn">Aprender y borrar</string>
     <string name="delete_no_learn">Borrar sin aprender</string>
     <!-- Sesiones efímeras (S6, S9) -->
-    <string name="new_session_kind">Tipo</string>
     <string name="new_session_persistent">Persistente</string>
-    <string name="new_session_persistent_body">Se guarda en el servidor, se ve desde todos los dispositivos y alimenta la memoria de Inaki.</string>
+    <string name="new_session_persistent_body">Se guarda en el servidor y se ve en todos tus dispositivos.</string>
     <string name="new_session_ephemeral">Efímera</string>
-    <string name="new_session_ephemeral_body">Vive solo en este móvil. Inaki consulta su memoria, pero no guarda nada de lo que se dice. Desaparece al cerrarla.</string>
+    <string name="new_session_ephemeral_body">Vive solo en este móvil. Desaparece al cerrarla.</string>
     <string name="ephemeral_row_detail">%1$s · no se guarda en el servidor</string>
     <string name="ephemeral_untitled">Sesión efímera</string>
     <string name="ephemeral_kind">Efímera · solo en este dispositivo</string>

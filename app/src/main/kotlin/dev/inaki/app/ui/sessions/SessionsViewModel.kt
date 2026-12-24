@@ -27,6 +27,10 @@ data class SessionsUiState(
     val overall: OverallStatus = OverallStatus.CHECKING,
     /** Paired servers with at least one agent: where a new session can start. */
     val targets: List<ServerView> = emptyList(),
+    /** Those agents as the new session sheet shows them, following how the sessions are grouped. */
+    val newSession: NewSessionLayout = NewSessionLayout(),
+    /** A session is being created: the sheet starts no other meanwhile. */
+    val creating: Boolean = false,
     val refreshing: Boolean = false,
     /** A session just created, for the screen to open once. */
     val opened: CachedSession? = null,
@@ -161,6 +165,8 @@ class SessionsViewModel(
         // The tab's server first: the server tab's, or the agent tab's agent's (S2).
         val tabServer = selected ?: selectedAgent?.serverId
         val targets = loaded.filter { it.server.pairing != null && it.agents.isNotEmpty() }
+            // The sheet starts on its first target: the tab's server when there is one (S2).
+            .sortedByDescending { it.server.id == tabServer }
         val paired = loaded.filter { it.server.pairing != null }.map { it.server.id }
         controls.copy(
             libraryServer = (tabServer ?: library).takeIf { it in paired } ?: paired.firstOrNull(),
@@ -179,8 +185,8 @@ class SessionsViewModel(
                 ephemeral = sections.ephemeral.map { it.copy(lastMessage = lastEphemeral[it.serverId to it.ephId]) },
             ),
             overall = if (servers == null) OverallStatus.CHECKING else overallStatus(loaded),
-            // The sheet starts on its first target: the tab's server when there is one (S2).
-            targets = targets.sortedByDescending { it.server.id == tabServer },
+            targets = targets,
+            newSession = newSessionLayout(targets, grouping, agentOrder, selectedAgent),
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, SessionsUiState())
 
@@ -234,20 +240,23 @@ class SessionsViewModel(
     }
 
     fun create(serverId: String, agentId: String) {
-        controls.update { it.copy(createFailed = false) }
+        if (controls.value.creating) return
+        controls.update { it.copy(createFailed = false, creating = true) }
         viewModelScope.launch {
             when (val result = createSession(serverId, agentId)) {
-                is ServerResult.Ok -> controls.update { it.copy(opened = result.value) }
-                is ServerResult.Err -> controls.update { it.copy(createFailed = true) }
+                is ServerResult.Ok -> controls.update { it.copy(opened = result.value, creating = false) }
+                is ServerResult.Err -> controls.update { it.copy(createFailed = true, creating = false) }
             }
         }
     }
 
     /** S9: an ephemeral starts on this device; the server hears of it with its first turn. */
     fun createEphemeral(serverId: String, agentId: String) {
+        if (controls.value.creating) return
+        controls.update { it.copy(createFailed = false, creating = true) }
         viewModelScope.launch {
             val created = newEphemeral(serverId, agentId)
-            controls.update { it.copy(openedEphemeral = created) }
+            controls.update { it.copy(openedEphemeral = created, creating = false) }
         }
     }
 

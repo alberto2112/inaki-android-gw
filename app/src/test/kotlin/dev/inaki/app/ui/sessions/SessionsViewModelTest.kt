@@ -126,6 +126,26 @@ class SessionsViewModelTest {
         assertTrue(vm.state.value.createFailed)
     }
 
+    /** The sheet starts a session with one tap: a second one before the answer must not start another. */
+    @Test
+    fun `only one session is created at a time`() {
+        val gate = CompletableDeferred<ServerResult<CachedSession>>()
+        var asked = 0
+        val vm = vm(create = { _, _ -> asked++; gate.await() })
+
+        vm.create("srv-1", "inaki")
+        vm.create("srv-1", "inaki")
+        vm.createEphemeral("srv-1", "inaki")
+        assertEquals(1, asked)
+        assertTrue(vm.state.value.creating)
+        assertNull(vm.state.value.openedEphemeral)
+
+        gate.complete(ServerResult.Err(ServerError.Api(ApiResult.NetworkError(IOException()))))
+        assertFalse(vm.state.value.creating)
+        vm.create("srv-1", "inaki")
+        assertEquals(2, asked)
+    }
+
     @Test
     fun `renaming a session asks for the title, sends it and closes the dialog`() {
         val renamed = mutableListOf<Triple<String, String, String>>()
@@ -330,6 +350,7 @@ class SessionsViewModelTest {
         assertEquals(listOf("s3"), vm.state.value.sections.persistent.map { it.sessionId })
         assertEquals(emptyList(), vm.state.value.sections.ephemeral)
         assertEquals("srv-3", vm.state.value.targets.first().server.id)
+        assertEquals(listOf<String?>("Oficina", "Casa"), vm.state.value.newSession.sections.map { it.title })
     }
 
     /** chat-list-cards S5: each server tab counts its unread messages. */
@@ -530,6 +551,11 @@ class SessionsViewModelTest {
         assertEquals(emptyList(), other.sections.ephemeral)
         assertEquals("srv-3", other.targets.first().server.id)
         assertEquals("srv-3", other.libraryServer)
+        assertEquals(AgentKey("srv-3", "inaki"), other.newSession.featured?.key)
+
+        // The tab's own agent, not the first one of its server.
+        vm.selectAgent(AgentKey("srv-1", "nora"))
+        assertEquals(AgentKey("srv-1", "nora"), vm.state.value.newSession.featured?.key)
     }
 
     /** By agent: a search spans every agent, so the tabs step aside and rows show who answers. */

@@ -24,8 +24,7 @@
     <string name="sessions_empty_search">Aucune session ne correspond à la recherche.</string>
     <string name="ephemeral_empty">Aucune session éphémère sur cet appareil.</string>
     <string name="new_session">Nouvelle session</string>
-    <string name="new_session_agent">Agent</string>
-    <string name="new_session_create">Créer la session</string>
+    <string name="new_session_with">Nouvelle session avec %1$s</string>
     <string name="new_session_no_targets">Associez d’abord un serveur ayant au moins un agent.</string>
     <string name="new_session_failed">La session n’a pas pu être créée. Vérifiez la connexion et réessayez.</string>
     <string name="open_servers">Serveurs</string>
@@ -281,11 +280,10 @@
     <string name="delete_learn">Apprendre et supprimer</string>
     <string name="delete_no_learn">Supprimer sans apprendre</string>
     <!-- Ephemeral sessions (S6, S9) -->
-    <string name="new_session_kind">Type</string>
     <string name="new_session_persistent">Persistante</string>
-    <string name="new_session_persistent_body">Conservée sur le serveur, visible depuis tous les appareils, et alimente la mémoire d’Inaki.</string>
+    <string name="new_session_persistent_body">Conservée sur le serveur et visible sur tous vos appareils.</string>
     <string name="new_session_ephemeral">Éphémère</string>
-    <string name="new_session_ephemeral_body">Vit uniquement sur ce téléphone. Inaki consulte sa mémoire mais ne retient rien de ce qui se dit ici. Disparaît à la fermeture.</string>
+    <string name="new_session_ephemeral_body">Vit uniquement sur ce téléphone. Disparaît à la fermeture.</string>
     <string name="ephemeral_row_detail">%1$s · non conservée sur le serveur</string>
     <string name="ephemeral_untitled">Session éphémère</string>
     <string name="ephemeral_kind">Éphémère · cet appareil uniquement</string>
