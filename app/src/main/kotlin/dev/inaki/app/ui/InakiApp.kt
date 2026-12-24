@@ -95,7 +95,7 @@ private data object ServersRoute
 private data class ServerFormRoute(val serverId: String? = null, val scan: Boolean = false, val pair: Boolean = false)
 
 @Serializable
-private data class ChatRoute(val serverId: String, val sessionId: String, val title: String? = null, val focus: Long? = null)
+internal data class ChatRoute(val serverId: String, val sessionId: String, val title: String? = null, val focus: Long? = null)
 
 /** Saved-state key a chat already open is told to show a message through ("Ir al mensaje"). */
 private const val FOCUS_MESSAGE = "focus-message"
@@ -108,7 +108,7 @@ private data class LibraryRoute(val serverId: String, val sessionId: String? = n
 private data class InstructionsRoute(val serverId: String, val sessionId: String, val title: String)
 
 @Serializable
-private data class EphemeralRoute(val serverId: String, val ephId: String)
+internal data class EphemeralRoute(val serverId: String, val ephId: String)
 
 @Serializable
 private data object ShareRoute
@@ -205,7 +205,14 @@ fun InakiApp(
         ephemeral = top?.destination?.hasRoute<EphemeralRoute>() == true,
         onOpen = { openMessage(it.chat.serverId, it.chat.sessionId, it.messageId, it.chat.title) },
     ) {
-    NavHost(nav, startDestination = SessionsRoute) {
+    NavHost(
+        nav,
+        startDestination = SessionsRoute,
+        popEnterTransition = { popEnter() },
+        popExitTransition = { popExit() },
+        predictivePopEnterTransition = { gesturePopEnter() },
+        predictivePopExitTransition = { gesturePopExit() },
+    ) {
         composable<SessionsRoute> {
             when {
                 servers == null -> Loading()
