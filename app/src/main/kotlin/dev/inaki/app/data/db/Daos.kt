@@ -541,17 +541,25 @@ interface FolderDao {
     @Query("DELETE FROM folder_items WHERE serverId = :serverId AND sessionId = :sessionId AND ephemeral = :ephemeral")
     suspend fun takeOut(serverId: String, sessionId: String, ephemeral: Boolean)
 
+    @Query("DELETE FROM folder_items WHERE serverId = :serverId")
+    suspend fun takeOutServer(serverId: String)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM servers WHERE id = :serverId)")
+    suspend fun knowsServer(serverId: String): Boolean
+
+    /** Nothing happens when the server was forgotten meanwhile. */
     @Transaction
     suspend fun create(name: String, serverId: String, sessionId: String, ephemeral: Boolean) {
+        if (!knowsServer(serverId)) return
         val top = folders().firstOrNull()?.position ?: 0
         val id = insert(FolderEntity(name = name, position = top - 1, folded = false))
         upsert(FolderItemEntity(serverId, sessionId, ephemeral, id))
     }
 
-    /** Nothing happens when the folder was deleted meanwhile. */
+    /** Nothing happens when the folder was deleted or the server forgotten meanwhile. */
     @Transaction
     suspend fun file(serverId: String, sessionId: String, ephemeral: Boolean, folderId: Long) {
-        if (folders().any { it.id == folderId }) upsert(FolderItemEntity(serverId, sessionId, ephemeral, folderId))
+        if (knowsServer(serverId) && folders().any { it.id == folderId }) upsert(FolderItemEntity(serverId, sessionId, ephemeral, folderId))
     }
 
     @Transaction

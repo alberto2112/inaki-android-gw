@@ -15,6 +15,7 @@ class RoomServerRepository(private val db: InakiDatabase) : ServerRepository {
     private val sessionsDao = db.sessionDao()
     private val ephemeralsDao = db.ephemeralDao()
     private val outboxDao = db.outboxDao()
+    private val foldersDao = db.folderDao()
 
     override fun observe(): Flow<List<Server>> = servers.observeAll().map { rows -> rows.map { it.toDomain() } }
 
@@ -61,6 +62,7 @@ class RoomServerRepository(private val db: InakiDatabase) : ServerRepository {
         sessionsDao.deleteMarksForServer(serverId)
         ephemeralsDao.deleteForServer(serverId)
         outboxDao.deleteForServer(serverId)
+        foldersDao.takeOutServer(serverId)
     }
 
     override suspend fun agents(serverId: String): List<Agent> =

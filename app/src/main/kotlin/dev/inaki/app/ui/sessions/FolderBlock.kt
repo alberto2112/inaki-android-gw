@@ -102,7 +102,7 @@ private fun CardFolder(group: FolderGroup, showAgents: Boolean, header: Modifier
         FolderLine(
             group,
             detail = when {
-                group.working -> stringResource(R.string.session_working)
+                group.working -> countAndWorking(group)
                 showAgents -> (listOf(folderCount(group)) + agentNames(group)).joinToString(" · ")
                 else -> folderCount(group)
             },
@@ -141,7 +141,12 @@ private fun HeaderFolder(group: FolderGroup, header: Modifier, row: @Composable 
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                Text(folderCount(group), style = MaterialTheme.typography.labelMedium, color = DetailColor, maxLines = 1)
+                Text(
+                    if (group.folded && group.working) countAndWorking(group) else folderCount(group),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = DetailColor,
+                    maxLines = 1,
+                )
                 FolderBadge(group)
             }
             Chevron(group.folded)
@@ -186,7 +191,7 @@ private fun ThreadFolder(group: FolderGroup, showAgents: Boolean, header: Modifi
 private fun threadDetail(group: FolderGroup): String {
     val headline = group.headline
     if (!group.folded || headline == null) return folderCount(group)
-    if (group.working && !group.shownUnread) return stringResource(R.string.session_working)
+    if (group.working && !group.shownUnread) return countAndWorking(group)
     val you = stringResource(R.string.preview_you)
     val (title, last) = when (headline) {
         is ListEntry.Persistent -> (headline.row.title ?: stringResource(R.string.session_untitled)) to
@@ -293,6 +298,9 @@ private fun folderCount(group: FolderGroup): String = when {
     group.entries.size < group.total -> pluralStringResource(R.plurals.folder_sessions_partial, group.total, group.entries.size, group.total)
     else -> pluralStringResource(R.plurals.folder_sessions, group.total, group.total)
 }
+
+@Composable
+private fun countAndWorking(group: FolderGroup) = folderCount(group) + " · " + stringResource(R.string.session_working)
 
 private fun agentNames(group: FolderGroup): List<String> =
     group.entries.map { it.agent.second }.distinct().takeIf { it.isNotEmpty() }?.let { listOf(it.joinToString(", ")) }.orEmpty()

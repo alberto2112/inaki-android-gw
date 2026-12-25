@@ -56,8 +56,8 @@ class FoldersOnScreenTest {
         ServerStatus.ONLINE,
     )
 
-    private fun session(server: String, id: String, agent: String, title: String, day: Int, unread: Int = 0, kind: String = Session.KIND_PERSISTENT) =
-        CachedSession(server, Session(id, agent, kind, title, "2026-12-01T00:00:00+00:00", "2026-12-%02dT00:00:00+00:00".format(day), unread))
+    private fun session(server: String, id: String, agent: String, title: String, day: Int, unread: Int = 0, kind: String = Session.KIND_PERSISTENT, working: Boolean = false) =
+        CachedSession(server, Session(id, agent, kind, title, "2026-12-01T00:00:00+00:00", "2026-12-%02dT00:00:00+00:00".format(day), unread, working))
 
     private val store = FakeFolders(
         FolderBook(
@@ -72,14 +72,16 @@ class FoldersOnScreenTest {
         ),
     )
 
+    private var working = false
+
     private fun vm(grouping: SessionGrouping) = SessionsViewModel(
         MutableStateFlow(listOf(server("home", "Home", "atlas", "sage"), server("work", "Work", "nova"))),
         MutableStateFlow(
             listOf(
                 session("home", "i", "atlas", "Inbox", 10, kind = Session.KIND_INBOX),
-                session("home", "a", "atlas", "Flights", 9, unread = 2),
-                session("home", "b", "sage", "Hotels", 8),
-                session("work", "c", "nova", "Budget", 7, unread = 3),
+                session("home", "a", "atlas", "Flights", 9, unread = if (working) 0 else 2),
+                session("home", "b", "sage", "Hotels", 8, working = working),
+                session("work", "c", "nova", "Budget", 7, unread = if (working) 0 else 3),
                 session("home", "f", "sage", "Router", 6, unread = 1),
                 session("home", "d", "atlas", "Groceries", 5),
             ),
@@ -155,6 +157,19 @@ class FoldersOnScreenTest {
         tap("Trip")
         compose.onNodeWithText("Flights · 3 of 4").assertExists()
     }
+
+    private fun saysWorking(style: FolderStyle) {
+        working = true
+        show(style = style)
+        tap("Trip")
+        compose.onNodeWithText("3 of 4 sessions · Working…", substring = true).assertExists()
+    }
+
+    @Test fun `a folded card says its count and that it is working`() = saysWorking(FolderStyle.CARD)
+
+    @Test fun `a folded header says its count and that it is working`() = saysWorking(FolderStyle.HEADER)
+
+    @Test fun `a folded thread says its count and that it is working`() = saysWorking(FolderStyle.THREAD)
 
     @Test
     fun `under a server tab the folder mixes that server's sessions and ephemerals`() {

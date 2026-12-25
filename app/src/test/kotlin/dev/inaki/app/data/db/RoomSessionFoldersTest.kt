@@ -149,4 +149,22 @@ class RoomSessionFoldersTest {
         assertEquals(emptySet(), folders.observe().first().filed.keys)
         assertEquals(listOf("Viaje"), folders.names())
     }
+
+    @Test
+    fun `another account on the server starts with nothing filed`() = withFolders { db, folders ->
+        folders.create("Viaje", s1)
+        RoomServerRepository(db).clearAccountData("srv-1")
+        assertEquals(emptyMap(), folders.observe().first().filed)
+        assertEquals(listOf("Viaje"), folders.names())
+    }
+
+    @Test
+    fun `filing a session of a server just forgotten does nothing`() = withFolders { db, folders ->
+        folders.create("Viaje", s1)
+        RoomServerRepository(db).delete("srv-1")
+        folders.move(s1, folders.idOf("Viaje"))
+        folders.create("Casa", s1)
+        assertEquals(listOf("Viaje"), folders.names())
+        assertEquals(emptyMap(), folders.observe().first().filed)
+    }
 }
