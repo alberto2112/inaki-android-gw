@@ -2,6 +2,10 @@ package dev.inaki.app.ui.sessions
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.inaki.app.data.folders.FolderBook
+import dev.inaki.app.data.folders.FolderItem
+import dev.inaki.app.data.folders.NoFolders
+import dev.inaki.app.data.folders.SessionFolderStore
 import dev.inaki.app.data.view.SessionGrouping
 import dev.inaki.app.ui.servers.ServerView
 import dev.inaki.core.devicetools.AgentKey
@@ -21,7 +25,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class SessionsUiState(
+    /** The rows filed in no folder; while searching, every row (session-folders S5). */
     val sections: SessionSections = SessionSections(emptyList(), emptyList()),
+    /** The folders of the tab on screen (session-folders S3); none while searching. */
+    val folders: List<FolderGroup> = emptyList(),
+    /** Every folder and what is in it, for the menus and the search results. */
+    val book: FolderBook = FolderBook(),
+    /** The menu or dialog open over the list (session-folders S6). */
+    val menu: ListMenu? = null,
     val filter: SessionFilter = SessionFilter.ALL,
     val query: String = "",
     val overall: OverallStatus = OverallStatus.CHECKING,
@@ -97,6 +108,8 @@ class SessionsViewModel(
     lastEphemeralMessages: Flow<Map<Pair<String, String>, Message>> = flowOf(emptyMap()),
     /** The server the library was last used on. */
     libraryServer: Flow<String?> = flowOf(null),
+    /** The folders of the list, only on this device (session-folders S1). */
+    private val folders: SessionFolderStore = NoFolders,
 ) : ViewModel() {
     private val controls = MutableStateFlow(SessionsUiState())
 
@@ -105,10 +118,10 @@ class SessionsViewModel(
         if (on) persistent to ephemeral else emptyMap<Pair<String, String>, Message>() to emptyMap()
     }
 
-    private val orders = combine(serverOrder, agentOrder) { servers, agents -> servers to agents }
+    private val orders = combine(serverOrder, agentOrder, folders.observe(), ::Triple)
 
     private val layout = combine(controls, grouping, orders, previews, libraryServer) { controls, grouping, orders, previews, library ->
-        Layout(controls, grouping, orders.first, orders.second, previews.first, previews.second, library)
+        Layout(controls, grouping, orders.first, orders.second, previews.first, previews.second, library, orders.third)
     }
 
     private data class Layout(
@@ -119,9 +132,10 @@ class SessionsViewModel(
         val last: Map<Pair<String, String>, Message>,
         val lastEphemeral: Map<Pair<String, String>, Message>,
         val library: String?,
+        val book: FolderBook,
     )
 
-    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, layout, pendingUnreads) { servers, sessions, ephemerals, (controls, grouping, order, agentOrder, last, lastEphemeral, library), pending ->
+    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, layout, pendingUnreads) { servers, sessions, ephemerals, (controls, grouping, order, agentOrder, last, lastEphemeral, library, book), pending ->
         val inTabs = grouping == SessionGrouping.SERVER
         val loaded = servers.orEmpty().let { if (inTabs) it.inSavedOrder(order) else it }
         val waiting = pending.associate { (it.serverId to it.sessionId) to it.unread }
@@ -162,6 +176,27 @@ class SessionsViewModel(
         // Without tabs the kind tabs do the filter's work (chat-list-cards S3).
         val filter = if (grouping != SessionGrouping.NONE) controls.filter else SessionFilter.ALL
         val sections = sessionSections(sessions, loaded, filter, controls.query, ephemerals, onlyServer = selected, onlyAgent = selectedAgent)
+        val marked = sections.copy(
+            inbox = sections.inbox.map { it.withMarks() },
+            persistent = sections.persistent.map { it.withMarks() },
+            ephemeral = sections.ephemeral.map { it.copy(lastMessage = lastEphemeral[it.serverId to it.ephId]) },
+        )
+        val byKind = grouping == SessionGrouping.NONE
+        val split = tabbed || agentTabbed
+        // Only sessions that still exist count: one the server dropped may still be on file.
+        val known = loaded.map { it.server.id }.toSet()
+        val totals = (
+            sessions.filter { it.serverId in known && !it.session.isInbox }.map { FolderItem(it.serverId, it.session.id) } +
+                ephemerals.filter { it.serverId in known }.map { FolderItem(it.serverId, it.ephId, ephemeral = true) }
+            ).mapNotNull { book.folderOf(it)?.id }.groupingBy { it }.eachCount()
+        val groups = if (controls.searching) emptyList() else {
+            val onTab = when {
+                !byKind -> marked
+                controls.kind == SessionKind.PERSISTENT -> marked.copy(ephemeral = emptyList())
+                else -> marked.copy(persistent = emptyList())
+            }
+            onTab.folderGroups(book, totals, empties = !split && !(byKind && controls.kind == SessionKind.EPHEMERAL))
+        }
         // The tab's server first: the server tab's, or the agent tab's agent's (S2).
         val tabServer = selected ?: selectedAgent?.serverId
         val targets = loaded.filter { it.server.pairing != null && it.agents.isNotEmpty() }
@@ -176,14 +211,12 @@ class SessionsViewModel(
             showAgent = !agentTabbed,
             // Inside an agent's tab every row is that agent's: its avatar would only repeat.
             serverAvatars = !agentTabbed,
-            byKind = grouping == SessionGrouping.NONE,
+            byKind = byKind,
             persistentUnread = sections.inbox.sumOf { it.unread } + sections.persistent.sumOf { it.unread },
             selectedServer = selected,
-            sections = sections.copy(
-                inbox = sections.inbox.map { it.withMarks() },
-                persistent = sections.persistent.map { it.withMarks() },
-                ephemeral = sections.ephemeral.map { it.copy(lastMessage = lastEphemeral[it.serverId to it.ephId]) },
-            ),
+            sections = if (controls.searching) marked else marked.unfiled(book),
+            folders = groups,
+            book = book,
             overall = if (servers == null) OverallStatus.CHECKING else overallStatus(loaded),
             targets = targets,
             newSession = newSessionLayout(targets, grouping, agentOrder, selectedAgent),
@@ -221,6 +254,31 @@ class SessionsViewModel(
     fun selectKind(kind: SessionKind) = controls.update { it.copy(kind = kind) }
 
     fun toggleInbox() = controls.update { it.copy(inboxFolded = !it.inboxFolded) }
+
+    fun openMenu(menu: ListMenu) = controls.update { it.copy(menu = menu) }
+
+    fun closeMenu() = controls.update { it.copy(menu = null) }
+
+    fun toggleFolder(group: FolderGroup) {
+        viewModelScope.launch { folders.setFolded(group.id, !group.folded) }
+    }
+
+    /** Files a session in a folder, or in none with null. */
+    fun moveTo(item: FolderItem, folderId: Long?) = closingMenu { folders.move(item, folderId) }
+
+    fun createFolder(name: String, first: FolderItem) = closingMenu { folders.create(name.trim(), first) }
+
+    fun renameFolder(folderId: Long, name: String) = closingMenu { folders.rename(folderId, name.trim()) }
+
+    fun moveFolderUp(folderId: Long) = closingMenu { folders.moveUp(folderId) }
+
+    /** The folder goes, its sessions go back to the list. */
+    fun deleteFolder(folderId: Long) = closingMenu { folders.delete(folderId) }
+
+    private fun closingMenu(change: suspend () -> Unit) {
+        closeMenu()
+        viewModelScope.launch { change() }
+    }
 
     fun openSearch() = controls.update { it.copy(searching = true) }
 
