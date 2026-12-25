@@ -124,6 +124,8 @@ class AppGraph private constructor(
     val drafts: dev.inaki.app.data.db.RoomDraftStore,
     /** The newest message read in each session, on this device only (first-unread S1). */
     val readMarks: dev.inaki.app.data.db.RoomReadMarks,
+    /** The folders of the sessions list, on this device only (session-folders S1). */
+    val folders: dev.inaki.app.data.db.RoomSessionFolders,
     /** How screens are laid out (server-tabs S1). */
     val viewSettings: dev.inaki.app.data.view.ViewSettingsStore,
     /** How each agent looks on this device: photo or color (per-agent-device-tools S13). */
@@ -316,6 +318,7 @@ class AppGraph private constructor(
                 servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database), messages, sync,
                 outbox, sender, scheduleOutbox, onlineFlow(context.applicationContext),
                 deviceToolSettings, deviceToolSettings, runtime.outdated, journal, streams, smsBroker, dev.inaki.app.data.db.RoomDraftStore(database), dev.inaki.app.data.db.RoomReadMarks(database),
+                dev.inaki.app.data.db.RoomSessionFolders(database),
                 viewSettings,
                 avatars,
                 agentAvatars,

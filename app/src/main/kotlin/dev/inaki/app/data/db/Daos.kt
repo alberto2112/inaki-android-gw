@@ -507,3 +507,59 @@ interface AgentAvatarDao {
     @Query("DELETE FROM agent_avatars WHERE serverId = :serverId AND agentId = :agentId")
     suspend fun clear(serverId: String, agentId: String)
 }
+
+@Dao
+interface FolderDao {
+    @Query("SELECT * FROM folders ORDER BY position, id")
+    fun observeFolders(): Flow<List<FolderEntity>>
+
+    @Query("SELECT * FROM folder_items")
+    fun observeItems(): Flow<List<FolderItemEntity>>
+
+    @Query("SELECT * FROM folders ORDER BY position, id")
+    suspend fun folders(): List<FolderEntity>
+
+    @Insert
+    suspend fun insert(folder: FolderEntity): Long
+
+    @Upsert
+    suspend fun upsert(item: FolderItemEntity)
+
+    @Query("UPDATE folders SET name = :name WHERE id = :id")
+    suspend fun rename(id: Long, name: String)
+
+    @Query("UPDATE folders SET folded = :folded WHERE id = :id")
+    suspend fun setFolded(id: Long, folded: Boolean)
+
+    @Query("UPDATE folders SET position = :position WHERE id = :id")
+    suspend fun setPosition(id: Long, position: Int)
+
+    /** Its items go with it by cascade. */
+    @Query("DELETE FROM folders WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM folder_items WHERE serverId = :serverId AND sessionId = :sessionId AND ephemeral = :ephemeral")
+    suspend fun takeOut(serverId: String, sessionId: String, ephemeral: Boolean)
+
+    @Transaction
+    suspend fun create(name: String, serverId: String, sessionId: String, ephemeral: Boolean) {
+        val top = folders().firstOrNull()?.position ?: 0
+        val id = insert(FolderEntity(name = name, position = top - 1, folded = false))
+        upsert(FolderItemEntity(serverId, sessionId, ephemeral, id))
+    }
+
+    /** Nothing happens when the folder was deleted meanwhile. */
+    @Transaction
+    suspend fun file(serverId: String, sessionId: String, ephemeral: Boolean, folderId: Long) {
+        if (folders().any { it.id == folderId }) upsert(FolderItemEntity(serverId, sessionId, ephemeral, folderId))
+    }
+
+    @Transaction
+    suspend fun moveUp(id: Long) {
+        val all = folders()
+        val from = all.indexOfFirst { it.id == id }
+        if (from <= 0) return
+        setPosition(id, all[from - 1].position)
+        setPosition(all[from - 1].id, all[from].position)
+    }
+}

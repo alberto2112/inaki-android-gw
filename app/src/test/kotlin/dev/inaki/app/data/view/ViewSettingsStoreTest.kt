@@ -49,6 +49,15 @@ class ViewSettingsStoreTest {
         assertEquals(ListStyle.AIR, store.listStyle.first())
     }
 
+    /** session-folders S7: a thread until another look is chosen, and it stays as set. */
+    @Test
+    fun `the folder style is a thread by default and round trips`() = runTest {
+        val store = store()
+        assertEquals(FolderStyle.THREAD, store.folderStyle.first())
+        store.setFolderStyle(FolderStyle.CARD)
+        assertEquals(FolderStyle.CARD, store.folderStyle.first())
+    }
+
     @Test
     fun `the server order round trips`() = runTest {
         val store = store()
