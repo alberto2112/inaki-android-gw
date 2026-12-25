@@ -49,7 +49,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -113,6 +112,7 @@ import dev.inaki.app.ui.player.MiniPlayerStrip
 import dev.inaki.app.ui.library.LibraryIcon
 import dev.inaki.app.ui.common.ConnectionColors
 import dev.inaki.app.ui.common.DismissibleSnackbarHost
+import dev.inaki.app.ui.common.MaskIcon
 import dev.inaki.app.ui.common.ServersStatusButton
 import dev.inaki.app.ui.common.Tone
 import dev.inaki.app.ui.common.color
@@ -598,7 +598,7 @@ private fun SessionList(
                 val divider = i < entries.lastIndex
                 when (entry) {
                     is ListEntry.Persistent -> Persistent(entry.row, inbox = entry.inbox, pinned = entry.inbox, divider = divider)
-                    // Mixed with the rest, an ephemeral without its avatar's lock wears a darker card and grey text (S5).
+                    // Mixed with the rest, an ephemeral without its avatar's mask wears a darker card and grey text (S5).
                     is ListEntry.Temporary -> EphemeralCard(entry.row, state.serverAvatars, state.showAgent, dimmed = !state.serverAvatars, divider = divider, onClick = { onOpenEphemeral(entry.row) })
                 }
             }
@@ -839,8 +839,8 @@ private fun SessionCard(
 }
 
 /**
- * An ephemeral: with server avatars, the amber lock on the avatar (mockup Main); mixed with
- * the persistent sessions under server tabs, a darker card, grey text and a lock (S5).
+ * An ephemeral: with server avatars, the amber mask on the avatar (mockup Main); mixed with
+ * the persistent sessions under server tabs, a darker card, grey text and a mask (S5).
  */
 @Composable
 private fun EphemeralCard(row: EphemeralRow, avatar: Boolean, showAgent: Boolean, dimmed: Boolean, onClick: () -> Unit, divider: Boolean = false) {
@@ -857,7 +857,7 @@ private fun EphemeralCard(row: EphemeralRow, avatar: Boolean, showAgent: Boolean
     ) {
         CardContent(
             avatar = if (avatar) ({
-                // The agent's avatar with a lock on its corner: kept on this device only.
+                // The agent's avatar with a mask on its corner: kept on this device only.
                 Box {
                     AgentAvatarOf(AgentKey(row.serverId, row.agentId), row.agentName, avatarSize())
                     Box(
@@ -869,12 +869,12 @@ private fun EphemeralCard(row: EphemeralRow, avatar: Boolean, showAgent: Boolean
                             .border(1.5.dp, CardColor, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Default.Lock, contentDescription = null, tint = EphemeralAvatarContent, modifier = Modifier.size(11.dp))
+                        Icon(MaskIcon, contentDescription = null, tint = EphemeralAvatarContent, modifier = Modifier.size(13.dp))
                     }
                 }
             }) else null,
             leading = if (dimmed) ({
-                Icon(Icons.Default.Lock, contentDescription = stringResource(R.string.ephemeral_mark), tint = DimmedDetail, modifier = Modifier.size(14.dp))
+                Icon(MaskIcon, contentDescription = stringResource(R.string.ephemeral_mark), tint = DimmedDetail, modifier = Modifier.size(16.dp))
             }) else null,
             title = row.title ?: stringResource(R.string.ephemeral_untitled),
             bold = false,
