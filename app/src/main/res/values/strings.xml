@@ -537,4 +537,46 @@
     <string name="chat_open_agent">Open %1$s</string>
     <string name="secret_notice_title">Registration token</string>
     <string name="secret_notice_once">It will not be shown again once you close this.</string>
+    <!-- Session folders -->
+    <string name="session_options">Session options</string>
+    <string name="folder_options">Folder options</string>
+    <string name="folder_fold">Fold the folder</string>
+    <string name="folder_unfold">Unfold the folder</string>
+    <string name="folder_empty">empty</string>
+    <string name="folder_partial">%1$d of %2$d</string>
+    <string name="folder_in">In %1$s</string>
+    <string name="folder_move">Move to folder</string>
+    <string name="folder_current">Current</string>
+    <string name="folder_take_out">Take out of the folder</string>
+    <string name="folder_new">New folder</string>
+    <string name="folder_name">Name</string>
+    <string name="folder_create">Create and move</string>
+    <string name="folder_rename">Rename folder</string>
+    <string name="folder_up">Move up</string>
+    <string name="folder_delete">Delete folder</string>
+    <string name="folder_delete_title">Delete “%1$s”?</string>
+    <string name="folder_delete_detail">Its sessions are not deleted: they go back to Conversations.</string>
+    <string name="settings_folder_style">Folder style</string>
+    <string name="folder_style_card">Card</string>
+    <string name="folder_style_header">Header</string>
+    <string name="folder_style_thread">Thread</string>
+    <string name="folder_style_card_detail">The folder wraps its sessions in a tinted background.</string>
+    <string name="folder_style_header_detail">A line with the name above its sessions, like the Inbox.</string>
+    <string name="folder_style_thread_detail">The sessions hang from a line and the folder shows its agents.</string>
+    <plurals name="folder_sessions">
+        <item quantity="one">%1$d session</item>
+        <item quantity="other">%1$d sessions</item>
+    </plurals>
+    <plurals name="folder_sessions_partial">
+        <item quantity="one">%1$d of %2$d session</item>
+        <item quantity="other">%1$d of %2$d sessions</item>
+    </plurals>
+    <plurals name="folder_total">
+        <item quantity="one">%1$d session in total, across every server.</item>
+        <item quantity="other">%1$d sessions in total, across every server.</item>
+    </plurals>
+    <plurals name="folder_unread">
+        <item quantity="one">%1$d unread message</item>
+        <item quantity="other">%1$d unread messages</item>
+    </plurals>
 </resources>

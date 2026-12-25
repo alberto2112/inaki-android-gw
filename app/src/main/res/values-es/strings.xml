@@ -537,4 +537,50 @@
     <string name="chat_open_agent">Abrir %1$s</string>
     <string name="secret_notice_title">Token de registro</string>
     <string name="secret_notice_once">Al cerrar este aviso no se vuelve a mostrar.</string>
+    <!-- Session folders -->
+    <string name="session_options">Opciones de la sesión</string>
+    <string name="folder_options">Opciones de la carpeta</string>
+    <string name="folder_fold">Plegar la carpeta</string>
+    <string name="folder_unfold">Desplegar la carpeta</string>
+    <string name="folder_empty">vacía</string>
+    <string name="folder_partial">%1$d de %2$d</string>
+    <string name="folder_in">En %1$s</string>
+    <string name="folder_move">Mover a carpeta</string>
+    <string name="folder_current">Actual</string>
+    <string name="folder_take_out">Sacar de la carpeta</string>
+    <string name="folder_new">Nueva carpeta</string>
+    <string name="folder_name">Nombre</string>
+    <string name="folder_create">Crear y mover</string>
+    <string name="folder_rename">Renombrar carpeta</string>
+    <string name="folder_up">Subir</string>
+    <string name="folder_delete">Eliminar carpeta</string>
+    <string name="folder_delete_title">¿Eliminar «%1$s»?</string>
+    <string name="folder_delete_detail">Sus sesiones no se borran: vuelven a Conversaciones.</string>
+    <string name="settings_folder_style">Estilo de las carpetas</string>
+    <string name="folder_style_card">Tarjeta</string>
+    <string name="folder_style_header">Encabezado</string>
+    <string name="folder_style_thread">Hilo</string>
+    <string name="folder_style_card_detail">La carpeta envuelve sus sesiones con un fondo de color.</string>
+    <string name="folder_style_header_detail">Una línea con el nombre encima de sus sesiones, como la Bandeja.</string>
+    <string name="folder_style_thread_detail">Las sesiones cuelgan de una línea y la carpeta muestra sus agentes.</string>
+    <plurals name="folder_sessions">
+        <item quantity="one">%1$d sesión</item>
+        <item quantity="many">%1$d sesiones</item>
+        <item quantity="other">%1$d sesiones</item>
+    </plurals>
+    <plurals name="folder_sessions_partial">
+        <item quantity="one">%1$d de %2$d sesión</item>
+        <item quantity="many">%1$d de %2$d sesiones</item>
+        <item quantity="other">%1$d de %2$d sesiones</item>
+    </plurals>
+    <plurals name="folder_total">
+        <item quantity="one">%1$d sesión en total, contando todos los servidores.</item>
+        <item quantity="many">%1$d sesiones en total, contando todos los servidores.</item>
+        <item quantity="other">%1$d sesiones en total, contando todos los servidores.</item>
+    </plurals>
+    <plurals name="folder_unread">
+        <item quantity="one">%1$d mensaje sin leer</item>
+        <item quantity="many">%1$d mensajes sin leer</item>
+        <item quantity="other">%1$d mensajes sin leer</item>
+    </plurals>
 </resources>

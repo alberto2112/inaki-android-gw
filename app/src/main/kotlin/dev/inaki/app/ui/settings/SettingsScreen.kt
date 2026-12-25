@@ -58,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
 import dev.inaki.app.ui.player.MiniPlayerStrip
 import dev.inaki.app.data.lock.LockSettings
+import dev.inaki.app.data.view.FolderStyle
 import dev.inaki.app.data.view.ListStyle
 import dev.inaki.app.data.view.SessionGrouping
 import dev.inaki.app.data.media.MediaCacheLimit
@@ -112,6 +113,9 @@ fun SettingsScreen(
     /** The look of the chat list (list-styles); no thumbnails when null. */
     listStyle: ListStyle? = null,
     onListStyle: (ListStyle) -> Unit = {},
+    /** The look of the chat list's folders (session-folders S7); no thumbnails when null. */
+    folderStyle: FolderStyle? = null,
+    onFolderStyle: (FolderStyle) -> Unit = {},
     /** App language (tag, null = system); no row when [onLanguage] is null. */
     language: String? = null,
     onLanguage: ((String?) -> Unit)? = null,
@@ -222,6 +226,7 @@ fun SettingsScreen(
                             )
                         }
                     },
+                    folderStyle?.let { style -> tile { FolderStylePicker(style, onFolderStyle) } },
                     grouping?.let { current ->
                         tile {
                             GroupingPicker(current, onGrouping)

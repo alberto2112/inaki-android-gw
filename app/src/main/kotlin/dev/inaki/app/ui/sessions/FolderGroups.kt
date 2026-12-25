@@ -43,6 +43,13 @@ data class FolderGroup(
     val headline: ListEntry? get() = entries.firstOrNull { it.shownUnread } ?: entries.firstOrNull()
 }
 
+/** What tells one row of the list from another. */
+val ListEntry.listKey: String
+    get() = when (this) {
+        is ListEntry.Persistent -> "${if (inbox) "inbox/" else ""}${row.serverId}/${row.sessionId}"
+        is ListEntry.Temporary -> "eph/${row.serverId}/${row.ephId}"
+    }
+
 val ListEntry.shownUnread: Boolean get() = this is ListEntry.Persistent && row.shownUnread
 
 val SessionRow.folderItem get() = FolderItem(serverId, sessionId)
