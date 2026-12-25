@@ -28,8 +28,10 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         ReadMarkEntity::class,
         AutoPlayEntity::class,
         SessionSyncEntity::class,
+        FolderEntity::class,
+        FolderItemEntity::class,
     ],
-    version = 18,
+    version = 19,
     exportSchema = true,
 )
 abstract class InakiDatabase : RoomDatabase() {
@@ -47,6 +49,7 @@ abstract class InakiDatabase : RoomDatabase() {
     abstract fun agentAvatarDao(): AgentAvatarDao
     abstract fun readMarkDao(): ReadMarkDao
     abstract fun autoPlayDao(): AutoPlayDao
+    abstract fun folderDao(): FolderDao
 
     companion object {
         const val FILE_NAME = "inaki.db"
@@ -270,8 +273,26 @@ abstract class InakiDatabase : RoomDatabase() {
             }
         }
 
+        /** 18 → 19: the folders of the sessions list and what is in them (session-folders S1). Only adds tables. */
+        private val ADD_FOLDERS = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `folders` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, `position` INTEGER NOT NULL, `folded` INTEGER NOT NULL)",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `folder_items` (`serverId` TEXT NOT NULL, `sessionId` TEXT NOT NULL, " +
+                        "`ephemeral` INTEGER NOT NULL, `folderId` INTEGER NOT NULL, PRIMARY KEY(`serverId`, `sessionId`, `ephemeral`), " +
+                        "FOREIGN KEY(`serverId`) REFERENCES `servers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                        "FOREIGN KEY(`folderId`) REFERENCES `folders`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_folder_items_serverId` ON `folder_items` (`serverId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_folder_items_folderId` ON `folder_items` (`folderId`)")
+            }
+        }
+
         /** Every schema step, oldest first: an installed database is migrated, never dropped. */
-        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS, ADD_AUTO_PLAY, ADD_JOURNAL_AGENT, AGENT_AVATARS, AGENT_AVATAR_COLOR_ONLY, ADD_SESSION_SYNC, ADD_CLIENT_MESSAGE_ID)
+        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS, ADD_AUTO_PLAY, ADD_JOURNAL_AGENT, AGENT_AVATARS, AGENT_AVATAR_COLOR_ONLY, ADD_SESSION_SYNC, ADD_CLIENT_MESSAGE_ID, ADD_FOLDERS)
 
         /** The [DatabaseKey] for this database: a new passphrase drops the old file first. */
         fun key(context: Context, keyFile: java.io.File, cipher: AesGcmCipher): DatabaseKey =

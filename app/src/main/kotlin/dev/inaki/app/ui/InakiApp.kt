@@ -35,6 +35,7 @@ import androidx.navigation.toRoute
 import dev.inaki.app.AppGraph
 import dev.inaki.app.R
 import dev.inaki.app.ui.player.MiniPlayerHost
+import dev.inaki.app.data.view.FolderStyle
 import dev.inaki.app.data.view.ListStyle
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -242,12 +243,15 @@ fun InakiApp(
                             graph.messages.observeLast(),
                             graph.ephemerals.observeLast(),
                             graph.viewSettings.libraryServer,
+                            graph.folders,
                         )
                     }
                     val listStyle by graph.viewSettings.listStyle.collectAsStateWithLifecycle(ListStyle.CARDS)
+                    val folderStyle by graph.viewSettings.folderStyle.collectAsStateWithLifecycle(FolderStyle.THREAD)
                     SessionsScreen(
                         viewModel = viewModel,
                         listStyle = listStyle,
+                        folderStyle = folderStyle,
                         onOpen = { serverId, sessionId, title -> nav.openConversation(ChatRoute(serverId, sessionId, title)) },
                         onOpenEphemeral = { serverId, ephId -> nav.openConversation(EphemeralRoute(serverId, ephId)) },
                         onServers = { nav.navigate(ServersRoute) },
@@ -278,6 +282,8 @@ fun InakiApp(
                     onLastMessagePreview = { on -> scope.launch { graph.viewSettings.setLastMessagePreview(on) } },
                     listStyle = graph.viewSettings.listStyle.collectAsStateWithLifecycle(null).value,
                     onListStyle = { style -> scope.launch { graph.viewSettings.setListStyle(style) } },
+                    folderStyle = graph.viewSettings.folderStyle.collectAsStateWithLifecycle(null).value,
+                    onFolderStyle = { style -> scope.launch { graph.viewSettings.setFolderStyle(style) } },
                     onGrouping = { option -> scope.launch { graph.viewSettings.setSessionGrouping(option) } },
                     storage = StorageSettings(
                         limit = mediaLimit,

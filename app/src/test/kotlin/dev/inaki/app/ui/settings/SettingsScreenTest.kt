@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
+import dev.inaki.app.data.view.FolderStyle
 import dev.inaki.app.data.view.ListStyle
 import dev.inaki.app.data.view.SessionGrouping
 import androidx.compose.ui.test.assertIsOff
@@ -145,6 +146,17 @@ class SettingsScreenTest {
         compose.onNodeWithText("Cards").assertIsSelected()
         compose.onNodeWithText("Airy").assertIsNotSelected().performClick()
         assertEquals(listOf(ListStyle.AIR), asked)
+    }
+
+    /** session-folders S7: one thumbnail per look, the chosen one selected and explained. */
+    @Test fun `the folder style thumbnails show the current look and report the one picked`() {
+        val asked = mutableListOf<FolderStyle>()
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, folderStyle = FolderStyle.THREAD, onFolderStyle = { asked += it }) }
+        compose.onNodeWithText("Thread").assertIsSelected()
+        compose.onNodeWithText("The sessions hang from a line and the folder shows its agents.").assertExists()
+        compose.onNodeWithText("Header").assertIsNotSelected().performClick()
+        compose.onNodeWithText("Card").performClick()
+        assertEquals(listOf(FolderStyle.HEADER, FolderStyle.CARD), asked)
     }
 
     @Test fun `without a style there are no list style thumbnails`() {

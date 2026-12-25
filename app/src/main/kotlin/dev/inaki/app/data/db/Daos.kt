@@ -507,3 +507,68 @@ interface AgentAvatarDao {
     @Query("DELETE FROM agent_avatars WHERE serverId = :serverId AND agentId = :agentId")
     suspend fun clear(serverId: String, agentId: String)
 }
+
+@Dao
+interface FolderDao {
+    @Query("SELECT * FROM folders ORDER BY position, id")
+    fun observeFolders(): Flow<List<FolderEntity>>
+
+    @Query("SELECT * FROM folder_items")
+    fun observeItems(): Flow<List<FolderItemEntity>>
+
+    @Query("SELECT * FROM folders ORDER BY position, id")
+    suspend fun folders(): List<FolderEntity>
+
+    @Insert
+    suspend fun insert(folder: FolderEntity): Long
+
+    @Upsert
+    suspend fun upsert(item: FolderItemEntity)
+
+    @Query("UPDATE folders SET name = :name WHERE id = :id")
+    suspend fun rename(id: Long, name: String)
+
+    @Query("UPDATE folders SET folded = :folded WHERE id = :id")
+    suspend fun setFolded(id: Long, folded: Boolean)
+
+    @Query("UPDATE folders SET position = :position WHERE id = :id")
+    suspend fun setPosition(id: Long, position: Int)
+
+    /** Its items go with it by cascade. */
+    @Query("DELETE FROM folders WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM folder_items WHERE serverId = :serverId AND sessionId = :sessionId AND ephemeral = :ephemeral")
+    suspend fun takeOut(serverId: String, sessionId: String, ephemeral: Boolean)
+
+    @Query("DELETE FROM folder_items WHERE serverId = :serverId")
+    suspend fun takeOutServer(serverId: String)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM servers WHERE id = :serverId)")
+    suspend fun knowsServer(serverId: String): Boolean
+
+    /** Nothing happens when the server was forgotten meanwhile. */
+    @Transaction
+    suspend fun create(name: String, serverId: String, sessionId: String, ephemeral: Boolean) {
+        if (!knowsServer(serverId)) return
+        val top = folders().firstOrNull()?.position ?: 0
+        val id = insert(FolderEntity(name = name, position = top - 1, folded = false))
+        upsert(FolderItemEntity(serverId, sessionId, ephemeral, id))
+    }
+
+    /** Nothing happens when the folder was deleted or the server forgotten meanwhile. */
+    @Transaction
+    suspend fun file(serverId: String, sessionId: String, ephemeral: Boolean, folderId: Long) {
+        if (knowsServer(serverId) && folders().any { it.id == folderId }) upsert(FolderItemEntity(serverId, sessionId, ephemeral, folderId))
+    }
+
+    /** Nothing happens when either folder was deleted meanwhile. */
+    @Transaction
+    suspend fun moveAbove(id: Long, otherId: Long) {
+        val ids = folders().map { it.id }
+        if (id == otherId || id !in ids || otherId !in ids) return
+        val rest = ids - id
+        val at = rest.indexOf(otherId)
+        (rest.take(at) + id + rest.drop(at)).forEachIndexed { position, folder -> setPosition(folder, position) }
+    }
+}

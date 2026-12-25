@@ -2,6 +2,17 @@
 
 What changes for the people who use the app, newest version first.
 
+## 0.1.24
+
+### New
+
+- **Folders for your sessions.** Hold a session and choose "Move to folder" to file it, ephemeral ones too. A folder folds with a tap and always shows how many unread messages it holds; under a server's or an agent's tab it shows and counts only what belongs there. Hold a folder to rename it, move it up or delete it: its sessions stay. Folders live only on this device. In Settings, "Folder style" chooses between card, header and thread.
+
+### Changed
+
+- **Holding a session opens a menu** to move it to a folder, mark it as read or unread, or rename it. Until now it went straight to renaming.
+- **Ephemeral sessions wear an eye mask** instead of a lock.
+
 ## 0.1.23
 
 ### New

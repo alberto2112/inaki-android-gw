@@ -12,6 +12,7 @@ import dev.inaki.core.api.lastShown
 /** [EphemeralStore] on the encrypted Room database; messages and state are kept as JSON. */
 class RoomEphemeralStore(db: InakiDatabase) : EphemeralStore {
     private val dao = db.ephemeralDao()
+    private val folders = db.folderDao()
 
     override fun observe(): Flow<List<Ephemeral>> = dao.observeAll().map { rows -> rows.map { it.toEphemeral() } }
 
@@ -55,7 +56,11 @@ class RoomEphemeralStore(db: InakiDatabase) : EphemeralStore {
         now,
     )
 
-    override suspend fun delete(serverId: String, ephId: String) = dao.delete(serverId, ephId)
+    /** The ephemeral is gone, and so is its place in a folder. */
+    override suspend fun delete(serverId: String, ephId: String) {
+        dao.delete(serverId, ephId)
+        folders.takeOut(serverId, ephId, ephemeral = true)
+    }
 }
 
 private fun EphemeralEntity.toEphemeral() = Ephemeral(

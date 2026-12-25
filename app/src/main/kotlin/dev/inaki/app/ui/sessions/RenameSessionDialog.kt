@@ -44,6 +44,26 @@ fun RenameSessionDialog(
     busy: Boolean,
     onConfirm: (title: String) -> Unit,
     onDismiss: () -> Unit,
+) = NameDialog(
+    title = stringResource(R.string.rename_title),
+    label = stringResource(R.string.rename_label),
+    confirm = stringResource(R.string.rename_save),
+    current = current,
+    busy = busy,
+    onConfirm = onConfirm,
+    onDismiss = onDismiss,
+)
+
+/** Asks for a name, for a session or a folder; [current] starts selected, so typing replaces it. */
+@Composable
+internal fun NameDialog(
+    title: String,
+    label: String,
+    confirm: String,
+    current: String?,
+    onConfirm: (name: String) -> Unit,
+    onDismiss: () -> Unit,
+    busy: Boolean = false,
 ) {
     val start = current.orEmpty()
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) {
@@ -55,12 +75,12 @@ fun RenameSessionDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(stringResource(R.string.rename_title)) },
+        title = { Text(title) },
         text = {
             OutlinedTextField(
                 value = draft,
                 onValueChange = { if (it.text.length <= SessionDirectory.MAX_TITLE) draft = it },
-                label = { Text(stringResource(R.string.rename_label)) },
+                label = { Text(label) },
                 singleLine = true,
                 enabled = !busy,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
@@ -73,7 +93,7 @@ fun RenameSessionDialog(
                 CircularProgressIndicator(Modifier.size(24.dp))
             } else {
                 TextButton(onClick = { onConfirm(draft.text) }, enabled = valid) {
-                    Text(stringResource(R.string.rename_save))
+                    Text(confirm)
                 }
             }
         },

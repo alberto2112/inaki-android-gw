@@ -318,3 +318,30 @@ data class AutoPlayEntity(
     val sessionId: String,
     val opened: Long,
 )
+
+/** A folder of the sessions list, only on this device (session-folders S1). */
+@Entity(tableName = "folders")
+data class FolderEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    /** Lower goes first; a new folder goes above the rest. */
+    val position: Int,
+    val folded: Boolean,
+)
+
+/** The folder a session or an ephemeral is filed in: one at most (session-folders S1). */
+@Entity(
+    tableName = "folder_items",
+    primaryKeys = ["serverId", "sessionId", "ephemeral"],
+    foreignKeys = [
+        ForeignKey(entity = ServerEntity::class, parentColumns = ["id"], childColumns = ["serverId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = FolderEntity::class, parentColumns = ["id"], childColumns = ["folderId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("serverId"), Index("folderId")],
+)
+data class FolderItemEntity(
+    val serverId: String,
+    val sessionId: String,
+    val ephemeral: Boolean,
+    val folderId: Long,
+)

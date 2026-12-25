@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.map
 class RoomSessionStore(db: InakiDatabase) : SessionStore {
     private val dao = db.sessionDao()
     private val instructions = db.sessionInstructionsDao()
+    private val folders = db.folderDao()
 
     override fun observe(): Flow<List<CachedSession>> =
         dao.observeAll().map { rows -> rows.map { CachedSession(it.serverId, it.toSession()) } }
@@ -20,10 +21,11 @@ class RoomSessionStore(db: InakiDatabase) : SessionStore {
     override suspend fun upsert(serverId: String, session: Session) =
         dao.upsert(listOf(session.toEntity(serverId)))
 
-    /** The session is gone: its instructions kept on the device go with it. */
+    /** The session is gone: its instructions kept on the device and its place in a folder go with it. */
     override suspend fun remove(serverId: String, sessionId: String) {
         dao.remove(serverId, sessionId)
         instructions.remove(serverId, sessionId)
+        folders.takeOut(serverId, sessionId, ephemeral = false)
     }
 
     override suspend fun setUnread(serverId: String, sessionId: String, unread: Int) =

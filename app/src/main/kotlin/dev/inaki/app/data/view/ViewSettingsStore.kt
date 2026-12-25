@@ -15,6 +15,12 @@ import java.io.File
 /** How the sessions list draws its rows (list-styles): flat rows with hairlines, or spaced cards. */
 enum class ListStyle { AIR, CARDS }
 
+/**
+ * How a folder of the sessions list looks (session-folders S7): a tinted card around its
+ * sessions, a line above them, or a thread they hang from.
+ */
+enum class FolderStyle { CARD, HEADER, THREAD }
+
 /** How the sessions screen splits its sessions: one list, one tab per server, or one tab per agent. */
 enum class SessionGrouping { NONE, SERVER, AGENT }
 
@@ -44,6 +50,11 @@ interface ViewSettingsStore {
     val listStyle: Flow<ListStyle>
 
     suspend fun setListStyle(style: ListStyle)
+
+    /** The look of the folders in the sessions list (session-folders S7); a thread by default. */
+    val folderStyle: Flow<FolderStyle>
+
+    suspend fun setFolderStyle(style: FolderStyle)
 
     /** The server the media library was last used on (media-library S5); null before the first use. */
     val libraryServer: Flow<String?>
@@ -104,6 +115,14 @@ class DataStoreViewSettingsStore(private val store: DataStore<Preferences>) : Vi
         store.edit { it[LIST_STYLE] = style.name }
     }
 
+    override val folderStyle: Flow<FolderStyle> = store.data.map { prefs ->
+        FolderStyle.entries.firstOrNull { it.name == prefs[FOLDER_STYLE] } ?: FolderStyle.THREAD
+    }
+
+    override suspend fun setFolderStyle(style: FolderStyle) {
+        store.edit { it[FOLDER_STYLE] = style.name }
+    }
+
     companion object {
         fun create(scope: CoroutineScope, produceFile: () -> File): ViewSettingsStore =
             DataStoreViewSettingsStore(PreferenceDataStoreFactory.create(scope = scope, produceFile = produceFile))
@@ -115,6 +134,7 @@ class DataStoreViewSettingsStore(private val store: DataStore<Preferences>) : Vi
         private val AGENT_ORDER = stringPreferencesKey("agent_order")
         private val LAST_MESSAGE_PREVIEW = booleanPreferencesKey("last_message_preview")
         private val LIST_STYLE = stringPreferencesKey("list_style")
+        private val FOLDER_STYLE = stringPreferencesKey("folder_style")
         private val LIBRARY_SERVER = stringPreferencesKey("library_server")
         private const val SEPARATOR = "\n"
         private const val FIELD_SEPARATOR = "\t"

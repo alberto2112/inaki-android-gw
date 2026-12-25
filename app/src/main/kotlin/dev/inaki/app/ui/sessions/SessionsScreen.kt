@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import dev.inaki.app.data.view.FolderStyle
 import dev.inaki.app.data.view.ListStyle
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.PaddingValues
@@ -43,13 +44,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -113,6 +114,7 @@ import dev.inaki.app.ui.player.MiniPlayerStrip
 import dev.inaki.app.ui.library.LibraryIcon
 import dev.inaki.app.ui.common.ConnectionColors
 import dev.inaki.app.ui.common.DismissibleSnackbarHost
+import dev.inaki.app.ui.common.MaskIcon
 import dev.inaki.app.ui.common.ServersStatusButton
 import dev.inaki.app.ui.common.Tone
 import dev.inaki.app.ui.common.color
@@ -145,6 +147,8 @@ fun SessionsScreen(
     onLibrary: ((serverId: String) -> Unit)? = null,
     /** How rows are drawn (list-styles): spaced cards or flat rows with hairlines. */
     listStyle: ListStyle = ListStyle.CARDS,
+    /** How the folders of the list look (session-folders S7). */
+    folderStyle: FolderStyle = FolderStyle.THREAD,
     /** Opens a server's page: a tap on its tab when that tab is already the one on screen. */
     onOpenServer: (serverId: String) -> Unit = {},
     /** Opens an agent's page: a tap on its tab when that tab is already the one on screen. */
@@ -192,6 +196,8 @@ fun SessionsScreen(
             onDismiss = viewModel::dismissRename,
         )
     }
+
+    ListMenus(state, viewModel)
 
     var explaining by rememberSaveable { mutableStateOf(false) }
     if (explaining) {
@@ -260,9 +266,11 @@ fun SessionsScreen(
             ) {
                 CompositionLocalProvider(LocalListStyle provides listStyle) { SessionList(
                     state,
+                    folderStyle,
                     onOpen = { row -> onOpen(row.serverId, row.sessionId, row.title) },
                     onOpenEphemeral = { row -> onOpenEphemeral(row.serverId, row.ephId) },
-                    onRename = viewModel::askRename,
+                    onMenu = viewModel::openMenu,
+                    onToggleFolder = viewModel::toggleFolder,
                     onToggleUnread = viewModel::toggleUnread,
                     onToggleInbox = viewModel::toggleInbox,
                 ) }
@@ -506,9 +514,11 @@ private fun StatusDetailDialog(status: OverallStatus, onServers: () -> Unit, onD
 @Composable
 private fun SessionList(
     state: SessionsUiState,
+    folderStyle: FolderStyle,
     onOpen: (SessionRow) -> Unit,
     onOpenEphemeral: (EphemeralRow) -> Unit,
-    onRename: (SessionRow) -> Unit,
+    onMenu: (ListMenu) -> Unit,
+    onToggleFolder: (FolderGroup) -> Unit,
     onToggleUnread: (SessionRow) -> Unit,
     onToggleInbox: () -> Unit,
 ) {
@@ -526,14 +536,48 @@ private fun SessionList(
                 pinned = pinned,
                 divider = divider,
                 onClick = { onOpen(row) },
-                onLongClick = if (inbox) null else ({ onRename(row) }),
+                // The inbox stays out of folders and keeps its name, so it has no menu (session-folders S6).
+                onLongClick = if (inbox) null else ({ onMenu(ListMenu.Session(row.folderItem, row.title, row)) }),
+                folder = if (state.searching) state.book.folderOf(row.folderItem)?.name else null,
             )
+        }
+    }
+
+    @Composable
+    fun Temporary(row: EphemeralRow, dimmed: Boolean, divider: Boolean) {
+        EphemeralCard(
+            row,
+            state.serverAvatars,
+            state.showAgent,
+            dimmed = dimmed,
+            divider = divider,
+            onClick = { onOpenEphemeral(row) },
+            onLongClick = { onMenu(ListMenu.Session(row.folderItem, row.title, row = null)) },
+            folder = if (state.searching) state.book.folderOf(row.folderItem)?.name else null,
+        )
+    }
+    // Mixed with the rest, an ephemeral without its avatar's mask wears a darker card and grey text (S5).
+    val dimmed = !state.byKind && !state.serverAvatars
+
+    /** The folders, between the inbox and the rest (session-folders S4). */
+    fun LazyListScope.folders() = items(state.folders, key = { "folder/${it.id}" }) { group ->
+        FolderBlock(
+            group,
+            folderStyle,
+            showAgents = state.serverAvatars,
+            onToggle = { onToggleFolder(group) },
+            onMenu = { onMenu(ListMenu.Folder(group.id)) },
+        ) { entry, divider ->
+            when (entry) {
+                is ListEntry.Persistent -> Persistent(entry.row, inbox = false, divider = divider)
+                is ListEntry.Temporary -> Temporary(entry.row, dimmed, divider)
+            }
         }
     }
     // The kind tab decides what shows without server tabs; with them, one list by date (S3, S5).
     val showInbox = state.byKind && state.kind == SessionKind.PERSISTENT
     val showEphemeralOnly = state.byKind && state.kind == SessionKind.EPHEMERAL
-    val empty = when {
+    val empty = state.folders.isEmpty() && when {
         showInbox -> sections.inbox.isEmpty() && sections.persistent.isEmpty()
         showEphemeralOnly -> sections.ephemeral.isEmpty()
         else -> sections.inbox.isEmpty() && sections.persistent.isEmpty() && sections.ephemeral.isEmpty()
@@ -577,31 +621,38 @@ private fun SessionList(
                         }
                     }
                 }
+                folders()
                 if (sections.persistent.isNotEmpty()) {
-                    if (sections.inbox.isNotEmpty()) item(key = "separator") { ListSeparator() }
+                    if (sections.inbox.isNotEmpty() || state.folders.isNotEmpty()) item(key = "separator") { ListSeparator() }
                     itemsIndexed(sections.persistent, key = { _, it -> "${it.serverId}/${it.sessionId}" }) { i, row ->
                         Persistent(row, inbox = false, divider = i < sections.persistent.lastIndex)
                     }
                 }
             }
-            showEphemeralOnly -> itemsIndexed(sections.ephemeral, key = { _, it -> "eph/${it.serverId}/${it.ephId}" }) { i, row ->
-                EphemeralCard(row, state.serverAvatars, state.showAgent, dimmed = false, divider = i < sections.ephemeral.lastIndex, onClick = { onOpenEphemeral(row) })
+            showEphemeralOnly -> {
+                folders()
+                if (state.folders.isNotEmpty() && sections.ephemeral.isNotEmpty()) item(key = "separator") { ListSeparator() }
+                itemsIndexed(sections.ephemeral, key = { _, it -> "eph/${it.serverId}/${it.ephId}" }) { i, row ->
+                    Temporary(row, dimmed = false, divider = i < sections.ephemeral.lastIndex)
+                }
             }
             else -> {
-                val entries = sections.byDate()
-                itemsIndexed(entries, key = { _, entry ->
-                when (entry) {
-                    is ListEntry.Persistent -> "${if (entry.inbox) "inbox/" else ""}${entry.row.serverId}/${entry.row.sessionId}"
-                    is ListEntry.Temporary -> "eph/${entry.row.serverId}/${entry.row.ephId}"
+                fun LazyListScope.rows(entries: List<ListEntry>) = itemsIndexed(entries, key = { _, entry -> entry.listKey }) { i, entry ->
+                    val divider = i < entries.lastIndex
+                    when (entry) {
+                        is ListEntry.Persistent -> Persistent(entry.row, inbox = entry.inbox, pinned = entry.inbox, divider = divider)
+                        is ListEntry.Temporary -> Temporary(entry.row, dimmed, divider)
+                    }
                 }
-            }) { i, entry ->
-                val divider = i < entries.lastIndex
-                when (entry) {
-                    is ListEntry.Persistent -> Persistent(entry.row, inbox = entry.inbox, pinned = entry.inbox, divider = divider)
-                    // Mixed with the rest, an ephemeral without its avatar's lock wears a darker card and grey text (S5).
-                    is ListEntry.Temporary -> EphemeralCard(entry.row, state.serverAvatars, state.showAgent, dimmed = !state.serverAvatars, divider = divider, onClick = { onOpenEphemeral(entry.row) })
+                if (state.folders.isEmpty()) {
+                    rows(sections.byDate())
+                } else {
+                    val (inbox, rest) = sections.byDate().partition { it is ListEntry.Persistent && it.inbox }
+                    rows(inbox)
+                    folders()
+                    if (rest.isNotEmpty()) item(key = "separator") { ListSeparator() }
+                    rows(rest)
                 }
-            }
             }
         }
     }
@@ -681,7 +732,7 @@ private fun SwipeToToggleUnread(row: SessionRow, onToggle: (SessionRow) -> Unit,
     Box(
         Modifier
             .onSizeChanged { width = it.width }
-            .then(if (cards()) Modifier.shadow(1.dp, CardShape).clip(CardShape) else Modifier)
+            .then(if (floating()) Modifier.shadow(1.dp, CardShape).clip(CardShape) else Modifier)
             .semantics { customActions = listOf(CustomAccessibilityAction(label) { onToggle(current); true }) },
     ) {
         if (drag < 0f) {
@@ -736,7 +787,8 @@ private fun CardContent(
     modifier: Modifier,
     divider: Boolean = false,
 ) {
-    val cards = cards()
+    val cards = floating()
+    val textPadding = if (LocalInThread.current) 9.dp else 14.dp
     val line = DividerLine
     Row(
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (cards) 12.dp else 0.dp),
@@ -751,7 +803,7 @@ private fun CardContent(
                 .then(
                     if (cards) Modifier else Modifier
                         .drawBehind { if (divider) drawLine(line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
-                        .padding(vertical = 14.dp),
+                        .padding(vertical = textPadding),
                 ),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
@@ -798,6 +850,8 @@ private fun SessionCard(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     divider: Boolean = false,
+    /** The folder it is in, said while searching (session-folders S5). */
+    folder: String? = null,
 ) {
     // The last message when the list shows it (S7); otherwise who answers and where.
     val you = stringResource(R.string.preview_you)
@@ -816,7 +870,7 @@ private fun SessionCard(
         titleColor = MaterialTheme.colorScheme.onSurface,
         time = shortTime(row.updatedAt),
         timeAccent = row.unread > 0,
-        detail = detail,
+        detail = inFolder(folder, detail),
         detailColor = when {
             row.working -> MaterialTheme.colorScheme.primary
             row.unread > 0 -> MaterialTheme.colorScheme.onSurface
@@ -830,7 +884,7 @@ private fun SessionCard(
             }
         },
         modifier = Modifier.combinedClickable(
-            onLongClickLabel = onLongClick?.let { stringResource(R.string.chat_rename) },
+            onLongClickLabel = onLongClick?.let { stringResource(R.string.session_options) },
             onLongClick = onLongClick,
             onClick = onClick,
         ),
@@ -839,17 +893,32 @@ private fun SessionCard(
 }
 
 /**
- * An ephemeral: with server avatars, the amber lock on the avatar (mockup Main); mixed with
- * the persistent sessions under server tabs, a darker card, grey text and a lock (S5).
+ * An ephemeral: with server avatars, the amber mask on the avatar (mockup Main); mixed with
+ * the persistent sessions under server tabs, a darker card, grey text and a mask (S5).
  */
 @Composable
-private fun EphemeralCard(row: EphemeralRow, avatar: Boolean, showAgent: Boolean, dimmed: Boolean, onClick: () -> Unit, divider: Boolean = false) {
+private fun EphemeralCard(
+    row: EphemeralRow,
+    avatar: Boolean,
+    showAgent: Boolean,
+    dimmed: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    divider: Boolean = false,
+    folder: String? = null,
+) {
     val agent = rowDetail(row.agentName, row.serverAlias, working = null, showAgent)
     Box(
         Modifier
             .then(
                 when {
-                    !cards() -> Modifier.background(if (dimmed) DimmedRowColor else Color.Transparent)
+                    !floating() -> Modifier.background(
+                        when {
+                            dimmed && !LocalInThread.current -> DimmedRowColor
+                            cards() -> CardColor
+                            else -> MaterialTheme.colorScheme.surface
+                        },
+                    )
                     dimmed -> Modifier.clip(CardShape).background(DimmedCardColor)
                     else -> Modifier.shadow(1.dp, CardShape).clip(CardShape).background(CardColor)
                 },
@@ -857,7 +926,7 @@ private fun EphemeralCard(row: EphemeralRow, avatar: Boolean, showAgent: Boolean
     ) {
         CardContent(
             avatar = if (avatar) ({
-                // The agent's avatar with a lock on its corner: kept on this device only.
+                // The agent's avatar with a mask on its corner: kept on this device only.
                 Box {
                     AgentAvatarOf(AgentKey(row.serverId, row.agentId), row.agentName, avatarSize())
                     Box(
@@ -869,32 +938,44 @@ private fun EphemeralCard(row: EphemeralRow, avatar: Boolean, showAgent: Boolean
                             .border(1.5.dp, CardColor, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Default.Lock, contentDescription = null, tint = EphemeralAvatarContent, modifier = Modifier.size(11.dp))
+                        Icon(MaskIcon, contentDescription = null, tint = EphemeralAvatarContent, modifier = Modifier.size(13.dp))
                     }
                 }
             }) else null,
             leading = if (dimmed) ({
-                Icon(Icons.Default.Lock, contentDescription = stringResource(R.string.ephemeral_mark), tint = DimmedDetail, modifier = Modifier.size(14.dp))
+                Icon(MaskIcon, contentDescription = stringResource(R.string.ephemeral_mark), tint = DimmedDetail, modifier = Modifier.size(16.dp))
             }) else null,
             title = row.title ?: stringResource(R.string.ephemeral_untitled),
             bold = false,
             titleColor = if (dimmed) DimmedTitle else MaterialTheme.colorScheme.onSurface,
             time = shortTime(row.updatedAt),
             timeAccent = false,
-            detail = row.lastMessage?.let { previewLine(it, row.agentName, stringResource(R.string.preview_you), kindLabel()) }
-                ?: stringResource(R.string.ephemeral_row_detail, agent),
+            detail = inFolder(
+                folder,
+                row.lastMessage?.let { previewLine(it, row.agentName, stringResource(R.string.preview_you), kindLabel()) }
+                    ?: stringResource(R.string.ephemeral_row_detail, agent),
+            ),
             detailColor = if (dimmed) DimmedDetail else DetailColor,
             trailing = {},
-            modifier = Modifier.clickable(onClick = onClick),
+            modifier = Modifier.combinedClickable(
+                onLongClickLabel = stringResource(R.string.session_options),
+                onLongClick = onLongClick,
+                onClick = onClick,
+            ),
             divider = divider,
         )
     }
 }
 
+/** A row's second line, with the folder it is in ahead of it when there is one to say. */
+@Composable
+private fun inFolder(folder: String?, detail: String) =
+    folder?.let { stringResource(R.string.folder_in, it) + " · " + detail } ?: detail
+
 /** Mockup "B · Tarjetas": cards on a tinted list, ephemerals darker under server tabs. */
-private val CardShape = RoundedCornerShape(18.dp)
+internal val CardShape = RoundedCornerShape(18.dp)
 private val ListTint = Color(0xFFF0F0F6)
-private val CardColor = Color.White
+internal val CardColor = Color.White
 private val DimmedCardColor = Color(0xFFE6E5EC)
 
 /** Mockup "A · Aire": flat rows on the surface, ephemerals on a grey band under server tabs. */
@@ -905,7 +986,14 @@ private val DividerLine = Color(0xFFE7E6EE)
 private val LocalListStyle = staticCompositionLocalOf { ListStyle.CARDS }
 
 @Composable
-private fun cards() = LocalListStyle.current == ListStyle.CARDS
+internal fun cards() = LocalListStyle.current == ListStyle.CARDS
+
+/** Inside a folder's thread, where rows are smaller and share the folder's own card (session-folders S7). */
+internal val LocalInThread = staticCompositionLocalOf { false }
+
+/** Rows that are cards of their own. */
+@Composable
+private fun floating() = cards() && !LocalInThread.current
 
 /** Side margin of the list: cards float in from the edges, airy rows run edge to edge. */
 @Composable
@@ -913,13 +1001,18 @@ private fun gutter() = if (cards()) 12.dp else 0.dp
 
 /** Start of a group label, lined up with the row content. */
 @Composable
-private fun labelInset() = if (cards()) 4.dp else 16.dp
+internal fun labelInset() = if (cards()) 4.dp else 16.dp
 
 @Composable
-private fun avatarSize() = if (cards()) 44.dp else 48.dp
+internal fun avatarSize() = when {
+    LocalInThread.current -> 34.dp
+    cards() -> 44.dp
+    else -> 48.dp
+}
+
 private val DimmedTitle = Color(0xFF55545E)
 private val DimmedDetail = Color(0xFF62616C)
-private val DetailColor = Color(0xFF5B5C66)
+internal val DetailColor = Color(0xFF5B5C66)
 private val SeparatorLine = Color(0xFFDEDDE6)
 private val EphemeralAvatar = Color(0xFFFFE0A8)
 private val EphemeralAvatarContent = Color(0xFF5A3F00)
@@ -948,7 +1041,7 @@ internal fun shortTime(millis: Long): String {
 
 /** A file kind's word in the app's language, for the last-message previews. */
 @Composable
-private fun kindLabel(): (AttachmentKind) -> String {
+internal fun kindLabel(): (AttachmentKind) -> String {
     val resources = LocalResources.current
     return remember(resources) { { kind -> resources.getString(kind.labelRes) } }
 }
