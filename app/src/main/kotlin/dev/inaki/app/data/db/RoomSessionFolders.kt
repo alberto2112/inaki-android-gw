@@ -31,7 +31,7 @@ class RoomSessionFolders(db: InakiDatabase) : SessionFolderStore {
         if (folderId == null) dao.takeOut(item.serverId, item.sessionId, item.ephemeral)
         else dao.file(item.serverId, item.sessionId, item.ephemeral, folderId)
 
-    override suspend fun moveUp(folderId: Long) = dao.moveUp(folderId)
+    override suspend fun moveAbove(folderId: Long, otherId: Long) = dao.moveAbove(folderId, otherId)
 
     override suspend fun delete(folderId: Long) = dao.delete(folderId)
 }

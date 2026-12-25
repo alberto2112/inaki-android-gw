@@ -84,7 +84,7 @@ internal fun ListMenus(state: SessionsUiState, viewModel: SessionsViewModel) {
             val total = state.folders.firstOrNull { it.id == folder.id }?.total ?: 0
             Sheet(folder.name, close, detail = pluralStringResource(R.plurals.folder_total, total, total)) {
                 Option(Icons.Default.Edit, stringResource(R.string.folder_rename)) { viewModel.openMenu(ListMenu.RenameFolder(folder.id)) }
-                if (state.book.folders.first().id != folder.id) {
+                if (state.folderAbove(folder.id) != null) {
                     Option(Icons.Default.KeyboardArrowUp, stringResource(R.string.folder_up)) { viewModel.moveFolderUp(folder.id) }
                 }
                 Option(Icons.Default.Delete, stringResource(R.string.folder_delete), tint = MaterialTheme.colorScheme.error) {

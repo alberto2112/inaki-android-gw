@@ -108,13 +108,16 @@ class RoomSessionFoldersTest {
     }
 
     @Test
-    fun `a new folder goes on top, and a folder moves up one place`() = withFolders { _, folders ->
-        listOf("A", "B", "C").forEach { folders.create(it, s1) }
-        assertEquals(listOf("C", "B", "A"), folders.names())
-        folders.moveUp(folders.idOf("A"))
-        assertEquals(listOf("C", "A", "B"), folders.names())
-        folders.moveUp(folders.idOf("C"))
-        assertEquals(listOf("C", "A", "B"), folders.names())
+    fun `a new folder goes on top, and a folder can go right above another`() = withFolders { _, folders ->
+        listOf("A", "B", "C", "D").forEach { folders.create(it, s1) }
+        assertEquals(listOf("D", "C", "B", "A"), folders.names())
+        folders.moveAbove(folders.idOf("A"), folders.idOf("B"))
+        assertEquals(listOf("D", "C", "A", "B"), folders.names())
+        folders.moveAbove(folders.idOf("B"), folders.idOf("D"))
+        assertEquals(listOf("B", "D", "C", "A"), folders.names())
+        folders.moveAbove(folders.idOf("B"), 999)
+        folders.create("E", s1)
+        assertEquals(listOf("E", "B", "D", "C", "A"), folders.names())
     }
 
     @Test

@@ -562,12 +562,13 @@ interface FolderDao {
         if (knowsServer(serverId) && folders().any { it.id == folderId }) upsert(FolderItemEntity(serverId, sessionId, ephemeral, folderId))
     }
 
+    /** Nothing happens when either folder was deleted meanwhile. */
     @Transaction
-    suspend fun moveUp(id: Long) {
-        val all = folders()
-        val from = all.indexOfFirst { it.id == id }
-        if (from <= 0) return
-        setPosition(id, all[from - 1].position)
-        setPosition(all[from - 1].id, all[from].position)
+    suspend fun moveAbove(id: Long, otherId: Long) {
+        val ids = folders().map { it.id }
+        if (id == otherId || id !in ids || otherId !in ids) return
+        val rest = ids - id
+        val at = rest.indexOf(otherId)
+        (rest.take(at) + id + rest.drop(at)).forEachIndexed { position, folder -> setPosition(folder, position) }
     }
 }

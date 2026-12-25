@@ -270,7 +270,11 @@ class SessionsViewModel(
 
     fun renameFolder(folderId: Long, name: String) = closingMenu { folders.rename(folderId, name.trim()) }
 
-    fun moveFolderUp(folderId: Long) = closingMenu { folders.moveUp(folderId) }
+    /** Up one place among the folders on screen: those with nothing in this tab do not count. */
+    fun moveFolderUp(folderId: Long) {
+        val above = state.value.folderAbove(folderId)
+        closingMenu { above?.let { folders.moveAbove(folderId, it.id) } }
+    }
 
     /** The folder goes, its sessions go back to the list. */
     fun deleteFolder(folderId: Long) = closingMenu { folders.delete(folderId) }

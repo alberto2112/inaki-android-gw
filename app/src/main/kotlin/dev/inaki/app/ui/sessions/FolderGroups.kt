@@ -43,6 +43,10 @@ data class FolderGroup(
     val headline: ListEntry? get() = entries.firstOrNull { it.shownUnread } ?: entries.firstOrNull()
 }
 
+/** The folder shown right above another on this tab; null for the first one. */
+fun SessionsUiState.folderAbove(folderId: Long): FolderGroup? =
+    folders.getOrNull(folders.indexOfFirst { it.id == folderId } - 1)
+
 /** What tells one row of the list from another. */
 val ListEntry.listKey: String
     get() = when (this) {

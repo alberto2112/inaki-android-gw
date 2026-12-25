@@ -31,8 +31,8 @@ interface SessionFolderStore {
     /** Files [item] in a folder, taking it out of the one it was in; null takes it out of any. */
     suspend fun move(item: FolderItem, folderId: Long?)
 
-    /** Swaps the folder with the one above it. */
-    suspend fun moveUp(folderId: Long)
+    /** Puts the folder right above another one; the rest keep their order. */
+    suspend fun moveAbove(folderId: Long, otherId: Long)
 
     /** The folder goes; its sessions stay, filed nowhere. */
     suspend fun delete(folderId: Long)
@@ -45,6 +45,6 @@ object NoFolders : SessionFolderStore {
     override suspend fun rename(folderId: Long, name: String) = Unit
     override suspend fun setFolded(folderId: Long, folded: Boolean) = Unit
     override suspend fun move(item: FolderItem, folderId: Long?) = Unit
-    override suspend fun moveUp(folderId: Long) = Unit
+    override suspend fun moveAbove(folderId: Long, otherId: Long) = Unit
     override suspend fun delete(folderId: Long) = Unit
 }

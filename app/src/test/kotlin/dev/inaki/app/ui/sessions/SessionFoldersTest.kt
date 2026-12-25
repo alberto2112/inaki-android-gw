@@ -44,9 +44,11 @@ internal class FakeFolders(book: FolderBook = FolderBook()) : SessionFolderStore
     override suspend fun move(item: FolderItem, folderId: Long?) =
         book.update { it.copy(filed = if (folderId == null) it.filed - item else it.filed + (item to folderId)) }
 
-    override suspend fun moveUp(folderId: Long) = book.update {
-        val from = it.folders.indexOfFirst { f -> f.id == folderId }
-        if (from <= 0) it else it.copy(folders = it.folders.toMutableList().apply { add(from - 1, removeAt(from)) })
+    override suspend fun moveAbove(folderId: Long, otherId: Long) = book.update {
+        val moved = it.folders.first { f -> f.id == folderId }
+        val rest = it.folders - moved
+        val at = rest.indexOfFirst { f -> f.id == otherId }
+        it.copy(folders = rest.take(at) + moved + rest.drop(at))
     }
 
     override suspend fun delete(folderId: Long) =
@@ -223,5 +225,33 @@ class SessionFoldersTest {
         assertEquals(listOf("d"), vm.state.value.sections.persistent.map { it.sessionId })
         vm.moveTo(FolderItem(home, "a"), null)
         assertEquals(listOf("a", "d"), vm.state.value.sections.persistent.map { it.sessionId })
+    }
+
+    /** A folder with nothing in the tab is not on screen, so moving up goes past it. */
+    @Test
+    fun `moving up under a tab skips the folders hidden there`() {
+        store.book.value = FolderBook(
+            listOf(SessionFolder(1, "Trip"), SessionFolder(2, "Hidden"), SessionFolder(3, "Lab")),
+            mapOf(FolderItem(home, "a") to 1, FolderItem(work, "c") to 2, FolderItem(home, "d") to 3),
+        )
+        val vm = vm(SessionGrouping.SERVER)
+        assertEquals(listOf("Trip", "Lab"), vm.state.value.folders.map { it.name })
+
+        vm.moveFolderUp(3)
+        assertEquals(listOf("Lab", "Trip"), vm.state.value.folders.map { it.name })
+        assertEquals(listOf("Lab", "Trip", "Hidden"), store.book.value.folders.map { it.name })
+
+        vm.moveFolderUp(3)
+        assertEquals(listOf("Lab", "Trip"), vm.state.value.folders.map { it.name })
+    }
+
+    @Test
+    fun `the first folder on screen has none above, even with a hidden one before it`() {
+        store.book.value = FolderBook(
+            listOf(SessionFolder(1, "Hidden"), SessionFolder(2, "Lab")),
+            mapOf(FolderItem(work, "c") to 1, FolderItem(home, "d") to 2),
+        )
+        assertNull(vm(SessionGrouping.SERVER).state.value.folderAbove(2))
+        assertEquals("Hidden", vm().state.value.folderAbove(2)?.name)
     }
 }
