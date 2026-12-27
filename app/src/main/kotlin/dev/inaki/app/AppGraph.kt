@@ -249,6 +249,8 @@ class AppGraph private constructor(
                 clock = Instant::now,
             )
             val smsDelivery = SmsDeliveries(scope, smsListening, scheduleOutbox, Instant::now) { SmsDeliveryWorker.schedule(context, it) }
+            // What was received right before the process died.
+            smsDelivery.kick()
             // An agent that loses the tool, or a server that goes, stops listening (listen-sms S12).
             scope.launch { deviceToolSettings.grants.collect { runCatching { smsListening.endUngranted() } } }
             val sender = outboxSender(servers, manager, outbox, messages, sync) { message, error ->

@@ -199,6 +199,7 @@ class DeviceToolDispatcher(
         refusal(confirm(asked), "Nothing is listened to")?.let { return it }
         return when (val started = listening.start(agent, agentName, request, name)) {
             SmsStart.AlreadyListening -> alreadyListening()
+            SmsStart.NotAllowed -> disabled("The user turned listen_sms off for this agent.")
             SmsStart.SessionFailed -> DeviceToolOutcome.Error(
                 DeviceToolErrors.SESSION_FAILED,
                 "The phone could not open the session for these SMS. Nothing is listened to.",

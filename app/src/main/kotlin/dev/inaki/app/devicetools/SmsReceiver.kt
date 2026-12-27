@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Telephony
-import android.telephony.PhoneNumberUtils
 import android.util.Log
 import androidx.core.content.ContextCompat
 import dev.inaki.app.InakiApplication
@@ -47,9 +46,37 @@ class SmsReceiver : BroadcastReceiver() {
         fun allowed(context: Context): Boolean =
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
 
-        /** `+34 600…` and `600…` are the same number; a sender with a name (a bank, a shop) is never one. */
-        @Suppress("DEPRECATION")
-        fun sameNumber(a: String, b: String): Boolean =
-            listOf(a, b).none { number -> number.any(Char::isLetter) } && PhoneNumberUtils.compare(a, b)
+        /**
+         * `+34 600…`, `0034 600…` and `600…` are the same number; a sender with a name (a bank, a
+         * shop) is never one. Stricter than PhoneNumberUtils, which takes a common ending as a
+         * match: this also decides which SMS go out without asking (listen-sms S5).
+         */
+        fun sameNumber(a: String, b: String): Boolean {
+            val (one, other) = listOf(a, b).map { Number.of(it) ?: return false }
+            if (one.international == other.international) return one.digits == other.digits
+            val (full, national) = if (one.international) one to other else other to one
+            val local = national.digits.removePrefix("0")
+            return local.length >= MIN_NATIONAL && full.digits.endsWith(local) && full.digits.length - local.length <= MAX_COUNTRY
+        }
+
+        private data class Number(val digits: String, val international: Boolean) {
+            companion object {
+                private val SHAPE = Regex("""\+?[0-9 ().\-/]+""")
+
+                fun of(text: String): Number? {
+                    val number = text.trim().takeIf { SHAPE.matches(it) } ?: return null
+                    val digits = number.filter(Char::isDigit).ifEmpty { return null }
+                    return when {
+                        number.startsWith("+") -> Number(digits, true)
+                        digits.startsWith("00") -> Number(digits.drop(2), true)
+                        else -> Number(digits, false)
+                    }
+                }
+            }
+        }
+
+        /** Digits of a country's code, at most, and of a number inside it, at least. */
+        private const val MAX_COUNTRY = 3
+        private const val MIN_NATIONAL = 7
     }
 }

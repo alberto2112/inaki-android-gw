@@ -130,6 +130,9 @@ sealed interface SmsStart {
     /** Another agent listens to that number. */
     data object AlreadyListening : SmsStart
     data object SessionFailed : SmsStart
+
+    /** The agent lost the tool while the person was confirming. */
+    data object NotAllowed : SmsStart
 }
 
 sealed interface SmsRenewal {
@@ -179,6 +182,7 @@ class SmsListening(
 
     /** The agent's earlier subscription to that number, over or not, goes on in its session. */
     suspend fun start(agent: AgentKey, agentName: String, request: SmsListenRequest.Start, name: String?): SmsStart = mutex.withLock {
+        if (!granted(agent)) return SmsStart.NotAllowed
         if (takenFrom(agent, request.number)) return SmsStart.AlreadyListening
         val label = name ?: request.number
         val instructions = instructions(request, label)

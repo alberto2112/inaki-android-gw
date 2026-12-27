@@ -289,4 +289,11 @@ class SmsListeningTest {
         advanceTimeBy(2_000)
         assertEquals(listOf(true, false), seen)
     }
+
+    @Test
+    fun `an agent that lost the tool while the person was confirming does not start`() = runTest {
+        granted -= dev
+        assertEquals(SmsStart.NotAllowed, start())
+        assertEquals(0 to 0, store.all().size to sessions.opened.size)
+    }
 }

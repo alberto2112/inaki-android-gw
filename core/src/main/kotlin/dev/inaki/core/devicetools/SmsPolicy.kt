@@ -28,9 +28,12 @@ object SmsPolicy {
     private const val BASIC_LIMIT = MAX_PARTS * 153
     private const val UNICODE_LIMIT = MAX_PARTS * 67
 
+    /** The extension of the GSM 03.38 alphabet: each of these takes two places. */
+    private const val EXTENDED = "^{}\\[~]|€\u000C"
+
     /** The GSM 03.38 alphabet and its extension: any other character makes the whole text Unicode. */
     private const val BASIC = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡" +
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà^{}\\[~]|€\u000C"
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà" + EXTENDED
 
     fun parse(args: JsonObject): SmsParse {
         val list = args["to"] as? JsonArray ?: return SmsParse.Invalid("`to` must be a list of numbers.")
@@ -53,7 +56,9 @@ object SmsPolicy {
         if (parts <= MAX_PARTS) return null
         val unicode = text.codePoints().toArray().map { String(Character.toChars(it)) }.filter { it !in BASIC }.distinct()
         val advice = if (unicode.isEmpty()) {
-            "Shorten it to $BASIC_LIMIT characters or fewer."
+            val double = text.filter { it in EXTENDED }.toSet()
+            if (double.isEmpty()) "Shorten it to $BASIC_LIMIT characters or fewer."
+            else "Shorten it to $BASIC_LIMIT characters; these count twice: ${double.joinToString(" ")}."
         } else {
             "These characters are not in the basic SMS alphabet and usually make every SMS hold less than half: " +
                 "${unicode.take(MAX_LISTED).joinToString(" ")}. Shorten the text to about $UNICODE_LIMIT characters, " +

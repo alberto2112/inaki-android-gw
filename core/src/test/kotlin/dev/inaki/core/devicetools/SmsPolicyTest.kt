@@ -110,4 +110,11 @@ class SmsPolicyTest {
         val detail = SmsPolicy.tooLong("a".repeat(500), 4)!!
         assertTrue("459" in detail && "201" !in detail, detail)
     }
+
+    @Test
+    fun `characters that take two places are named, so the advice is one that fits`() {
+        val detail = SmsPolicy.tooLong("a".repeat(440) + "€".repeat(9) + "[", 4)!!
+        listOf("459", "count twice", "€", "[").forEach { assertTrue(it in detail, "$it in: $detail") }
+        assertTrue("201" !in detail, detail)
+    }
 }

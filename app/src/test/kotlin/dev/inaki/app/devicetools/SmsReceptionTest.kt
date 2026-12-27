@@ -27,4 +27,14 @@ class SmsReceptionTest {
         assertEquals(false, SmsReceiver.sameNumber("+34600111222", "MyBank"))
         assertEquals(false, SmsReceiver.sameNumber("MyBank", "MyBank"))
     }
+
+    @Test
+    fun `an ending in common does not make two numbers the same`() {
+        assertEquals(true, SmsReceiver.sameNumber("+447700900123", "07700 900-123"))
+        assertEquals(true, SmsReceiver.sameNumber("+12025550123", "(202) 555-0123"))
+        assertEquals(true, SmsReceiver.sameNumber("1234", "1234"))
+        listOf("0123456", "00123456", "123456", "600123456;999", "600123456,1", "+44600123456", "").forEach {
+            assertEquals(false, SmsReceiver.sameNumber("+34600123456", it), it)
+        }
+    }
 }
