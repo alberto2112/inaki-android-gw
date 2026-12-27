@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
+import dev.inaki.core.devicetools.SmsPartCounter
 import dev.inaki.core.devicetools.SmsSendResult
 import dev.inaki.core.devicetools.SmsSender
 import kotlinx.coroutines.CompletableDeferred
@@ -25,7 +26,14 @@ class AndroidSmsSender(
     private val smsManager: () -> SmsManager = { defaultSmsManager(context) },
     // Seam for tests: Robolectric has no SMS service behind divideMessage.
     private val divide: (SmsManager, String) -> List<String> = { manager, text -> manager.divideMessage(text) },
-) : SmsSender {
+) : SmsSender, SmsPartCounter {
+    /** One when the phone cannot tell (no SMS service): the send itself then says what is wrong. */
+    override fun count(text: String): Int = try {
+        divide(smsManager(), text).size
+    } catch (_: RuntimeException) {
+        1
+    }
+
     override suspend fun send(number: String, text: String): SmsSendResult {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
             return SmsSendResult.PERMISSION_DENIED

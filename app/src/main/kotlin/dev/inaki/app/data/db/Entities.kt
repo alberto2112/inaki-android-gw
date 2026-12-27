@@ -345,3 +345,64 @@ data class FolderItemEntity(
     val ephemeral: Boolean,
     val folderId: Long,
 )
+
+/** An agent listening to the SMS of a number, in that session (listen-sms S1). Only on this device. */
+@Entity(
+    tableName = "sms_subscriptions",
+    primaryKeys = ["serverId", "sessionId"],
+    foreignKeys = [
+        ForeignKey(entity = ServerEntity::class, parentColumns = ["id"], childColumns = ["serverId"], onDelete = ForeignKey.CASCADE),
+    ],
+)
+data class SmsSubscriptionEntity(
+    val serverId: String,
+    val sessionId: String,
+    val agentId: String,
+    val agentName: String,
+    val number: String,
+    val name: String?,
+    val purpose: String,
+    val hours: Int,
+    val until: Long,
+)
+
+/** An SMS received and not yet in its session (listen-sms S6). */
+@Entity(
+    tableName = "sms_waiting",
+    foreignKeys = [
+        ForeignKey(
+            entity = SmsSubscriptionEntity::class,
+            parentColumns = ["serverId", "sessionId"],
+            childColumns = ["serverId", "sessionId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("serverId", "sessionId")],
+)
+data class WaitingSmsEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long,
+    val serverId: String,
+    val sessionId: String,
+    val text: String,
+    val at: Long,
+)
+
+/** A turn that SMS started, for the cap per hour (listen-sms S6). */
+@Entity(
+    tableName = "sms_turns",
+    foreignKeys = [
+        ForeignKey(
+            entity = SmsSubscriptionEntity::class,
+            parentColumns = ["serverId", "sessionId"],
+            childColumns = ["serverId", "sessionId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("serverId", "sessionId")],
+)
+data class SmsTurnEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long,
+    val serverId: String,
+    val sessionId: String,
+    val at: Long,
+)

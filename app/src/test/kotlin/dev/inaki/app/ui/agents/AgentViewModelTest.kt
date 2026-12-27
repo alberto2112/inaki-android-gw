@@ -20,6 +20,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import dev.inaki.core.devicetools.ListenedSession
+import dev.inaki.core.devicetools.SmsSubscription
+import java.time.Instant
 
 class AgentViewModelTest {
     @get:Rule
@@ -46,6 +49,8 @@ class AgentViewModelTest {
     private val photo = MutableStateFlow<java.io.File?>(null)
     private val sent = mutableListOf<ByteArray?>()
     private var answer: AvatarError? = null
+    private val subscriptions = MutableStateFlow<List<ListenedSession>>(emptyList())
+    private val stopped = mutableListOf<String>()
     private val vm by lazy {
         AgentViewModel(
             key, info, store, phone, avatar,
@@ -55,6 +60,8 @@ class AgentViewModelTest {
             operator = operator,
             changePhoto = { sent += it; answer },
             permissions = DeviceToolPermissions(34),
+            subscriptions = subscriptions,
+            stopListening = { stopped += it.sessionId },
         )
     }
     private val notif = "android.permission.POST_NOTIFICATIONS"
@@ -243,5 +250,28 @@ class AgentViewModelTest {
         info.value = null
         assertTrue(vm.state.value.outdated)
         assertNull(vm.state.value.info)
+    }
+
+    @Test fun `listening to SMS turns on once both permissions are given, and answers alone only when asked to`() {
+        val asked = vm.toggle(DeviceToolSwitch.LISTEN_SMS, true).single()
+        assertFalse(grant.isEnabled(DeviceTool.LISTEN_SMS))
+        vm.resolved(DeviceToolSwitch.LISTEN_SMS, asked.toSet())
+        assertTrue(grant.isEnabled(DeviceTool.LISTEN_SMS))
+        assertFalse(grant.smsAutoReply)
+        vm.setSmsAutoReply(true)
+        assertTrue(grant.smsAutoReply)
+    }
+
+    @Test fun `the screen lists what this agent listens to now, and can end it`() {
+        fun sub(session: String, agent: AgentKey) =
+            SmsSubscription(agent.serverId, session, agent.agentId, "Dev", "600", null, "x", 24, Instant.MAX)
+        subscriptions.value = listOf(
+            ListenedSession(sub("a", key), active = true),
+            ListenedSession(sub("b", key), active = false),
+            ListenedSession(sub("c", ops), active = true),
+        )
+        assertEquals(listOf("a"), vm.listening.value.map { it.sessionId })
+        vm.cancelListening(vm.listening.value.single())
+        assertEquals(listOf("a"), stopped)
     }
 }

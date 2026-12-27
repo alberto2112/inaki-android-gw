@@ -15,6 +15,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import dev.inaki.core.devicetools.ListenedSession
+import dev.inaki.core.devicetools.SmsSubscription
+import java.time.Instant
 
 /** The chat's auto-play switch in its menu (audio-autoplay S1), its strip (S2) and the background offer (S5). */
 @RunWith(RobolectricTestRunner::class)
@@ -98,5 +101,25 @@ class AutoPlayControlsTest {
 
         assertEquals(1, onlyInApp)
         assertEquals(1, background)
+    }
+
+    @Test
+    fun `a session with an SMS subscription can renew it, also when it is over`() {
+        val sub = SmsSubscription("srv", "s1", "dev", "Dev", "600", "Isabelle", "x", 24, Instant.EPOCH)
+        var renewed = 0
+        compose.setContent {
+            ChatMenu(onRename = {}, onInstructions = {}, onMarkUnread = {}, onDelete = {}, sms = ListenedSession(sub, active = false), onRenewSms = { renewed++ })
+        }
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Ended", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Renew subscription", useUnmergedTree = true).performClick()
+        assertEquals(1, renewed)
+    }
+
+    @Test
+    fun `a session without a subscription has nothing to renew`() {
+        menu(on = false)
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Renew subscription", useUnmergedTree = true).assertDoesNotExist()
     }
 }

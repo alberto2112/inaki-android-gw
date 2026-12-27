@@ -9,7 +9,7 @@ Native Android client for the [Iñaki](https://github.com/alberto2112/inaki) age
 - **Persistent and ephemeral sessions.** Keep sessions on the server, or open an ephemeral one whose history only lives on the device.
 - **Voice, files and media.** Send voice notes and attachments, browse each chat's media library, and play audio replies one after another, even hands-free.
 - **A page per agent.** Each agent has its own screen with an avatar you choose, what the server says about it, and which phone tools it may use.
-- **The phone as a tool.** An agent can notify you, ask for your location, find a contact or send an SMS. Every tool is off until you turn it on for that agent, with an SMS policy and a journal of what was used.
+- **The phone as a tool.** An agent can notify you, ask for your location, find a contact, take a photo or a screenshot, send an SMS, or watch the SMS of a number you approve and answer them. Every tool is off until you turn it on for that agent, with an SMS policy and a journal of what was used.
 - **Artifacts.** Interactive pages an agent sends (`.iart`) open inline or full screen in a locked-down WebView. You can also open `.iart` files from other apps.
 - **Share into a chat.** Send text, images and files from any app to one of your agents.
 - **Backups for operators.** From an agent's page, choose agents and parts and receive the server's export ZIP in that agent's Inbox.

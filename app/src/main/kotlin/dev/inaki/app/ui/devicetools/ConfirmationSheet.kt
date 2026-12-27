@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,8 +25,11 @@ import dev.inaki.app.devicetools.ScreenshotService
 import kotlinx.coroutines.flow.StateFlow
 import dev.inaki.app.devicetools.allowRes
 import dev.inaki.app.devicetools.detailRes
+import dev.inaki.app.devicetools.listenDuration
+import dev.inaki.app.devicetools.who
 import dev.inaki.app.devicetools.titleRes
 import dev.inaki.core.devicetools.CaptureConfirmationRequest
+import dev.inaki.core.devicetools.ListenSmsConfirmationRequest
 import dev.inaki.core.devicetools.SmsConfirmationRequest
 import dev.inaki.core.devicetools.Confirmation
 
@@ -69,6 +73,11 @@ fun ConfirmationSheet(item: PendingConfirmation, onAllow: () -> Unit, onReject: 
                         Section(stringResource(R.string.sms_confirm_refused), request.refused)
                     }
                     Section(stringResource(R.string.sms_confirm_message), listOf(request.text))
+                }
+                is ListenSmsConfirmationRequest -> {
+                    Section(stringResource(R.string.sms_listen_confirm_from), listOf(request.who))
+                    Section(stringResource(R.string.sms_listen_confirm_for), listOf(LocalResources.current.listenDuration(request.hours)))
+                    Section(stringResource(R.string.sms_listen_confirm_purpose), listOf(request.purpose))
                 }
                 is CaptureConfirmationRequest -> Text(stringResource(request.detailRes), style = MaterialTheme.typography.bodyLarge)
             }

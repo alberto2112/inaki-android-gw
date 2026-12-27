@@ -2,6 +2,19 @@
 
 What changes for the people who use the app, newest version first.
 
+## 0.1.26
+
+### New
+
+- **Your agent can answer SMS for you.** Turn on `listen_sms` on the agent's screen and ask it to watch someone's messages. You confirm who, for how long and what for: 24 hours unless you say otherwise, 21 days at most. Each number gets a session of its own, where the SMS arrive and the agent answers. SMS from anyone else are neither read nor kept. To answer with the app closed, turn background mode on.
+- **Reply without asking.** A switch under `listen_sms` lets that agent answer the numbers it listens to without your confirmation. It starts off, and every other SMS still asks.
+- **See what is being listened to.** Sessions that listen to SMS wear a small message icon, and the agent's screen lists each number with the time left and a button to stop.
+- **Renew a subscription.** Hold the session, or open its menu, and choose "Renew subscription" to start its time again, also after it ended.
+
+### Changed
+
+- **At most 3 SMS per message.** An agent that writes a longer text is told how much fits and has to shorten it. Nothing is sent until it does, and the app never changes the text.
+
 ## 0.1.25
 
 ### New

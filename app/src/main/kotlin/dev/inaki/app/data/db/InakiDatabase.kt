@@ -30,8 +30,11 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         SessionSyncEntity::class,
         FolderEntity::class,
         FolderItemEntity::class,
+        SmsSubscriptionEntity::class,
+        WaitingSmsEntity::class,
+        SmsTurnEntity::class,
     ],
-    version = 19,
+    version = 20,
     exportSchema = true,
 )
 abstract class InakiDatabase : RoomDatabase() {
@@ -50,6 +53,7 @@ abstract class InakiDatabase : RoomDatabase() {
     abstract fun readMarkDao(): ReadMarkDao
     abstract fun autoPlayDao(): AutoPlayDao
     abstract fun folderDao(): FolderDao
+    abstract fun smsSubscriptionDao(): SmsSubscriptionDao
 
     companion object {
         const val FILE_NAME = "inaki.db"
@@ -291,8 +295,32 @@ abstract class InakiDatabase : RoomDatabase() {
             }
         }
 
+        /** 19 → 20: the SMS subscriptions, what waits for them and their latest turns (listen-sms S1, S6). Only adds tables. */
+        private val ADD_SMS_SUBSCRIPTIONS = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `sms_subscriptions` (`serverId` TEXT NOT NULL, `sessionId` TEXT NOT NULL, " +
+                        "`agentId` TEXT NOT NULL, `agentName` TEXT NOT NULL, `number` TEXT NOT NULL, `name` TEXT, " +
+                        "`purpose` TEXT NOT NULL, `hours` INTEGER NOT NULL, `until` INTEGER NOT NULL, PRIMARY KEY(`serverId`, `sessionId`), " +
+                        "FOREIGN KEY(`serverId`) REFERENCES `servers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                val ofSubscription = "FOREIGN KEY(`serverId`, `sessionId`) REFERENCES `sms_subscriptions`(`serverId`, `sessionId`) " +
+                    "ON UPDATE NO ACTION ON DELETE CASCADE )"
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `sms_waiting` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `serverId` TEXT NOT NULL, " +
+                        "`sessionId` TEXT NOT NULL, `text` TEXT NOT NULL, `at` INTEGER NOT NULL, " + ofSubscription,
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sms_waiting_serverId_sessionId` ON `sms_waiting` (`serverId`, `sessionId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `sms_turns` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `serverId` TEXT NOT NULL, " +
+                        "`sessionId` TEXT NOT NULL, `at` INTEGER NOT NULL, " + ofSubscription,
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sms_turns_serverId_sessionId` ON `sms_turns` (`serverId`, `sessionId`)")
+            }
+        }
+
         /** Every schema step, oldest first: an installed database is migrated, never dropped. */
-        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS, ADD_AUTO_PLAY, ADD_JOURNAL_AGENT, AGENT_AVATARS, AGENT_AVATAR_COLOR_ONLY, ADD_SESSION_SYNC, ADD_CLIENT_MESSAGE_ID, ADD_FOLDERS)
+        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS, ADD_AUTO_PLAY, ADD_JOURNAL_AGENT, AGENT_AVATARS, AGENT_AVATAR_COLOR_ONLY, ADD_SESSION_SYNC, ADD_CLIENT_MESSAGE_ID, ADD_FOLDERS, ADD_SMS_SUBSCRIPTIONS)
 
         /** The [DatabaseKey] for this database: a new passphrase drops the old file first. */
         fun key(context: Context, keyFile: java.io.File, cipher: AesGcmCipher): DatabaseKey =

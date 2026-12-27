@@ -20,6 +20,7 @@ import dev.inaki.app.R
 import dev.inaki.core.devicetools.CaptureConfirmationRequest
 import dev.inaki.core.devicetools.Confirmation
 import dev.inaki.core.devicetools.DeviceConfirmationRequest
+import dev.inaki.core.devicetools.ListenSmsConfirmationRequest
 import dev.inaki.core.devicetools.SmsConfirmationRequest
 
 /** The confirmation notification (S9, capture-tools S4): Allow / Reject actions, text hidden on the lock screen. */
@@ -29,7 +30,7 @@ class AndroidConfirmationSurface(private val context: Context) : ConfirmationNot
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val request = pending.request
         val channel = ensureChannel(request)
-        val icon = if (request is SmsConfirmationRequest) android.R.drawable.ic_dialog_email else android.R.drawable.ic_menu_camera
+        val icon = if (request is CaptureConfirmationRequest) android.R.drawable.ic_menu_camera else android.R.drawable.ic_dialog_email
         val title = context.getString(request.titleRes)
         val public = NotificationCompat.Builder(context, channel)
             .setSmallIcon(icon)
@@ -44,6 +45,9 @@ class AndroidConfirmationSurface(private val context: Context) : ConfirmationNot
                 is SmsConfirmationRequest ->
                     context.getString(R.string.sms_confirm_notification_text, request.recipients.joinToString(", "), request.text)
                 is CaptureConfirmationRequest -> context.getString(request.detailRes)
+                is ListenSmsConfirmationRequest -> context.getString(
+                    R.string.sms_listen_confirm_text, request.who, context.resources.listenDuration(request.hours), request.purpose,
+                )
             },
         ).joinToString("\n")
         val notification = NotificationCompat.Builder(context, channel)
@@ -86,7 +90,7 @@ class AndroidConfirmationSurface(private val context: Context) : ConfirmationNot
 
     private fun ensureChannel(request: DeviceConfirmationRequest): String {
         val (id, name) = when (request) {
-            is SmsConfirmationRequest -> SMS_CHANNEL to R.string.sms_confirm_channel
+            is SmsConfirmationRequest, is ListenSmsConfirmationRequest -> SMS_CHANNEL to R.string.sms_confirm_channel
             is CaptureConfirmationRequest -> CAPTURE_CHANNEL to R.string.capture_confirm_channel
         }
         context.getSystemService(NotificationManager::class.java)

@@ -60,6 +60,14 @@ import dev.inaki.core.devicetools.DeviceTool
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import dev.inaki.core.devicetools.SmsSubscription
+import dev.inaki.app.ui.common.moment
+import android.text.format.DateUtils
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.delay
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 
 /** The message for a failed photo change. */
 private fun avatarErrorText(error: AvatarError): Int = when (error) {
@@ -98,6 +106,7 @@ fun AgentScreen(
     val screenshotsReady by screenshotService.collectAsStateWithLifecycle()
     val pickSound = rememberSoundPicker(onNotificationSound)
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val listening by viewModel.listening.collectAsStateWithLifecycle()
     val shareNotice by viewModel.shareNotice.collectAsStateWithLifecycle()
     val locationNote by viewModel.locationNote.collectAsStateWithLifecycle()
     val name = state.info?.name ?: key.agentId
@@ -246,6 +255,7 @@ fun AgentScreen(
                     flip(DeviceToolSwitch.FIND_CONTACT, it)
                 }
                 val sms = grant.isEnabled(DeviceTool.SEND_SMS)
+                val listen = grant.isEnabled(DeviceTool.LISTEN_SMS)
                 ToolRow("send_sms", stringResource(R.string.device_tools_sms_detail), sms) { flip(DeviceToolSwitch.SEND_SMS, it) }
                 ToolRow(
                     stringResource(R.string.device_tools_sms_silent),
@@ -259,10 +269,20 @@ fun AgentScreen(
                     stringResource(R.string.device_tools_sms_contacts),
                     stringResource(R.string.device_tools_sms_contacts_detail),
                     grant.smsContactsOnly,
-                    enabled = sms,
+                    enabled = sms || listen,
                     indented = true,
                     onChange = viewModel::setSmsContactsOnly,
                 )
+                ToolRow("listen_sms", stringResource(R.string.device_tools_listen_detail), listen) { flip(DeviceToolSwitch.LISTEN_SMS, it) }
+                ToolRow(
+                    stringResource(R.string.device_tools_sms_auto_reply),
+                    stringResource(R.string.device_tools_sms_auto_reply_detail),
+                    grant.smsAutoReply,
+                    enabled = sms && listen,
+                    indented = true,
+                    onChange = viewModel::setSmsAutoReply,
+                )
+                listening.forEach { Subscription(it, onCancel = { viewModel.cancelListening(it) }) }
                 val photo = grant.isEnabled(DeviceTool.TAKE_PHOTO)
                 ToolRow("take_photo", stringResource(R.string.device_tools_photo_detail), photo) { flip(DeviceToolSwitch.TAKE_PHOTO, it) }
                 ToolRow(
@@ -366,6 +386,36 @@ fun AgentScreen(
             TextButton(onClick = onOpenDeviceTools, modifier = Modifier.padding(bottom = 16.dp)) {
                 Text(stringResource(R.string.agent_open_device_tools))
             }
+        }
+    }
+}
+
+/** One number the agent listens to, until when, and the way to end it (listen-sms S7). */
+@Composable
+private fun Subscription(subscription: SmsSubscription, onCancel: () -> Unit) {
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(60_000)
+            value = System.currentTimeMillis()
+        }
+    }
+    val left = DateUtils.getRelativeTimeSpanString(subscription.until.toEpochMilli(), now, DateUtils.MINUTE_IN_MILLIS)
+        .toString().replaceFirstChar(Char::lowercase)
+    Row(
+        Modifier.fillMaxWidth().padding(start = 32.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(subscription.label, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                stringResource(R.string.sms_listen_until, LocalResources.current.moment(subscription.until)) + " · " + left,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        val cancel = stringResource(R.string.sms_listen_cancel, subscription.label)
+        TextButton(onClick = onCancel, modifier = Modifier.semantics { contentDescription = cancel }) {
+            Text(stringResource(R.string.cancel))
         }
     }
 }

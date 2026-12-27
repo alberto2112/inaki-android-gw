@@ -39,6 +39,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
+import dev.inaki.core.devicetools.ListenedSession
+import dev.inaki.core.devicetools.SmsSubscription
+import java.time.Instant
 
 /** The agent screen and the servers screen that leads to it (per-agent-device-tools S13, design L10). */
 @RunWith(RobolectricTestRunner::class)
@@ -69,6 +72,8 @@ class AgentScreensTest {
         onExport: (() -> Unit)? = null,
         operator: Boolean = false,
         photo: java.io.File? = null,
+        subscriptions: List<ListenedSession> = emptyList(),
+        stopListening: suspend (SmsSubscription) -> Unit = {},
     ) {
         val vm = AgentViewModel(
             key,
@@ -82,6 +87,8 @@ class AgentScreensTest {
             operator = flowOf(operator),
             changePhoto = { null },
             permissions = DeviceToolPermissions(34),
+            subscriptions = flowOf(subscriptions),
+            stopListening = stopListening,
         )
         compose.setContent { AgentScreen(key, vm, onBack = {}, onOpenDeviceTools = onOpenDeviceTools, onExport = onExport) }
     }
@@ -248,5 +255,17 @@ class AgentScreensTest {
         compose.onNodeWithText("Needs an update for phone tools").assertExists()
         compose.onNode(androidx.compose.ui.test.hasContentDescription("Edit server")).performClick()
         assertEquals(listOf("s1"), edited)
+    }
+
+    @Test fun `a number listened to says how long is left and can be cancelled`() {
+        val until = Instant.now().plusSeconds(23 * 3600 + 1800)
+        val sub = SmsSubscription(key.serverId, "s9", key.agentId, "Dev", "600", "Isabelle", "x", 24, until)
+        var stopped: String? = null
+        screen(subscriptions = listOf(ListenedSession(sub, active = true)), stopListening = { stopped = it.sessionId })
+        compose.onNodeWithText("Isabelle").performScrollTo().assertExists()
+        compose.onNodeWithText("· in 23 hours", substring = true).assertExists()
+        compose.onNodeWithContentDescription("Stop listening to Isabelle").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals("s9", stopped)
     }
 }

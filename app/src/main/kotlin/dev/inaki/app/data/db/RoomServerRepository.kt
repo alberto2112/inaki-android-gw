@@ -63,6 +63,7 @@ class RoomServerRepository(private val db: InakiDatabase) : ServerRepository {
         ephemeralsDao.deleteForServer(serverId)
         outboxDao.deleteForServer(serverId)
         foldersDao.takeOutServer(serverId)
+        db.smsSubscriptionDao().removeForServer(serverId)
     }
 
     override suspend fun agents(serverId: String): List<Agent> =

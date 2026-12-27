@@ -27,6 +27,11 @@ fun interface ContactsLookup {
     suspend fun check(number: String): ContactMatch
 }
 
+/** The name of the contact with that number, or null. */
+fun interface ContactNames {
+    suspend fun nameOf(number: String): String?
+}
+
 /** One address-book contact found by name (find-contact S1). */
 data class FoundContact(val name: String, val numbers: List<String>)
 
@@ -44,6 +49,11 @@ enum class SmsSendResult { SENT, FAILED, PERMISSION_DENIED }
 
 fun interface SmsSender {
     suspend fun send(number: String, text: String): SmsSendResult
+}
+
+/** How many SMS a text takes, as the phone would split it. */
+fun interface SmsPartCounter {
+    fun count(text: String): Int
 }
 
 /** Which camera of the phone `take_photo` uses; the rear one unless told otherwise (capture-tools S1). */
@@ -97,6 +107,17 @@ data class SmsConfirmationRequest(
 /** A photo with [camera], or a screenshot when it is null (capture-tools S4). */
 data class CaptureConfirmationRequest(
     val camera: CameraSide?,
+    override val expiresAt: Instant?,
+    override val requestedBy: Requester? = null,
+    override val agent: CallAgent? = null,
+) : DeviceConfirmationRequest
+
+/** An agent wants to listen to the SMS of [number] for [hours] (listen-sms S10). */
+data class ListenSmsConfirmationRequest(
+    val number: String,
+    val name: String?,
+    val purpose: String,
+    val hours: Int,
     override val expiresAt: Instant?,
     override val requestedBy: Requester? = null,
     override val agent: CallAgent? = null,

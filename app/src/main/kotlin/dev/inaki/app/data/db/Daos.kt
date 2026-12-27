@@ -572,3 +572,43 @@ interface FolderDao {
         (rest.take(at) + id + rest.drop(at)).forEachIndexed { position, folder -> setPosition(folder, position) }
     }
 }
+
+@Dao
+interface SmsSubscriptionDao {
+    @Query("SELECT * FROM sms_subscriptions ORDER BY until, sessionId")
+    fun observe(): Flow<List<SmsSubscriptionEntity>>
+
+    @Query("SELECT * FROM sms_subscriptions ORDER BY until, sessionId")
+    suspend fun all(): List<SmsSubscriptionEntity>
+
+    @Upsert
+    suspend fun put(subscription: SmsSubscriptionEntity)
+
+    /** Its waiting SMS and its turns go with it by cascade. */
+    @Query("DELETE FROM sms_subscriptions WHERE serverId = :serverId AND sessionId = :sessionId")
+    suspend fun remove(serverId: String, sessionId: String)
+
+    @Query("DELETE FROM sms_subscriptions WHERE serverId = :serverId")
+    suspend fun removeForServer(serverId: String)
+
+    @Insert
+    suspend fun hold(sms: WaitingSmsEntity)
+
+    @Query("SELECT * FROM sms_waiting WHERE serverId = :serverId AND sessionId = :sessionId ORDER BY id")
+    suspend fun waiting(serverId: String, sessionId: String): List<WaitingSmsEntity>
+
+    @Query("DELETE FROM sms_waiting WHERE serverId = :serverId AND sessionId = :sessionId")
+    suspend fun dropWaiting(serverId: String, sessionId: String)
+
+    @Query("DELETE FROM sms_waiting WHERE id IN (:ids)")
+    suspend fun delivered(ids: List<Long>)
+
+    @Insert
+    suspend fun addTurn(turn: SmsTurnEntity)
+
+    @Query("SELECT at FROM sms_turns WHERE serverId = :serverId AND sessionId = :sessionId AND at > :since ORDER BY at")
+    suspend fun turns(serverId: String, sessionId: String, since: Long): List<Long>
+
+    @Query("DELETE FROM sms_turns WHERE at < :before")
+    suspend fun forgetTurns(before: Long)
+}

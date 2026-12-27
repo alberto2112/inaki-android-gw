@@ -13,7 +13,8 @@ enum class DeviceTool(val wire: String) {
     SEND_SMS("send_sms"),
     FIND_CONTACT("find_contact"),
     TAKE_PHOTO("take_photo"),
-    TAKE_SCREENSHOT("take_screenshot");
+    TAKE_SCREENSHOT("take_screenshot"),
+    LISTEN_SMS("listen_sms");
 
     companion object {
         fun fromWire(name: String): DeviceTool? = entries.firstOrNull { it.wire == name }
@@ -45,6 +46,8 @@ data class AgentToolGrant(
     val photoSilent: Boolean = false,
     /** Screenshots are taken without asking first (capture-tools S4). */
     val screenshotSilent: Boolean = false,
+    /** SMS to the numbers this agent listens to go out without asking (listen-sms S5). */
+    val smsAutoReply: Boolean = false,
 ) {
     fun isEnabled(tool: DeviceTool): Boolean = tool in tools
 
@@ -85,6 +88,9 @@ object DeviceToolErrors {
     const val TOOL_DISABLED = "tool_disabled"
     const val PERMISSION_DENIED = "permission_denied"
     const val INVALID_ARGS = "invalid_args"
+
+    /** The text takes more SMS than allowed (listen-sms S7). */
+    const val TEXT_TOO_LONG = "text_too_long"
     const val LOCATION_UNAVAILABLE = "location_unavailable"
     const val REJECTED_BY_USER = "rejected_by_user"
     const val CONFIRMATION_TIMEOUT = "confirmation_timeout"
@@ -93,6 +99,13 @@ object DeviceToolErrors {
     const val SECURE_WINDOW = "secure_window"
     const val NOT_SUPPORTED = "not_supported"
     const val SCREENSHOT_FAILED = "screenshot_failed"
+
+    /** `listen_sms` (listen-sms S10): another agent listens to that number. */
+    const val ALREADY_LISTENING = "already_listening"
+    const val NOT_IN_CONTACTS = "not_in_contacts"
+
+    /** The session of the subscription could not be opened; nothing is subscribed. */
+    const val SESSION_FAILED = "session_failed"
 }
 
 /** Per-recipient status of `send_sms` (S5, S8). */

@@ -45,6 +45,12 @@ class DeviceToolDispatcherTest {
     private val screenshots = mutableListOf<Boolean>()
     private val captureConfirmations = mutableListOf<CaptureConfirmationRequest>()
     private val searches = mutableListOf<Pair<String, Int>>()
+    private val listenConfirmations = mutableListOf<ListenSmsConfirmationRequest>()
+    private val smsSessions = FakeSmsSessions()
+    private val smsStore = FakeSmsStore()
+    private var smsReceivable = true
+    private var background = true
+    private val listening = SmsListening(smsStore, smsSessions, String::equals, granted = { true }, clock = { now })
 
     private val dispatcher = DeviceToolDispatcher(
         grant = { key -> if (key == dev) settings else others[key] ?: AgentToolGrant() },
@@ -53,12 +59,18 @@ class DeviceToolDispatcherTest {
         contacts = ContactsLookup { number -> contactChecks += number; contacts[number] ?: ContactMatch.NOT_IN_CONTACTS },
         directory = ContactsDirectory { query, limit -> searches += query to limit; directory },
         smsSender = SmsSender { number, text -> sent += number to text; sendResults[number] ?: SmsSendResult.SENT },
+        smsParts = SmsPartCounter { text -> (text.length + 152) / 153 },
         photos = PhotoTaker { camera -> photos += camera; capture },
         screenshots = ScreenshotTaker { confirmed -> screenshots += confirmed; capture },
+        listening = listening,
+        contactNames = ContactNames { if (it == "600") "Isabelle" else null },
+        smsReceivable = { smsReceivable },
+        background = { background },
         confirmer = DeviceConfirmer { request ->
             when (request) {
                 is SmsConfirmationRequest -> confirmations += request
                 is CaptureConfirmationRequest -> captureConfirmations += request
+                is ListenSmsConfirmationRequest -> listenConfirmations += request
             }
             confirmGate?.await()
             confirmation
@@ -119,6 +131,26 @@ class DeviceToolDispatcherTest {
         settings = settings.with(DeviceTool.NOTIFY, false)
 
         assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle("s1", notify()).error())
+    }
+
+    @Test
+    fun `a text over three SMS is refused before asking and sends nothing`() = runTest {
+        contacts["600"] = ContactMatch.IN_CONTACTS
+
+        assertEquals(DeviceToolErrors.TEXT_TOO_LONG, dispatcher.handle("s1", sms("600", text = "a".repeat(460))).error())
+
+        assertEquals(emptyList(), confirmations)
+        assertEquals(emptyList(), sent)
+    }
+
+    @Test
+    fun `a text of three SMS goes out exactly as written`() = runTest {
+        contacts["600"] = ContactMatch.IN_CONTACTS
+        val text = "á😀" + "a".repeat(450)
+
+        dispatcher.handle("s1", sms("600", text = text)).result()
+
+        assertEquals(listOf("600" to text), sent)
     }
 
     // --- per agent (per-agent-device-tools S9) ---------------------------------------------------
@@ -500,5 +532,103 @@ class DeviceToolDispatcherTest {
 
         assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle("s1", call("take_screenshot")).error())
         assertEquals(emptyList(), captureConfirmations)
+    }
+
+    // --- listen_sms (listen-sms S5, S10) -----------------------------------------------------------
+
+    private fun listen(action: String, number: String? = "600", purpose: String? = "dinner", hours: Int? = null) = call(
+        "listen_sms",
+        buildJsonObject {
+            put("action", action)
+            number?.let { put("number", it) }
+            purpose?.let { put("purpose", it) }
+            hours?.let { put("hours", it) }
+        },
+    )
+
+    private fun known() { contacts["600"] = ContactMatch.IN_CONTACTS }
+
+    @Test
+    fun `listening asks first, naming who, why and for how long`() = runTest {
+        known()
+        val result = dispatcher.handle("s1", listen("start", hours = 48)).result()
+
+        val asked = listenConfirmations.single()
+        assertEquals(listOf("600", "Isabelle", "dinner", "48"), listOf(asked.number, asked.name, asked.purpose, asked.hours.toString()))
+        assertEquals("true", result["listening"]!!.jsonPrimitive.content)
+        assertEquals("2026-12-12T10:00:00Z", result["until"]!!.jsonPrimitive.content)
+        assertEquals(null, result["warning"])
+        assertEquals("Isabelle", smsStore.all().single().name)
+    }
+
+    @Test
+    fun `without background mode the answer warns`() = runTest {
+        known()
+        background = false
+        assertTrue("warning" in dispatcher.handle("s1", listen("start")).result())
+    }
+
+    @Test
+    fun `a rejected or refused start subscribes nothing`() = runTest {
+        assertEquals(DeviceToolErrors.NOT_IN_CONTACTS, dispatcher.handle("s1", listen("start")).error())
+        known()
+        smsReceivable = false
+        assertEquals(DeviceToolErrors.PERMISSION_DENIED, dispatcher.handle("s1", listen("start")).error())
+        smsReceivable = true
+        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle("s1", listen("start", purpose = null)).error())
+        assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle("s1", listen("start").copy(requestedBy = Requester("u2", "Ana"))).error())
+        assertEquals(emptyList(), listenConfirmations)
+        confirmation = Confirmation.REJECTED
+        assertEquals(DeviceToolErrors.REJECTED_BY_USER, dispatcher.handle("s1", listen("start")).error())
+        confirmation = Confirmation.APPROVED
+        smsSessions.fails = true
+        assertEquals(DeviceToolErrors.SESSION_FAILED, dispatcher.handle("s1", listen("start")).error())
+        assertEquals(emptyList(), smsStore.all())
+    }
+
+    @Test
+    fun `a number another agent listens to is refused before asking`() = runTest {
+        known()
+        others[AgentKey("s1", "ops")] = AgentToolGrant(DeviceTool.entries.toSet())
+        dispatcher.handle("s1", listen("start").copy(agent = CallAgent("ops", "Ops"))).result()
+        listenConfirmations.clear()
+
+        assertEquals(DeviceToolErrors.ALREADY_LISTENING, dispatcher.handle("s1", listen("start")).error())
+        assertEquals(emptyList(), listenConfirmations)
+    }
+
+    @Test
+    fun `list and stop only reach the agent's own subscriptions`() = runTest {
+        known()
+        others[AgentKey("s1", "ops")] = AgentToolGrant(DeviceTool.entries.toSet())
+        dispatcher.handle("s1", listen("start")).result()
+        val ops = CallAgent("ops", "Ops")
+
+        fun DeviceToolOutcome.numbers() = result()["subscriptions"]!!.jsonArray.map { it.jsonObject["number"]!!.jsonPrimitive.content }
+        assertEquals(listOf("600"), dispatcher.handle("s1", listen("list", null, null)).numbers())
+        assertEquals(emptyList(), dispatcher.handle("s1", listen("list", null, null).copy(agent = ops)).numbers())
+        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle("s1", listen("stop").copy(agent = ops)).error())
+        dispatcher.handle("s1", listen("stop")).result()
+        assertEquals(emptyList(), dispatcher.handle("s1", listen("list", null, null)).numbers())
+    }
+
+    @Test
+    fun `an answer goes without asking only with the switch on, for numbers listened to, asked by the owner`() = runTest {
+        known()
+        contacts["611"] = ContactMatch.IN_CONTACTS
+        dispatcher.handle("s1", listen("start")).result()
+        dispatcher.handle("s1", sms("600"))
+        assertEquals(1, confirmations.size, "switch off")
+
+        settings = settings.copy(smsAutoReply = true, sharedWithOperators = true)
+        dispatcher.handle("s1", sms("600"))
+        assertEquals(1, confirmations.size, "covered")
+        dispatcher.handle("s1", sms("600", "611"))
+        assertEquals(2, confirmations.size, "one number is not listened to")
+        dispatcher.handle("s1", sms("600").copy(requestedBy = Requester("u2", "Ana")))
+        assertEquals(3, confirmations.size, "another operator")
+        settings = settings.with(DeviceTool.LISTEN_SMS, false)
+        dispatcher.handle("s1", sms("600"))
+        assertEquals(4, confirmations.size, "tool off")
     }
 }

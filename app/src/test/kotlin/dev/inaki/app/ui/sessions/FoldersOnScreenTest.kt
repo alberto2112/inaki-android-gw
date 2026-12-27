@@ -38,6 +38,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import dev.inaki.core.devicetools.ListenedSession
+import dev.inaki.core.devicetools.SmsRenewal
+import dev.inaki.core.devicetools.SmsSubscription
+import java.time.Instant
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 
 /** The folders drawn in the sessions list, and their menus (session-folders S2 to S7). */
 @RunWith(RobolectricTestRunner::class)
@@ -73,6 +78,13 @@ class FoldersOnScreenTest {
     )
 
     private var working = false
+    private val subscriptions = MutableStateFlow<List<ListenedSession>>(emptyList())
+    private val renewed = mutableListOf<String>()
+    private var renewal: SmsRenewal = SmsRenewal.Until(Instant.parse("2027-01-05T12:00:00Z"))
+
+    private fun listen(session: String, active: Boolean) = ListenedSession(
+        SmsSubscription("home", session, "atlas", "Atlas", "600", "Isabelle", "x", 24, Instant.parse("2026-12-28T12:00:00Z")), active,
+    )
 
     private fun vm(grouping: SessionGrouping) = SessionsViewModel(
         MutableStateFlow(listOf(server("home", "Home", "atlas", "sage"), server("work", "Work", "nova"))),
@@ -94,6 +106,8 @@ class FoldersOnScreenTest {
         { _, _, _ -> ServerResult.Ok(Unit) },
         grouping = flowOf(grouping),
         folders = store,
+        subscriptions = subscriptions,
+        renewSms = { _, id -> renewed += id; renewal },
     )
 
     private val opened = mutableListOf<String>()
@@ -261,5 +275,43 @@ class FoldersOnScreenTest {
         compose.onNodeWithText("Router").assertExists()
         compose.onNodeWithText("In Lab", substring = true).assertExists()
         compose.onAllNodesWithText("Trip").assertCountEquals(0)
+    }
+
+    @Test
+    fun `only a session listening now wears the SMS mark`() {
+        subscriptions.value = listOf(listen("d", active = true), listen("a", active = false))
+        show()
+        compose.onAllNodesWithContentDescription("Listening to SMS", useUnmergedTree = true).assertCountEquals(1)
+        subscriptions.value = listOf(listen("d", active = false))
+        compose.waitForIdle()
+        compose.onAllNodesWithContentDescription("Listening to SMS", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun `an ended subscription is renewed from the menu, which says until when`() {
+        subscriptions.value = listOf(listen("d", active = false))
+        show()
+        hold("Groceries")
+        compose.onNodeWithText("Ended").assertExists()
+        tap("Renew subscription")
+        assertEquals(listOf("d"), renewed)
+        compose.onNodeWithText("Listening to Isabelle until Jan 5, 2027", substring = true).assertExists()
+    }
+
+    @Test
+    fun `a number another agent listens to is not renewed, and says so`() {
+        renewal = SmsRenewal.AlreadyListening
+        subscriptions.value = listOf(listen("d", active = false))
+        show()
+        hold("Groceries")
+        tap("Renew subscription")
+        compose.onNodeWithText("Another agent already listens to Isabelle").assertExists()
+    }
+
+    @Test
+    fun `a session without a subscription has nothing to renew`() {
+        show()
+        hold("Groceries")
+        compose.onNodeWithText("Renew subscription").assertDoesNotExist()
     }
 }

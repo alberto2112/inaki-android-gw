@@ -24,8 +24,8 @@ android {
         applicationId = "es.albertohernandez.inaki"
         minSdk = 29
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.1.25"
+        versionCode = 7
+        versionName = "0.1.26"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

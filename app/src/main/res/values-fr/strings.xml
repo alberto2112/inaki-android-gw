@@ -373,6 +373,17 @@
     <string name="device_tools_sms_silent_detail">Désactivé : vous confirmez d’abord le numéro et le texte</string>
     <string name="device_tools_sms_contacts">Contacts uniquement</string>
     <string name="device_tools_sms_contacts_detail">Refuser les numéros absents de vos contacts</string>
+    <string name="device_tools_listen_detail">Écouter les SMS d’un numéro que vous approuvez, jusqu’à 21 jours</string>
+    <string name="device_tools_sms_auto_reply">Répondre sans demander</string>
+    <string name="device_tools_sms_auto_reply_detail">Activé : les SMS aux numéros écoutés partent sans votre confirmation</string>
+    <string name="sms_listen_mark">Écoute des SMS</string>
+    <string name="sms_listen_renew">Renouveler l’abonnement</string>
+    <string name="sms_listen_until">Jusqu’au %1$s</string>
+    <string name="sms_listen_over">Terminé</string>
+    <string name="sms_listen_renewed">%1$s est écouté jusqu’au %2$s</string>
+    <string name="sms_listen_taken">Un autre agent écoute déjà %1$s</string>
+    <string name="sms_listen_not_allowed">%1$s ne peut plus écouter les SMS : activez d’abord son listen_sms</string>
+    <string name="sms_listen_cancel">Ne plus écouter %1$s</string>
     <string name="device_tools_find_contact_detail">Rechercher des contacts par nom. Inaki reçoit les noms et numéros trouvés.</string>
     <string name="camera_permission_needed">Autorisez l’appareil photo pour Inaki dans les réglages du système pour prendre des photos.</string>
     <string name="device_tools_photo_detail">Prend des photos, avec la caméra arrière par défaut. Inaki reçoit la photo.</string>
@@ -507,7 +518,7 @@
     <string name="agent_phone_tools_hint">%1$s ne voit et n’utilise que ce que vous activez.</string>
     <string name="agent_operators">Opérateurs</string>
     <string name="agent_share_detail">Les autres opérateurs du serveur peuvent demander à %1$s d’utiliser les outils activés ici. Les invités jamais.</string>
-    <string name="agent_share_notice">Les autres opérateurs du serveur pourront demander à %1$s d’utiliser tous les outils activés pour lui : voir où vous êtes, afficher des notifications, chercher dans vos contacts, envoyer des SMS depuis votre numéro, prendre des photos et capturer l’écran.\n\nSi un interrupteur « sans demander » est activé, ils pourront envoyer des SMS, prendre des photos ou capturer l’écran sans aucune confirmation de votre part.\n\nChaque appel est noté dans le Journal avec qui l’a demandé.</string>
+    <string name="agent_share_notice">Les autres opérateurs du serveur pourront demander à %1$s d’utiliser tous les outils activés pour lui : voir où vous êtes, afficher des notifications, chercher dans vos contacts, envoyer des SMS depuis votre numéro, prendre des photos et capturer l’écran. L’écoute des SMS reste réservée à vous.\n\nSi un interrupteur « sans demander » est activé, ils pourront envoyer des SMS, prendre des photos ou capturer l’écran sans aucune confirmation de votre part.\n\nChaque appel est noté dans le Journal avec qui l’a demandé.</string>
     <string name="agent_footer">Le mode arrière-plan, les autorisations Android et le journal valent pour tout le téléphone.</string>
     <string name="agent_open_device_tools">Ouvrir les réglages des outils de l’appareil</string>
     <string name="agent_notifications">Notifications</string>
