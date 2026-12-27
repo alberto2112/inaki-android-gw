@@ -325,6 +325,7 @@ fun InakiApp(
                 onAdd = { nav.navigate(ServerFormRoute()) },
                 onEdit = { id -> nav.navigate(ServerFormRoute(serverId = id)) },
                 onPair = { id -> nav.navigate(ServerFormRoute(serverId = id, pair = true)) },
+                onOpenJournal = { nav.navigate(JournalRoute) },
                 onOpenAgent = { key -> nav.navigate(AgentRoute(key.serverId, key.agentId)) },
                 grants = grants,
                 outdated = outdated,

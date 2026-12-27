@@ -180,6 +180,15 @@ class AgentScreensTest {
         assertEquals(true, store.state.value[key]?.smsSilent)
     }
 
+    @Test fun `the servers screen opens the tools journal, also with no server`() {
+        var opened = 0
+        compose.setContent {
+            ServersScreen(servers = emptyList(), onBack = {}, onAdd = {}, onEdit = {}, onPair = {}, onOpenJournal = { opened++ })
+        }
+        compose.onNodeWithText("Journal").performClick()
+        assertEquals(1, opened)
+    }
+
     @Test fun `each capture has its own silent switch, usable once the capture is on`() {
         val store = FakeGrants(mapOf(key to AgentToolGrant(setOf(DeviceTool.TAKE_PHOTO))))
         screen(store)
@@ -220,7 +229,7 @@ class AgentScreensTest {
             ServerStatus.ONLINE,
         )
         compose.setContent {
-            ServersScreen(listOf(view), onBack = {}, onAdd = {}, onEdit = onEdit, onPair = {}, onOpenAgent = onOpenAgent, grants = grants, outdated = outdated)
+            ServersScreen(listOf(view), onBack = {}, onAdd = {}, onEdit = onEdit, onPair = {}, onOpenJournal = {}, onOpenAgent = onOpenAgent, grants = grants, outdated = outdated)
         }
     }
 

@@ -9,6 +9,7 @@ What changes for the people who use the app, newest version first.
 - **Your agent can take photos.** Turn on `take_photo` on the agent's screen. It uses the rear camera unless you ask for the front one, and with background mode on it also works with the app closed or the phone locked.
 - **Your agent can take screenshots.** Turn on `take_screenshot` on the agent's screen, then turn on "Inaki screenshots" in the phone's accessibility settings. Needs Android 11 or later.
 - **You confirm each photo and screenshot** before it is taken. A switch under each tool lets that agent do it without asking.
+- **The tools journal is one tap away.** "Journal" at the top of Servers opens what your agents asked this phone to do.
 
 ### Fixed
 
