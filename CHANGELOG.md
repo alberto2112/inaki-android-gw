@@ -2,7 +2,7 @@
 
 What changes for the people who use the app, newest version first.
 
-## Unreleased
+## 0.1.25
 
 ### New
 
