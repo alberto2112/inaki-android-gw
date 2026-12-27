@@ -371,6 +371,17 @@
     <string name="device_tools_sms_silent_detail">Off: you confirm number and text first</string>
     <string name="device_tools_sms_contacts">Contacts only</string>
     <string name="device_tools_sms_contacts_detail">Refuse numbers not in your contacts</string>
+    <string name="device_tools_listen_detail">Listen to the SMS of a number you approve, for up to 21 days</string>
+    <string name="device_tools_sms_auto_reply">Reply without asking</string>
+    <string name="device_tools_sms_auto_reply_detail">On: SMS to the numbers it listens to go out without your confirmation</string>
+    <string name="sms_listen_mark">Listening to SMS</string>
+    <string name="sms_listen_renew">Renew subscription</string>
+    <string name="sms_listen_until">Until %1$s</string>
+    <string name="sms_listen_over">Ended</string>
+    <string name="sms_listen_renewed">Listening to %1$s until %2$s</string>
+    <string name="sms_listen_taken">Another agent already listens to %1$s</string>
+    <string name="sms_listen_not_allowed">%1$s can no longer listen to SMS: turn listen_sms on for it first</string>
+    <string name="sms_listen_cancel">Stop listening to %1$s</string>
     <string name="device_tools_find_contact_detail">Look up contacts by name. Inaki receives the names and numbers it finds.</string>
     <string name="camera_permission_needed">Allow the camera for Inaki in the system settings to take photos.</string>
     <string name="device_tools_photo_detail">Take photos with the camera, the rear one by default. Inaki receives the photo.</string>
@@ -502,7 +513,7 @@
     <string name="agent_phone_tools_hint">%1$s only sees and uses what you turn on.</string>
     <string name="agent_operators">Operators</string>
     <string name="agent_share_detail">Other operators of the server can ask %1$s to use the tools turned on here. Guests never can.</string>
-    <string name="agent_share_notice">Other operators of the server will be able to ask %1$s to use every tool turned on for it: see where you are, show notifications, look up your contacts, send SMS from your number, take photos and take screenshots.\n\nIf a “without asking” switch is on, they can send SMS, take photos or take screenshots without you confirming anything.\n\nEvery call is recorded in the Journal with who asked for it.</string>
+    <string name="agent_share_notice">Other operators of the server will be able to ask %1$s to use every tool turned on for it: see where you are, show notifications, look up your contacts, send SMS from your number, take photos and take screenshots. Listening to SMS stays yours alone.\n\nIf a “without asking” switch is on, they can send SMS, take photos or take screenshots without you confirming anything.\n\nEvery call is recorded in the Journal with who asked for it.</string>
     <string name="agent_footer">Background mode, Android permissions and the journal are for the whole phone.</string>
     <string name="agent_open_device_tools">Open device tools settings</string>
     <string name="agent_notifications">Notifications</string>

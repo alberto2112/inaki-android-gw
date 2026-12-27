@@ -141,6 +141,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import dev.inaki.app.ui.common.SmsIcon
+import dev.inaki.app.ui.common.renewalText
+import dev.inaki.app.ui.common.listeningState
+import androidx.compose.ui.platform.LocalResources
+import dev.inaki.core.devicetools.ListenedSession
+import dev.inaki.core.devicetools.SmsRenewal
 
 private val UserBubble = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
 
@@ -166,6 +172,9 @@ fun ChatScreen(
     /** The session's agent: its avatar leads the title and opens [onOpenAgent] (per-agent-device-tools S13). */
     agent: AgentKey? = null,
     onOpenAgent: () -> Unit = {},
+    /** The session's SMS subscription, over or not (listen-sms S9). */
+    sms: ListenedSession? = null,
+    onRenewSms: suspend () -> SmsRenewal = { SmsRenewal.NotAllowed },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val autoPlayState = autoPlay?.state?.collectAsStateWithLifecycle()?.value
@@ -236,6 +245,8 @@ fun ChatScreen(
         viewModel.openHandled(noApp = !started)
     }
     val snackbar = remember { SnackbarHostState() }
+    val renewScope = rememberCoroutineScope()
+    val resources = LocalResources.current
     val title = state.title ?: untitled
 
     LaunchedEffect(state.deleted) { if (state.deleted) onDeleted() }
@@ -304,6 +315,10 @@ fun ChatScreen(
                         onDelete = viewModel::askDelete,
                         autoPlay = autoPlayState?.on,
                         onAutoPlay = { autoPlay?.toggle() },
+                        sms = sms,
+                        onRenewSms = {
+                            sms?.let { session -> renewScope.launch { snackbar.showTimed(resources.renewalText(session, onRenewSms()), null) } }
+                        },
                     )
                 },
             )
@@ -436,6 +451,9 @@ internal fun ChatMenu(
     /** The session's auto-play switch (audio-autoplay S1); no item without it. */
     autoPlay: Boolean? = null,
     onAutoPlay: () -> Unit = {},
+    /** Its SMS subscription, over or not; no renew item without it (listen-sms S9). */
+    sms: ListenedSession? = null,
+    onRenewSms: () -> Unit = {},
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -455,6 +473,25 @@ internal fun ChatMenu(
                     onClick = {
                         open = false
                         onAutoPlay()
+                    },
+                )
+            }
+            sms?.let { session ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(stringResource(R.string.sms_listen_renew), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                LocalResources.current.listeningState(session),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    leadingIcon = { Icon(SmsIcon, contentDescription = null) },
+                    onClick = {
+                        open = false
+                        onRenewSms()
                     },
                 )
             }

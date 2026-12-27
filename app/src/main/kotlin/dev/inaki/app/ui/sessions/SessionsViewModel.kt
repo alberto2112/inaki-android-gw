@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import dev.inaki.core.devicetools.ListenedSession
+import dev.inaki.core.devicetools.SmsRenewal
 
 data class SessionsUiState(
     /** The rows filed in no folder; while searching, every row (session-folders S5). */
@@ -52,6 +54,8 @@ data class SessionsUiState(
     val renaming: SessionRow? = null,
     val renameBusy: Boolean = false,
     val renameFailed: Boolean = false,
+    /** What the last renewal came to, for the screen to say once. */
+    val renewed: Pair<ListenedSession, SmsRenewal>? = null,
     /** Marking a session read or unread was refused by the server. */
     val unreadFailed: Boolean = false,
     /** Read states being sent right now, by (server, session): the state asked for. */
@@ -110,6 +114,9 @@ class SessionsViewModel(
     libraryServer: Flow<String?> = flowOf(null),
     /** The folders of the list, only on this device (session-folders S1). */
     private val folders: SessionFolderStore = NoFolders,
+    /** The sessions that listen to SMS, or did (listen-sms S8). */
+    subscriptions: Flow<List<ListenedSession>> = flowOf(emptyList()),
+    private val renewSms: suspend (serverId: String, sessionId: String) -> SmsRenewal = { _, _ -> SmsRenewal.NotAllowed },
 ) : ViewModel() {
     private val controls = MutableStateFlow(SessionsUiState())
 
@@ -120,8 +127,12 @@ class SessionsViewModel(
 
     private val orders = combine(serverOrder, agentOrder, folders.observe(), ::Triple)
 
-    private val layout = combine(controls, grouping, orders, previews, libraryServer) { controls, grouping, orders, previews, library ->
-        Layout(controls, grouping, orders.first, orders.second, previews.first, previews.second, library, orders.third)
+    private val extras = combine(libraryServer, subscriptions) { library, sms ->
+        library to sms.associateBy { it.subscription.serverId to it.subscription.sessionId }
+    }
+
+    private val layout = combine(controls, grouping, orders, previews, extras) { controls, grouping, orders, previews, (library, sms) ->
+        Layout(controls, grouping, orders.first, orders.second, previews.first, previews.second, library, orders.third, sms)
     }
 
     private data class Layout(
@@ -133,16 +144,17 @@ class SessionsViewModel(
         val lastEphemeral: Map<Pair<String, String>, Message>,
         val library: String?,
         val book: FolderBook,
+        val sms: Map<Pair<String, String>, ListenedSession>,
     )
 
-    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, layout, pendingUnreads) { servers, sessions, ephemerals, (controls, grouping, order, agentOrder, last, lastEphemeral, library, book), pending ->
+    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, layout, pendingUnreads) { servers, sessions, ephemerals, (controls, grouping, order, agentOrder, last, lastEphemeral, library, book, sms), pending ->
         val inTabs = grouping == SessionGrouping.SERVER
         val loaded = servers.orEmpty().let { if (inTabs) it.inSavedOrder(order) else it }
         val waiting = pending.associate { (it.serverId to it.sessionId) to it.unread }
         fun SessionRow.withMarks(): SessionRow {
             val key = serverId to sessionId
             val sending = controls.marking[key]
-            return copy(wanted = sending ?: waiting[key], sending = sending != null, lastMessage = last[key])
+            return copy(wanted = sending ?: waiting[key], sending = sending != null, lastMessage = last[key], sms = sms[key])
         }
         // A search spans every server, so the tabs step aside while it is open (S3).
         val tabbed = inTabs && loaded.size > 1 && !controls.searching
@@ -323,6 +335,14 @@ class SessionsViewModel(
     }
 
     fun askRename(row: SessionRow) = controls.update { it.copy(renaming = row, renameBusy = false, renameFailed = false) }
+
+    /** Listens again for its original duration, from now (listen-sms S9). */
+    fun renew(session: ListenedSession) = closingMenu {
+        val result = renewSms(session.subscription.serverId, session.subscription.sessionId)
+        controls.update { it.copy(renewed = session to result) }
+    }
+
+    fun renewalShown() = controls.update { it.copy(renewed = null) }
 
     fun dismissRename() = controls.update { it.copy(renaming = null, renameBusy = false) }
 

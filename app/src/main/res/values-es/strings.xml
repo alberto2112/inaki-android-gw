@@ -367,6 +367,17 @@
     <string name="device_tools_sms_silent_detail">Desactivado: confirmas el número y el texto antes</string>
     <string name="device_tools_sms_contacts">Solo contactos</string>
     <string name="device_tools_sms_contacts_detail">Rechaza los números que no están en tus contactos</string>
+    <string name="device_tools_listen_detail">Escucha los SMS de un número que apruebes, hasta 21 días</string>
+    <string name="device_tools_sms_auto_reply">Responder sin preguntar</string>
+    <string name="device_tools_sms_auto_reply_detail">Activado: los SMS a los números que escucha salen sin que los confirmes</string>
+    <string name="sms_listen_mark">Escuchando SMS</string>
+    <string name="sms_listen_renew">Renovar suscripción</string>
+    <string name="sms_listen_until">Hasta el %1$s</string>
+    <string name="sms_listen_over">Terminada</string>
+    <string name="sms_listen_renewed">Se escucha a %1$s hasta el %2$s</string>
+    <string name="sms_listen_taken">Otro agente ya escucha a %1$s</string>
+    <string name="sms_listen_not_allowed">%1$s ya no puede escuchar SMS: activa antes su listen_sms</string>
+    <string name="sms_listen_cancel">Dejar de escuchar a %1$s</string>
     <string name="device_tools_find_contact_detail">Busca contactos por nombre. Inaki recibe los nombres y números que encuentra.</string>
     <string name="camera_permission_needed">Permite la cámara a Inaki en los ajustes del sistema para hacer fotos.</string>
     <string name="device_tools_photo_detail">Hace fotos con la cámara, la trasera por defecto. Inaki recibe la foto.</string>
@@ -501,7 +512,7 @@
     <string name="agent_phone_tools_hint">%1$s solo ve y usa lo que actives.</string>
     <string name="agent_operators">Operadores</string>
     <string name="agent_share_detail">Los demás operadores del servidor pueden pedirle a %1$s que use las herramientas activadas aquí. Los invitados nunca.</string>
-    <string name="agent_share_notice">Los demás operadores del servidor podrán pedirle a %1$s que use todas las herramientas que tenga activadas: ver dónde estás, mostrar notificaciones, buscar en tus contactos, enviar SMS desde tu número, hacer fotos y capturar la pantalla.\n\nSi un interruptor “sin preguntar” está activado, podrán enviar SMS, hacer fotos o capturar la pantalla sin que confirmes nada.\n\nCada llamada queda en el Registro con quién la pidió.</string>
+    <string name="agent_share_notice">Los demás operadores del servidor podrán pedirle a %1$s que use todas las herramientas que tenga activadas: ver dónde estás, mostrar notificaciones, buscar en tus contactos, enviar SMS desde tu número, hacer fotos y capturar la pantalla. Escuchar SMS sigue siendo solo tuyo.\n\nSi un interruptor “sin preguntar” está activado, podrán enviar SMS, hacer fotos o capturar la pantalla sin que confirmes nada.\n\nCada llamada queda en el Registro con quién la pidió.</string>
     <string name="agent_footer">El segundo plano, los permisos de Android y el registro son de todo el teléfono.</string>
     <string name="agent_open_device_tools">Abrir ajustes de herramientas del dispositivo</string>
     <string name="agent_notifications">Notificaciones</string>

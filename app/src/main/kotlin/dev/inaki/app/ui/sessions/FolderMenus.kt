@@ -33,6 +33,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.inaki.app.R
 import dev.inaki.app.ui.common.FolderIcon
+import dev.inaki.app.ui.common.SmsIcon
+import dev.inaki.app.ui.common.listeningState
+import androidx.compose.ui.platform.LocalResources
 
 /** The menu or dialog open over the sessions list, if any (session-folders S6). */
 @Composable
@@ -52,6 +55,9 @@ internal fun ListMenus(state: SessionsUiState, viewModel: SessionsViewModel) {
                         close()
                         viewModel.toggleUnread(row)
                     }
+                }
+                row.sms?.let { sms ->
+                    Option(SmsIcon, stringResource(R.string.sms_listen_renew), detail = LocalResources.current.listeningState(sms)) { viewModel.renew(sms) }
                 }
                 Option(Icons.Default.Edit, stringResource(R.string.chat_rename)) {
                     close()
@@ -143,17 +149,19 @@ private fun Sheet(title: String, onDismiss: () -> Unit, detail: String? = null, 
     }
 }
 
-/** One line of a menu, with what it is set to now at the [side]. */
+/** One line of a menu, with what it is set to now at the [side], or under its name as its [detail]. */
 @Composable
 private fun Option(
     icon: ImageVector,
     label: String,
     side: String? = null,
+    detail: String? = null,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     onClick: () -> Unit,
 ) {
     ListItem(
         headlineContent = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = detail?.let { { Text(it) } },
         leadingContent = { Icon(icon, contentDescription = null, tint = tint) },
         trailingContent = side?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),

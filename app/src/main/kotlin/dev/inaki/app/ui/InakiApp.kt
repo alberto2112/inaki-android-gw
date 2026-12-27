@@ -244,6 +244,8 @@ fun InakiApp(
                             graph.ephemerals.observeLast(),
                             graph.viewSettings.libraryServer,
                             graph.folders,
+                            graph.smsListening.observe(),
+                            graph.smsListening::renew,
                         )
                     }
                     val listStyle by graph.viewSettings.listStyle.collectAsStateWithLifecycle(ListStyle.CARDS)
@@ -352,6 +354,8 @@ fun InakiApp(
                         views?.firstOrNull { it.server.id == key.serverId }?.server?.pairing?.user?.role == SlashCommands.OPERATOR
                     }.distinctUntilChanged(),
                     changePhoto = { jpeg -> AvatarError.of(graph.manager.changeAgentAvatar(key.serverId, key.agentId, jpeg)) },
+                    subscriptions = graph.smsListening.observe(),
+                    stopListening = { graph.smsListening.stop(it.serverId, it.sessionId) },
                 )
             }
             val export = remember(key) { LiveBackupExport(key.serverId, key.agentId, graph.servers, graph.manager, graph.sessions) }
@@ -485,9 +489,12 @@ fun InakiApp(
             val agentId = session?.agentId
             val agentName = view?.agents?.firstOrNull { it.id == agentId }?.name ?: agentId ?: stringResource(R.string.app_name)
             val untitled = stringResource(if (session?.isInbox == true) R.string.inbox_title else R.string.session_untitled)
+            val listened by remember { graph.smsListening.observe() }.collectAsStateWithLifecycle(emptyList())
             MessageMenuHost {
                 ChatScreen(
                     viewModel = viewModel,
+                    sms = listened.firstOrNull { it.subscription.serverId == route.serverId && it.subscription.sessionId == route.sessionId },
+                    onRenewSms = { graph.smsListening.renew(route.serverId, route.sessionId) },
                     agentName = agentName,
                     kindLabel = stringResource(if (session?.isInbox == true) R.string.chat_kind_inbox else R.string.chat_kind_persistent),
                     renamable = session?.isInbox == false,

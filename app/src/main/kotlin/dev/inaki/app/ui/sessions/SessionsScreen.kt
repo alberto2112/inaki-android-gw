@@ -133,6 +133,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlin.math.roundToInt
+import dev.inaki.app.ui.common.SmsIcon
+import dev.inaki.app.ui.common.renewalText
+import androidx.compose.ui.graphics.vector.ImageVector
 
 /** Mockup "Main (Sesiones)": every server's sessions in one list. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -187,6 +190,13 @@ fun SessionsScreen(
     val renameFailed = stringResource(R.string.chat_rename_failed)
     LaunchedEffect(state.renameFailed) {
         if (state.renameFailed) snackbar.showSnackbar(renameFailed)
+    }
+    val resources = LocalResources.current
+    LaunchedEffect(state.renewed) {
+        state.renewed?.let { (session, result) ->
+            snackbar.showSnackbar(resources.renewalText(session, result))
+            viewModel.renewalShown()
+        }
     }
     state.renaming?.let { row ->
         RenameSessionDialog(
@@ -857,12 +867,24 @@ private fun SessionCard(
     val you = stringResource(R.string.preview_you)
     val working = if (row.working) stringResource(R.string.session_working) else null
     val kindLabel = kindLabel()
+    // Only while it listens, not once it is over (listen-sms S8).
+    val listening = row.sms?.active == true
+    val listeningMark = stringResource(R.string.sms_listen_mark)
     val detail = row.lastMessage?.let { previewLine(it, row.agentName, you, kindLabel) } ?: rowDetail(row.agentName, row.serverAlias, working, showAgent)
     CardContent(
-        avatar = if (avatar) ({ AgentAvatarOf(AgentKey(row.serverId, row.agentId), row.agentName, avatarSize()) }) else null,
+        avatar = if (!avatar) null else ({
+            val agent = AgentKey(row.serverId, row.agentId)
+            if (listening) {
+                BadgedAvatar(agent, row.agentName, SmsIcon, listeningMark, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
+            } else {
+                AgentAvatarOf(agent, row.agentName, avatarSize())
+            }
+        }),
         // The pinned inbox wears an inbox, not a pin: the pin is kept for a gesture of its own (S6).
         leading = if (pinned) ({
             Icon(InboxIcon, contentDescription = stringResource(R.string.inbox_pinned), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+        }) else if (listening && !avatar) ({
+            Icon(SmsIcon, contentDescription = listeningMark, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
         }) else null,
         // Bold follows what the person asked for at once; the badge waits for the server.
         title = title,
@@ -890,6 +912,25 @@ private fun SessionCard(
         ),
         divider = divider,
     )
+}
+
+/** The agent's avatar with a small mark on its corner that says what kind of session it is. */
+@Composable
+private fun BadgedAvatar(agent: AgentKey, name: String, icon: ImageVector, label: String?, color: Color, content: Color) {
+    Box {
+        AgentAvatarOf(agent, name, avatarSize())
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(color)
+                .border(1.5.dp, CardColor, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = label, tint = content, modifier = Modifier.size(if (icon == MaskIcon) 13.dp else 10.dp))
+        }
+    }
 }
 
 /**
@@ -927,20 +968,7 @@ private fun EphemeralCard(
         CardContent(
             avatar = if (avatar) ({
                 // The agent's avatar with a mask on its corner: kept on this device only.
-                Box {
-                    AgentAvatarOf(AgentKey(row.serverId, row.agentId), row.agentName, avatarSize())
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomEnd)
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(EphemeralAvatar)
-                            .border(1.5.dp, CardColor, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(MaskIcon, contentDescription = null, tint = EphemeralAvatarContent, modifier = Modifier.size(13.dp))
-                    }
-                }
+                BadgedAvatar(AgentKey(row.serverId, row.agentId), row.agentName, MaskIcon, null, EphemeralAvatar, EphemeralAvatarContent)
             }) else null,
             leading = if (dimmed) ({
                 Icon(MaskIcon, contentDescription = stringResource(R.string.ephemeral_mark), tint = DimmedDetail, modifier = Modifier.size(16.dp))

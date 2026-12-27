@@ -24,6 +24,10 @@ import dev.inaki.core.servers.ServerError
 import dev.inaki.core.servers.ServerResult
 import kotlinx.coroutines.launch
 import java.io.File
+import dev.inaki.core.devicetools.ListenedSession
+import dev.inaki.core.devicetools.SmsSubscription
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 
 /** What the server says about an agent, and where it lives. */
 data class AgentInfo(val name: String, val description: String?, val serverAlias: String)
@@ -89,7 +93,15 @@ class AgentViewModel(
     /** Uploads the (already shrunk) JPEG, or removes the photo when null, and re-syncs; the error, or null. */
     private val changePhoto: suspend (ByteArray?) -> AvatarError?,
     private val permissions: DeviceToolPermissions = DeviceToolPermissions(Build.VERSION.SDK_INT),
+    /** The SMS subscriptions of every agent (listen-sms S7). */
+    subscriptions: Flow<List<ListenedSession>> = flowOf(emptyList()),
+    private val stopListening: suspend (SmsSubscription) -> Unit = {},
 ) : ViewModel() {
+    /** What this agent listens to now. */
+    val listening: StateFlow<List<SmsSubscription>> = subscriptions
+        .map { all -> all.filter { it.active && it.subscription.agent == key }.map { it.subscription } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val state: StateFlow<AgentScreenState> =
         combine(
             combine(info, grants.grants, avatar, outdated) { agent, all, picture, old ->
@@ -137,6 +149,12 @@ class AgentViewModel(
     fun setPhotoSilent(value: Boolean) = update { it.copy(photoSilent = value) }
 
     fun setScreenshotSilent(value: Boolean) = update { it.copy(screenshotSilent = value) }
+
+    fun setSmsAutoReply(value: Boolean) = update { it.copy(smsAutoReply = value) }
+
+    fun cancelListening(subscription: SmsSubscription) {
+        viewModelScope.launch { stopListening(subscription) }
+    }
 
     fun setSmsContactsOnly(value: Boolean) = update { it.copy(smsContactsOnly = value) }
 
@@ -216,6 +234,7 @@ class AgentViewModel(
         DeviceToolSwitch.NOTIFY -> DeviceTool.NOTIFY
         DeviceToolSwitch.GET_LOCATION -> DeviceTool.GET_LOCATION
         DeviceToolSwitch.SEND_SMS -> DeviceTool.SEND_SMS
+        DeviceToolSwitch.LISTEN_SMS -> DeviceTool.LISTEN_SMS
         DeviceToolSwitch.FIND_CONTACT -> DeviceTool.FIND_CONTACT
         DeviceToolSwitch.TAKE_PHOTO -> DeviceTool.TAKE_PHOTO
         DeviceToolSwitch.TAKE_SCREENSHOT -> DeviceTool.TAKE_SCREENSHOT

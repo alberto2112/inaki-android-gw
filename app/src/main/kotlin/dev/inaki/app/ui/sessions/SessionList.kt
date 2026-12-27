@@ -11,6 +11,7 @@ import dev.inaki.core.servers.CachedSession
 import dev.inaki.core.servers.ServerStatus
 import java.time.OffsetDateTime
 import java.util.Locale
+import dev.inaki.core.devicetools.ListenedSession
 
 enum class SessionFilter { ALL, PERSISTENT, EPHEMERAL }
 
@@ -37,6 +38,8 @@ data class SessionRow(
     val lastMessage: Message? = null,
     /** The session's agent, whose avatar the row shows (per-agent-device-tools S13). */
     val agentId: String = "",
+    /** Its SMS subscription, over or not (listen-sms S8, S9). */
+    val sms: ListenedSession? = null,
 ) {
     /** What the person asked for, shown at once as a bold title; the server's word otherwise. */
     val shownUnread: Boolean get() = wanted ?: (unread > 0)

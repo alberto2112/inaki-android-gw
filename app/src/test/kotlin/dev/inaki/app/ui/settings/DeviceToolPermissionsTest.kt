@@ -124,4 +124,12 @@ class DeviceToolPermissionsTest {
         assertEquals(emptyList(), perms().plan(DeviceToolSwitch.TAKE_SCREENSHOT, off))
         assertTrue(perms().outcome(DeviceToolSwitch.TAKE_SCREENSHOT, off, emptySet()).enable)
     }
+
+    @Test fun `listening to SMS asks RECEIVE_SMS and READ_CONTACTS, and needs both`() {
+        val receive = "android.permission.RECEIVE_SMS"
+        assertEquals(listOf(listOf(receive, contacts)), perms().plan(DeviceToolSwitch.LISTEN_SMS, off))
+        assertTrue(perms().outcome(DeviceToolSwitch.LISTEN_SMS, off, setOf(receive, contacts)).enable)
+        assertFalse(perms().outcome(DeviceToolSwitch.LISTEN_SMS, off, setOf(receive)).enable)
+        assertFalse(perms().outcome(DeviceToolSwitch.LISTEN_SMS, off, setOf(contacts)).enable)
+    }
 }

@@ -245,7 +245,7 @@ class AppGraph private constructor(
                     store.remove(serverId, sessionId)
                 },
                 sameNumber = SmsReceiver::sameNumber,
-                granted = { key -> deviceToolSettings.grants.first()[key]?.isEnabled(DeviceTool.LISTEN_SMS) == true },
+                granted = { key -> SmsReceiver.allowed(context) && deviceToolSettings.grants.first()[key]?.isEnabled(DeviceTool.LISTEN_SMS) == true },
                 clock = Instant::now,
             )
             val smsDelivery = SmsDeliveries(scope, smsListening, scheduleOutbox, Instant::now) { SmsDeliveryWorker.schedule(context, it) }

@@ -1,6 +1,10 @@
 package dev.inaki.core.devicetools
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
@@ -31,6 +35,9 @@ data class SmsSubscription(
 
     fun isActive(now: Instant): Boolean = now < until
 }
+
+/** A session with a subscription, and whether it listens now or can only be renewed (S8, S9). */
+data class ListenedSession(val subscription: SmsSubscription, val active: Boolean)
 
 /** An SMS received and not yet in its session. */
 data class WaitingSms(val id: Long, val text: String, val at: Instant)
@@ -151,7 +158,17 @@ class SmsListening(
 ) {
     private val mutex = Mutex()
 
-    fun observe(): Flow<List<SmsSubscription>> = store.observe()
+    /** Every subscription, over or not, again each time one starts, changes or runs out. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observe(): Flow<List<ListenedSession>> = store.observe().transformLatest { all ->
+        while (true) {
+            val now = clock()
+            emit(all.map { ListenedSession(it, it.isActive(now)) })
+            val next = all.filter { it.isActive(now) }.minOfOrNull { it.until } ?: break
+            // In short steps: a long wait drifts while the phone sleeps.
+            delay(Duration.between(now, next).toMillis().coerceIn(1, 60_000))
+        }
+    }.distinctUntilChanged()
 
     suspend fun active(agent: AgentKey): List<SmsSubscription> =
         store.all().filter { it.agent == agent && it.isActive(clock()) }

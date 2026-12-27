@@ -10,6 +10,9 @@ import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
 
 /** An in-memory [SmsSubscriptionStore]; [sent] holds what went to the outbox. */
 class FakeSmsStore : SmsSubscriptionStore {
@@ -273,5 +276,17 @@ class SmsListeningTest {
         assertEquals(false, listening.covers(ops, listOf("600111222")))
         pass(24 * 3600)
         assertEquals(false, listening.covers(dev, listOf("600111222")))
+    }
+
+    @Test
+    fun `whoever observes is told when a subscription runs out`() = runTest {
+        val listening = SmsListening(store, sessions, String::equals, { true }, clock = { Instant.ofEpochMilli(currentTime) })
+        listening.start(dev, "Dev", request(hours = 1), null)
+        val seen = mutableListOf<Boolean>()
+        backgroundScope.launch { listening.observe().collect { all -> seen += all.map { it.active } } }
+        advanceTimeBy(3_599_000)
+        assertEquals(listOf(true), seen)
+        advanceTimeBy(2_000)
+        assertEquals(listOf(true, false), seen)
     }
 }

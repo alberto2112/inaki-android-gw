@@ -6,7 +6,7 @@ import dev.inaki.core.devicetools.DeviceTool
 import dev.inaki.core.devicetools.DeviceToolSettings
 
 /** The switches that may need an Android permission (S12): an agent's tools, and background mode. */
-enum class DeviceToolSwitch { NOTIFY, GET_LOCATION, SEND_SMS, FIND_CONTACT, TAKE_PHOTO, TAKE_SCREENSHOT, BACKGROUND }
+enum class DeviceToolSwitch { NOTIFY, GET_LOCATION, SEND_SMS, LISTEN_SMS, FIND_CONTACT, TAKE_PHOTO, TAKE_SCREENSHOT, BACKGROUND }
 
 /**
  * What the permission plan depends on, for the whole phone: background mode, and whether any
@@ -33,6 +33,7 @@ class DeviceToolPermissions(private val sdk: Int) {
         DeviceToolSwitch.GET_LOCATION ->
             listOfNotNull(listOf(FINE, COARSE), if (settings.background) listOf(BACKGROUND_LOCATION) else null)
         DeviceToolSwitch.SEND_SMS -> listOf(listOf(SMS, CONTACTS))
+        DeviceToolSwitch.LISTEN_SMS -> listOf(listOf(RECEIVE_SMS, CONTACTS))
         DeviceToolSwitch.FIND_CONTACT -> listOf(listOf(CONTACTS))
         DeviceToolSwitch.TAKE_PHOTO -> listOf(listOf(CAMERA))
         // Not a permission: the user turns the service on in the system settings (capture-tools S2).
@@ -49,6 +50,7 @@ class DeviceToolPermissions(private val sdk: Int) {
                 PermissionOutcome(enable, locationNote = enable && settings.background && BACKGROUND_LOCATION !in granted)
             }
             DeviceToolSwitch.SEND_SMS -> PermissionOutcome(SMS in granted && CONTACTS in granted)
+            DeviceToolSwitch.LISTEN_SMS -> PermissionOutcome(RECEIVE_SMS in granted && CONTACTS in granted)
             DeviceToolSwitch.FIND_CONTACT -> PermissionOutcome(CONTACTS in granted)
             DeviceToolSwitch.TAKE_PHOTO -> PermissionOutcome(CAMERA in granted)
             DeviceToolSwitch.TAKE_SCREENSHOT -> PermissionOutcome(true)
@@ -68,6 +70,7 @@ class DeviceToolPermissions(private val sdk: Int) {
         const val COARSE = "android.permission.ACCESS_COARSE_LOCATION"
         const val BACKGROUND_LOCATION = "android.permission.ACCESS_BACKGROUND_LOCATION"
         const val SMS = "android.permission.SEND_SMS"
+        const val RECEIVE_SMS = "android.permission.RECEIVE_SMS"
         const val CAMERA = "android.permission.CAMERA"
         const val CONTACTS = "android.permission.READ_CONTACTS"
     }
