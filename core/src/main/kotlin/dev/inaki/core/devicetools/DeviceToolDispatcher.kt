@@ -24,6 +24,12 @@ class DeviceToolDispatcher(
     private val smsParts: SmsPartCounter,
     private val photos: PhotoTaker,
     private val screenshots: ScreenshotTaker,
+    private val listening: SmsListening,
+    private val contactNames: ContactNames,
+    /** Whether Android lets the app receive SMS. */
+    private val smsReceivable: () -> Boolean,
+    /** Whether the agent can reach this phone with the app closed (background mode). */
+    private val background: suspend () -> Boolean,
     private val confirmer: DeviceConfirmer,
     private val clock: () -> Instant,
 ) {
@@ -43,7 +49,8 @@ class DeviceToolDispatcher(
         return when (tool) {
             DeviceTool.NOTIFY -> notify(call.args)
             DeviceTool.GET_LOCATION -> location()
-            DeviceTool.SEND_SMS -> sendSms(call, current)
+            DeviceTool.SEND_SMS -> sendSms(call, AgentKey(serverId, agent.id), current)
+            DeviceTool.LISTEN_SMS -> listenSms(call, AgentKey(serverId, agent.id), agent.name, current)
             DeviceTool.FIND_CONTACT -> findContact(call.args)
             DeviceTool.TAKE_PHOTO -> takePhoto(call, current)
             DeviceTool.TAKE_SCREENSHOT -> takeScreenshot(call, current)
@@ -98,7 +105,7 @@ class DeviceToolDispatcher(
         LocationResult.Unavailable -> DeviceToolOutcome.Error(DeviceToolErrors.LOCATION_UNAVAILABLE)
     }
 
-    private suspend fun sendSms(call: DeviceToolCall, settings: AgentToolGrant): DeviceToolOutcome {
+    private suspend fun sendSms(call: DeviceToolCall, agent: AgentKey, settings: AgentToolGrant): DeviceToolOutcome {
         val request = when (val parsed = SmsPolicy.parse(call.args)) {
             is SmsParse.Invalid -> return invalid(parsed.detail)
             is SmsParse.Valid -> parsed.request
@@ -119,7 +126,7 @@ class DeviceToolDispatcher(
         val split = SmsPolicy.partition(request.to, settings.smsContactsOnly, known)
         if (split.allowed.isEmpty()) return DeviceToolOutcome.Ok(SmsPolicy.result(request.to, split.refused, emptyMap()))
 
-        if (!settings.smsSilent) {
+        if (!settings.smsSilent && !answersAlone(call, agent, settings, split.allowed)) {
             val asked = SmsConfirmationRequest(split.allowed, split.refused, request.text, call.expiresAt, call.requestedBy, call.agent)
             refusal(confirm(asked), "Nothing was sent")?.let { return it }
         }
@@ -136,6 +143,85 @@ class DeviceToolDispatcher(
         }
         return DeviceToolOutcome.Ok(SmsPolicy.result(request.to, split.refused, sent))
     }
+
+    /** An automatic answer (listen-sms S5): the owner's own call, and only to numbers the agent listens to. */
+    private suspend fun answersAlone(call: DeviceToolCall, agent: AgentKey, settings: AgentToolGrant, to: List<String>): Boolean =
+        settings.smsAutoReply && settings.isEnabled(DeviceTool.LISTEN_SMS) && call.requestedBy == null && listening.covers(agent, to)
+
+    /** listen-sms S10. Only the owner: what is received goes to a session of theirs. */
+    private suspend fun listenSms(call: DeviceToolCall, agent: AgentKey, agentName: String, settings: AgentToolGrant): DeviceToolOutcome {
+        if (call.requestedBy != null) return disabled("Only the owner of this phone can have its SMS listened to.")
+        return when (val request = SmsListenRequest.parse(call.args)) {
+            is SmsListenRequest.Invalid -> invalid(request.detail)
+            is SmsListenRequest.Start -> startListening(call, agent, agentName, settings, request)
+            is SmsListenRequest.Stop ->
+                if (listening.stop(agent, request.number)) DeviceToolOutcome.Ok(buildJsonObject { put("listening", false) })
+                else invalid("You are not listening to ${request.number}.")
+            SmsListenRequest.List -> DeviceToolOutcome.Ok(
+                buildJsonObject {
+                    put("subscriptions", buildJsonArray {
+                        listening.active(agent).forEach {
+                            add(buildJsonObject {
+                                put("number", it.number)
+                                it.name?.let { name -> put("name", name) }
+                                put("purpose", it.purpose)
+                                put("until", it.until.toString())
+                            })
+                        }
+                    })
+                },
+            )
+        }
+    }
+
+    private suspend fun startListening(
+        call: DeviceToolCall,
+        agent: AgentKey,
+        agentName: String,
+        settings: AgentToolGrant,
+        request: SmsListenRequest.Start,
+    ): DeviceToolOutcome {
+        if (!smsReceivable()) return denied()
+        if (settings.smsContactsOnly) {
+            when (contacts.check(request.number)) {
+                ContactMatch.IN_CONTACTS -> Unit
+                ContactMatch.NOT_IN_CONTACTS -> return DeviceToolOutcome.Error(
+                    DeviceToolErrors.NOT_IN_CONTACTS,
+                    "The user only allows numbers in their contacts, and ${request.number} is not one.",
+                )
+                ContactMatch.PERMISSION_DENIED -> return denied()
+            }
+        }
+        if (listening.takenFrom(agent, request.number)) return alreadyListening()
+        val name = contactNames.nameOf(request.number)
+        val answerBy = call.expiresAt?.minus(AFTER_ANSWER)
+        val asked = ListenSmsConfirmationRequest(request.number, name, request.purpose, request.hours, answerBy, agent = call.agent)
+        refusal(confirm(asked), "Nothing is listened to")?.let { return it }
+        return when (val started = listening.start(agent, agentName, request, name)) {
+            SmsStart.AlreadyListening -> alreadyListening()
+            SmsStart.SessionFailed -> DeviceToolOutcome.Error(
+                DeviceToolErrors.SESSION_FAILED,
+                "The phone could not open the session for these SMS. Nothing is listened to.",
+            )
+            is SmsStart.Listening -> {
+                val canAnswer = background()
+                DeviceToolOutcome.Ok(
+                    buildJsonObject {
+                        put("listening", true)
+                        put("until", started.subscription.until.toString())
+                        if (!canAnswer) {
+                            put("warning", "Background mode is off on the phone: you can only answer while the Inaki app is open. Tell the user.")
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    private fun alreadyListening() = DeviceToolOutcome.Error(
+        DeviceToolErrors.ALREADY_LISTENING,
+        "Another agent is listening to that number. The user can end that in the app.",
+    )
 
     private suspend fun takePhoto(call: DeviceToolCall, settings: AgentToolGrant): DeviceToolOutcome {
         val camera = when (val raw = call.args["camera"]) {
@@ -154,7 +240,7 @@ class DeviceToolDispatcher(
 
     /** Null when the person allows it. The answer must leave time to take the image and upload it. */
     private suspend fun confirmCapture(call: DeviceToolCall, camera: CameraSide?): DeviceToolOutcome.Error? {
-        val answerBy = call.expiresAt?.minus(CAPTURE_TIME)
+        val answerBy = call.expiresAt?.minus(AFTER_ANSWER)
         return refusal(confirm(CaptureConfirmationRequest(camera, answerBy, call.requestedBy, call.agent)), "Nothing was captured")
     }
 
@@ -203,8 +289,8 @@ class DeviceToolDispatcher(
         /** Most contacts one find_contact call answers (find-contact S1). */
         const val MAX_CONTACTS = 10
 
-        /** Kept from the time to answer a capture's confirmation, to take the image and upload it. */
-        private val CAPTURE_TIME: Duration = Duration.ofSeconds(30)
+        /** Kept from the time to answer a confirmation, for what is done after it: an image to upload, a session to open. */
+        private val AFTER_ANSWER: Duration = Duration.ofSeconds(30)
     }
 
     private fun JsonObject.text(key: String): String? =

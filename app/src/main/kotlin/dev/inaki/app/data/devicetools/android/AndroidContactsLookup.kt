@@ -8,6 +8,7 @@ import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import androidx.core.content.ContextCompat
 import dev.inaki.core.devicetools.ContactMatch
+import dev.inaki.core.devicetools.ContactNames
 import dev.inaki.core.devicetools.ContactSearchResult
 import dev.inaki.core.devicetools.ContactsDirectory
 import dev.inaki.core.devicetools.ContactsLookup
@@ -20,7 +21,7 @@ import kotlinx.coroutines.withContext
  * Name search (find-contact S1): `Phone.CONTENT_FILTER_URI` matches names the way the Contacts
  * app does (case and accents ignored, prefix of any word) and answers one row per phone.
  */
-class AndroidContactsLookup(private val context: Context) : ContactsLookup, ContactsDirectory {
+class AndroidContactsLookup(private val context: Context) : ContactsLookup, ContactsDirectory, ContactNames {
     override suspend fun check(number: String): ContactMatch {
         if (!granted()) return ContactMatch.PERMISSION_DENIED
         if (number.isBlank()) return ContactMatch.NOT_IN_CONTACTS
@@ -32,6 +33,19 @@ class AndroidContactsLookup(private val context: Context) : ContactsLookup, Cont
                 if (found) ContactMatch.IN_CONTACTS else ContactMatch.NOT_IN_CONTACTS
             } catch (_: SecurityException) {
                 ContactMatch.PERMISSION_DENIED
+            }
+        }
+    }
+
+    override suspend fun nameOf(number: String): String? {
+        if (!granted() || number.isBlank()) return null
+        return withContext(Dispatchers.IO) {
+            try {
+                val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+                context.contentResolver.query(uri, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)
+                    ?.use { rows -> if (rows.moveToFirst()) rows.getString(0)?.takeIf { it.isNotBlank() } else null }
+            } catch (_: SecurityException) {
+                null
             }
         }
     }

@@ -27,6 +27,11 @@ fun interface ContactsLookup {
     suspend fun check(number: String): ContactMatch
 }
 
+/** The name of the contact with that number, or null. */
+fun interface ContactNames {
+    suspend fun nameOf(number: String): String?
+}
+
 /** One address-book contact found by name (find-contact S1). */
 data class FoundContact(val name: String, val numbers: List<String>)
 
@@ -102,6 +107,17 @@ data class SmsConfirmationRequest(
 /** A photo with [camera], or a screenshot when it is null (capture-tools S4). */
 data class CaptureConfirmationRequest(
     val camera: CameraSide?,
+    override val expiresAt: Instant?,
+    override val requestedBy: Requester? = null,
+    override val agent: CallAgent? = null,
+) : DeviceConfirmationRequest
+
+/** An agent wants to listen to the SMS of [number] for [hours] (listen-sms S10). */
+data class ListenSmsConfirmationRequest(
+    val number: String,
+    val name: String?,
+    val purpose: String,
+    val hours: Int,
     override val expiresAt: Instant?,
     override val requestedBy: Requester? = null,
     override val agent: CallAgent? = null,

@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import dev.inaki.core.devicetools.CallAgent
 import dev.inaki.core.devicetools.CameraSide
 import dev.inaki.core.devicetools.CaptureConfirmationRequest
+import dev.inaki.core.devicetools.ListenSmsConfirmationRequest
 import dev.inaki.core.devicetools.SmsConfirmationRequest
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,5 +58,16 @@ class CaptureConfirmationTest {
         assertEquals("To 611: hola", shown.text(Notification.EXTRA_BIG_TEXT))
         assertEquals("device_sms_confirmation", shown.channelId)
         assertEquals(listOf("Reject", "Send"), shown.actions.map { it.title.toString() })
+    }
+
+    @Test
+    fun `listening to SMS says who, for how long and why`() {
+        val request = ListenSmsConfirmationRequest("600", "Isabelle", "dinner", 504, null, agent = CallAgent("dev", "Dev"))
+        val shown = shown(PendingConfirmation(4, request))
+
+        assertEquals("Inaki wants to listen to SMS", shown.text(Notification.EXTRA_TITLE))
+        assertEquals("Agent: Dev\nIsabelle (600), for 21 days: dinner", shown.text(Notification.EXTRA_BIG_TEXT))
+        assertEquals(listOf("Reject", "Allow"), shown.actions.map { it.title.toString() })
+        assertEquals("30 hours", app.resources.listenDuration(30))
     }
 }

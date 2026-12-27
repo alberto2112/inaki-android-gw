@@ -11,6 +11,7 @@ import dev.inaki.app.data.db.DatabaseKey
 import dev.inaki.app.data.db.InakiDatabase
 import dev.inaki.app.data.db.RoomEphemeralStore
 import dev.inaki.app.data.db.RoomOutbox
+import dev.inaki.app.data.db.RoomSmsSubscriptions
 import dev.inaki.app.data.outbox.AttachmentVault
 import dev.inaki.app.data.net.onlineFlow
 import dev.inaki.app.data.db.RoomServerRepository
@@ -63,11 +64,17 @@ import dev.inaki.app.devicetools.ConfirmationBroker
 import dev.inaki.app.devicetools.DeviceToolsService
 import dev.inaki.app.devicetools.ScreenshotService
 import dev.inaki.app.devicetools.StreamHost
+import dev.inaki.app.devicetools.DirectorySmsSessions
+import dev.inaki.app.devicetools.SmsDeliveries
+import dev.inaki.app.devicetools.SmsDeliveryWorker
+import dev.inaki.app.devicetools.SmsReceiver
 import dev.inaki.app.data.devicetools.android.AndroidContactsLookup
 import dev.inaki.app.data.devicetools.android.AndroidDeviceLocator
 import dev.inaki.app.data.devicetools.android.AndroidDeviceNotifier
 import dev.inaki.app.data.devicetools.android.AndroidSmsSender
+import dev.inaki.core.devicetools.DeviceTool
 import dev.inaki.core.devicetools.DeviceToolDispatcher
+import dev.inaki.core.devicetools.SmsListening
 import dev.inaki.core.journal.Journal
 import dev.inaki.core.servers.MessageCache
 import java.io.File
@@ -119,6 +126,9 @@ class AppGraph private constructor(
     val deviceToolsOutdated: kotlinx.coroutines.flow.StateFlow<Set<String>>,
     /** The device tools journal (S10). */
     val journal: Journal,
+    /** The SMS subscriptions of the agents (listen-sms), and what puts their SMS in their sessions. */
+    val smsListening: SmsListening,
+    val smsDelivery: SmsDeliveries,
     /** Follows the event streams and the device tools runtime while [StreamPolicy] says so. */
     val streams: StreamHost,
     /** The confirmations waiting for the person (S9, capture-tools S4). */
@@ -224,16 +234,36 @@ class AppGraph private constructor(
                 runCatching { AttachmentPicker.clearCameraShots(context, before = shotsBefore) }
                 runCatching { PickedGrants.sweep(context, before = shotsBefore) }
             }
-            val sender = outboxSender(servers, manager, outbox, messages, sync)
+            val deviceToolSettings = DataStoreDeviceToolSettingsStore.create(CoroutineScope(scope.coroutineContext + Dispatchers.IO)) {
+                context.preferencesDataStoreFile("device-tools")
+            }
+            val notifier = AndroidDeviceNotifier(context)
+            val smsListening = SmsListening(
+                RoomSmsSubscriptions(database, outbox),
+                DirectorySmsSessions(sessions) { serverId, sessionId ->
+                    servers.get(serverId)?.let(manager::api)?.deleteSession(sessionId, consolidate = null)
+                    store.remove(serverId, sessionId)
+                },
+                sameNumber = SmsReceiver::sameNumber,
+                granted = { key -> deviceToolSettings.grants.first()[key]?.isEnabled(DeviceTool.LISTEN_SMS) == true },
+                clock = Instant::now,
+            )
+            val smsDelivery = SmsDeliveries(scope, smsListening, scheduleOutbox, Instant::now) { SmsDeliveryWorker.schedule(context, it) }
+            // An agent that loses the tool, or a server that goes, stops listening (listen-sms S12).
+            scope.launch { deviceToolSettings.grants.collect { runCatching { smsListening.endUngranted() } } }
+            val sender = outboxSender(servers, manager, outbox, messages, sync) { message, error ->
+                if (error.error == DirectorySmsSessions.SESSION_NOT_FOUND) {
+                    smsListening.sessionGone(message.serverId, message.sessionId)?.let {
+                        notifier.notify(context.getString(R.string.sms_listen_gone_title, it.label), context.getString(R.string.sms_listen_gone_text))
+                    }
+                }
+            }
             // The server is back: what waited for it goes now, without WorkManager's next try. The
             // stream says so once its missed sessions are up to date: receive first, then send.
             scope.launch {
                 live.updates.collect { update ->
                     if (update.update == StreamUpdate.Connected) launch { runCatching { sender.drain(update.serverId) } }
                 }
-            }
-            val deviceToolSettings = DataStoreDeviceToolSettingsStore.create(CoroutineScope(scope.coroutineContext + Dispatchers.IO)) {
-                context.preferencesDataStoreFile("device-tools")
             }
             val viewSettings = dev.inaki.app.data.view.DataStoreViewSettingsStore.create(CoroutineScope(scope.coroutineContext + Dispatchers.IO)) {
                 context.preferencesDataStoreFile("view")
@@ -284,7 +314,7 @@ class AppGraph private constructor(
             val sms = AndroidSmsSender(context)
             val dispatcher = DeviceToolDispatcher(
                 grant = { key -> deviceToolSettings.grants.first()[key] ?: AgentToolGrant() },
-                notifier = AndroidDeviceNotifier(context),
+                notifier = notifier,
                 locator = AndroidDeviceLocator(context),
                 contacts = contacts,
                 directory = contacts,
@@ -292,6 +322,10 @@ class AppGraph private constructor(
                 smsParts = sms,
                 photos = AndroidPhotoTaker(context, cameraAllowed = { presence.started.value || DeviceToolsService.holdsCamera }),
                 screenshots = ScreenshotService,
+                listening = smsListening,
+                contactNames = contacts,
+                smsReceivable = { SmsReceiver.allowed(context) },
+                background = { deviceToolSettings.settings.first().background },
                 confirmer = confirmations,
                 clock = Instant::now,
             )
@@ -324,7 +358,7 @@ class AppGraph private constructor(
             return AppGraph(
                 servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database), messages, sync,
                 outbox, sender, scheduleOutbox, onlineFlow(context.applicationContext),
-                deviceToolSettings, deviceToolSettings, runtime.outdated, journal, streams, confirmations, dev.inaki.app.data.db.RoomDraftStore(database), dev.inaki.app.data.db.RoomReadMarks(database),
+                deviceToolSettings, deviceToolSettings, runtime.outdated, journal, smsListening, smsDelivery, streams, confirmations, dev.inaki.app.data.db.RoomDraftStore(database), dev.inaki.app.data.db.RoomReadMarks(database),
                 dev.inaki.app.data.db.RoomSessionFolders(database),
                 viewSettings,
                 avatars,

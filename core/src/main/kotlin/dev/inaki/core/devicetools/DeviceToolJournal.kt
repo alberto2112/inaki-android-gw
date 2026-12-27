@@ -14,6 +14,8 @@ object DeviceToolJournal {
         DeviceToolErrors.TOOL_DISABLED,
         DeviceToolErrors.INVALID_ARGS,
         DeviceToolErrors.TEXT_TOO_LONG,
+        DeviceToolErrors.ALREADY_LISTENING,
+        DeviceToolErrors.NOT_IN_CONTACTS,
         DeviceToolErrors.PERMISSION_DENIED,
         DeviceToolErrors.REJECTED_BY_USER,
         DeviceToolErrors.CONFIRMATION_TIMEOUT,
@@ -57,6 +59,11 @@ object DeviceToolJournal {
         DeviceTool.FIND_CONTACT.wire -> "Contacts \"${text(call.args, "query").orEmpty()}\""
         DeviceTool.TAKE_PHOTO.wire -> "Photo (${text(call.args, "camera") ?: CameraSide.BACK.wire} camera)"
         DeviceTool.TAKE_SCREENSHOT.wire -> "Screenshot"
+        DeviceTool.LISTEN_SMS.wire -> when (text(call.args, "action")) {
+            "start" -> "Listen to SMS from ${text(call.args, "number").orEmpty()}"
+            "stop" -> "Stop listening to SMS from ${text(call.args, "number").orEmpty()}"
+            else -> "SMS subscriptions"
+        }
         else -> call.tool
     }
 
@@ -80,6 +87,8 @@ object DeviceToolJournal {
                 add("Title: ${text(call.args, "title").orEmpty()}")
                 add("Text: ${text(call.args, "text").orEmpty()}")
             }
+            call.tool == DeviceTool.LISTEN_SMS.wire -> listOf("purpose" to "Purpose", "context" to "Context", "hours" to "Hours")
+                .forEach { (key, label) -> text(call.args, key)?.let { add("$label: $it") } }
             call.tool == DeviceTool.FIND_CONTACT.wire -> add("Query: ${text(call.args, "query").orEmpty()}")
         }
         when (outcome) {

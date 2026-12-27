@@ -6,6 +6,7 @@ import dev.inaki.core.api.Me
 import dev.inaki.core.api.Message
 import dev.inaki.core.outbox.Outbox
 import dev.inaki.core.outbox.OutboxSender
+import dev.inaki.core.outbox.QueuedMessage
 import dev.inaki.core.outbox.sendQueued
 import dev.inaki.core.servers.MessageCache
 import dev.inaki.core.servers.ServerManager
@@ -20,6 +21,7 @@ fun outboxSender(
     outbox: Outbox,
     messages: MessageCache,
     sync: SessionSync,
+    refused: suspend (QueuedMessage, ApiResult.HttpError) -> Unit = { _, _ -> },
 ) = OutboxSender(
     outbox,
     receive = sync::catchUp,
@@ -37,6 +39,7 @@ fun outboxSender(
             messages.keepSent(message.serverId, message.sessionId, sent)
         }
     },
+    refused = refused,
 ) { message ->
     val server = servers.get(message.serverId)
     val api = server?.let(manager::api) ?: return@OutboxSender HttpErrors.noToken()

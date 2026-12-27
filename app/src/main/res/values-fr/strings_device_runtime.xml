@@ -29,4 +29,13 @@
     <string name="notification_sound_unknown">Sonnerie inconnue</string>
     <string name="message_notification_public">Nouveau message</string>
     <string name="message_notification_untitled">Conversation</string>
+    <string name="sms_listen_confirm_title">Inaki veut écouter des SMS</string>
+    <string name="sms_listen_confirm_from">De</string>
+    <string name="sms_listen_confirm_for">Pendant</string>
+    <string name="sms_listen_confirm_purpose">Pour quoi</string>
+    <string name="sms_listen_confirm_text">%1$s, pendant %2$s : %3$s</string>
+    <string name="sms_listen_hours">%1$d heures</string>
+    <string name="sms_listen_days">%1$d jours</string>
+    <string name="sms_listen_gone_title">%1$s n’est plus écouté</string>
+    <string name="sms_listen_gone_text">Sa session a été supprimée.</string>
 </resources>

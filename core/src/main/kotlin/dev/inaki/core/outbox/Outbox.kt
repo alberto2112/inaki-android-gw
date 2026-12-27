@@ -114,6 +114,8 @@ class OutboxSender(
     private val receive: suspend (serverId: String, sessionId: String) -> ApiResult<Unit> = { _, _ -> ApiResult.Ok(Unit) },
     /** The server took the message; it still is in the queue. */
     private val sent: suspend (QueuedMessage, SendResult) -> Unit = { _, _ -> },
+    /** The server refused the message for good. */
+    private val refused: suspend (QueuedMessage, ApiResult.HttpError) -> Unit = { _, _ -> },
     private val send: suspend (QueuedMessage) -> ApiResult<SendResult>,
 ) {
     enum class Outcome {
@@ -243,7 +245,10 @@ class OutboxSender(
             }
             is ApiResult.NetworkError -> Unit
             // Whoever is looking at it gets it back to correct it; otherwise it stays, marked as refused.
-            is ApiResult.HttpError -> if (waiter?.wanted?.invoke() == true) outbox.remove(message.id) else outbox.fail(message.id, result.error)
+            is ApiResult.HttpError -> {
+                if (waiter?.wanted?.invoke() == true) outbox.remove(message.id) else outbox.fail(message.id, result.error)
+                runCatching { refused(message, result) }
+            }
         }
         waiter?.answer?.complete(result)
         return result !is ApiResult.NetworkError
