@@ -1,5 +1,10 @@
 package dev.inaki.app.ui.chat
 
+import dev.inaki.app.R
+import androidx.core.content.ContextCompat
+import android.widget.Toast
+import android.content.pm.PackageManager
+import android.Manifest
 import androidx.core.net.toUri
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -181,23 +186,39 @@ fun rememberAttachmentPicker(): AttachmentPicker {
         if (taken && target != null) add(listOf(target.toUri()))
     }
 
+    fun openCamera() {
+        val dir = File(context.cacheDir, AttachmentPicker.CAMERA_DIR).apply { mkdirs() }
+        val shot = File(dir, "IMG_${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(context, context.packageName + AttachmentPicker.AUTHORITY_SUFFIX, shot)
+        cameraTarget.value = uri.toString()
+        try {
+            camera.launch(uri)
+        } catch (_: ActivityNotFoundException) {
+            cameraTarget.value = null
+        }
+    }
+
+    // The camera app itself needs no permission, but Android refuses to open it for an app that
+    // declares CAMERA (take_photo does) and was not granted it.
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) openCamera() else Toast.makeText(context, R.string.camera_permission_needed, Toast.LENGTH_LONG).show()
+    }
+
     return AttachmentPicker(picked, { source ->
         try {
             when (source) {
                 AttachSource.PHOTOS ->
                     photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 AttachSource.FILES -> documents.launch(arrayOf("*/*"))
-                AttachSource.CAMERA -> {
-                    val dir = File(context.cacheDir, AttachmentPicker.CAMERA_DIR).apply { mkdirs() }
-                    val shot = File(dir, "IMG_${System.currentTimeMillis()}.jpg")
-                    val uri = FileProvider.getUriForFile(context, context.packageName + AttachmentPicker.AUTHORITY_SUFFIX, shot)
-                    cameraTarget.value = uri.toString()
-                    camera.launch(uri)
-                }
+                AttachSource.CAMERA ->
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        openCamera()
+                    } else {
+                        cameraPermission.launch(Manifest.permission.CAMERA)
+                    }
             }
         } catch (_: ActivityNotFoundException) {
-            // No camera or file app on this device: there is nothing to pick from.
-            cameraTarget.value = null
+            // No file app on this device: there is nothing to pick from.
         }
     }, context)
 }

@@ -301,11 +301,15 @@ class InakiApi(
 
     /** Answers a `device.tool_call` (S3). `404 llamada_desconocida` / `409 llamada_resuelta` come back typed. */
     suspend fun answerDeviceToolCall(callId: String, outcome: DeviceToolOutcome): ApiResult<Unit> = withIds(callId) {
-        val body = when (outcome) {
-            is DeviceToolOutcome.Ok -> ToolAnswerBody(status = "ok", result = outcome.result)
-            is DeviceToolOutcome.Error -> ToolAnswerBody(status = "error", error = outcome.error, detail = outcome.detail)
+        val target = url("v1", "device", "tool-calls", callId)
+        val answer = when (outcome) {
+            is DeviceToolOutcome.Ok -> post(target, ToolAnswerBody(status = "ok", result = outcome.result))
+            is DeviceToolOutcome.Error -> post(target, ToolAnswerBody(status = "error", error = outcome.error, detail = outcome.detail))
+            // A capture goes up as the raw image (capture-tools S5).
+            is DeviceToolOutcome.Image ->
+                request(target.newBuilder().addPathSegment("image").build()).post(outcome.jpeg.toRequestBody("image/jpeg".toMediaType()))
         }
-        execute(post(url("v1", "device", "tool-calls", callId), body), authenticated = true) { Unit }
+        execute(answer, authenticated = true) { Unit }
     }
 
     // --- plumbing -------------------------------------------------------------------------

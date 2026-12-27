@@ -18,30 +18,39 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
-import dev.inaki.app.devicetools.PendingSms
-import dev.inaki.app.devicetools.SmsConfirmationBroker
-import dev.inaki.core.devicetools.SmsConfirmation
+import dev.inaki.app.devicetools.PendingConfirmation
+import dev.inaki.app.devicetools.ConfirmationBroker
+import dev.inaki.app.devicetools.ScreenshotService
+import kotlinx.coroutines.flow.StateFlow
+import dev.inaki.app.devicetools.allowRes
+import dev.inaki.app.devicetools.detailRes
+import dev.inaki.app.devicetools.titleRes
+import dev.inaki.core.devicetools.CaptureConfirmationRequest
+import dev.inaki.core.devicetools.SmsConfirmationRequest
+import dev.inaki.core.devicetools.Confirmation
 
-/** Asks about the oldest pending SMS while the app is on screen (S9); the notification asks otherwise. */
+/** Asks about the oldest pending confirmation while the app is on screen (S9); the notification asks otherwise. */
 @Composable
-fun SmsConfirmationHost(broker: SmsConfirmationBroker) {
+fun ConfirmationHost(broker: ConfirmationBroker, capturing: StateFlow<Boolean> = ScreenshotService.capturing) {
+    val busy by capturing.collectAsStateWithLifecycle()
+    if (busy) return
     val pending by broker.pending.collectAsStateWithLifecycle()
     pending.firstOrNull()?.let { item ->
-        SmsConfirmationSheet(
+        ConfirmationSheet(
             item,
-            onSend = { broker.answer(item.id, SmsConfirmation.APPROVED) },
-            onReject = { broker.answer(item.id, SmsConfirmation.REJECTED) },
+            onAllow = { broker.answer(item.id, Confirmation.APPROVED) },
+            onReject = { broker.answer(item.id, Confirmation.REJECTED) },
         )
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SmsConfirmationSheet(item: PendingSms, onSend: () -> Unit, onReject: () -> Unit) {
+fun ConfirmationSheet(item: PendingConfirmation, onAllow: () -> Unit, onReject: () -> Unit) {
     // Dismissing without choosing is a rejection.
     ModalBottomSheet(onDismissRequest = onReject) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.sms_confirm_title), style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(item.request.titleRes), style = MaterialTheme.typography.titleLarge)
             // Which agent asks (per-agent-device-tools S14), next to who asked it.
             item.request.agent?.let {
                 Text(stringResource(R.string.device_tools_asking_agent, it.name), style = MaterialTheme.typography.titleSmall)
@@ -53,14 +62,19 @@ fun SmsConfirmationSheet(item: PendingSms, onSend: () -> Unit, onReject: () -> U
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            Section(stringResource(R.string.sms_confirm_to), item.request.recipients)
-            if (item.request.refused.isNotEmpty()) {
-                Section(stringResource(R.string.sms_confirm_refused), item.request.refused)
+            when (val request = item.request) {
+                is SmsConfirmationRequest -> {
+                    Section(stringResource(R.string.sms_confirm_to), request.recipients)
+                    if (request.refused.isNotEmpty()) {
+                        Section(stringResource(R.string.sms_confirm_refused), request.refused)
+                    }
+                    Section(stringResource(R.string.sms_confirm_message), listOf(request.text))
+                }
+                is CaptureConfirmationRequest -> Text(stringResource(request.detailRes), style = MaterialTheme.typography.bodyLarge)
             }
-            Section(stringResource(R.string.sms_confirm_message), listOf(item.request.text))
             Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = onReject, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.sms_confirm_reject)) }
-                Button(onClick = onSend, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.sms_confirm_send)) }
+                Button(onClick = onAllow, modifier = Modifier.weight(1f)) { Text(stringResource(item.request.allowRes)) }
             }
         }
     }

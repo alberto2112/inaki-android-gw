@@ -36,10 +36,14 @@ class DeviceToolDispatcherTest {
     private val contactChecks = mutableListOf<String>()
     private var sendResults = mutableMapOf<String, SmsSendResult>()
     private val sent = mutableListOf<Pair<String, String>>()
-    private var confirmation = SmsConfirmation.APPROVED
+    private var confirmation = Confirmation.APPROVED
     private val confirmations = mutableListOf<SmsConfirmationRequest>()
     private var confirmGate: CompletableDeferred<Unit>? = null
     private var directory: ContactSearchResult = ContactSearchResult.Found(emptyList())
+    private var capture: CaptureResult = CaptureResult.Taken(byteArrayOf(1, 2))
+    private val photos = mutableListOf<CameraSide>()
+    private val screenshots = mutableListOf<Boolean>()
+    private val captureConfirmations = mutableListOf<CaptureConfirmationRequest>()
     private val searches = mutableListOf<Pair<String, Int>>()
 
     private val dispatcher = DeviceToolDispatcher(
@@ -49,8 +53,13 @@ class DeviceToolDispatcherTest {
         contacts = ContactsLookup { number -> contactChecks += number; contacts[number] ?: ContactMatch.NOT_IN_CONTACTS },
         directory = ContactsDirectory { query, limit -> searches += query to limit; directory },
         smsSender = SmsSender { number, text -> sent += number to text; sendResults[number] ?: SmsSendResult.SENT },
-        smsConfirmer = SmsConfirmer { request ->
-            confirmations += request
+        photos = PhotoTaker { camera -> photos += camera; capture },
+        screenshots = ScreenshotTaker { confirmed -> screenshots += confirmed; capture },
+        confirmer = DeviceConfirmer { request ->
+            when (request) {
+                is SmsConfirmationRequest -> confirmations += request
+                is CaptureConfirmationRequest -> captureConfirmations += request
+            }
             confirmGate?.await()
             confirmation
         },
@@ -356,7 +365,7 @@ class DeviceToolDispatcherTest {
     @Test
     fun `a rejected confirmation is rejected_by_user and nothing is sent`() = runTest {
         settings = settings.copy(smsSilent = false, smsContactsOnly = false)
-        confirmation = SmsConfirmation.REJECTED
+        confirmation = Confirmation.REJECTED
 
         assertEquals(DeviceToolErrors.REJECTED_BY_USER, dispatcher.handle("s1", sms("600")).error())
         assertEquals(emptyList(), sent)
@@ -408,5 +417,88 @@ class DeviceToolDispatcherTest {
             listOf("600" to "not_in_contacts", "611" to "sent", "622" to "failed", "633" to "failed"),
             outcome.result().statuses(),
         )
+    }
+
+    // --- captures (capture-tools S1, S2, S4) ------------------------------------------------
+
+    private fun photo(camera: String? = null) = call("take_photo", buildJsonObject { camera?.let { put("camera", it) } })
+
+    @Test
+    fun `a photo uses the rear camera unless the call says front`() = runTest {
+        settings = settings.copy(photoSilent = true)
+
+        val outcome = dispatcher.handle("s1", photo())
+        dispatcher.handle("s1", photo("front"))
+        dispatcher.handle("s1", photo("back"))
+
+        assertTrue(byteArrayOf(1, 2).contentEquals(assertIs<DeviceToolOutcome.Image>(outcome).jpeg))
+        assertEquals(listOf(CameraSide.BACK, CameraSide.FRONT, CameraSide.BACK), photos)
+        assertEquals(emptyList(), captureConfirmations)
+    }
+
+    @Test
+    fun `an unknown camera is invalid_args and nothing is asked or taken`() = runTest {
+        assertEquals(DeviceToolErrors.INVALID_ARGS, dispatcher.handle("s1", photo("side")).error())
+        assertEquals(emptyList(), captureConfirmations)
+        assertEquals(emptyList(), photos)
+    }
+
+    @Test
+    fun `captures ask by default, each with its own silent flag`() = runTest {
+        dispatcher.handle("s1", photo("front"))
+        dispatcher.handle("s1", call("take_screenshot"))
+        settings = settings.copy(photoSilent = true)
+        dispatcher.handle("s1", photo())
+        dispatcher.handle("s1", call("take_screenshot"))
+        settings = settings.copy(screenshotSilent = true)
+        dispatcher.handle("s1", call("take_screenshot"))
+
+        assertEquals(listOf(CameraSide.FRONT, null, null), captureConfirmations.map { it.camera })
+        assertEquals(CallAgent("dev", "Dev"), captureConfirmations.first().agent)
+        // The adapter clears the confirmation off the screen only when there was one.
+        assertEquals(listOf(true, true, false), screenshots)
+    }
+
+    @Test
+    fun `a rejected capture takes nothing`() = runTest {
+        confirmation = Confirmation.REJECTED
+
+        assertEquals(DeviceToolErrors.REJECTED_BY_USER, dispatcher.handle("s1", photo()).error())
+        assertEquals(DeviceToolErrors.REJECTED_BY_USER, dispatcher.handle("s1", call("take_screenshot")).error())
+        assertEquals(emptyList(), photos)
+        assertEquals(emptyList(), screenshots)
+    }
+
+    @Test
+    fun `a capture stops waiting for the answer early enough to take and upload it`() = runTest {
+        confirmGate = CompletableDeferred()
+
+        val outcome = dispatcher.handle("s1", photo())
+
+        assertEquals(DeviceToolErrors.CONFIRMATION_TIMEOUT, outcome.error())
+        assertEquals(90_000L, currentTime)
+        assertEquals(now.plusSeconds(90), captureConfirmations.single().expiresAt)
+        assertEquals(emptyList(), photos)
+    }
+
+    @Test
+    fun `a capture that fails answers its own error`() = runTest {
+        settings = settings.copy(photoSilent = true, screenshotSilent = true)
+
+        capture = CaptureResult.PermissionDenied
+        assertEquals(DeviceToolErrors.PERMISSION_DENIED, dispatcher.handle("s1", photo()).error())
+        capture = CaptureResult.Failed(DeviceToolErrors.ACCESSIBILITY_DISABLED, "turn it on")
+        assertEquals(
+            DeviceToolOutcome.Error(DeviceToolErrors.ACCESSIBILITY_DISABLED, "turn it on"),
+            dispatcher.handle("s1", call("take_screenshot")),
+        )
+    }
+
+    @Test
+    fun `a capture that is off is refused before asking`() = runTest {
+        settings = AgentToolGrant(setOf(DeviceTool.TAKE_PHOTO))
+
+        assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle("s1", call("take_screenshot")).error())
+        assertEquals(emptyList(), captureConfirmations)
     }
 }

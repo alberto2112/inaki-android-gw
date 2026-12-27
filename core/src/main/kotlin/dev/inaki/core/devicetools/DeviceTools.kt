@@ -11,7 +11,9 @@ enum class DeviceTool(val wire: String) {
     NOTIFY("notify"),
     GET_LOCATION("get_location"),
     SEND_SMS("send_sms"),
-    FIND_CONTACT("find_contact");
+    FIND_CONTACT("find_contact"),
+    TAKE_PHOTO("take_photo"),
+    TAKE_SCREENSHOT("take_screenshot");
 
     companion object {
         fun fromWire(name: String): DeviceTool? = entries.firstOrNull { it.wire == name }
@@ -31,7 +33,7 @@ data class AgentKey(val serverId: String, val agentId: String)
 
 /**
  * What the user granted one agent (per-agent-device-tools S1, S2). Defaults are the safe ones:
- * every tool off, SMS confirmed and only to contacts, nothing shared with operators.
+ * every tool off, SMS confirmed and only to contacts, captures confirmed, nothing shared with operators.
  */
 data class AgentToolGrant(
     val tools: Set<DeviceTool> = emptySet(),
@@ -39,6 +41,10 @@ data class AgentToolGrant(
     val smsContactsOnly: Boolean = true,
     /** Lets other operators call this agent's tools on this phone (operator-sharing S1). */
     val sharedWithOperators: Boolean = false,
+    /** Photos are taken without asking first (capture-tools S4). */
+    val photoSilent: Boolean = false,
+    /** Screenshots are taken without asking first (capture-tools S4). */
+    val screenshotSilent: Boolean = false,
 ) {
     fun isEnabled(tool: DeviceTool): Boolean = tool in tools
 
@@ -69,6 +75,9 @@ data class DeviceToolCall(
 sealed interface DeviceToolOutcome {
     data class Ok(val result: JsonObject) : DeviceToolOutcome
     data class Error(val error: String, val detail: String? = null) : DeviceToolOutcome
+
+    /** A capture: the JPEG itself is the answer (capture-tools S5). */
+    class Image(val jpeg: ByteArray) : DeviceToolOutcome
 }
 
 /** Error classes the device sends (S5). */
@@ -79,6 +88,11 @@ object DeviceToolErrors {
     const val LOCATION_UNAVAILABLE = "location_unavailable"
     const val REJECTED_BY_USER = "rejected_by_user"
     const val CONFIRMATION_TIMEOUT = "confirmation_timeout"
+    const val CAMERA_UNAVAILABLE = "camera_unavailable"
+    const val ACCESSIBILITY_DISABLED = "accessibility_disabled"
+    const val SECURE_WINDOW = "secure_window"
+    const val NOT_SUPPORTED = "not_supported"
+    const val SCREENSHOT_FAILED = "screenshot_failed"
 }
 
 /** Per-recipient status of `send_sms` (S5, S8). */

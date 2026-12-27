@@ -372,6 +372,15 @@
     <string name="device_tools_sms_contacts">Contacts only</string>
     <string name="device_tools_sms_contacts_detail">Refuse numbers not in your contacts</string>
     <string name="device_tools_find_contact_detail">Look up contacts by name. Inaki receives the names and numbers it finds.</string>
+    <string name="camera_permission_needed">Allow the camera for Inaki in the system settings to take photos.</string>
+    <string name="device_tools_photo_detail">Take photos with the camera, the rear one by default. Inaki receives the photo.</string>
+    <string name="device_tools_photo_silent">Take photos without asking</string>
+    <string name="device_tools_capture_silent_detail">Off: you confirm each one first</string>
+    <string name="device_tools_screenshot_detail">Take screenshots of whatever is on the screen, other apps included. Inaki receives the image.</string>
+    <string name="device_tools_screenshot_unsupported">Needs Android 11 or later</string>
+    <string name="device_tools_screenshot_silent">Take screenshots without asking</string>
+    <string name="device_tools_screenshot_service_off">Turn on \"Inaki screenshots\" in the accessibility settings, or screenshots will not work.</string>
+    <string name="device_tools_screenshot_service_open">Open accessibility settings</string>
     <string name="device_tools_background">Work in background</string>
     <string name="device_tools_background_detail">Keep Inaki reachable when the app is closed. Shows a permanent notification.</string>
     <string name="device_tools_location_note">Location works only while the app is open.</string>
@@ -493,7 +502,7 @@
     <string name="agent_phone_tools_hint">%1$s only sees and uses what you turn on.</string>
     <string name="agent_operators">Operators</string>
     <string name="agent_share_detail">Other operators of the server can ask %1$s to use the tools turned on here. Guests never can.</string>
-    <string name="agent_share_notice">Other operators of the server will be able to ask %1$s to use every tool turned on for it: see where you are, show notifications, look up your contacts and send SMS from your number.\n\nIf “Send without asking” is on, they can send SMS from your number without you confirming anything.\n\nEvery call is recorded in the Journal with who asked for it.</string>
+    <string name="agent_share_notice">Other operators of the server will be able to ask %1$s to use every tool turned on for it: see where you are, show notifications, look up your contacts, send SMS from your number, take photos and take screenshots.\n\nIf a “without asking” switch is on, they can send SMS, take photos or take screenshots without you confirming anything.\n\nEvery call is recorded in the Journal with who asked for it.</string>
     <string name="agent_footer">Background mode, Android permissions and the journal are for the whole phone.</string>
     <string name="agent_open_device_tools">Open device tools settings</string>
     <string name="agent_notifications">Notifications</string>

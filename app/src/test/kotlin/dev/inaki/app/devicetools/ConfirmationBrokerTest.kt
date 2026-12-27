@@ -1,6 +1,6 @@
 package dev.inaki.app.devicetools
 
-import dev.inaki.core.devicetools.SmsConfirmation
+import dev.inaki.core.devicetools.Confirmation
 import dev.inaki.core.devicetools.SmsConfirmationRequest
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -14,8 +14,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class SmsConfirmationBrokerTest {
-    private val broker = SmsConfirmationBroker()
+class ConfirmationBrokerTest {
+    private val broker = ConfirmationBroker()
     private val request = SmsConfirmationRequest(listOf("+34600"), listOf("+34611"), "hola", null)
 
     @Test
@@ -24,9 +24,9 @@ class SmsConfirmationBrokerTest {
 
         val pending = broker.pending.value.single()
         assertEquals(request, pending.request)
-        assertTrue(broker.answer(pending.id, SmsConfirmation.APPROVED))
+        assertTrue(broker.answer(pending.id, Confirmation.APPROVED))
 
-        assertEquals(SmsConfirmation.APPROVED, answer.await())
+        assertEquals(Confirmation.APPROVED, answer.await())
         assertTrue(broker.pending.value.isEmpty())
     }
 
@@ -34,9 +34,9 @@ class SmsConfirmationBrokerTest {
     fun `rejection returns rejected`() = runTest(UnconfinedTestDispatcher()) {
         val answer = async { broker.confirm(request) }
 
-        broker.answer(broker.pending.value.single().id, SmsConfirmation.REJECTED)
+        broker.answer(broker.pending.value.single().id, Confirmation.REJECTED)
 
-        assertEquals(SmsConfirmation.REJECTED, answer.await())
+        assertEquals(Confirmation.REJECTED, answer.await())
     }
 
     @Test
@@ -44,10 +44,10 @@ class SmsConfirmationBrokerTest {
         val answer = async { broker.confirm(request) }
         val id = broker.pending.value.single().id
 
-        assertTrue(broker.answer(id, SmsConfirmation.REJECTED))
-        assertFalse(broker.answer(id, SmsConfirmation.APPROVED))
+        assertTrue(broker.answer(id, Confirmation.REJECTED))
+        assertFalse(broker.answer(id, Confirmation.APPROVED))
 
-        assertEquals(SmsConfirmation.REJECTED, answer.await())
+        assertEquals(Confirmation.REJECTED, answer.await())
     }
 
     @Test
@@ -59,7 +59,7 @@ class SmsConfirmationBrokerTest {
         job.join()
 
         assertTrue(broker.pending.value.isEmpty())
-        assertFalse(broker.answer(id, SmsConfirmation.APPROVED))
+        assertFalse(broker.answer(id, Confirmation.APPROVED))
     }
 
     @Test
@@ -68,13 +68,13 @@ class SmsConfirmationBrokerTest {
         val second = async { broker.confirm(request.copy(text = "otro")) }
         val (a, b) = broker.pending.value
 
-        assertFalse(broker.answer(-1, SmsConfirmation.APPROVED))
-        broker.answer(b.id, SmsConfirmation.APPROVED)
+        assertFalse(broker.answer(-1, Confirmation.APPROVED))
+        broker.answer(b.id, Confirmation.APPROVED)
 
-        assertEquals(SmsConfirmation.APPROVED, second.await())
+        assertEquals(Confirmation.APPROVED, second.await())
         assertTrue(first.isActive)
         assertEquals(listOf(a), broker.pending.value)
-        broker.answer(a.id, SmsConfirmation.REJECTED)
-        assertEquals(SmsConfirmation.REJECTED, first.await())
+        broker.answer(a.id, Confirmation.REJECTED)
+        assertEquals(Confirmation.REJECTED, first.await())
     }
 }

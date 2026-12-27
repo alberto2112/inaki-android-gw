@@ -21,7 +21,9 @@ class DeviceToolDispatcher(
     private val contacts: ContactsLookup,
     private val directory: ContactsDirectory,
     private val smsSender: SmsSender,
-    private val smsConfirmer: SmsConfirmer,
+    private val photos: PhotoTaker,
+    private val screenshots: ScreenshotTaker,
+    private val confirmer: DeviceConfirmer,
     private val clock: () -> Instant,
 ) {
     /**
@@ -42,6 +44,8 @@ class DeviceToolDispatcher(
             DeviceTool.GET_LOCATION -> location()
             DeviceTool.SEND_SMS -> sendSms(call, current)
             DeviceTool.FIND_CONTACT -> findContact(call.args)
+            DeviceTool.TAKE_PHOTO -> takePhoto(call, current)
+            DeviceTool.TAKE_SCREENSHOT -> takeScreenshot(call, current)
         }
     }
 
@@ -113,17 +117,7 @@ class DeviceToolDispatcher(
 
         if (!settings.smsSilent) {
             val asked = SmsConfirmationRequest(split.allowed, split.refused, request.text, call.expiresAt, call.requestedBy, call.agent)
-            when (confirm(asked)) {
-                SmsConfirmationOutcome.APPROVED -> Unit
-                SmsConfirmationOutcome.REJECTED -> return DeviceToolOutcome.Error(
-                    DeviceToolErrors.REJECTED_BY_USER,
-                    "The user saw the confirmation and rejected it. Nothing was sent.",
-                )
-                SmsConfirmationOutcome.TIMED_OUT -> return DeviceToolOutcome.Error(
-                    DeviceToolErrors.CONFIRMATION_TIMEOUT,
-                    "The user did not answer the confirmation in time. Nothing was sent; the user did not reject it.",
-                )
-            }
+            refusal(confirm(asked), "Nothing was sent")?.let { return it }
         }
 
         val sent = mutableMapOf<String, SmsStatus>()
@@ -139,17 +133,57 @@ class DeviceToolDispatcher(
         return DeviceToolOutcome.Ok(SmsPolicy.result(request.to, split.refused, sent))
     }
 
+    private suspend fun takePhoto(call: DeviceToolCall, settings: AgentToolGrant): DeviceToolOutcome {
+        val camera = when (val raw = call.args["camera"]) {
+            null -> CameraSide.BACK
+            else -> (raw as? JsonPrimitive)?.takeIf { it.isString }?.content?.let(CameraSide::fromWire)
+                ?: return invalid("`camera` must be `back` or `front`.")
+        }
+        if (!settings.photoSilent) confirmCapture(call, camera)?.let { return it }
+        return photos.take(camera).outcome()
+    }
+
+    private suspend fun takeScreenshot(call: DeviceToolCall, settings: AgentToolGrant): DeviceToolOutcome {
+        if (!settings.screenshotSilent) confirmCapture(call, camera = null)?.let { return it }
+        return screenshots.take(confirmed = !settings.screenshotSilent).outcome()
+    }
+
+    /** Null when the person allows it. The answer must leave time to take the image and upload it. */
+    private suspend fun confirmCapture(call: DeviceToolCall, camera: CameraSide?): DeviceToolOutcome.Error? {
+        val answerBy = call.expiresAt?.minus(CAPTURE_TIME)
+        return refusal(confirm(CaptureConfirmationRequest(camera, answerBy, call.requestedBy, call.agent)), "Nothing was captured")
+    }
+
+    private fun CaptureResult.outcome(): DeviceToolOutcome = when (this) {
+        is CaptureResult.Taken -> DeviceToolOutcome.Image(jpeg)
+        CaptureResult.PermissionDenied -> denied()
+        is CaptureResult.Failed -> DeviceToolOutcome.Error(error, detail)
+    }
+
+    /** The error of a confirmation that was not given, or null when it was. [nothing] says what did not happen. */
+    private fun refusal(answer: ConfirmationOutcome, nothing: String): DeviceToolOutcome.Error? = when (answer) {
+        ConfirmationOutcome.APPROVED -> null
+        ConfirmationOutcome.REJECTED -> DeviceToolOutcome.Error(
+            DeviceToolErrors.REJECTED_BY_USER,
+            "The user saw the confirmation and rejected it. $nothing.",
+        )
+        ConfirmationOutcome.TIMED_OUT -> DeviceToolOutcome.Error(
+            DeviceToolErrors.CONFIRMATION_TIMEOUT,
+            "The user did not answer the confirmation in time. $nothing; the user did not reject it.",
+        )
+    }
+
     /** No answer before the call expires is a timeout, not a rejection. */
-    private suspend fun confirm(request: SmsConfirmationRequest): SmsConfirmationOutcome {
+    private suspend fun confirm(request: DeviceConfirmationRequest): ConfirmationOutcome {
         val expiresAt = request.expiresAt
         val answer = if (expiresAt == null) {
-            smsConfirmer.confirm(request)
+            confirmer.confirm(request)
         } else {
             val remaining = Duration.between(clock(), expiresAt)
-            if (remaining.isZero || remaining.isNegative) return SmsConfirmationOutcome.TIMED_OUT
-            withTimeoutOrNull(remaining.toMillis()) { smsConfirmer.confirm(request) } ?: return SmsConfirmationOutcome.TIMED_OUT
+            if (remaining.isZero || remaining.isNegative) return ConfirmationOutcome.TIMED_OUT
+            withTimeoutOrNull(remaining.toMillis()) { confirmer.confirm(request) } ?: return ConfirmationOutcome.TIMED_OUT
         }
-        return if (answer == SmsConfirmation.APPROVED) SmsConfirmationOutcome.APPROVED else SmsConfirmationOutcome.REJECTED
+        return if (answer == Confirmation.APPROVED) ConfirmationOutcome.APPROVED else ConfirmationOutcome.REJECTED
     }
 
     private fun invalid(detail: String) = DeviceToolOutcome.Error(DeviceToolErrors.INVALID_ARGS, detail)
@@ -164,6 +198,9 @@ class DeviceToolDispatcher(
     companion object {
         /** Most contacts one find_contact call answers (find-contact S1). */
         const val MAX_CONTACTS = 10
+
+        /** Kept from the time to answer a capture's confirmation, to take the image and upload it. */
+        private val CAPTURE_TIME: Duration = Duration.ofSeconds(30)
     }
 
     private fun JsonObject.text(key: String): String? =

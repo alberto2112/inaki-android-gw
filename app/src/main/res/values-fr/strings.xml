@@ -374,6 +374,15 @@
     <string name="device_tools_sms_contacts">Contacts uniquement</string>
     <string name="device_tools_sms_contacts_detail">Refuser les numéros absents de vos contacts</string>
     <string name="device_tools_find_contact_detail">Rechercher des contacts par nom. Inaki reçoit les noms et numéros trouvés.</string>
+    <string name="camera_permission_needed">Autorisez l’appareil photo pour Inaki dans les réglages du système pour prendre des photos.</string>
+    <string name="device_tools_photo_detail">Prend des photos, avec la caméra arrière par défaut. Inaki reçoit la photo.</string>
+    <string name="device_tools_photo_silent">Prendre des photos sans demander</string>
+    <string name="device_tools_capture_silent_detail">Désactivé : vous confirmez chacune d’abord</string>
+    <string name="device_tools_screenshot_detail">Capture ce qui est à l’écran, y compris d’autres applis. Inaki reçoit l’image.</string>
+    <string name="device_tools_screenshot_unsupported">Nécessite Android 11 ou plus récent</string>
+    <string name="device_tools_screenshot_silent">Capturer l’écran sans demander</string>
+    <string name="device_tools_screenshot_service_off">Activez « Captures d’Inaki » dans les réglages d’accessibilité, sinon les captures ne fonctionneront pas.</string>
+    <string name="device_tools_screenshot_service_open">Ouvrir les réglages d’accessibilité</string>
     <string name="device_tools_background">Travailler en arrière-plan</string>
     <string name="device_tools_background_detail">Garde Inaki joignable quand l’application est fermée. Affiche une notification permanente.</string>
     <string name="device_tools_location_note">La localisation ne fonctionne que lorsque l’application est ouverte.</string>
@@ -498,7 +507,7 @@
     <string name="agent_phone_tools_hint">%1$s ne voit et n’utilise que ce que vous activez.</string>
     <string name="agent_operators">Opérateurs</string>
     <string name="agent_share_detail">Les autres opérateurs du serveur peuvent demander à %1$s d’utiliser les outils activés ici. Les invités jamais.</string>
-    <string name="agent_share_notice">Les autres opérateurs du serveur pourront demander à %1$s d’utiliser tous les outils activés pour lui : voir où vous êtes, afficher des notifications, chercher dans vos contacts et envoyer des SMS depuis votre numéro.\n\nSi « Envoyer sans demander » est activé, ils pourront envoyer des SMS depuis votre numéro sans aucune confirmation de votre part.\n\nChaque appel est noté dans le Journal avec qui l’a demandé.</string>
+    <string name="agent_share_notice">Les autres opérateurs du serveur pourront demander à %1$s d’utiliser tous les outils activés pour lui : voir où vous êtes, afficher des notifications, chercher dans vos contacts, envoyer des SMS depuis votre numéro, prendre des photos et capturer l’écran.\n\nSi un interrupteur « sans demander » est activé, ils pourront envoyer des SMS, prendre des photos ou capturer l’écran sans aucune confirmation de votre part.\n\nChaque appel est noté dans le Journal avec qui l’a demandé.</string>
     <string name="agent_footer">Le mode arrière-plan, les autorisations Android et le journal valent pour tout le téléphone.</string>
     <string name="agent_open_device_tools">Ouvrir les réglages des outils de l’appareil</string>
     <string name="agent_notifications">Notifications</string>

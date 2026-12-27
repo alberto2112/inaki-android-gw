@@ -30,7 +30,7 @@ object DeviceToolJournal {
             tool = call.tool,
             outcome = outcomeOf(outcome, statuses),
             summary = when (outcome) {
-                is DeviceToolOutcome.Ok -> subject
+                is DeviceToolOutcome.Ok, is DeviceToolOutcome.Image -> subject
                 is DeviceToolOutcome.Error -> "$subject: ${outcome.error}"
             },
             detail = detail(call, outcome, sms, recipients, statuses),
@@ -41,6 +41,7 @@ object DeviceToolJournal {
 
     private fun outcomeOf(outcome: DeviceToolOutcome, statuses: List<Pair<String, String>>): JournalOutcome = when (outcome) {
         is DeviceToolOutcome.Error -> if (outcome.error in REFUSALS) JournalOutcome.REFUSED else JournalOutcome.FAILED
+        is DeviceToolOutcome.Image -> JournalOutcome.DONE
         is DeviceToolOutcome.Ok -> when {
             statuses.isEmpty() || statuses.any { it.second == SmsStatus.SENT.wire } -> JournalOutcome.DONE
             statuses.any { it.second == SmsStatus.FAILED.wire } -> JournalOutcome.FAILED
@@ -53,6 +54,8 @@ object DeviceToolJournal {
         DeviceTool.NOTIFY.wire -> "Notification \"${text(call.args, "title").orEmpty()}\""
         DeviceTool.GET_LOCATION.wire -> "Location"
         DeviceTool.FIND_CONTACT.wire -> "Contacts \"${text(call.args, "query").orEmpty()}\""
+        DeviceTool.TAKE_PHOTO.wire -> "Photo (${text(call.args, "camera") ?: CameraSide.BACK.wire} camera)"
+        DeviceTool.TAKE_SCREENSHOT.wire -> "Screenshot"
         else -> call.tool
     }
 
@@ -80,6 +83,7 @@ object DeviceToolJournal {
         }
         when (outcome) {
             is DeviceToolOutcome.Ok -> if (!sms) add("Result: ${outcome.result}")
+            is DeviceToolOutcome.Image -> add("Result: image, ${outcome.jpeg.size / 1024} KB")
             is DeviceToolOutcome.Error -> add("Error: ${outcome.error}" + (outcome.detail?.let { " ($it)" } ?: ""))
         }
     }.joinToString("\n")

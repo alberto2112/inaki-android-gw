@@ -58,7 +58,10 @@ import dev.inaki.core.devicetools.AgentToolGrant
 import dev.inaki.app.devicetools.AppPresence
 import dev.inaki.app.devicetools.DeviceToolsRuntime
 import dev.inaki.app.devicetools.InakiDeviceToolsApi
-import dev.inaki.app.devicetools.SmsConfirmationBroker
+import dev.inaki.app.data.devicetools.android.AndroidPhotoTaker
+import dev.inaki.app.devicetools.ConfirmationBroker
+import dev.inaki.app.devicetools.DeviceToolsService
+import dev.inaki.app.devicetools.ScreenshotService
 import dev.inaki.app.devicetools.StreamHost
 import dev.inaki.app.data.devicetools.android.AndroidContactsLookup
 import dev.inaki.app.data.devicetools.android.AndroidDeviceLocator
@@ -118,8 +121,8 @@ class AppGraph private constructor(
     val journal: Journal,
     /** Follows the event streams and the device tools runtime while [StreamPolicy] says so. */
     val streams: StreamHost,
-    /** The SMS confirmations waiting for the person (S9). */
-    val smsBroker: SmsConfirmationBroker,
+    /** The confirmations waiting for the person (S9, capture-tools S4). */
+    val confirmations: ConfirmationBroker,
     /** Unsent composer text per chat: only on this device. */
     val drafts: dev.inaki.app.data.db.RoomDraftStore,
     /** The newest message read in each session, on this device only (first-unread S1). */
@@ -169,7 +172,7 @@ class AppGraph private constructor(
             scope: CoroutineScope,
             scheduleOutbox: () -> Unit,
             presence: AppPresence,
-            smsBroker: SmsConfirmationBroker,
+            confirmations: ConfirmationBroker,
         ): AppGraph {
             val cipher = AesGcmCipher { KeystoreKey.getOrCreate() }
             // Not backed up: the key it wraps lives in this device's Keystore only.
@@ -285,7 +288,9 @@ class AppGraph private constructor(
                 contacts = contacts,
                 directory = contacts,
                 smsSender = AndroidSmsSender(context),
-                smsConfirmer = smsBroker,
+                photos = AndroidPhotoTaker(context, cameraAllowed = { presence.started.value || DeviceToolsService.holdsCamera }),
+                screenshots = ScreenshotService,
+                confirmer = confirmations,
                 clock = Instant::now,
             )
             val runtime = DeviceToolsRuntime(
@@ -317,7 +322,7 @@ class AppGraph private constructor(
             return AppGraph(
                 servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database), messages, sync,
                 outbox, sender, scheduleOutbox, onlineFlow(context.applicationContext),
-                deviceToolSettings, deviceToolSettings, runtime.outdated, journal, streams, smsBroker, dev.inaki.app.data.db.RoomDraftStore(database), dev.inaki.app.data.db.RoomReadMarks(database),
+                deviceToolSettings, deviceToolSettings, runtime.outdated, journal, streams, confirmations, dev.inaki.app.data.db.RoomDraftStore(database), dev.inaki.app.data.db.RoomReadMarks(database),
                 dev.inaki.app.data.db.RoomSessionFolders(database),
                 viewSettings,
                 avatars,
