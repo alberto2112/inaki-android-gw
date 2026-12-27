@@ -2,6 +2,12 @@
 
 What changes for the people who use the app, newest version first.
 
+## 0.1.27
+
+### Fixed
+
+- **The buttons of a confirmation are always whole.** When what the agent asked for took many lines, "Reject" and "Allow" ended up under the edge of the screen. Now the text scrolls and the buttons stay in place.
+
 ## 0.1.26
 
 ### New
