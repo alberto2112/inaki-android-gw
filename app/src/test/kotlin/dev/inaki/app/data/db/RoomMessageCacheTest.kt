@@ -75,7 +75,7 @@ class RoomMessageCacheTest {
     /** chat-list-cards S7: the newest message a person would read, per session; tool rows are skipped. */
     @Test
     fun `observeLast gives each session its newest readable message`() = runTest {
-        val tool = Message(5, "tool", "{}", "2026-12-11T10:00:00+00:00", toolCallId = "c1")
+        val tool = Message(5, "tool", "{}", "2026-12-11T10:00:00+00:00", toolCallId = "c1", toolOk = false)
         cache.keep("srv-1", "s1", listOf(message(3), message(4), tool))
         cache.keep("srv-2", "s1", listOf(message(1)))
 

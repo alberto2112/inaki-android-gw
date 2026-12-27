@@ -53,6 +53,43 @@ class ToolDetailTest {
     }
 
     @Test
+    fun `a result that says it failed marks the call`() {
+        fun ok(output: String) = trail(
+            Message(1, "assistant", "", toolCalls = listOf(call("c1", "t"))),
+            Message(2, "tool", output, toolCallId = "c1"),
+        ).single().tools.single().ok
+
+        for (failed in listOf("""{"success": false, "error": "x"}""", """{"path":"a","success":false}""", """{"ok": false}""", "NOT EXECUTED — the user cancelled")) {
+            assertEquals(failed, false, ok(failed))
+        }
+        for (fine in listOf("""{"success": true}""", """{"content":"{\\"success\\": false}"}""", "listo")) assertEquals(fine, true, ok(fine))
+    }
+
+    @Test
+    fun `what the server says of the result counts over how it reads`() {
+        val runs = trail(
+            Message(1, "assistant", "", toolCalls = listOf(call("c1", "shell"), call("c2", "news"))),
+            Message(2, "tool", "ls: no such file", toolCallId = "c1", toolOk = false),
+            Message(3, "tool", "Error rates fell", toolCallId = "c2", toolOk = true),
+        ).single().tools
+
+        assertEquals(listOf(false, true), runs.map { it.ok })
+    }
+
+    /** Some models number the calls from the start in every message. */
+    @Test
+    fun `calls with the same id in other messages keep their own result`() {
+        val runs = trail(
+            Message(1, "assistant", "", toolCalls = listOf(call("call_0", "a"))),
+            Message(2, "tool", "one", toolCallId = "call_0", toolOk = false),
+            Message(3, "assistant", "", toolCalls = listOf(call("call_0", "b"))),
+            Message(4, "tool", "two", toolCallId = "call_0", toolOk = true),
+        ).single().tools
+
+        assertEquals(listOf("one" to false, "two" to true), runs.map { it.output to it.ok })
+    }
+
+    @Test
     fun `arguments that are not a json object are kept whole`() {
         val run = trail(Message(1, "assistant", "", toolCalls = listOf(call("c1", "shell", "no-es-json")))).single().tools.single()
 

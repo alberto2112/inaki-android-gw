@@ -190,6 +190,8 @@ private fun EphemeralConversation(state: EphemeralChatState, agentName: String, 
     // Newest at the bottom: the list is reversed, so item 0 is the last thing said.
     val newestFirst = state.messages.asReversed()
     val marks = remember(state.messages) { timeMarks(state.messages, java.time.ZoneId.systemDefault()) }
+    val peek = rememberToolPeek()
+    ToolPeekSheet(peek) { state.turn?.items.orEmpty() + state.messages }
     LaunchedEffect(state.messages.size, state.queued.size, state.turn != null) { list.animateScrollToItem(0) }
 
     LazyColumn(
@@ -203,13 +205,13 @@ private fun EphemeralConversation(state: EphemeralChatState, agentName: String, 
         items(state.queued.asReversed(), key = { it.key }) { queued ->
             QueuedMessageItem(queued.text, failure = null, onCancel = { onCancelQueued(queued.key) })
         }
-        state.turn?.let { turnTrail(it) }
+        state.turn?.let { turnTrail(it, peek) }
         newestFirst.forEach { bubble ->
             item(key = bubble.key) {
                 when (bubble.role) {
                     ChatRole.USER -> UserMessage(bubble, agentName)
                     ChatRole.AGENT -> AgentMessage(bubble)
-                    ChatRole.TOOLS -> ToolGroup(bubble, running = false)
+                    ChatRole.TOOLS -> ToolGroup(bubble, running = false, peek)
                 }
             }
             // Reversed list: emitted after the bubble, the mark shows above it.

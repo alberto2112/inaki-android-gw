@@ -449,7 +449,7 @@ class InakiApiTest {
                  "adjuntos":[{"file_id":"f1","nombre":"foto.jpg","mime":"image/jpeg","tamano":1234}]},
                 {"id":41,"role":"assistant","content":"","timestamp":null,
                  "tool_calls":[{"id":"c1","function":{"name":"memory"}}]},
-                {"id":40,"role":"tool_result","content":"ok","timestamp":null,"tool_call_id":"c1"}],
+                {"id":40,"role":"tool_result","content":"ok","timestamp":null,"tool_call_id":"c1","tool_ok":false}],
                "siguiente":null}""",
         )
 
@@ -464,6 +464,7 @@ class InakiApiTest {
         assertEquals(Attachment("f1", "foto.jpg", "image/jpeg", 1234), page.messages[0].attachments.single())
         assertEquals("c1", page.messages[1].toolCalls!!.single()["id"]!!.jsonPrimitive.content)
         assertEquals("c1", page.messages[2].toolCallId)
+        assertEquals(false, page.messages[2].toolOk)
     }
 
     @Test

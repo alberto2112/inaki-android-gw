@@ -89,6 +89,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
@@ -605,6 +606,11 @@ internal class Follower {
 
     fun takenByHand() {
         dragging = true
+        hold()
+    }
+
+    /** The list stays where it is until the person is back at the end. */
+    fun hold() {
         following = false
         byHand = true
     }
@@ -653,6 +659,13 @@ internal fun Conversation(
     val follower = remember { Follower() }
     val current by rememberUpdatedState(state)
     val topRoom = with(LocalDensity.current) { (FOLLOW_TOP_MARGIN - ITEM_SPACING).roundToPx() }
+    // Looking at a tool call holds the list where it is; once done, at the end, it follows again.
+    val peek = rememberToolPeek()
+    SideEffect {
+        peek.onLook = follower::hold
+        peek.onDone = { if (!list.canScrollBackward) follower.follow(current.newestKey()) }
+    }
+    ToolPeekSheet(peek) { state.turn?.items.orEmpty() + state.messages }
     val said = Triple(state.messages, state.turn?.items, state.queued)
     if (follower.said != said) {
         val before = follower.said
@@ -677,6 +690,14 @@ internal fun Conversation(
                 // end when that all fits.
                 floor != null -> list.requestScrollToItem(floor, topRoom - info.viewportEndOffset)
                 else -> list.requestScrollToItem(0)
+            }
+        } else if (before?.second != null && state.turn == null && !follower.dragging) {
+            // The list holds its place by its lowest item. When that was the turn's status, gone now, by the one above.
+            @SuppressLint("FrequentlyChangingValue")
+            val visible = Snapshot.withoutReadObservation { list.layoutInfo.visibleItemsInfo }
+            if (visible.firstOrNull()?.key == "turn") {
+                visible.firstNotNullOfOrNull { item -> (item.key as? String)?.let { bubbleItemIndex(state, marks, it) }?.let { it to item.offset } }
+                    ?.let { (index, offset) -> list.requestScrollToItem(index, -offset) }
             }
         }
     }
@@ -774,7 +795,7 @@ internal fun Conversation(
             QueuedMessageItem(queued.text, queued.failure, onCancel = { onCancelQueued(queued.id) }, onRetry = { onRetryQueued(queued.id) }, files = queued.files, sending = queued.sending)
         }
         // Messages sent during the turn show in its trail, where the agent was when they went.
-        state.turn?.let { turn -> turnTrail(turn) { bubble -> UserMessage(bubble, agentName, voice = state.voice, onVoice = onVoice, actions = actions) } }
+        state.turn?.let { turn -> turnTrail(turn, peek) { bubble -> UserMessage(bubble, agentName, voice = state.voice, onVoice = onVoice, actions = actions) } }
         newestFirst.forEach { bubble -> item(key = bubble.key) {
             Highlighted(on = state.highlightOn, enabled = bubble.id != null && bubble.id == state.highlightId) {
             when (bubble.role) {
@@ -788,7 +809,7 @@ internal fun Conversation(
                     onRewind = if (state.canRewind(bubble)) ({ onRewind(bubble.key) }) else null,
                 )
                 ChatRole.AGENT -> AgentMessage(bubble, actions)
-                ChatRole.TOOLS -> ToolGroup(bubble, running = false)
+                ChatRole.TOOLS -> ToolGroup(bubble, running = false, peek)
             }
             }
         }

@@ -47,6 +47,41 @@ class ChatContentTest {
         assertEquals("local-0", chat.fromCopy().shown().messages[2].key)
     }
 
+    private fun ChatContent.runs() = shown().let { it.messages + it.turn?.items.orEmpty() }.flatMap { it.tools }.map { it.name to it.ok }
+
+    /** The history holds only what a tool answered (a shell's own words): how it ended is known from the events. */
+    @Test
+    fun `a call that failed stays failed once the turn is stored`() {
+        val rows = arrayOf(user(1, "a"), step(2, "shell", "web"), Message(3, "tool", "ls: /x: No such file", toolCallId = "2-shell"), Message(4, "tool", "Error rates fell", toolCallId = "2-web"), answer(5, "Listo"))
+        val chat = ChatContent().withCopy(kept(rows[0])).started(0)
+            .call("shell").called(0, "shell", false).call("web").called(0, "web", true)
+            .withCopy(kept(*rows)).ended()
+        val expected = listOf("shell" to false, "web" to true)
+
+        assertEquals(expected, chat.runs())
+        assertEquals(expected, chat.fromCopy().runs())
+        assertEquals(expected, chat.fromCopy().fromCopy().runs())
+    }
+
+    @Test
+    fun `a call already running when the chat opened shows how it ended`() {
+        val rows = arrayOf(user(1, "a"), step(2, "shell"))
+        val chat = ChatContent().started(0).withCopy(kept(*rows)).called(0, "shell", false)
+            .withCopy(kept(*rows, result(3, "2-shell"), answer(4, "Listo"))).ended().fromCopy()
+
+        assertEquals(listOf("shell" to false), chat.runs())
+    }
+
+    @Test
+    fun `a group of calls keeps its key once the turn is stored`() {
+        val rows = arrayOf(user(1, "a"), step(2, "web"), result(3, "2-web"), step(4, "maps", text = "Miro"), result(5, "4-maps"), answer(6, "Listo"))
+        val live = ChatContent().withCopy(kept(rows[0])).started(0).call("web").says("Miro").call("maps").withCopy(kept(*rows)).ended()
+        fun ChatContent.groups() = shown().messages.filter { it.role == ChatRole.TOOLS }.map { it.key }
+
+        assertEquals(2, live.groups().size)
+        assertEquals(live.groups(), live.fromCopy().groups())
+    }
+
     @Test
     fun `a message from elsewhere goes between the steps before and after it`() {
         val chat = ChatContent().withCopy(kept(user(1, "a"))).started(0).call("web")
@@ -238,6 +273,9 @@ class ChatContentTest {
         }
 
         private fun checkNow() {
+            // The list crashes on a repeated key.
+            val keys = chat.bubbles().map { it.key }
+            assertEquals(where("keys"), keys.distinct(), keys)
             if (!distinct) return
             val calls = chat.calls()
             assertEquals(where("repeated"), calls.distinct(), calls)

@@ -44,10 +44,14 @@ internal data class ChatContent(
      */
     private val since: Long? = null,
     /**
-     * The calls without a result, by name, that the copy held up to [since]: it shows them, so what
+     * The calls without a result that the copy held up to [since]: it shows them, so what
      * the server tells of them adds nothing live.
      */
-    private val open: List<String> = emptyList(),
+    private val open: List<OpenCall> = emptyList(),
+    /** How the calls heard ending here ended: an older server does not store it. */
+    private val outcomes: Map<CallRef, Boolean> = emptyMap(),
+    /** The keys the groups followed live were shown with, by the key of their copy: they keep them, so what is open on them stays. */
+    private val groupKeys: Map<String, String> = emptyMap(),
     /** The newest message there was when each bubble of [live] came: it goes before the ones after it. */
     private val places: Map<String, Long> = emptyMap(),
     /** The ids the server gave to messages sent from here, by key. */
@@ -111,14 +115,22 @@ internal data class ChatContent(
      */
     fun fromCopy(): ChatContent {
         val confirmed = confirmedKeys()
+        // Nothing was followed: the copy's calls are not the live ones.
+        val turn = if (!running && since == null) emptyList() else kept?.messages.orEmpty().filter { it.after(since ?: 0) }
+        val calls = mutableListOf<StoredCall>()
+        live.withToolDetail(turn) { calls += it }
+        val stored = calls.groupBy({ it.key }, { it.position }).mapValues { it.value.toSet() }
+        val whole = live.items.filter { it.role == ChatRole.TOOLS && stored[it.key]?.size == it.tools.size }.map { it.key }.toSet()
+        val noted = copy(
+            outcomes = outcomes + calls.mapNotNull { call -> call.ok?.let { CallRef(call.id, call.callId) to it } },
+            // Only a group that leaves the live ones whole: a key must never be on screen twice.
+            groupKeys = groupKeys + calls.filter { it.position == 0 && it.key in whole }.map { groupKey(it.id) to it.key },
+        )
         if (!running) {
             val left = live.items.filter { it.role == ChatRole.USER && it.key !in confirmed }
-            return copy(live = live.copy(items = left), since = null, open = emptyList())
+            return noted.copy(live = live.copy(items = left), since = null, open = emptyList())
         }
-        val turn = kept?.messages.orEmpty().filter { it.after(since ?: 0) }
         val said = turn.mapNotNull { it.toBubble()?.text }.toSet()
-        val stored = mutableMapOf<String, Set<Int>>()
-        live.withToolDetail(turn) { stored[it.key] = stored[it.key].orEmpty() + it.position }
         val lastStored = live.items.indexOfLast { it.key in stored }
         val left = live.items.mapIndexedNotNull { index, bubble ->
             when (bubble.role) {
@@ -127,7 +139,7 @@ internal data class ChatContent(
                 ChatRole.TOOLS -> bubble.copy(tools = bubble.tools.filterIndexed { at, _ -> at !in stored[bubble.key].orEmpty() }).takeIf { it.tools.isNotEmpty() }
             }
         }
-        return copy(live = live.copy(items = left)).followed()
+        return noted.copy(live = live.copy(items = left)).followed()
     }
 
     /** The messages from [fromId] on were erased, with everything that came after them. One still on its way stays. */
@@ -170,7 +182,7 @@ internal data class ChatContent(
 
     /** The agent calls a tool: under the calls before it, unless a message from elsewhere came in between. */
     fun calling(now: Long, name: String): ChatContent = started(now).run {
-        if (name in open) return this
+        if (open.any { it.name == name }) return this
         val place = live.items.lastOrNull()?.let { places[it.key] }
         val apart = place != null && kept?.messages.orEmpty().any { it.role == "user" && it.after(place) && it.id !in mine }
         // The calls of a message start once the ones of the message before it ended.
@@ -179,7 +191,8 @@ internal data class ChatContent(
 
     /** A call ended: one [open] in the copy, or a live one. */
     fun called(now: Long, name: String, ok: Boolean?): ChatContent = started(now).run {
-        if (name in open) copy(open = open - name) else followed { it.withToolFinished(name, ok) }
+        val call = open.firstOrNull { it.name == name } ?: return@run followed { it.withToolFinished(name, ok) }
+        copy(open = open - call, outcomes = if (ok == null) outcomes else outcomes + (call.ref to ok))
     }
 
     fun ended(): ChatContent = copy(running = false)
@@ -257,7 +270,8 @@ internal data class ChatContent(
             val row = liveRows[call.id] ?: LiveRow()
             liveRows[call.id] = LiveRow(row.calls + call.call, row.said || said)
         }
-        val said = history.of(rows, liveRows, running).map { bubble ->
+        val said = history.of(rows, liveRows, running, outcomes).map { bubble ->
+            if (bubble.role == ChatRole.TOOLS) return@map groupKeys[bubble.key]?.let { bubble.copy(key = it) } ?: bubble
             mine[bubble.id]?.let { bubble.copy(key = it.key, acknowledged = it.acknowledged) } ?: bubble
         }
         val stored = if (since == null) emptySet() else said.filter { it.role == ChatRole.AGENT && it.after(since) }.map { it.text }.toSet()
@@ -303,16 +317,18 @@ internal class HistoryBubbles {
     private var rows: List<Message>? = null
     private var live = emptyMap<Long, LiveRow>()
     private var running = false
+    private var outcomes = emptyMap<CallRef, Boolean>()
     private var bubbles = emptyList<ChatBubble>()
 
     /** What shows [live] is left out. */
-    fun of(rows: List<Message>, live: Map<Long, LiveRow>, running: Boolean): List<ChatBubble> {
-        if (rows != this.rows || live != this.live || running != this.running) {
+    fun of(rows: List<Message>, live: Map<Long, LiveRow>, running: Boolean, outcomes: Map<CallRef, Boolean>): List<ChatBubble> {
+        if (rows != this.rows || live != this.live || running != this.running || outcomes != this.outcomes) {
             val ended = if (live.isEmpty()) emptySet() else rows.endedCalls()
-            bubbles = rows.map { row -> live[row.id]?.let { row.besides(it.calls, it.said, ended) } ?: row }.toTrail(running) { it.toBubble() }
+            bubbles = rows.map { row -> live[row.id]?.let { row.besides(it.calls, it.said, ended) } ?: row }.toTrail(running, outcomes) { it.toBubble() }
             this.rows = rows
             this.live = live
             this.running = running
+            this.outcomes = outcomes
         }
         return bubbles
     }
