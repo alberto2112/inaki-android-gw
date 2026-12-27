@@ -2,6 +2,13 @@
 
 What changes for the people who use the app, newest version first.
 
+## Unreleased
+
+### Fixed
+
+- **A failed tool call stays red.** When the agent finished, every call of the turn turned green, also the ones that had failed.
+- **Look at a tool call without being thrown out.** When the agent finishes, the detail you have open stays open, the calls you unfolded stay unfolded and the conversation stays where you were reading.
+
 ## 0.1.24
 
 ### New

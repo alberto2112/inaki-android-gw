@@ -28,7 +28,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,12 +52,12 @@ import kotlin.random.Random
  * called on the way, newest first, with the messages the person sent meanwhile where they
  * came ([user] draws them). Only the group being filled right now is open.
  */
-internal fun LazyListScope.turnTrail(turn: TurnActivity, user: @Composable (ChatBubble) -> Unit = {}) {
+internal fun LazyListScope.turnTrail(turn: TurnActivity, peek: ToolPeek, user: @Composable (ChatBubble) -> Unit = {}) {
     item(key = "turn") { TurnStatus(turn) }
     val open = turn.items.lastOrNull { it.role != ChatRole.USER }?.takeIf { it.role == ChatRole.TOOLS }?.key
     items(turn.items.asReversed(), key = { it.key }) { bubble ->
         when (bubble.role) {
-            ChatRole.TOOLS -> ToolGroup(bubble, running = bubble.key == open)
+            ChatRole.TOOLS -> ToolGroup(bubble, running = bubble.key == open, peek)
             ChatRole.USER -> user(bubble)
             ChatRole.AGENT -> AgentMessage(bubble)
         }
@@ -140,21 +139,17 @@ internal fun TurnStatus(turn: TurnActivity) {
 
 /**
  * A group of tool calls. Open while the agent is still calling ([running]); once done it folds
- * into an underlined summary that shows or hides the list.
+ * into an underlined summary that shows or hides the list, unless the person is looking at a call of it ([peek]).
  */
 @Composable
-internal fun ToolGroup(group: ChatBubble, running: Boolean) {
-    // null: follow [running]; set once the person opens or closes it.
-    var chosen by rememberSaveable(group.key) { mutableStateOf<Boolean?>(null) }
-    val open = chosen ?: running
+internal fun ToolGroup(group: ChatBubble, running: Boolean, peek: ToolPeek) {
+    val open = peek.isOpen(group.key) ?: running
     // Neutral greys from the text colour: no tint of the theme, readable on light and dark.
     val summaryColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-    var detail by remember(group.key) { mutableStateOf<ToolRun?>(null) }
-    detail?.let { ToolCallSheet(it, onDismiss = { detail = null }) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!running) {
             Row(
-                Modifier.clickable { chosen = !open }.testTag("tool-summary"),
+                Modifier.clickable { peek.setOpen(group.key, !open) }.testTag("tool-summary"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -180,7 +175,12 @@ internal fun ToolGroup(group: ChatBubble, running: Boolean) {
             ) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     group.tools.forEachIndexed { index, tool ->
-                        ToolLine(tool, expandKey = "${group.key}/$index", onDetail = { detail = tool })
+                        ToolLine(
+                            tool,
+                            expanded = peek.isExpanded(group.key, index),
+                            onExpand = { peek.toggle(group.key, index) },
+                            onDetail = { peek.showDetail(group.key, index, tool) },
+                        )
                     }
                 }
             }
@@ -192,13 +192,12 @@ internal fun ToolGroup(group: ChatBubble, running: Boolean) {
 internal const val CALL_PREVIEW_LINES = 3
 
 /**
- * One call: a tap shows the call with its parameters under the line, cut to a few lines; a long
+ * One call: a tap ([onExpand]) shows the call with its parameters under the line, cut to a few lines; a long
  * press asks for the full detail ([onDetail]).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ToolLine(tool: ToolRun, expandKey: String, onDetail: () -> Unit) {
-    var expanded by rememberSaveable(expandKey) { mutableStateOf(false) }
+private fun ToolLine(tool: ToolRun, expanded: Boolean, onExpand: () -> Unit, onDetail: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -206,7 +205,7 @@ private fun ToolLine(tool: ToolRun, expandKey: String, onDetail: () -> Unit) {
                 onClickLabel = null,
                 onLongClickLabel = stringResource(R.string.chat_tool_open_detail),
                 onLongClick = onDetail,
-                onClick = { expanded = !expanded },
+                onClick = onExpand,
             )
             .testTag("tool-line"),
         verticalArrangement = Arrangement.spacedBy(4.dp),

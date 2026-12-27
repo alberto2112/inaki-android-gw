@@ -95,6 +95,8 @@ data class Message(
     @SerialName("tool_call_id") val toolCallId: String? = null,
     /** The id the app that sent it gave it; null when it gave none. */
     @SerialName("client_message_id") val clientMessageId: String? = null,
+    /** Whether the tool succeeded, on a "tool" message; null when the server does not say (an older one, or an older message). */
+    @SerialName("tool_ok") val toolOk: Boolean? = null,
 )
 
 data class MessagePage(
