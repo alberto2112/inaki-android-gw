@@ -2,6 +2,8 @@ package dev.inaki.app.ui.sessions
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -79,7 +81,8 @@ internal fun FolderBlock(
 /** Its sessions, unfolding under the header. */
 @Composable
 private fun Sessions(group: FolderGroup, spacing: Dp, dividers: Boolean, modifier: Modifier = Modifier, row: @Composable (ListEntry, Boolean) -> Unit) {
-    AnimatedVisibility(visible = !group.folded && group.entries.isNotEmpty()) {
+    // Vertical only: the default outside a Column also scales from a corner.
+    AnimatedVisibility(visible = !group.folded && group.entries.isNotEmpty(), enter = expandVertically(), exit = shrinkVertically()) {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(spacing)) {
             group.entries.forEachIndexed { i, entry ->
                 key(entry.listKey) { row(entry, dividers && i < group.entries.lastIndex) }
