@@ -80,11 +80,16 @@ class DataStoreDeviceToolSettingsStore(private val store: DataStore<Preferences>
         @SerialName("sms_silent") val smsSilent: Boolean = false,
         @SerialName("sms_contacts_only") val smsContactsOnly: Boolean = true,
         @SerialName("shared_with_operators") val sharedWithOperators: Boolean = false,
+        @SerialName("photo_silent") val photoSilent: Boolean = false,
+        @SerialName("screenshot_silent") val screenshotSilent: Boolean = false,
     )
 
     private fun encode(grants: Map<AgentKey, AgentToolGrant>): String = JSON.encodeToString(
         grants.map { (key, grant) ->
-            StoredGrant(key.serverId, key.agentId, grant.tools.map { it.wire }.sorted(), grant.smsSilent, grant.smsContactsOnly, grant.sharedWithOperators)
+            StoredGrant(
+                key.serverId, key.agentId, grant.tools.map { it.wire }.sorted(),
+                grant.smsSilent, grant.smsContactsOnly, grant.sharedWithOperators, grant.photoSilent, grant.screenshotSilent,
+            )
         }.sortedWith(compareBy({ it.serverId }, { it.agentId })),
     )
 
@@ -104,6 +109,8 @@ class DataStoreDeviceToolSettingsStore(private val store: DataStore<Preferences>
                 smsSilent = row.smsSilent,
                 smsContactsOnly = row.smsContactsOnly,
                 sharedWithOperators = row.sharedWithOperators,
+                photoSilent = row.photoSilent,
+                screenshotSilent = row.screenshotSilent,
             )
         }
     }

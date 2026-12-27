@@ -1,5 +1,6 @@
 package dev.inaki.app.devicetools
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -42,9 +43,10 @@ class DeviceToolsService : Service() {
             )
             .build()
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING else 0
-        try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
-        } catch (_: RuntimeException) {
+        // A restart by the system has no intent and no visible app: Android refuses the camera there.
+        holdsCamera = intent?.getBooleanExtra(EXTRA_CAMERA, false) == true && Build.VERSION.SDK_INT >= 30 &&
+            foreground(notification, type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
+        if (!holdsCamera && !foreground(notification, type)) {
             // Android refused a foreground start from here: background mode simply is not available now.
             stopSelf()
             return START_NOT_STICKY
@@ -54,12 +56,33 @@ class DeviceToolsService : Service() {
         return START_STICKY
     }
 
+    override fun onDestroy() {
+        holdsCamera = false
+        super.onDestroy()
+    }
+
+    /** False when Android refuses this start or one of the types. */
+    private fun foreground(notification: Notification, type: Int): Boolean = try {
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+        true
+    } catch (_: RuntimeException) {
+        false
+    }
+
     companion object {
+        private const val EXTRA_CAMERA = "camera"
+
+        /** Whether the camera works with the app out of sight (capture-tools S6). */
+        @Volatile
+        var holdsCamera = false
+            private set
+
         private const val CHANNEL = "device_background"
         private const val NOTIFICATION_ID = 6001
 
-        fun start(context: Context) =
-            ContextCompat.startForegroundService(context, Intent(context, DeviceToolsService::class.java))
+        /** [camera]: some agent may take photos. Only holds when started with the app visible. */
+        fun start(context: Context, camera: Boolean) =
+            ContextCompat.startForegroundService(context, Intent(context, DeviceToolsService::class.java).putExtra(EXTRA_CAMERA, camera))
 
         fun stop(context: Context) {
             context.stopService(Intent(context, DeviceToolsService::class.java))

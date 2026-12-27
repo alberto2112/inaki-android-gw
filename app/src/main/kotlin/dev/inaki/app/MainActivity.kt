@@ -1,5 +1,9 @@
 package dev.inaki.app
 
+import kotlinx.coroutines.flow.combine
+import dev.inaki.core.devicetools.DeviceTool
+import android.content.pm.PackageManager
+import android.Manifest
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
@@ -105,9 +109,16 @@ class MainActivity : FragmentActivity() {
         // Background mode (S11): the service is started from here, where Android allows it. The
         // streams themselves are followed by the graph's StreamHost (visible, or background on).
         lifecycleScope.launch {
-            val settings = graph.await().deviceToolSettings.settings.map { it.background }.distinctUntilChanged()
+            val loaded = graph.await()
+            val background = loaded.deviceToolSettings.settings.map { it.background }.distinctUntilChanged()
+            // Photos out of sight need the service to hold the camera, taken while visible (capture-tools S6).
+            val photos = loaded.agentToolGrants.grants.map { all -> all.values.any { it.isEnabled(DeviceTool.TAKE_PHOTO) } }
+            val wanted = combine(background, photos) { on, camera -> on to camera }.distinctUntilChanged()
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                settings.collect { if (it) DeviceToolsService.start(this@MainActivity) else DeviceToolsService.stop(this@MainActivity) }
+                wanted.collect { (on, photosOn) ->
+                    val camera = photosOn && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                    if (on) DeviceToolsService.start(this@MainActivity, camera) else DeviceToolsService.stop(this@MainActivity)
+                }
             }
         }
         setContent {

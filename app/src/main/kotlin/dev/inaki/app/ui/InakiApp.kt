@@ -65,7 +65,7 @@ import dev.inaki.app.ui.servers.ServerFormViewModel
 import dev.inaki.app.ui.servers.ServersScreen
 import dev.inaki.app.ui.sessions.SessionsScreen
 import dev.inaki.app.ui.sessions.SessionsViewModel
-import dev.inaki.app.ui.devicetools.SmsConfirmationHost
+import dev.inaki.app.ui.devicetools.ConfirmationHost
 import dev.inaki.app.ui.journal.JournalScreen
 import dev.inaki.app.ui.journal.JournalViewModel
 import android.app.Activity
@@ -166,7 +166,7 @@ fun InakiApp(
     }
 
     // The SMS confirmation the agent asked for, while the app is on screen (S9).
-    SmsConfirmationHost(graph.smsBroker)
+    ConfirmationHost(graph.confirmations)
 
     // "Ir al mensaje" of the media library (media-library S8): the one place a file's message is opened.
     // The chat opens on the message (scrolled to and highlighted). A library opened from that chat pops
@@ -325,6 +325,7 @@ fun InakiApp(
                 onAdd = { nav.navigate(ServerFormRoute()) },
                 onEdit = { id -> nav.navigate(ServerFormRoute(serverId = id)) },
                 onPair = { id -> nav.navigate(ServerFormRoute(serverId = id, pair = true)) },
+                onOpenJournal = { nav.navigate(JournalRoute) },
                 onOpenAgent = { key -> nav.navigate(AgentRoute(key.serverId, key.agentId)) },
                 grants = grants,
                 outdated = outdated,

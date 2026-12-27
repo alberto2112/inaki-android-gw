@@ -134,6 +134,10 @@ class AgentViewModel(
 
     fun setSmsSilent(value: Boolean) = update { it.copy(smsSilent = value) }
 
+    fun setPhotoSilent(value: Boolean) = update { it.copy(photoSilent = value) }
+
+    fun setScreenshotSilent(value: Boolean) = update { it.copy(screenshotSilent = value) }
+
     fun setSmsContactsOnly(value: Boolean) = update { it.copy(smsContactsOnly = value) }
 
     private val _shareNotice = MutableStateFlow(false)
@@ -213,6 +217,8 @@ class AgentViewModel(
         DeviceToolSwitch.GET_LOCATION -> DeviceTool.GET_LOCATION
         DeviceToolSwitch.SEND_SMS -> DeviceTool.SEND_SMS
         DeviceToolSwitch.FIND_CONTACT -> DeviceTool.FIND_CONTACT
+        DeviceToolSwitch.TAKE_PHOTO -> DeviceTool.TAKE_PHOTO
+        DeviceToolSwitch.TAKE_SCREENSHOT -> DeviceTool.TAKE_SCREENSHOT
         DeviceToolSwitch.BACKGROUND -> null
     }
 }

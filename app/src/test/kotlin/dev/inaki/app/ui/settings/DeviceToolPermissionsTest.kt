@@ -112,4 +112,16 @@ class DeviceToolPermissionsTest {
         assertTrue(perms().outcome(DeviceToolSwitch.FIND_CONTACT, off, setOf(contacts)).enable)
         assertFalse(perms().outcome(DeviceToolSwitch.FIND_CONTACT, off, emptySet()).enable)
     }
+
+    @Test fun `photos ask CAMERA and stay off without it`() {
+        val camera = "android.permission.CAMERA"
+        assertEquals(listOf(listOf(camera)), perms().plan(DeviceToolSwitch.TAKE_PHOTO, off))
+        assertFalse(perms().outcome(DeviceToolSwitch.TAKE_PHOTO, off, emptySet()).enable)
+        assertTrue(perms().outcome(DeviceToolSwitch.TAKE_PHOTO, off, setOf(camera)).enable)
+    }
+
+    @Test fun `screenshots ask no permission`() {
+        assertEquals(emptyList(), perms().plan(DeviceToolSwitch.TAKE_SCREENSHOT, off))
+        assertTrue(perms().outcome(DeviceToolSwitch.TAKE_SCREENSHOT, off, emptySet()).enable)
+    }
 }

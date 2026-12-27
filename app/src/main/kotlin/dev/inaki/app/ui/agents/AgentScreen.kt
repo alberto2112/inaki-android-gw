@@ -1,5 +1,10 @@
 package dev.inaki.app.ui.agents
 
+import kotlinx.coroutines.flow.StateFlow
+import dev.inaki.app.devicetools.ScreenshotService
+import android.provider.Settings
+import android.os.Build
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -87,7 +92,10 @@ fun AgentScreen(
     notificationSound: AgentNotificationSound? = null,
     // Null takes the agent back to the global sound.
     onNotificationSound: (NotificationSound?) -> Unit = {},
+    // Whether the accessibility service that takes the screenshots is on (capture-tools S2).
+    screenshotService: StateFlow<Boolean> = ScreenshotService.running,
 ) {
+    val screenshotsReady by screenshotService.collectAsStateWithLifecycle()
     val pickSound = rememberSoundPicker(onNotificationSound)
     val state by viewModel.state.collectAsStateWithLifecycle()
     val shareNotice by viewModel.shareNotice.collectAsStateWithLifecycle()
@@ -254,6 +262,44 @@ fun AgentScreen(
                     enabled = sms,
                     indented = true,
                     onChange = viewModel::setSmsContactsOnly,
+                )
+                val photo = grant.isEnabled(DeviceTool.TAKE_PHOTO)
+                ToolRow("take_photo", stringResource(R.string.device_tools_photo_detail), photo) { flip(DeviceToolSwitch.TAKE_PHOTO, it) }
+                ToolRow(
+                    stringResource(R.string.device_tools_photo_silent),
+                    stringResource(R.string.device_tools_capture_silent_detail),
+                    grant.photoSilent,
+                    enabled = photo,
+                    indented = true,
+                    onChange = viewModel::setPhotoSilent,
+                )
+                val supported = Build.VERSION.SDK_INT >= 30
+                val screenshot = grant.isEnabled(DeviceTool.TAKE_SCREENSHOT)
+                ToolRow(
+                    "take_screenshot",
+                    stringResource(if (supported) R.string.device_tools_screenshot_detail else R.string.device_tools_screenshot_unsupported),
+                    screenshot,
+                    enabled = supported,
+                ) { flip(DeviceToolSwitch.TAKE_SCREENSHOT, it) }
+                if (screenshot && !screenshotsReady) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text(
+                            stringResource(R.string.device_tools_screenshot_service_off),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) {
+                            Text(stringResource(R.string.device_tools_screenshot_service_open))
+                        }
+                    }
+                }
+                ToolRow(
+                    stringResource(R.string.device_tools_screenshot_silent),
+                    stringResource(R.string.device_tools_capture_silent_detail),
+                    grant.screenshotSilent,
+                    enabled = screenshot,
+                    indented = true,
+                    onChange = viewModel::setScreenshotSilent,
                 )
             }
 

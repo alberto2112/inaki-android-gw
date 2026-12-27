@@ -54,6 +54,7 @@ fun ServersScreen(
     onAdd: () -> Unit,
     onEdit: (String) -> Unit,
     onPair: (String) -> Unit,
+    onOpenJournal: () -> Unit,
     onOpenAgent: (AgentKey) -> Unit = {},
     grants: Map<AgentKey, AgentToolGrant> = emptyMap(),
     outdated: Set<String> = emptySet(),
@@ -67,6 +68,8 @@ fun ServersScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
+                // What the agents of every server asked this phone to do.
+                actions = { TextButton(onClick = onOpenJournal) { Text(stringResource(R.string.device_tools_journal)) } },
             )
             MiniPlayerStrip()
         } },

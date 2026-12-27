@@ -46,23 +46,67 @@ fun interface SmsSender {
     suspend fun send(number: String, text: String): SmsSendResult
 }
 
+/** Which camera of the phone `take_photo` uses; the rear one unless told otherwise (capture-tools S1). */
+enum class CameraSide(val wire: String) {
+    BACK("back"),
+    FRONT("front");
+
+    companion object {
+        fun fromWire(name: String): CameraSide? = entries.firstOrNull { it.wire == name }
+    }
+}
+
+sealed interface CaptureResult {
+    class Taken(val jpeg: ByteArray) : CaptureResult
+    data object PermissionDenied : CaptureResult
+
+    /** [error] is one of [DeviceToolErrors]. */
+    data class Failed(val error: String, val detail: String? = null) : CaptureResult
+}
+
+fun interface PhotoTaker {
+    suspend fun take(camera: CameraSide): CaptureResult
+}
+
+fun interface ScreenshotTaker {
+    /** [confirmed]: the person was just asked, so the question may still be on the screen. */
+    suspend fun take(confirmed: Boolean): CaptureResult
+}
+
+/** Something the person must allow on the phone before it happens. */
+sealed interface DeviceConfirmationRequest {
+    val expiresAt: Instant?
+
+    /** Another operator who asked for it (operator-sharing S8); null for the owner's own. */
+    val requestedBy: Requester?
+
+    /** The agent asking (per-agent-device-tools S14). */
+    val agent: CallAgent?
+}
+
 /** One confirmation for the whole batch (S8): who gets the text, who was refused, and until when it can be answered. */
 data class SmsConfirmationRequest(
     val recipients: List<String>,
     val refused: List<String>,
     val text: String,
-    val expiresAt: Instant?,
-    /** Another operator who asked for this SMS (operator-sharing S8); null for the owner's own. */
-    val requestedBy: Requester? = null,
-    /** The agent asking (per-agent-device-tools S14). */
-    val agent: CallAgent? = null,
-)
+    override val expiresAt: Instant?,
+    override val requestedBy: Requester? = null,
+    override val agent: CallAgent? = null,
+) : DeviceConfirmationRequest
 
-enum class SmsConfirmation { APPROVED, REJECTED }
+/** A photo with [camera], or a screenshot when it is null (capture-tools S4). */
+data class CaptureConfirmationRequest(
+    val camera: CameraSide?,
+    override val expiresAt: Instant?,
+    override val requestedBy: Requester? = null,
+    override val agent: CallAgent? = null,
+) : DeviceConfirmationRequest
+
+enum class Confirmation { APPROVED, REJECTED }
 
 /** How a confirmation ended: answered by the user, or not answered before the call expired. */
-internal enum class SmsConfirmationOutcome { APPROVED, REJECTED, TIMED_OUT }
+internal enum class ConfirmationOutcome { APPROVED, REJECTED, TIMED_OUT }
 
-fun interface SmsConfirmer {
-    suspend fun confirm(request: SmsConfirmationRequest): SmsConfirmation
+fun interface DeviceConfirmer {
+    suspend fun confirm(request: DeviceConfirmationRequest): Confirmation
 }

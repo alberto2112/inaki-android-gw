@@ -115,6 +115,9 @@ dependencies {
     implementation(libs.telephoto.zoomable.image.coil3)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.webkit)
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)

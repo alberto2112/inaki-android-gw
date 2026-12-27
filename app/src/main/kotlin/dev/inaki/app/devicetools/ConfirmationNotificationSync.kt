@@ -4,8 +4,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 
 /** Where a confirmation shows up while the app is not on screen. */
-interface SmsNotificationSurface {
-    fun show(pending: PendingSms)
+interface ConfirmationNotificationSurface {
+    fun show(pending: PendingConfirmation)
 
     fun cancel(id: Long)
 }
@@ -15,13 +15,13 @@ interface SmsNotificationSurface {
  * and no notification is shown (one that was is dismissed); otherwise every pending
  * request has one, and it goes as soon as the request is answered or gone.
  */
-class SmsNotificationSync(
-    private val pending: Flow<List<PendingSms>>,
+class ConfirmationNotificationSync(
+    private val pending: Flow<List<PendingConfirmation>>,
     private val onScreen: Flow<Boolean>,
-    private val surface: SmsNotificationSurface,
+    private val surface: ConfirmationNotificationSurface,
 ) {
     suspend fun run() {
-        var shown = emptyMap<Long, PendingSms>()
+        var shown = emptyMap<Long, PendingConfirmation>()
         combine(pending, onScreen) { list, visible -> if (visible) emptyList() else list }.collect { wanted ->
             val next = wanted.associateBy { it.id }
             (shown.keys - next.keys).forEach(surface::cancel)

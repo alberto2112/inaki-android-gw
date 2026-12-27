@@ -17,18 +17,22 @@ import androidx.core.content.ContextCompat
 import dev.inaki.app.InakiApplication
 import dev.inaki.app.MainActivity
 import dev.inaki.app.R
-import dev.inaki.core.devicetools.SmsConfirmation
+import dev.inaki.core.devicetools.CaptureConfirmationRequest
+import dev.inaki.core.devicetools.Confirmation
+import dev.inaki.core.devicetools.DeviceConfirmationRequest
+import dev.inaki.core.devicetools.SmsConfirmationRequest
 
-/** The confirmation notification (S9): Send / Reject actions, text hidden on the lock screen. */
-class AndroidSmsConfirmationSurface(private val context: Context) : SmsNotificationSurface {
+/** The confirmation notification (S9, capture-tools S4): Allow / Reject actions, text hidden on the lock screen. */
+class AndroidConfirmationSurface(private val context: Context) : ConfirmationNotificationSurface {
     @SuppressLint("MissingPermission")
-    override fun show(pending: PendingSms) {
+    override fun show(pending: PendingConfirmation) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        ensureChannel()
         val request = pending.request
-        val title = context.getString(R.string.sms_confirm_title)
-        val public = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_dialog_email)
+        val channel = ensureChannel(request)
+        val icon = if (request is SmsConfirmationRequest) android.R.drawable.ic_dialog_email else android.R.drawable.ic_menu_camera
+        val title = context.getString(request.titleRes)
+        val public = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(icon)
             .setContentTitle(title)
             .setContentText(context.getString(R.string.sms_confirm_public_text))
             .build()
@@ -36,10 +40,14 @@ class AndroidSmsConfirmationSurface(private val context: Context) : SmsNotificat
         val body = listOfNotNull(
             request.agent?.let { context.getString(R.string.device_tools_asking_agent, it.name) },
             request.requestedBy?.let { context.getString(R.string.device_tools_requested_by, it.name) },
-            context.getString(R.string.sms_confirm_notification_text, request.recipients.joinToString(", "), request.text),
+            when (request) {
+                is SmsConfirmationRequest ->
+                    context.getString(R.string.sms_confirm_notification_text, request.recipients.joinToString(", "), request.text)
+                is CaptureConfirmationRequest -> context.getString(request.detailRes)
+            },
         ).joinToString("\n")
-        val notification = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_dialog_email)
+        val notification = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(icon)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -54,10 +62,10 @@ class AndroidSmsConfirmationSurface(private val context: Context) : SmsNotificat
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 ),
             )
-            .addAction(0, context.getString(R.string.sms_confirm_reject), action(pending.id, SmsConfirmation.REJECTED))
+            .addAction(0, context.getString(R.string.sms_confirm_reject), action(pending.id, Confirmation.REJECTED))
             .addAction(
-                NotificationCompat.Action.Builder(0, context.getString(R.string.sms_confirm_send), action(pending.id, SmsConfirmation.APPROVED))
-                    // From the lock screen the device must be unlocked first: a locked phone cannot approve an SMS.
+                NotificationCompat.Action.Builder(0, context.getString(request.allowRes), action(pending.id, Confirmation.APPROVED))
+                    // From the lock screen the device must be unlocked first: a locked phone cannot approve anything.
                     .setAuthenticationRequired(true)
                     .build(),
             )
@@ -67,24 +75,28 @@ class AndroidSmsConfirmationSurface(private val context: Context) : SmsNotificat
 
     override fun cancel(id: Long) = NotificationManagerCompat.from(context).cancel(notificationId(id))
 
-    private fun action(id: Long, answer: SmsConfirmation): PendingIntent {
-        val intent = Intent(context, SmsConfirmationReceiver::class.java)
-            .setAction(SmsConfirmationReceiver.ACTION)
+    private fun action(id: Long, answer: Confirmation): PendingIntent {
+        val intent = Intent(context, ConfirmationReceiver::class.java)
+            .setAction(ConfirmationReceiver.ACTION)
             .setData("inaki://sms-confirmation/$id/${answer.name}".toUri())
-            .putExtra(SmsConfirmationReceiver.EXTRA_ID, id)
-            .putExtra(SmsConfirmationReceiver.EXTRA_ANSWER, answer.name)
+            .putExtra(ConfirmationReceiver.EXTRA_ID, id)
+            .putExtra(ConfirmationReceiver.EXTRA_ANSWER, answer.name)
         return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
-    private fun ensureChannel() {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, context.getString(R.string.sms_confirm_channel), NotificationManager.IMPORTANCE_HIGH),
-        )
+    private fun ensureChannel(request: DeviceConfirmationRequest): String {
+        val (id, name) = when (request) {
+            is SmsConfirmationRequest -> SMS_CHANNEL to R.string.sms_confirm_channel
+            is CaptureConfirmationRequest -> CAPTURE_CHANNEL to R.string.capture_confirm_channel
+        }
+        context.getSystemService(NotificationManager::class.java)
+            .createNotificationChannel(NotificationChannel(id, context.getString(name), NotificationManager.IMPORTANCE_HIGH))
+        return id
     }
 
     companion object {
-        private const val CHANNEL = "device_sms_confirmation"
+        private const val SMS_CHANNEL = "device_sms_confirmation"
+        private const val CAPTURE_CHANNEL = "device_capture_confirmation"
         private const val ID_BASE = 7000
 
         fun notificationId(id: Long): Int = ID_BASE + (id % 10_000).toInt()
@@ -92,14 +104,14 @@ class AndroidSmsConfirmationSurface(private val context: Context) : SmsNotificat
 }
 
 /** Answers a confirmation from its notification; the broker dismisses the notification itself. */
-class SmsConfirmationReceiver : BroadcastReceiver() {
+class ConfirmationReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION) return
         val id = intent.getLongExtra(EXTRA_ID, -1)
-        val answer = runCatching { SmsConfirmation.valueOf(intent.getStringExtra(EXTRA_ANSWER).orEmpty()) }.getOrNull() ?: return
-        (context.applicationContext as InakiApplication).smsBroker.answer(id, answer)
+        val answer = runCatching { Confirmation.valueOf(intent.getStringExtra(EXTRA_ANSWER).orEmpty()) }.getOrNull() ?: return
+        (context.applicationContext as InakiApplication).confirmations.answer(id, answer)
         // The request may be gone with a process that died: the notification must not linger.
-        NotificationManagerCompat.from(context).cancel(AndroidSmsConfirmationSurface.notificationId(id))
+        NotificationManagerCompat.from(context).cancel(AndroidConfirmationSurface.notificationId(id))
     }
 
     companion object {

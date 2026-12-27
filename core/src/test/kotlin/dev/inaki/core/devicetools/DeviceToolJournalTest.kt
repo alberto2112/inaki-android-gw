@@ -152,4 +152,17 @@ class DeviceToolJournalTest {
         assertEquals("Contacts \"isabelle\": permission_denied", denied.summary)
         assertEquals("Requested by: you\nAgent: unknown\nQuery: isabelle\nError: permission_denied", denied.detail)
     }
+
+    @Test
+    fun `a capture says which camera and how big the image is, never the image`() {
+        val photo = DeviceToolCall("c1", "take_photo", buildJsonObject { put("camera", "front") }, null)
+        val screenshot = DeviceToolCall("c2", "take_screenshot", JsonObject(emptyMap()), null)
+
+        val done = entry(photo, DeviceToolOutcome.Image(ByteArray(2048)))
+        val failed = entry(screenshot, DeviceToolOutcome.Error(DeviceToolErrors.SCREENSHOT_FAILED))
+
+        assertEquals(JournalOutcome.DONE to "Photo (front camera)", done.outcome to done.summary)
+        assertTrue(done.detail.lines().contains("Result: image, 2 KB"), done.detail)
+        assertEquals(JournalOutcome.FAILED to "Screenshot: screenshot_failed", failed.outcome to failed.summary)
+    }
 }

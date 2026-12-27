@@ -773,6 +773,19 @@ class InakiApiTest {
     }
 
     @Test
+    fun `answerDeviceToolCall uploads a capture as the raw jpeg`() = runTest {
+        server.enqueue(MockResponse.Builder().code(204).build())
+
+        api.answerDeviceToolCall("c1", DeviceToolOutcome.Image(byteArrayOf(-1, -40, -1, 7))).ok()
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/v1/device/tool-calls/c1/image", request.url.encodedPath)
+        assertEquals("image/jpeg", request.headers["Content-Type"])
+        assertEquals(listOf<Byte>(-1, -40, -1, 7), request.body!!.toByteArray().toList())
+    }
+
+    @Test
     fun `answerDeviceToolCall maps unknown and already resolved calls to typed errors`() = runTest {
         respond(404, """{"error":"llamada_desconocida","detalle":"x"}""")
         respond(409, """{"error":"llamada_resuelta","detalle":"x"}""")

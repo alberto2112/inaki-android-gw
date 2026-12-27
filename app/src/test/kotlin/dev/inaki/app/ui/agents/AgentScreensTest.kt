@@ -161,7 +161,7 @@ class AgentScreensTest {
         compose.onNodeWithText("Writes code").assertExists()
         compose.onNodeWithText("On Home").assertExists()
         compose.onNodeWithText("Dev only sees and uses what you turn on.").assertExists()
-        for (tool in listOf("get_location", "notify", "find_contact", "send_sms")) compose.onNodeWithText(tool).assertIsOff()
+        for (tool in listOf("get_location", "notify", "find_contact", "send_sms", "take_photo", "take_screenshot")) compose.onNodeWithText(tool).assertIsOff()
     }
 
     @Test fun `SMS flags are not clickable while send_sms is off and keep their values`() {
@@ -178,6 +178,32 @@ class AgentScreensTest {
         screen(store)
         compose.onNodeWithText("Send without asking").performScrollTo().assertIsEnabled().performClick()
         assertEquals(true, store.state.value[key]?.smsSilent)
+    }
+
+    @Test fun `the servers screen opens the tools journal, also with no server`() {
+        var opened = 0
+        compose.setContent {
+            ServersScreen(servers = emptyList(), onBack = {}, onAdd = {}, onEdit = {}, onPair = {}, onOpenJournal = { opened++ })
+        }
+        compose.onNodeWithText("Journal").performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test fun `each capture has its own silent switch, usable once the capture is on`() {
+        val store = FakeGrants(mapOf(key to AgentToolGrant(setOf(DeviceTool.TAKE_PHOTO))))
+        screen(store)
+        compose.onNodeWithText("Take screenshots without asking").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Take photos without asking").performScrollTo().assertIsEnabled().performClick()
+        assertEquals(AgentToolGrant(setOf(DeviceTool.TAKE_PHOTO), photoSilent = true), store.state.value[key])
+    }
+
+    @Test fun `turning screenshots on says the accessibility service is still off`() {
+        val store = FakeGrants()
+        screen(store)
+        compose.onNodeWithText("Open accessibility settings").assertDoesNotExist()
+        compose.onNodeWithText("take_screenshot").performScrollTo().performClick()
+        assertEquals(setOf(DeviceTool.TAKE_SCREENSHOT), store.state.value[key]?.tools)
+        compose.onNodeWithText("Open accessibility settings").performScrollTo().assertExists()
     }
 
     @Test fun `sharing asks the risk notice naming the agent`() {
@@ -203,7 +229,7 @@ class AgentScreensTest {
             ServerStatus.ONLINE,
         )
         compose.setContent {
-            ServersScreen(listOf(view), onBack = {}, onAdd = {}, onEdit = onEdit, onPair = {}, onOpenAgent = onOpenAgent, grants = grants, outdated = outdated)
+            ServersScreen(listOf(view), onBack = {}, onAdd = {}, onEdit = onEdit, onPair = {}, onOpenJournal = {}, onOpenAgent = onOpenAgent, grants = grants, outdated = outdated)
         }
     }
 

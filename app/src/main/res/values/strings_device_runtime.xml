@@ -10,6 +10,15 @@
     <string name="sms_confirm_channel">SMS confirmations</string>
     <string name="sms_confirm_public_text">Confirmation needed</string>
     <string name="sms_confirm_notification_text">To %1$s: %2$s</string>
+    <string name="photo_confirm_title">Inaki wants to take a photo</string>
+    <string name="photo_confirm_back">With the rear camera</string>
+    <string name="photo_confirm_front">With the front camera</string>
+    <string name="screenshot_confirm_title">Inaki wants to take a screenshot</string>
+    <string name="screenshot_confirm_detail">It will capture whatever is on the screen.</string>
+    <string name="capture_confirm_allow">Allow</string>
+    <string name="capture_confirm_channel">Photo and screenshot confirmations</string>
+    <string name="screenshot_service_label">Inaki screenshots</string>
+    <string name="screenshot_service_description">Lets the agents you choose in Inaki take screenshots of this phone. It does not read what you type or the content of your apps in any other way.</string>
     <string name="device_service_channel">Background mode</string>
     <string name="device_service_title">Inaki is reachable</string>
     <string name="device_service_text">Your agent can use the device tools you enabled.</string>

@@ -5,10 +5,10 @@ import android.os.SystemClock
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.work.Configuration
 import dev.inaki.app.data.lock.AppLock
-import dev.inaki.app.devicetools.AndroidSmsConfirmationSurface
+import dev.inaki.app.devicetools.AndroidConfirmationSurface
 import dev.inaki.app.devicetools.AppPresence
-import dev.inaki.app.devicetools.SmsConfirmationBroker
-import dev.inaki.app.devicetools.SmsNotificationSync
+import dev.inaki.app.devicetools.ConfirmationBroker
+import dev.inaki.app.devicetools.ConfirmationNotificationSync
 import dev.inaki.app.notifications.AndroidMessageNotificationSurface
 import dev.inaki.app.notifications.MessageNotifications
 import dev.inaki.app.notifications.SessionLabel
@@ -34,11 +34,11 @@ class InakiApplication : Application(), OutboxHost, Configuration.Provider {
 
     /** Opening the encrypted database touches the Keystore and the disk: never on the main thread. */
     val graph: Deferred<AppGraph> = appScope.async(Dispatchers.IO, start = CoroutineStart.LAZY) {
-        AppGraph.create(this@InakiApplication, appScope, { OutboxWorker.schedule(this@InakiApplication, appScope) }, presence, smsBroker)
+        AppGraph.create(this@InakiApplication, appScope, { OutboxWorker.schedule(this@InakiApplication, appScope) }, presence, confirmations)
     }
 
-    /** SMS confirmations waiting for the person (S9); here so a notification action reaches it without the graph. */
-    val smsBroker = SmsConfirmationBroker()
+    /** Confirmations waiting for the person (S9); here so a notification action reaches it without the graph. */
+    val confirmations = ConfirmationBroker()
 
     /** The app lock (S13): read apart from the database, so it is known long before that opens. */
     val lockSettings by lazy {
@@ -87,7 +87,7 @@ class InakiApplication : Application(), OutboxHost, Configuration.Provider {
         }
         // Confirmation notifications live with the process, not with an activity.
         appScope.launch {
-            SmsNotificationSync(smsBroker.pending, presence.onScreen, AndroidSmsConfirmationSurface(this@InakiApplication)).run()
+            ConfirmationNotificationSync(confirmations.pending, presence.onScreen, AndroidConfirmationSurface(this@InakiApplication)).run()
         }
         // A queue left by a process Android killed is sent once the network allows, without
         // waiting out the backoff of earlier tries.
