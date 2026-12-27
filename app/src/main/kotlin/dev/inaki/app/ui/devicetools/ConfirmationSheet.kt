@@ -5,12 +5,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -52,8 +55,17 @@ fun ConfirmationHost(broker: ConfirmationBroker, capturing: StateFlow<Boolean> =
 @Composable
 fun ConfirmationSheet(item: PendingConfirmation, onAllow: () -> Unit, onReject: () -> Unit) {
     // Dismissing without choosing is a rejection.
-    ModalBottomSheet(onDismissRequest = onReject) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // Whole from the start: at half height a long request leaves the buttons under the edge of the screen.
+    ModalBottomSheet(onDismissRequest = onReject, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        // What is asked scrolls when it does not fit; the buttons stay below it.
+        Column(
+            Modifier
+                .weight(1f, fill = false)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Text(stringResource(item.request.titleRes), style = MaterialTheme.typography.titleLarge)
             // Which agent asks (per-agent-device-tools S14), next to who asked it.
             item.request.agent?.let {
@@ -81,10 +93,13 @@ fun ConfirmationSheet(item: PendingConfirmation, onAllow: () -> Unit, onReject: 
                 }
                 is CaptureConfirmationRequest -> Text(stringResource(request.detailRes), style = MaterialTheme.typography.bodyLarge)
             }
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onReject, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.sms_confirm_reject)) }
-                Button(onClick = onAllow, modifier = Modifier.weight(1f)) { Text(stringResource(item.request.allowRes)) }
-            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedButton(onClick = onReject, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.sms_confirm_reject)) }
+            Button(onClick = onAllow, modifier = Modifier.weight(1f)) { Text(stringResource(item.request.allowRes)) }
         }
     }
 }
