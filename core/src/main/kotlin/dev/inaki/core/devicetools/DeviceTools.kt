@@ -85,6 +85,9 @@ object DeviceToolErrors {
     const val TOOL_DISABLED = "tool_disabled"
     const val PERMISSION_DENIED = "permission_denied"
     const val INVALID_ARGS = "invalid_args"
+
+    /** The text takes more SMS than allowed (listen-sms S7). */
+    const val TEXT_TOO_LONG = "text_too_long"
     const val LOCATION_UNAVAILABLE = "location_unavailable"
     const val REJECTED_BY_USER = "rejected_by_user"
     const val CONFIRMATION_TIMEOUT = "confirmation_timeout"

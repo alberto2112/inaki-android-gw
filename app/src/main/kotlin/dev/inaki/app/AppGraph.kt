@@ -281,13 +281,15 @@ class AppGraph private constructor(
             }
             val journal = Journal(RoomJournalStore(database), Clock.systemUTC())
             val contacts = AndroidContactsLookup(context)
+            val sms = AndroidSmsSender(context)
             val dispatcher = DeviceToolDispatcher(
                 grant = { key -> deviceToolSettings.grants.first()[key] ?: AgentToolGrant() },
                 notifier = AndroidDeviceNotifier(context),
                 locator = AndroidDeviceLocator(context),
                 contacts = contacts,
                 directory = contacts,
-                smsSender = AndroidSmsSender(context),
+                smsSender = sms,
+                smsParts = sms,
                 photos = AndroidPhotoTaker(context, cameraAllowed = { presence.started.value || DeviceToolsService.holdsCamera }),
                 screenshots = ScreenshotService,
                 confirmer = confirmations,

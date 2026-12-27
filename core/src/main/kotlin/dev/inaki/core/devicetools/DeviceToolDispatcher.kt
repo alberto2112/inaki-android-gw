@@ -21,6 +21,7 @@ class DeviceToolDispatcher(
     private val contacts: ContactsLookup,
     private val directory: ContactsDirectory,
     private val smsSender: SmsSender,
+    private val smsParts: SmsPartCounter,
     private val photos: PhotoTaker,
     private val screenshots: ScreenshotTaker,
     private val confirmer: DeviceConfirmer,
@@ -101,6 +102,9 @@ class DeviceToolDispatcher(
         val request = when (val parsed = SmsPolicy.parse(call.args)) {
             is SmsParse.Invalid -> return invalid(parsed.detail)
             is SmsParse.Valid -> parsed.request
+        }
+        SmsPolicy.tooLong(request.text, smsParts.count(request.text))?.let {
+            return DeviceToolOutcome.Error(DeviceToolErrors.TEXT_TOO_LONG, it)
         }
         val known = mutableSetOf<String>()
         if (settings.smsContactsOnly) {

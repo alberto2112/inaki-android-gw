@@ -21,6 +21,17 @@ data class SmsSplit(val allowed: List<String>, val refused: List<String>)
 object SmsPolicy {
     const val MAX_RECIPIENTS = 20
 
+    /** Most SMS one text may take (listen-sms S7). */
+    const val MAX_PARTS = 3
+
+    /** Characters of [MAX_PARTS] joined SMS, in the basic alphabet and in Unicode. */
+    private const val BASIC_LIMIT = MAX_PARTS * 153
+    private const val UNICODE_LIMIT = MAX_PARTS * 67
+
+    /** The GSM 03.38 alphabet and its extension: any other character makes the whole text Unicode. */
+    private const val BASIC = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡" +
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà^{}\\[~]|€\u000C"
+
     fun parse(args: JsonObject): SmsParse {
         val list = args["to"] as? JsonArray ?: return SmsParse.Invalid("`to` must be a list of numbers.")
         val numbers = list.map { element ->
@@ -33,6 +44,26 @@ object SmsPolicy {
         if (text.isNullOrBlank()) return SmsParse.Invalid("`text` must be a non-empty string.")
         return SmsParse.Valid(SmsRequest(numbers.distinct(), text))
     }
+
+    /**
+     * Why [text], which takes [parts] SMS, cannot be sent, or null when it can. The text itself is
+     * never changed: the agent decides what to drop (listen-sms S7).
+     */
+    fun tooLong(text: String, parts: Int): String? {
+        if (parts <= MAX_PARTS) return null
+        val unicode = text.codePoints().toArray().map { String(Character.toChars(it)) }.filter { it !in BASIC }.distinct()
+        val advice = if (unicode.isEmpty()) {
+            "Shorten it to $BASIC_LIMIT characters or fewer."
+        } else {
+            "These characters are not in the basic SMS alphabet and usually make every SMS hold less than half: " +
+                "${unicode.take(MAX_LISTED).joinToString(" ")}. Shorten the text to about $UNICODE_LIMIT characters, " +
+                "or write it without them and keep it to $BASIC_LIMIT."
+        }
+        return "The text has ${text.length} characters and takes $parts SMS; the maximum is $MAX_PARTS. $advice " +
+            "Nothing was sent: rewrite the text and call send_sms again."
+    }
+
+    private const val MAX_LISTED = 20
 
     /** With "Contacts only", numbers outside [inContacts] are refused and the rest go on. */
     fun partition(to: List<String>, contactsOnly: Boolean, inContacts: Set<String>): SmsSplit {

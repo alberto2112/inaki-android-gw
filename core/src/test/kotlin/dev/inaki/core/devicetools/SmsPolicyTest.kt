@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.assertIs
 
 class SmsPolicyTest {
@@ -87,5 +88,26 @@ class SmsPolicyTest {
         val rows = result["results"]!!.jsonArray.map { it.jsonObject }
         assertEquals(listOf("600", "611", "622"), rows.map { it["to"]!!.jsonPrimitive.content })
         assertEquals(listOf("not_in_contacts", "sent", "failed"), rows.map { it["status"]!!.jsonPrimitive.content })
+    }
+
+    // --- length (listen-sms S7) -------------------------------------------------------------------
+
+    @Test
+    fun `up to three parts fit`() {
+        assertEquals(null, SmsPolicy.tooLong("hola", 1))
+        assertEquals(null, SmsPolicy.tooLong("mañana quedamos", 3))
+    }
+
+    @Test
+    fun `four parts say the size, the maximum and what makes it expensive`() {
+        val detail = SmsPolicy.tooLong("Quedamos mañana, así 😀 así", 4)!!
+        listOf("4 SMS", "3", "459", "201", "í", "😀", "Nothing was sent").forEach { assertTrue(it in detail, "$it in: $detail") }
+        assertTrue("ñ" !in detail, detail)
+    }
+
+    @Test
+    fun `a long text in the basic alphabet names no expensive characters`() {
+        val detail = SmsPolicy.tooLong("a".repeat(500), 4)!!
+        assertTrue("459" in detail && "201" !in detail, detail)
     }
 }

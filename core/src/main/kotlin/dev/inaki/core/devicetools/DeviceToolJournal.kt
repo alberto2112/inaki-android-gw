@@ -13,6 +13,7 @@ object DeviceToolJournal {
     private val REFUSALS = setOf(
         DeviceToolErrors.TOOL_DISABLED,
         DeviceToolErrors.INVALID_ARGS,
+        DeviceToolErrors.TEXT_TOO_LONG,
         DeviceToolErrors.PERMISSION_DENIED,
         DeviceToolErrors.REJECTED_BY_USER,
         DeviceToolErrors.CONFIRMATION_TIMEOUT,

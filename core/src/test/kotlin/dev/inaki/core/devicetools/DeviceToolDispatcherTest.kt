@@ -53,6 +53,7 @@ class DeviceToolDispatcherTest {
         contacts = ContactsLookup { number -> contactChecks += number; contacts[number] ?: ContactMatch.NOT_IN_CONTACTS },
         directory = ContactsDirectory { query, limit -> searches += query to limit; directory },
         smsSender = SmsSender { number, text -> sent += number to text; sendResults[number] ?: SmsSendResult.SENT },
+        smsParts = SmsPartCounter { text -> (text.length + 152) / 153 },
         photos = PhotoTaker { camera -> photos += camera; capture },
         screenshots = ScreenshotTaker { confirmed -> screenshots += confirmed; capture },
         confirmer = DeviceConfirmer { request ->
@@ -119,6 +120,26 @@ class DeviceToolDispatcherTest {
         settings = settings.with(DeviceTool.NOTIFY, false)
 
         assertEquals(DeviceToolErrors.TOOL_DISABLED, dispatcher.handle("s1", notify()).error())
+    }
+
+    @Test
+    fun `a text over three SMS is refused before asking and sends nothing`() = runTest {
+        contacts["600"] = ContactMatch.IN_CONTACTS
+
+        assertEquals(DeviceToolErrors.TEXT_TOO_LONG, dispatcher.handle("s1", sms("600", text = "a".repeat(460))).error())
+
+        assertEquals(emptyList(), confirmations)
+        assertEquals(emptyList(), sent)
+    }
+
+    @Test
+    fun `a text of three SMS goes out exactly as written`() = runTest {
+        contacts["600"] = ContactMatch.IN_CONTACTS
+        val text = "á😀" + "a".repeat(450)
+
+        dispatcher.handle("s1", sms("600", text = text)).result()
+
+        assertEquals(listOf("600" to text), sent)
     }
 
     // --- per agent (per-agent-device-tools S9) ---------------------------------------------------

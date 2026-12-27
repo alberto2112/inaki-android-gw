@@ -46,6 +46,11 @@ fun interface SmsSender {
     suspend fun send(number: String, text: String): SmsSendResult
 }
 
+/** How many SMS a text takes, as the phone would split it. */
+fun interface SmsPartCounter {
+    fun count(text: String): Int
+}
+
 /** Which camera of the phone `take_photo` uses; the rear one unless told otherwise (capture-tools S1). */
 enum class CameraSide(val wire: String) {
     BACK("back"),
