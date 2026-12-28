@@ -1,5 +1,6 @@
 package dev.inaki.app.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -162,6 +163,10 @@ data class OutboxEntity(
     val failure: String? = null,
     /** Sent with it, so the server recognises the message if it is sent again. */
     val clientMessageId: String? = null,
+    /** The server has it and the agent has not read it yet (message-queue). */
+    @ColumnInfo(defaultValue = "0") val onServer: Boolean = false,
+    /** It was edited: the client id of the original, to take back before this is sent (message-queue). */
+    val replaces: String? = null,
 )
 
 /**

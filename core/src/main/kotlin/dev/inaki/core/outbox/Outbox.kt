@@ -3,6 +3,7 @@ package dev.inaki.core.outbox
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.HttpErrors
 import dev.inaki.core.api.InakiApi
+import dev.inaki.core.api.Message
 import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.Upload
 import kotlinx.coroutines.CompletableDeferred
@@ -24,7 +25,10 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/** A message written here that the server has not confirmed yet: it waits on this device (S10). */
+/**
+ * A message written here: it waits on this device for the server (S10), and stays, [onServer], until
+ * the agent reads it, so it can still be edited.
+ */
 data class QueuedMessage(
     val id: Long,
     val serverId: String,
@@ -39,7 +43,14 @@ data class QueuedMessage(
     val clientMessageId: String? = null,
     /** On its way right now ([OutboxSender.sending]): it is not waiting for the network, and cannot be cancelled. */
     val sending: Boolean = false,
-)
+    /** The server has it and the agent has not read it yet: nothing to send. */
+    val onServer: Boolean = false,
+    /** It was edited: the original, by its client id, must not be on the server when this is sent. */
+    val replaces: String? = null,
+) {
+    /** A voice note is not text to edit, but it does wait behind an edited message. */
+    val editable: Boolean get() = clientMessageId != null && failure == null && !sending && files.none { it.voice }
+}
 
 /** A file of a queued message, as shown while it waits. */
 data class QueuedFile(val name: String, val mime: String, val voice: Boolean = false)
@@ -71,19 +82,40 @@ interface Outbox {
      */
     suspend fun parts(id: Long): QueuedParts?
 
-    /** Messages still to send, oldest first. */
+    /** Messages still to send, oldest first: neither the refused ones nor the ones [QueuedMessage.onServer]. */
     suspend fun waiting(): List<QueuedMessage>
 
     /** Sent, or cancelled by the person. */
     suspend fun remove(id: Long)
 
-    /** The server's copy of these messages arrived: they no longer wait. */
+    /** The agent read these messages, or the server does not say it has not: they are done here. */
     suspend fun confirm(serverId: String, sessionId: String, clientMessageIds: Collection<String>)
 
     suspend fun fail(id: Long, errorClass: String)
 
     /** A refused message waits to be sent again (after re-pairing, say). */
     suspend fun retry(id: Long)
+
+    /** The server has these messages and the agent has not read them: they stay, [QueuedMessage.onServer]. */
+    suspend fun delivered(serverId: String, sessionId: String, clientMessageIds: Collection<String>)
+
+    /** The server does not have these messages any more: they wait to be sent. Whether any was [QueuedMessage.onServer]. */
+    suspend fun returned(serverId: String, sessionId: String, clientMessageIds: Collection<String>): Boolean
+
+    /** [returned] for all the messages of a server. */
+    suspend fun returnAll(serverId: String): Boolean
+
+    /** The session is gone, or was rewound: so are its messages [QueuedMessage.onServer]. */
+    suspend fun forget(serverId: String, sessionId: String)
+
+    /**
+     * An edited message: its new [text] goes with a new [clientMessageId], as the server may know the
+     * old one, kept in [QueuedMessage.replaces]. False when the message is no longer here.
+     */
+    suspend fun rewrite(id: Long, text: String, clientMessageId: String): Boolean
+
+    /** The message [QueuedMessage.replaces] of [id] is not on the server. */
+    suspend fun replaced(id: Long)
 }
 
 /**
@@ -105,7 +137,7 @@ suspend fun InakiApi.sendQueued(outbox: Outbox, message: QueuedMessage, withId: 
 
 /**
  * The one way messages leave: every one is in [Outbox] first, and only goes from there when the
- * server has it. Each session is its own queue: one that cannot be reached keeps its messages, in
+ * server has it and the agent read it. Each session is its own queue: one that cannot be reached keeps its messages, in
  * order, and does not hold back the others.
  */
 class OutboxSender(
@@ -131,6 +163,12 @@ class OutboxSender(
      * and two would read the same message as waiting.
      */
     private val draining = ConcurrentHashMap<Pair<String, String>, Mutex>()
+
+    /**
+     * The message being edited in each session. Only in memory: if the process dies the edit is
+     * over, and the original goes with the next drain.
+     */
+    private val held = ConcurrentHashMap<Pair<String, String>, Long>()
 
     /** Who waits for the answer to a message, by its client id. */
     private val awaited = ConcurrentHashMap<String, Awaited>()
@@ -184,6 +222,22 @@ class OutboxSender(
         }
     }
 
+    /**
+     * Keeps [message] and the ones after it in its session here, until [release]. Returns once
+     * nothing of that session is on its way: what was is by then on the server, or waiting.
+     */
+    suspend fun hold(message: QueuedMessage) {
+        held[message.serverId to message.sessionId] = message.id
+        lock(message.serverId, message.sessionId).withLock { }
+    }
+
+    /** The held message of a session, and the ones after it, may go: whoever calls this drains next. */
+    fun release(serverId: String, sessionId: String) {
+        held.remove(serverId to sessionId)
+    }
+
+    private fun isHeld(message: QueuedMessage) = held[message.serverId to message.sessionId]?.let { message.id >= it } == true
+
     /** Sends everything that waits, or only what waits for [serverId]. */
     suspend fun drain(serverId: String? = null): Outcome = coroutineScope {
         val queues = outbox.waiting().filter { serverId == null || it.serverId == serverId }
@@ -199,7 +253,8 @@ class OutboxSender(
 
     /** Receives first, then sends. False when something is left for later. */
     private suspend fun drainSession(serverId: String, sessionId: String): Boolean = lock(serverId, sessionId).withLock {
-        if (next(serverId, sessionId) == null) return@withLock true
+        val first = next(serverId, sessionId) ?: return@withLock true
+        if (isHeld(first)) return@withLock false
         if (receive(serverId, sessionId) is ApiResult.NetworkError) return@withLock false
         sendWaiting(serverId, sessionId)
     }
@@ -208,6 +263,7 @@ class OutboxSender(
         while (true) {
             // Read again before each send: a message cancelled meanwhile is not sent.
             val message = next(serverId, sessionId) ?: return true
+            if (isHeld(message)) return false
             // A send and its bookkeeping are never cut halfway (a run replaced or stopped): a
             // message an older server took but still in the queue would be sent again. A cut takes
             // effect before the next message.
@@ -241,7 +297,12 @@ class OutboxSender(
             is ApiResult.Ok -> {
                 // The server has it: a copy that cannot be written now comes with the next catch-up.
                 runCatching { sent(message, result.value) }
-                outbox.remove(message.id)
+                val clientId = message.clientMessageId
+                if (clientId != null && result.value.delivery == Message.QUEUED) {
+                    outbox.delivered(message.serverId, message.sessionId, listOf(clientId))
+                } else {
+                    outbox.remove(message.id)
+                }
             }
             is ApiResult.NetworkError -> Unit
             // Whoever is looking at it gets it back to correct it; otherwise it stays, marked as refused.

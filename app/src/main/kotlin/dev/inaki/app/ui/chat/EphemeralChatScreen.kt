@@ -209,7 +209,7 @@ private fun EphemeralConversation(state: EphemeralChatState, agentName: String, 
         newestFirst.forEach { bubble ->
             item(key = bubble.key) {
                 when (bubble.role) {
-                    ChatRole.USER -> UserMessage(bubble, agentName)
+                    ChatRole.USER -> UserMessage(bubble)
                     ChatRole.AGENT -> AgentMessage(bubble)
                     ChatRole.TOOLS -> ToolGroup(bubble, running = false, peek)
                 }

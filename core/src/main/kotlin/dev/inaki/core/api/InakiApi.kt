@@ -148,6 +148,15 @@ class InakiApi(
         call<SendBody>(request(url("v1", "sessions", sessionId, "messages")).post(body)).map { it.toResult() }
     }
 
+    /**
+     * Takes back messages the agent has not read, the first of them to be edited
+     * ([Me.MESSAGE_QUEUE]). All or nothing for that one: `409 mensaje_entregado` when it was read.
+     * Returns the ones taken back; one the server does not have counts, so asking again is safe.
+     */
+    suspend fun withdraw(sessionId: String, clientMessageIds: List<String>): ApiResult<List<String>> = withIds(sessionId) {
+        call<WithdrawnBody>(post(url("v1", "sessions", sessionId, "messages", "withdraw"), WithdrawRequest(clientMessageIds))).map { it.withdrawn }
+    }
+
     suspend fun cancel(sessionId: String): ApiResult<Boolean> = withIds(sessionId) {
         call<CancelBody>(request(url("v1", "sessions", sessionId, "cancel")).post(EMPTY_JSON)).map { it.cancelled }
     }
@@ -433,6 +442,12 @@ class InakiApi(
     private data class ReadRequest(val seq: Long)
 
     @Serializable
+    private data class WithdrawRequest(@SerialName("client_message_ids") val clientMessageIds: List<String>)
+
+    @Serializable
+    private data class WithdrawnBody(@SerialName("retirados") val withdrawn: List<String>)
+
+    @Serializable
     private data class UnreadRequest(@SerialName("no_leida") val unread: Boolean)
 
     @Serializable
@@ -463,8 +478,9 @@ class InakiApi(
         @SerialName("adjuntos") val attachments: List<Attachment> = emptyList(),
         @SerialName("aviso") val warning: String? = null,
         @SerialName("mensaje_id") val messageId: Long? = null,
+        @SerialName("entrega") val delivery: String? = null,
     ) {
-        fun toResult() = SendResult(SendState.fromWire(state), attachments, warning, messageId)
+        fun toResult() = SendResult(SendState.fromWire(state), attachments, warning, messageId, delivery)
     }
 
     @Serializable

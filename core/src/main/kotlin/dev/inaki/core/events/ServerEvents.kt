@@ -33,6 +33,12 @@ object ServerEvents {
                 "messages.truncated" -> read(Truncated.serializer(), data).let {
                     ServerEvent.MessagesTruncated(it.sessionId, it.fromId, seq)
                 }
+                "messages.taken" -> read(Queue.serializer(), data).let {
+                    ServerEvent.MessagesTaken(it.sessionId, it.ids, it.clientMessageIds, seq)
+                }
+                "messages.withdrawn" -> read(Queue.serializer(), data).let {
+                    ServerEvent.MessagesWithdrawn(it.sessionId, it.ids, it.clientMessageIds, seq)
+                }
                 "unread.changed" -> read(Unread.serializer(), data).let {
                     ServerEvent.UnreadChanged(it.sessionId, it.unread, seq)
                 }
@@ -97,6 +103,13 @@ object ServerEvents {
 
     @Serializable
     private data class Truncated(@SerialName("session_id") val sessionId: String, @SerialName("desde_id") val fromId: Long)
+
+    @Serializable
+    private data class Queue(
+        @SerialName("session_id") val sessionId: String,
+        val ids: List<Long>,
+        @SerialName("client_message_ids") val clientMessageIds: List<String> = emptyList(),
+    )
 
     @Serializable
     private data class Unread(@SerialName("session_id") val sessionId: String, @SerialName("no_leidos") val unread: Int)

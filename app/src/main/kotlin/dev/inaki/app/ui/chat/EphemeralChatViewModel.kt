@@ -238,16 +238,17 @@ class EphemeralChatViewModel(
 
     private suspend fun onEvent(key: String, event: EphemeralEvent) {
         when (event) {
-            EphemeralEvent.Started -> mutable.update { it.copy(turn = it.turn ?: TurnActivity(clock())) }
+            EphemeralEvent.Started -> {
+                received(key)
+                mutable.update { it.copy(turn = it.turn ?: TurnActivity(clock())) }
+            }
             EphemeralEvent.Thinking -> updateTurn { it.copy(thinking = true) }
             is EphemeralEvent.Intermediate -> updateTurn { it.withIntermediate(event.text) }
             is EphemeralEvent.ToolStarted -> updateTurn { it.withToolStarted(event.name) }
             is EphemeralEvent.ToolFinished -> updateTurn { it.withToolFinished(event.name, event.ok) }
             EphemeralEvent.Queued -> {
                 sent[key]?.joined = true
-                mutable.update { state ->
-                    state.copy(messages = state.messages.map { if (it.key == key) it.copy(acknowledged = true) else it })
-                }
+                received(key)
             }
             is EphemeralEvent.Final -> {
                 // Settles this message and every one that joined it: the final holds them,
@@ -311,6 +312,11 @@ class EphemeralChatViewModel(
                 }
             }
         }
+    }
+
+    /** The server has the message [key]; the turn's final says the agent read it. */
+    private fun received(key: String) = mutable.update { state ->
+        state.copy(messages = state.messages.map { if (it.key == key) it.copy(sent = true) else it })
     }
 
     /** Settles [key] and the messages that joined its turn; returns them, [key]'s first. */

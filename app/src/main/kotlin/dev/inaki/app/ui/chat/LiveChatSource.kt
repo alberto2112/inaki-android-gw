@@ -4,6 +4,7 @@ import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.DownloadedFileInfo
 import dev.inaki.core.api.HttpErrors
 import dev.inaki.core.api.InakiApi
+import dev.inaki.core.api.Me
 import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.Session
@@ -12,6 +13,7 @@ import dev.inaki.core.events.ServerEvent
 import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.outbox.Outbox
 import dev.inaki.core.outbox.OutboxSender
+import dev.inaki.core.outbox.QueueEditor
 import dev.inaki.core.outbox.QueuedMessage
 import dev.inaki.core.servers.CachedSession
 import dev.inaki.core.servers.KeptMessages
@@ -59,6 +61,8 @@ class LiveChatSource(
     private val setUnread: suspend (serverId: String, sessionId: String, unread: Boolean) -> ServerResult<Unit>,
     /** Unread marks waiting for network (`SessionDirectory.observePendingUnreads`). */
     private val pendingUnreads: Flow<List<PendingUnread>> = flowOf(emptyList()),
+    /** Edits the messages the agent has not read yet. */
+    private val editor: QueueEditor,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : ChatSource {
     override val events: Flow<ServerEvent> = updates
@@ -110,9 +114,24 @@ class LiveChatSource(
 
     override val queued: Flow<List<QueuedMessage>> =
         combine(outbox.observe(serverId, sessionId), onTheirWay, sender.sending) { rows, shown, sending ->
-            rows.filter { it.clientMessageId !in shown }.map { it.copy(sending = it.clientMessageId in sending) }
+            // Once on the server it is not on its way: taken back to be edited, it does show.
+            val arrived = rows.filter { it.onServer }.mapNotNull { it.clientMessageId }.toSet()
+            if (shown.any { it in arrived }) onTheirWay.update { it - arrived }
+            rows.filter { it.onServer || it.clientMessageId !in shown }.map { it.copy(sending = it.clientMessageId in sending) }
         }
             .distinctUntilChanged()
+
+    override suspend fun tellsRead(): Boolean? {
+        val server = servers.get(serverId) ?: return null
+        val api = manager.api(server) ?: return null
+        return (manager.can(server, api, Me.MESSAGE_QUEUE) as? ApiResult.Ok)?.value
+    }
+
+    override suspend fun beginEdit(clientMessageId: String): QueueEditor.Edit = editor.begin(serverId, sessionId, clientMessageId)
+
+    override suspend fun saveEdit(clientMessageId: String, text: String): Boolean = editor.save(serverId, sessionId, clientMessageId, text)
+
+    override fun cancelEdit() = editor.cancel(serverId, sessionId)
 
     override suspend fun queue(text: String, files: List<Upload>, voice: Upload?) {
         outbox.add(serverId, sessionId, text, clock(), files, voice)

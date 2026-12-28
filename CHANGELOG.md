@@ -2,6 +2,19 @@
 
 What changes for the people who use the app, newest version first.
 
+## 0.1.28
+
+### New
+
+- **See how far each message got.** Your messages carry a small mark in the corner: a clock while they are still on the phone, one check once the server has them, two checks once the agent has read them.
+- **Edit a message before the agent reads it.** With a message at one check, swipe it left or hold it and choose "Edit". It leaves the queue, and the ones you sent after it wait until you finish. Save sends the new text, then the rest in order. Cancel, or leave the chat, and the original goes. If the agent read it first, the app tells you and nothing changes. Voice notes cannot be edited, but they do wait their turn.
+
+### Fixed
+
+- **"I'll fold it into what I'm doing" no longer stays under your messages.** The checks say it now, and they change when the agent reads the message.
+
+Two checks and editing need the server updated too. With an older one, your messages stay at one check.
+
 ## 0.1.27
 
 ### Fixed

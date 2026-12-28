@@ -27,6 +27,7 @@ import dev.inaki.core.api.Upload
 import okhttp3.RequestBody.Companion.toRequestBody
 import dev.inaki.core.events.ServerEvent
 import dev.inaki.core.outbox.QueuedFile
+import dev.inaki.core.outbox.QueueEditor
 import dev.inaki.core.outbox.QueuedMessage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -36,6 +37,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.StateFlow
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import org.junit.Rule
@@ -110,6 +113,30 @@ class ChatViewModelTest {
         override suspend fun cancelQueued(id: Long) {
             cancelledQueued += id
             queued.value = queued.value.filterNot { it.id == id }
+        }
+        var tells: Boolean? = null
+        override suspend fun tellsRead() = tells
+        val edits = mutableListOf<String>()
+        /** What beginning an edit answers; the messages taken back leave the copy and wait in [queued], as in the real one. */
+        var editAnswer: QueueEditor.Edit? = null
+        var editGate: CompletableDeferred<Unit>? = null
+        override suspend fun beginEdit(clientMessageId: String): QueueEditor.Edit {
+            edits += "begin $clientMessageId"
+            editGate?.await()
+            editAnswer?.let { return it }
+            val from = queued.value.first { it.clientMessageId == clientMessageId }
+            val back = queued.value.filter { it.id >= from.id }.map { it.clientMessageId }
+            queued.value = queued.value.map { if (it.id >= from.id) it.copy(onServer = false) else it }
+            copy.messages.value = copy.messages.value.let { kept -> kept.copy(messages = kept.messages.filterNot { it.clientMessageId != null && it.clientMessageId in back }) }
+            return QueueEditor.Edit.Open(from.text)
+        }
+        var saveAnswer = true
+        override suspend fun saveEdit(clientMessageId: String, text: String): Boolean {
+            edits += "save $clientMessageId $text"
+            return saveAnswer
+        }
+        override fun cancelEdit() {
+            edits += "cancel"
         }
 
         override suspend fun session() = session
@@ -1031,26 +1058,170 @@ class ChatViewModelTest {
         assertEquals(emptyList(), vm.state.value.queued)
     }
 
+    // --- ticks and editing what the agent has not read (message-queue) -----------------------
+
+    private fun queuedRow(id: Long, text: String) = Message(id, "user", text, clientMessageId = "c$id", delivery = Message.QUEUED)
+    private fun onServer(id: Long, text: String) = QueuedMessage(id, "srv", "s1", text, 0, clientMessageId = "c$id", onServer = true)
+
+    /** A question being answered, and "uno" and "dos" sent meanwhile from here. */
+    private fun twoQueued(): ChatViewModel {
+        source.pages += page(queuedRow(3, "dos"), queuedRow(2, "uno"), message(1, "user", "Busca casas"))
+        source.queued.value = listOf(onServer(2, "uno"), onServer(3, "dos"))
+        return vm().also { emit(ServerEvent.TurnStarted("s1")) }
+    }
+
+    private fun ChatViewModel.ticks() = state.value.let { now -> now.messages.map { it.tick(now.tellsRead) } }
+
     @Test
-    fun `a message that joined a running turn reads as taken in`() {
+    fun `a message goes from waiting to received to read`() {
         source.pages += page()
-        source.sendAnswer = CompletableDeferred(ApiResult.Ok(SendResult(SendState.QUEUED)))
+        val answer = CompletableDeferred<ApiResult<SendResult>>()
+        source.sendAnswer = answer
         val vm = vm()
-
-        vm.setDraft("Y que admita perros")
+        vm.setDraft("uno")
         vm.send()
+        assertEquals(listOf<MessageTick?>(MessageTick.WAITING), vm.ticks())
 
-        assertTrue(vm.state.value.messages.single().acknowledged)
+        answer.complete(ApiResult.Ok(SendResult(SendState.QUEUED, messageId = 2, delivery = Message.QUEUED)))
+        assertEquals(listOf<MessageTick?>(MessageTick.RECEIVED), vm.ticks())
+
+        val row = queuedRow(2, "uno").copy(clientMessageId = vm.state.value.messages.single().clientMessageId)
+        source.copy.holds(row)
+        assertEquals(listOf<MessageTick?>(MessageTick.RECEIVED), vm.ticks())
+
+        source.copy.holds(row.copy(delivery = null))
+        assertEquals(listOf<MessageTick?>(MessageTick.READ), vm.ticks())
     }
 
     @Test
-    fun `an inflight ack marks the last message taken in`() {
+    fun `a server that never says when a message is read only has it received`() {
+        source.tells = false
         source.pages += page(message(1, "user", "a"))
-        val vm = vm()
 
-        emit(ServerEvent.InflightAck("s1"))
+        assertEquals(listOf<MessageTick?>(MessageTick.RECEIVED), vm().ticks())
+    }
 
-        assertTrue(vm.state.value.messages.single().acknowledged)
+    @Test
+    fun `only messages sent from here and not read can be edited`() {
+        val voice = onServer(4, "").copy(files = listOf(QueuedFile("v.m4a", "audio/mp4", voice = true)))
+        source.pages += page(queuedRow(5, "ajeno"), queuedRow(4, ""), queuedRow(2, "uno"), message(1, "user", "a"))
+        source.queued.value = listOf(onServer(2, "uno"), voice)
+        val state = vm().state.value
+
+        assertEquals(listOf("uno"), state.messages.filter { state.canEdit(it) }.map { it.text })
+        assertFalse(state.messages.any { it.delivery != null && state.canRewind(it) })
+        assertEquals(emptyList(), state.queued, "they are in the conversation already")
+    }
+
+    @Test
+    fun `editing puts the text in the composer and the next ones on pause`() {
+        val vm = twoQueued()
+        vm.setDraft("a medias")
+
+        vm.startEdit("c2")
+
+        val state = vm.state.value
+        assertEquals("uno", state.draft)
+        assertEquals(QueuedEdit("c2", draft = "a medias", open = true), state.edit)
+        assertEquals(listOf("Busca casas"), vm.texts())
+        assertEquals(listOf("uno" to false, "dos" to true), state.queued.map { it.text to state.isPaused(it) })
+        assertTrue(state.queued.none { state.canEdit(it) }, "one at a time")
+    }
+
+    @Test
+    fun `saving sends the new text and gives the draft back`() {
+        val vm = twoQueued()
+        vm.setDraft("a medias")
+        vm.startEdit("c2")
+
+        vm.setDraft("uno bien")
+        vm.send()
+
+        assertEquals(listOf("begin c2", "save c2 uno bien"), source.edits)
+        assertEquals(emptyList(), source.sent)
+        assertNull(vm.state.value.edit)
+        assertEquals("a medias", vm.state.value.draft)
+    }
+
+    @Test
+    fun `cancelling gives the draft back and lets the original go`() {
+        val vm = twoQueued()
+        vm.setDraft("a medias")
+        vm.startEdit("c2")
+        vm.setDraft("otra cosa")
+
+        vm.cancelEdit()
+
+        assertEquals(listOf("begin c2", "cancel"), source.edits)
+        assertNull(vm.state.value.edit)
+        assertEquals("a medias", vm.state.value.draft)
+    }
+
+    @Test
+    fun `leaving the chat in the middle of an edit lets the original go`() {
+        val vm = twoQueued()
+        vm.startEdit("c2")
+
+        vm.release()
+
+        assertEquals(listOf("begin c2", "cancel"), source.edits)
+    }
+
+    /** The answer comes once the chat is gone: nothing must stay held. */
+    @Test
+    fun `leaving before the edit opens lets the original go too`() {
+        val gate = CompletableDeferred<Unit>()
+        source.editGate = gate
+        val vm = twoQueued()
+        vm.startEdit("c2")
+
+        vm.viewModelScope.cancel()
+        vm.release()
+        gate.complete(Unit)
+
+        assertEquals(listOf("begin c2", "cancel"), source.edits)
+    }
+
+    @Test
+    fun `a message the agent read first is not edited`() {
+        source.editAnswer = QueueEditor.Edit.AlreadyRead
+        val vm = twoQueued()
+        vm.setDraft("a medias")
+
+        vm.startEdit("c2")
+
+        assertEquals(ChatProblem.EditTooLate, vm.state.value.problem)
+        assertNull(vm.state.value.edit)
+        assertEquals("a medias", vm.state.value.draft)
+        assertEquals(listOf("Busca casas", "uno", "dos"), vm.texts())
+    }
+
+    @Test
+    fun `an edit saved too late keeps what was typed`() {
+        source.saveAnswer = false
+        val vm = twoQueued()
+        vm.startEdit("c2")
+        vm.setDraft("uno bien")
+
+        vm.send()
+
+        assertEquals(ChatProblem.EditTooLate, vm.state.value.problem)
+        assertNull(vm.state.value.edit)
+        assertEquals("uno bien", vm.state.value.draft)
+    }
+
+    /** What is kept as the draft survives the process: it must not be a text that was never sent. */
+    @Test
+    fun `the text of an edit is not kept as the draft`() {
+        val draft = FakeChatDraft("a medias")
+        source.pages += page(queuedRow(2, "uno"))
+        source.queued.value = listOf(onServer(2, "uno"))
+        val vm = ChatViewModel("Asturias", source, draft = draft)
+        vm.startEdit("c2")
+        vm.setDraft("uno bien")
+        main.dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("a medias", draft.saved)
     }
 
     // --- the live turn -----------------------------------------------------------------
@@ -1199,7 +1370,7 @@ class ChatViewModelTest {
         assertEquals(ChatRole.USER, sent.role)
         assertEquals("Y con piscina", sent.text)
         assertTrue(sent.pending)
-        assertTrue(sent.acknowledged)
+        assertTrue(sent.sent)
         assertEquals(listOf("Busca casas"), vm.texts())
 
         emit(ServerEvent.InflightAck("s1"))
@@ -1246,7 +1417,6 @@ class ChatViewModelTest {
         assertEquals(listOf("Busca casas", "Busco", "Y con piscina"), vm.texts())
         val echoed = vm.state.value.messages.last()
         assertFalse(echoed.pending)
-        assertTrue(echoed.acknowledged)
         assertEquals(listOf("Tres casas"), vm.state.value.turn!!.items.map { it.text })
 
         // The server keeps the joined message in the order it came (incremental persist).

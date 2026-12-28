@@ -1,14 +1,12 @@
 package dev.inaki.core.outbox
 
 import dev.inaki.core.api.ApiResult
+import dev.inaki.core.api.Message
 import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.SendState
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import java.io.IOException
 import kotlin.test.Test
@@ -16,44 +14,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class OutboxSenderTest {
-    private class FakeOutbox : Outbox {
-        val rows = MutableStateFlow<List<QueuedMessage>>(emptyList())
-        private var ids = 1L
-
-        override fun observe(serverId: String, sessionId: String): Flow<List<QueuedMessage>> =
-            rows.map { all -> all.filter { it.serverId == serverId && it.sessionId == sessionId } }
-
-        override suspend fun add(
-            serverId: String,
-            sessionId: String,
-            text: String,
-            now: Long,
-            files: List<dev.inaki.core.api.Upload>,
-            voice: dev.inaki.core.api.Upload?,
-            clientMessageId: String,
-        ): QueuedMessage = QueuedMessage(ids++, serverId, sessionId, text, now, clientMessageId = clientMessageId).also { rows.value = rows.value + it }
-
-        override suspend fun parts(id: Long): QueuedParts? = null
-
-        override suspend fun waiting(): List<QueuedMessage> = rows.value.filter { it.failure == null }.sortedBy { it.id }
-
-        override suspend fun remove(id: Long) {
-            rows.value = rows.value.filterNot { it.id == id }
-        }
-
-        override suspend fun confirm(serverId: String, sessionId: String, clientMessageIds: Collection<String>) {
-            rows.value = rows.value.filterNot { it.clientMessageId in clientMessageIds }
-        }
-
-        override suspend fun fail(id: Long, errorClass: String) {
-            rows.value = rows.value.map { if (it.id == id) it.copy(failure = errorClass) else it }
-        }
-
-        override suspend fun retry(id: Long) = Unit
-
-        fun texts() = rows.value.map { it.text }
-    }
-
     private val ok: ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.STARTED, emptyList(), null))
     private val offline: ApiResult<SendResult> = ApiResult.NetworkError(IOException("offline"))
 
@@ -364,5 +324,106 @@ class OutboxSenderTest {
         run.join()
 
         assertEquals(emptySet(), sender.sending.value)
+    }
+
+    // --- waiting on the server, and editing --------------------------------------------------------
+
+    private val queued: ApiResult<SendResult> = ApiResult.Ok(SendResult(SendState.QUEUED, delivery = Message.QUEUED))
+
+    /** The agent has not read it: it can still be edited, so it stays here with its files, but is not sent again. */
+    @Test
+    fun `a message queued on the server stays, without waiting to be sent`() = runTest {
+        val outbox = FakeOutbox()
+        outbox.add("srv", "s1", "uno", 1, clientMessageId = "c1")
+        val sent = mutableListOf<String>()
+        val sender = OutboxSender(outbox) { sent += it.text; queued }
+
+        assertEquals(OutboxSender.Outcome.DONE, sender.drain())
+        assertEquals(OutboxSender.Outcome.DONE, sender.drain())
+
+        assertEquals(listOf("uno"), sent)
+        assertEquals(listOf(true), outbox.rows.value.map { it.onServer })
+    }
+
+    /** A deposit cannot be taken back: nothing of it is left to do here. */
+    @Test
+    fun `a message only deposited leaves the queue`() = runTest {
+        val outbox = FakeOutbox()
+        outbox.add("srv", "s1", "uno", 1, clientMessageId = "c1")
+
+        OutboxSender(outbox) { ApiResult.Ok(SendResult(SendState.DEPOSITED, delivery = Message.DEPOSITED)) }.drain()
+
+        assertEquals(emptyList(), outbox.texts())
+    }
+
+    /** The notice that the agent read it may arrive before the answer to the send. */
+    @Test
+    fun `a message read before its answer arrives does not come back`() = runTest {
+        val outbox = FakeOutbox()
+        outbox.add("srv", "s1", "uno", 1, clientMessageId = "c1")
+
+        OutboxSender(outbox) { outbox.confirm("srv", "s1", listOf("c1")); queued }.drain()
+
+        assertEquals(emptyList(), outbox.texts())
+    }
+
+    @Test
+    fun `a held message stops the ones after it, not the ones before nor other sessions`() = runTest {
+        val outbox = FakeOutbox()
+        outbox.add("srv", "s1", "antes", 1)
+        val edited = outbox.add("srv", "s1", "editado", 2)
+        outbox.add("srv", "s1", "después", 3)
+        outbox.add("srv", "s2", "otra sesión", 4)
+        val sent = mutableListOf<String>()
+        val sender = OutboxSender(outbox) { sent += it.text; ok }
+
+        sender.hold(edited)
+
+        // Not done: whoever drains tries again, also if this process dies with the hold.
+        assertEquals(OutboxSender.Outcome.RETRY, sender.drain())
+        assertEquals(setOf("antes", "otra sesión"), sent.toSet())
+
+        sender.release("srv", "s1")
+
+        assertEquals(OutboxSender.Outcome.DONE, sender.drain())
+        assertEquals(listOf("editado", "después"), sent.takeLast(2))
+    }
+
+    /** A new message written meanwhile (a share, a voice note) goes behind the held one. */
+    @Test
+    fun `a message sent while one is held waits behind it`() = runTest {
+        val outbox = FakeOutbox()
+        val edited = outbox.add("srv", "s1", "editado", 1)
+        val sender = OutboxSender(outbox) { error("not sent") }
+        sender.hold(edited)
+
+        val answer = sender.send("srv", "s1", "nuevo", 2, clientMessageId = "c2")
+
+        assertIs<ApiResult.NetworkError>(answer)
+        assertEquals(listOf("editado", "nuevo"), outbox.texts())
+    }
+
+    @Test
+    fun `holding waits for what is on its way in that session`() = runTest {
+        val outbox = FakeOutbox()
+        val message = outbox.add("srv", "s1", "uno", 1, clientMessageId = "c1")
+        outbox.add("srv", "s1", "dos", 2, clientMessageId = "c2")
+        val answer = CompletableDeferred<ApiResult<SendResult>>()
+        val sent = mutableListOf<String>()
+        val sender = OutboxSender(outbox) { sent += it.text; answer.await() }
+        backgroundScope.launch { sender.drain() }
+        runCurrent()
+
+        var held = false
+        backgroundScope.launch { sender.hold(message); held = true }
+        runCurrent()
+        assertEquals(false, held)
+
+        answer.complete(queued)
+        runCurrent()
+
+        assertEquals(true, held)
+        assertEquals(listOf("uno"), sent)
+        assertEquals(listOf(true, false), outbox.rows.value.map { it.onServer })
     }
 }

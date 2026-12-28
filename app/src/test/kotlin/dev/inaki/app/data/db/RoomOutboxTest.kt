@@ -3,6 +3,7 @@ package dev.inaki.app.data.db
 import android.content.Context
 import androidx.room.Room
 import dev.inaki.app.data.outbox.AttachmentVault
+import dev.inaki.core.api.Message
 import dev.inaki.core.api.Upload
 import dev.inaki.core.outbox.QueuedFile
 import okhttp3.RequestBody
@@ -208,5 +209,71 @@ class RoomOutboxTest {
 
         assertEquals(1, blobs().size)
         assertEquals("otro", outbox.parts(kept.id)?.voice?.body?.text())
+    }
+
+    /** message-queue: on the server and not read yet, it stays whole here but there is nothing to send. */
+    @Test
+    fun `a message on the server keeps its files and does not wait to be sent`() = runTest {
+        val photo = Upload("a.jpg", "image/jpeg", byteArrayOf(1, 2).toRequestBody())
+        outbox.add("srv-1", "s1", "foto", now = 1, files = listOf(photo), clientMessageId = "c-1")
+        outbox.add("srv-1", "s2", "otra sesión", now = 2, clientMessageId = "c-1")
+        val cache = RoomMessageCache(db, confirm = outbox::confirm, delivered = outbox::delivered)
+
+        cache.keep("srv-1", "s1", listOf(Message(9, "user", "foto", clientMessageId = "c-1", delivery = Message.QUEUED)))
+
+        assertEquals(listOf("otra sesión"), outbox.waiting().map { it.text })
+        val kept = outbox.observe("srv-1", "s1").first().single()
+        assertEquals(true, kept.onServer)
+        assertNotNull(outbox.parts(kept.id))
+
+        cache.keep("srv-1", "s1", listOf(Message(9, "user", "foto", clientMessageId = "c-1")))
+
+        assertEquals(emptyList(), outbox.observe("srv-1", "s1").first())
+        assertEquals(0, vaultDir.listFiles()?.size ?: 0)
+    }
+
+    @Test
+    fun `messages taken back wait again, and only those that were on the server count`() = runTest {
+        outbox.add("srv-1", "s1", "uno", now = 1, clientMessageId = "c-1")
+        outbox.add("srv-1", "s1", "dos", now = 2, clientMessageId = "c-2")
+        outbox.delivered("srv-1", "s1", listOf("c-1"))
+
+        assertEquals(false, outbox.returned("srv-1", "s1", listOf("c-2", "ajeno")))
+        assertEquals(true, outbox.returned("srv-1", "s1", listOf("c-1", "c-2")))
+        assertEquals(listOf("uno", "dos"), outbox.waiting().map { it.text })
+
+        outbox.delivered("srv-1", "s1", listOf("c-1"))
+        assertEquals(false, outbox.returnAll("srv-2"))
+        assertEquals(true, outbox.returnAll("srv-1"))
+        assertEquals(listOf("uno", "dos"), outbox.waiting().map { it.text })
+    }
+
+    @Test
+    fun `an edited message keeps its place, and the original that was sent to take back`() = runTest {
+        val id = outbox.add("srv-1", "s1", "uno", now = 1, clientMessageId = "c-1").id
+        outbox.add("srv-1", "s1", "dos", now = 2, clientMessageId = "c-2")
+
+        assertEquals(true, outbox.rewrite(id, "uno bis", "c-3"))
+        assertEquals(true, outbox.rewrite(id, "uno ter", "c-4"))
+
+        assertEquals(
+            listOf(Triple("uno ter", "c-4", "c-1"), Triple("dos", "c-2", null)),
+            outbox.waiting().map { Triple(it.text, it.clientMessageId, it.replaces) },
+        )
+        outbox.replaced(id)
+        assertNull(outbox.waiting().first().replaces)
+        outbox.remove(id)
+        assertEquals(false, outbox.rewrite(id, "tarde", "c-5"))
+    }
+
+    @Test
+    fun `a deleted session forgets only what was on the server`() = runTest {
+        outbox.add("srv-1", "s1", "uno", now = 1, clientMessageId = "c-1")
+        outbox.add("srv-1", "s1", "dos", now = 2, clientMessageId = "c-2")
+        outbox.delivered("srv-1", "s1", listOf("c-1"))
+
+        outbox.forget("srv-1", "s1")
+
+        assertEquals(listOf("dos"), outbox.observe("srv-1", "s1").first().map { it.text })
     }
 }

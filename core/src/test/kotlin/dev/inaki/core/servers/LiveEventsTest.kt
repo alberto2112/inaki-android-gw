@@ -5,6 +5,7 @@ import dev.inaki.core.api.Session
 import dev.inaki.core.api.User
 import dev.inaki.core.events.ServerEvent
 import dev.inaki.core.events.StreamUpdate
+import dev.inaki.core.outbox.FakeOutbox
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
@@ -31,7 +32,9 @@ class LiveEventsTest {
     private val opened = mutableListOf<Pair<String, Long?>>()
 
     private val messages = FakeMessageCache()
-    private val live = LiveEvents(repo, store, messages, resync = { resynced += it }) { server, lastEventId ->
+    private val outbox = FakeOutbox()
+    private var resent = 0
+    private val live = LiveEvents(repo, store, messages, resync = { resynced += it }, outbox = outbox, resend = { resent++ }) { server, lastEventId ->
         opened += server.id to lastEventId
         Channel<StreamUpdate>(Channel.UNLIMITED).also { streams[server.id] = it }.receiveAsFlow()
     }
@@ -89,6 +92,76 @@ class LiveEventsTest {
         assertEquals(11L, repo.lastEventId("srv-1"))
     }
 
+    /** [text] queued on the server: in the copy as unread, and in the outbox as delivered. */
+    private suspend fun onServer(id: Long, text: String) {
+        outbox.add("srv-1", "s1", text, id, clientMessageId = "c$id")
+        outbox.delivered("srv-1", "s1", listOf("c$id"))
+        messages.keep("srv-1", "s1", listOf(Message(id, "user", text, clientMessageId = "c$id", delivery = Message.QUEUED)))
+    }
+
+    @Test
+    fun `messages the agent read are marked so and leave the outbox`() = runTest {
+        paired()
+        onServer(4, "uno")
+        onServer(5, "dos")
+        running()
+
+        send("srv-1", ServerEvent.MessagesTaken("s1", listOf(4), listOf("c4"), 9))
+
+        assertEquals(listOf(null, Message.QUEUED), messages.recent("srv-1", "s1").map { it.delivery })
+        assertEquals(listOf("dos"), outbox.texts())
+        assertEquals(9L, repo.lastEventId("srv-1"))
+    }
+
+    /** Taken back by an edit whose answer was lost: this device sends them again. */
+    @Test
+    fun `messages taken back leave the copy and wait here again`() = runTest {
+        paired()
+        onServer(4, "uno")
+        onServer(5, "dos")
+        running()
+
+        send("srv-1", ServerEvent.MessagesWithdrawn("s1", listOf(4), listOf("c4"), 9))
+
+        assertEquals(listOf(5L), messages.recent("srv-1", "s1").map { it.id })
+        assertEquals(listOf("uno"), outbox.waiting().map { it.text })
+        assertEquals(1, resent)
+    }
+
+    @Test
+    fun `messages another device took back have nothing to send from here`() = runTest {
+        paired()
+        running()
+
+        send("srv-1", ServerEvent.MessagesWithdrawn("s1", listOf(4), listOf("other"), 9))
+
+        assertEquals(0, resent)
+    }
+
+    /** The notice that they were read may be among the lost events: the server says so when they are sent again. */
+    @Test
+    fun `after lost events what was on the server is sent again`() = runTest {
+        paired()
+        onServer(4, "uno")
+        running()
+
+        send("srv-1", ServerEvent.Resync)
+
+        assertEquals(listOf("uno"), outbox.waiting().map { it.text })
+        assertEquals(1, resent)
+    }
+
+    @Test
+    fun `a deleted session takes its messages on the server with it`() = runTest {
+        paired()
+        onServer(4, "uno")
+        running()
+
+        send("srv-1", ServerEvent.SessionDeleted("s1", 9))
+
+        assertEquals(emptyList(), outbox.texts())
+    }
+
     @Test
     fun `a truncation drops the kept messages from its id on, for its session only`() = runTest {
         paired()
@@ -107,6 +180,19 @@ class LiveEventsTest {
         assertEquals(listOf(4L), messages.recent("srv-1", "s1").map { it.id })
         assertEquals(listOf(6L), messages.recent("srv-1", "s2").map { it.id })
         assertEquals(5L, repo.lastEventId("srv-1"))
+    }
+
+    /** What a rewind erased does not come back when the server asks to start over. */
+    @Test
+    fun `a rewind forgets what waited on the server`() = runTest {
+        paired()
+        outbox.add("srv-1", "s1", "a", 1, clientMessageId = "c1")
+        outbox.delivered("srv-1", "s1", listOf("c1"))
+        running()
+
+        send("srv-1", ServerEvent.MessagesTruncated("s1", 5, 5), ServerEvent.Resync)
+
+        assertEquals(emptyList(), outbox.rows.value)
     }
 
     @Test

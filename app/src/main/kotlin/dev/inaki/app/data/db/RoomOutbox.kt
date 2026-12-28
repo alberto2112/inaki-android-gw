@@ -90,6 +90,21 @@ class RoomOutbox(db: InakiDatabase, private val vault: AttachmentVault) : Outbox
 
     override suspend fun retry(id: Long) = dao.retry(id)
 
+    override suspend fun delivered(serverId: String, sessionId: String, clientMessageIds: Collection<String>) {
+        dao.setOnServer(serverId, sessionId, clientMessageIds, onServer = true)
+    }
+
+    override suspend fun returned(serverId: String, sessionId: String, clientMessageIds: Collection<String>): Boolean =
+        dao.setOnServer(serverId, sessionId, clientMessageIds, onServer = false) > 0
+
+    override suspend fun returnAll(serverId: String): Boolean = dao.returnAll(serverId) > 0
+
+    override suspend fun forget(serverId: String, sessionId: String) = dao.idsOnServer(serverId, sessionId).forEach { remove(it) }
+
+    override suspend fun rewrite(id: Long, text: String, clientMessageId: String): Boolean = dao.rewrite(id, text, clientMessageId) > 0
+
+    override suspend fun replaced(id: Long) = dao.replaced(id)
+
     /** Deletes kept files whose message is gone, older than [since] (see [AttachmentVault.sweep]). */
     suspend fun sweep(since: Long) {
         val keep = dao.blobs().toSet()
@@ -99,6 +114,6 @@ class RoomOutbox(db: InakiDatabase, private val vault: AttachmentVault) : Outbox
     private fun OutboxEntity.toQueued(files: List<OutboxFileEntity>) = QueuedMessage(
         id, serverId, sessionId, text, createdAt, failure,
         files.map { QueuedFile(it.fileName, it.mimeType, it.voice) },
-        clientMessageId,
+        clientMessageId, onServer = onServer, replaces = replaces,
     )
 }

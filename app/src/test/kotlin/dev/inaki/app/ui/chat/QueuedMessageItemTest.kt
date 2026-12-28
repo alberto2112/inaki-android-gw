@@ -2,7 +2,10 @@ package dev.inaki.app.ui.chat
 
 import android.content.Context
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import dev.inaki.app.R
@@ -46,6 +49,35 @@ class QueuedMessageItemTest {
 
         compose.onNodeWithText(context.getString(R.string.chat_sending)).assertExists()
         compose.onNodeWithText(context.getString(R.string.cancel)).assertDoesNotExist()
+    }
+
+    private fun string(id: Int) = ApplicationProvider.getApplicationContext<Context>().getString(id)
+
+    @Test
+    fun `a message behind the one being edited says it is on pause`() {
+        compose.setContent { QueuedMessageItem("dos", failure = null, onCancel = {}, paused = true) }
+
+        compose.onNodeWithText(string(R.string.chat_paused)).assertExists()
+        compose.onNodeWithText(string(R.string.chat_queued)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the message being edited is marked, without buttons of its own`() {
+        compose.setContent { QueuedMessageItem("uno", failure = null, onCancel = {}, edited = true) }
+
+        compose.onNodeWithContentDescription(string(R.string.chat_editing_queued)).assertExists()
+        compose.onNodeWithText(string(R.string.cancel)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `holding a waiting message offers to edit it`() {
+        var edits = 0
+        compose.setContent { QueuedMessageItem("uno", failure = null, onCancel = {}, onEdit = { edits++ }) }
+
+        compose.onNodeWithText("uno").performTouchInput { longClick() }
+        compose.onNodeWithText(string(R.string.chat_edit)).performClick()
+
+        compose.runOnIdle { assertEquals(1, edits) }
     }
 
     private val voiceNote = ApplicationProvider.getApplicationContext<Context>().getString(R.string.chat_voice_note)

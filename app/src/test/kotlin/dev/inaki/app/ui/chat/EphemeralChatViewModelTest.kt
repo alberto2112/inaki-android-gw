@@ -242,16 +242,19 @@ class EphemeralChatViewModelTest {
     fun `a message sent during a turn joins it`() {
         val vm = EphemeralChatViewModel(src)
         vm.setDraft("uno"); vm.send()
+        assertEquals(MessageTick.WAITING, vm.state.value.messages.single().tick())
         src.streams[0].trySend(EphemeralEvent.Started)
         vm.setDraft("dos"); vm.send()
+        assertEquals(listOf(MessageTick.RECEIVED, MessageTick.WAITING), vm.state.value.messages.map { it.tick() })
         src.streams[1].trySend(EphemeralEvent.Queued)
 
-        assertTrue(vm.state.value.messages.last().acknowledged)
+        assertEquals(listOf(MessageTick.RECEIVED, MessageTick.RECEIVED), vm.state.value.messages.map { it.tick() })
         assertNotNull(vm.state.value.turn)
 
         src.streams[0].trySend(final(msg("user", "uno"), msg("user", "dos"), msg("assistant", "ambas")))
 
         assertEquals(listOf("uno", "dos", "ambas"), vm.state.value.texts())
+        assertEquals(listOf(MessageTick.READ, MessageTick.READ, null), vm.state.value.messages.map { it.tick() })
         assertTrue(vm.state.value.messages.none { it.pending })
     }
 

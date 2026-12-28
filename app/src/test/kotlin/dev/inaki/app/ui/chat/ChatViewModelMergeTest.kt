@@ -30,6 +30,9 @@ class ChatViewModelMergeTest {
         override suspend fun queue(text: String, files: List<dev.inaki.core.api.Upload>, voice: dev.inaki.core.api.Upload?) = Unit
         override suspend fun retryQueued(id: Long) = Unit
         override suspend fun cancelQueued(id: Long) = Unit
+        override suspend fun beginEdit(clientMessageId: String): dev.inaki.core.outbox.QueueEditor.Edit = error("unused")
+        override suspend fun saveEdit(clientMessageId: String, text: String): Boolean = error("unused")
+        override fun cancelEdit() = error("unused")
         override suspend fun session(): Session? = null
         override suspend fun lastSeq(): Long? = null
         val copy = FakeCopy()

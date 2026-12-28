@@ -161,4 +161,19 @@ class SessionSyncTest {
         assertIs<ApiResult.HttpError>(sync.catchUp("unpaired", "s1"))
         assertEquals(emptyMap(), messages.kept)
     }
+
+    /** A message still to be read changes later: the next catch-up must ask for it again. */
+    @Test
+    fun `an answer after a message still to be read is not the end of what is settled`() {
+        val page = dev.inaki.core.api.MessagePage(
+            listOf(
+                dev.inaki.core.api.Message(9, "assistant", "otra"),
+                dev.inaki.core.api.Message(8, "user", "en cola", delivery = dev.inaki.core.api.Message.QUEUED),
+                dev.inaki.core.api.Message(7, "assistant", "una"),
+            ),
+            next = null,
+        )
+
+        assertEquals(7L, page.lastSettled())
+    }
 }

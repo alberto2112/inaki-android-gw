@@ -119,4 +119,18 @@ class ComposerRewindTest {
         compose.runOnIdle { assertEquals("half- typed", draft) }
         assertEquals(TextRange(5), selection())
     }
+
+    /** message-queue: editing what is queued uses the same bar, and says what it is. */
+    @Test
+    fun `editing a queued message shows the bar and its cancel`() {
+        var cancelled = 0
+        compose.setContent {
+            Composer(draft = "uno", working = true, onDraft = {}, onSend = {}, onStop = {}, onVoice = {}, editingQueued = true, onCancelEdit = { cancelled++ })
+        }
+
+        compose.onNodeWithText(context.getString(R.string.chat_editing_queued)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.cancel)).performClick()
+
+        compose.runOnIdle { assertEquals(1, cancelled) }
+    }
 }

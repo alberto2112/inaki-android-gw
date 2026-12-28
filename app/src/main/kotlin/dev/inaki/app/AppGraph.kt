@@ -38,6 +38,8 @@ import dev.inaki.app.ui.servers.ServerHub
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.ephemeral.EphemeralIds
 import dev.inaki.core.outbox.OutboxSender
+import dev.inaki.core.outbox.QueueEditor
+import dev.inaki.core.api.HttpErrors
 import dev.inaki.app.data.outbox.outboxSender
 import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.servers.LiveEvents
@@ -114,6 +116,8 @@ class AppGraph private constructor(
     /** Messages written without network (S10), sent by [outboxSender] when it comes back. */
     val outbox: RoomOutbox,
     val outboxSender: OutboxSender,
+    /** Edits the messages the agent has not read yet (message-queue). */
+    val queueEditor: QueueEditor,
     /** Asks for the queue to be sent as soon as the network allows. */
     val scheduleOutbox: () -> Unit,
     /** Whether the device has a network now, and whenever that changes. */
@@ -203,14 +207,14 @@ class AppGraph private constructor(
             val manager = ServerManager(servers, DataStoreTokenVault(tokens, cipher), client, agentAvatars) { UUID.randomUUID().toString() }
             val store = RoomSessionStore(database)
             val outbox = RoomOutbox(database, AttachmentVault(File(context.noBackupFilesDir, "outbox")))
-            val messages = RoomMessageCache(database, confirm = outbox::confirm)
+            val messages = RoomMessageCache(database, confirm = outbox::confirm, delivered = outbox::delivered)
             val sync = SessionSync(messages) { id -> servers.get(id)?.let(manager::api) }
             val sessions = SessionDirectory(
                 servers, manager, store, sync,
                 RoomPendingRenames(database), RoomPendingUnreads(database), RoomSessionInstructions(database),
             )
             val hub = ServerHub(servers, sessions::refreshAndSync, scope)
-            val live = LiveEvents(servers, store, messages, resync = { sessions.refreshAndSync(it) }) { server, lastEventId ->
+            val live = LiveEvents(servers, store, messages, resync = { sessions.refreshAndSync(it) }, outbox = outbox, resend = scheduleOutbox) { server, lastEventId ->
                 manager.events(server)?.updates(lastEventId)
             }
             // The stream knows first when a server drops, comes back, changes key or revokes us.
@@ -259,6 +263,9 @@ class AppGraph private constructor(
                         notifier.notify(context.getString(R.string.sms_listen_gone_title, it.label), context.getString(R.string.sms_listen_gone_text))
                     }
                 }
+            }
+            val queueEditor = QueueEditor(outbox, sender, messages, scope, scheduleOutbox) { serverId, sessionId, ids ->
+                servers.get(serverId)?.let(manager::api)?.withdraw(sessionId, ids) ?: HttpErrors.noToken()
             }
             // The server is back: what waited for it goes now, without WorkManager's next try. The
             // stream says so once its missed sessions are up to date: receive first, then send.
@@ -359,7 +366,7 @@ class AppGraph private constructor(
             }
             return AppGraph(
                 servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database), messages, sync,
-                outbox, sender, scheduleOutbox, onlineFlow(context.applicationContext),
+                outbox, sender, queueEditor, scheduleOutbox, onlineFlow(context.applicationContext),
                 deviceToolSettings, deviceToolSettings, runtime.outdated, journal, smsListening, smsDelivery, streams, confirmations, dev.inaki.app.data.db.RoomDraftStore(database), dev.inaki.app.data.db.RoomReadMarks(database),
                 dev.inaki.app.data.db.RoomSessionFolders(database),
                 viewSettings,

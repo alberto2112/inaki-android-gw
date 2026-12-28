@@ -63,7 +63,7 @@ class LiveChatSourceTest {
 
     private val vault = dev.inaki.app.data.outbox.AttachmentVault(java.io.File(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "vault"))
     private val outbox by lazy { RoomOutbox(db, vault) }
-    private val messages by lazy { dev.inaki.app.data.db.RoomMessageCache(db, confirm = outbox::confirm) }
+    private val messages by lazy { dev.inaki.app.data.db.RoomMessageCache(db, confirm = outbox::confirm, delivered = outbox::delivered) }
     private var manager: ServerManager? = null
     private val sender by lazy {
         val manager = manager ?: ServerManager(repo, NoTokens, OkHttpClient()) { "x" }
@@ -82,7 +82,10 @@ class LiveChatSourceTest {
         api = canned.api
     }
 
-    private fun source(sender: dev.inaki.core.outbox.OutboxSender = this.sender) = LiveChatSource(
+    private fun source(
+        sender: dev.inaki.core.outbox.OutboxSender = this.sender,
+        scope: kotlinx.coroutines.CoroutineScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
+    ) = LiveChatSource(
         serverId = "srv-1",
         sessionId = "s1",
         servers = repo,
@@ -97,6 +100,9 @@ class LiveChatSourceTest {
         setUnread = { serverId, sessionId, unread -> unreadSent += Triple(serverId, sessionId, unread); unreadAnswer },
         pendingUnreads = pendingUnreads,
         sender = sender,
+        editor = dev.inaki.core.outbox.QueueEditor(outbox, sender, messages, scope, { scheduled++ }) { _, session, ids ->
+            canned.api.withdraw(session, ids)
+        },
         clock = { 5 },
     )
 
@@ -241,6 +247,51 @@ class LiveChatSourceTest {
         assertEquals(listOf("""{"texto":"uno"}""", """{"texto":"dos"}"""), canned.posted())
         assertEquals(listOf("GET /v1/me", "POST /v1/sessions/s1/messages", "POST /v1/sessions/s1/messages"), canned.asked(), "what it can do is asked once")
         assertEquals(emptyList(), outbox.waiting())
+    }
+
+    private val meQueue = 200 to """{"usuario":{"id":"marta","nombre":"Marta","rol":"usuario"},"agentes":[],"capacidades":["client_message_id","message_queue"]}"""
+
+    /** message-queue: A and B wait for the agent; A is taken back, corrected and sent again before B. */
+    @Test
+    fun `editing a queued message sends the new text in its place`() = runTest {
+        pairedWithCanned()
+        canned.answers += meQueue
+        canned.answers += 202 to """{"estado":"encolado","mensaje_id":9,"client_message_id":"c-1"}"""
+        canned.answers += 202 to """{"estado":"encolado","mensaje_id":10,"client_message_id":"c-2"}"""
+        val source = source(scope = backgroundScope)
+        source.send("uno", clientMessageId = "c-1")
+        source.send("dos", clientMessageId = "c-2")
+        assertEquals(listOf("uno" to true, "dos" to true), source.queued.first().map { it.text to it.onServer })
+        assertEquals(listOf<String?>("encolado", "encolado"), source.messages.first().messages.map { it.delivery })
+
+        canned.answers += 200 to """{"retirados":["c-1","c-2"]}"""
+        assertEquals(dev.inaki.core.outbox.QueueEditor.Edit.Open("uno"), source.beginEdit("c-1"))
+        assertEquals(listOf("uno" to false, "dos" to false), source.queued.first().map { it.text to it.onServer })
+        assertEquals(emptyList(), source.messages.first().messages)
+
+        canned.answers += 200 to """{"mensajes":[],"siguiente":null}"""
+        canned.answers += 200 to """{"retirados":["c-1"]}"""
+        canned.answers += 202 to """{"estado":"encolado","mensaje_id":11}"""
+        canned.answers += 202 to """{"estado":"encolado","mensaje_id":12}"""
+        assertEquals(true, source.saveEdit("c-1", "uno bien"))
+        val there = source.messages.first { it.messages.size == 2 }.messages
+
+        assertEquals(listOf<Pair<Long?, String>>(11L to "uno bien", 12L to "dos"), there.map { it.id to it.content })
+        assertEquals("""{"client_message_ids":["c-1"]}""", canned.posted()[3], "the original is not on the server when it goes")
+        assertEquals("c-2", there.last().clientMessageId)
+    }
+
+    /** message-queue: an older server never says when the agent reads a message, so nothing waits for that. */
+    @Test
+    fun `a server without the queue leaves nothing waiting`() = runTest {
+        pairedWithCanned()
+        canned.answers += meNew
+        canned.answers += 202 to """{"estado":"encolado","mensaje_id":9,"client_message_id":"c-1"}"""
+
+        source().send("uno", clientMessageId = "c-1")
+
+        assertEquals(emptyList(), source().queued.first())
+        assertEquals(listOf<String?>(null), source().messages.first().messages.map { it.delivery })
     }
 
     /** chat-sync S7: on its way it shows as a sent bubble, not as waiting; another screen sees it waiting. */

@@ -276,6 +276,21 @@ interface SessionMessageDao {
         putMark(mark.copy(hasOlder = trimmed || page.hasOlder))
     }
 
+    /** Changes the kept messages [ids]: [change] gives the new one, or null to leave it out. A page asked for before is stale. */
+    @Transaction
+    suspend fun rewrite(serverId: String, sessionId: String, ids: Collection<Long>, change: (String) -> String?) {
+        ids.forEach { id ->
+            val now = message(serverId, sessionId, id) ?: return@forEach
+            when (val next = change(now)) {
+                null -> deleteBetween(serverId, sessionId, id, id)
+                now -> Unit
+                else -> upsert(listOf(SessionMessageEntity(serverId, sessionId, id, next)))
+            }
+        }
+        val mark = mark(serverId, sessionId) ?: SessionSyncEntity(serverId, sessionId)
+        putMark(mark.copy(drops = mark.drops + 1))
+    }
+
     /** Forgets the messages from [fromId] on; the next catch-up asks from before them. */
     @Transaction
     suspend fun dropFrom(serverId: String, sessionId: String, fromId: Long) {
@@ -336,7 +351,7 @@ interface OutboxDao {
     @Query("SELECT * FROM outbox WHERE serverId = :serverId AND sessionId = :sessionId ORDER BY id")
     fun observe(serverId: String, sessionId: String): Flow<List<OutboxEntity>>
 
-    @Query("SELECT * FROM outbox WHERE failure IS NULL ORDER BY id")
+    @Query("SELECT * FROM outbox WHERE failure IS NULL AND onServer = 0 ORDER BY id")
     suspend fun waiting(): List<OutboxEntity>
 
     @Insert
@@ -359,6 +374,29 @@ interface OutboxDao {
 
     @Query("DELETE FROM outbox WHERE serverId = :serverId")
     suspend fun deleteForServer(serverId: String)
+
+    /** Whether the server has these messages; how many changed. */
+    @Query(
+        "UPDATE outbox SET onServer = :onServer WHERE serverId = :serverId AND sessionId = :sessionId " +
+            "AND clientMessageId IN (:clientMessageIds) AND onServer != :onServer AND failure IS NULL",
+    )
+    suspend fun setOnServer(serverId: String, sessionId: String, clientMessageIds: Collection<String>, onServer: Boolean): Int
+
+    @Query("UPDATE outbox SET onServer = 0 WHERE serverId = :serverId AND onServer = 1")
+    suspend fun returnAll(serverId: String): Int
+
+    @Query("SELECT id FROM outbox WHERE serverId = :serverId AND sessionId = :sessionId AND onServer = 1")
+    suspend fun idsOnServer(serverId: String, sessionId: String): List<Long>
+
+    /** The first original stays the one to take back: the texts in between were never sent. */
+    @Query(
+        "UPDATE outbox SET text = :text, replaces = COALESCE(replaces, clientMessageId), clientMessageId = :clientMessageId, " +
+            "onServer = 0 WHERE id = :id",
+    )
+    suspend fun rewrite(id: Long, text: String, clientMessageId: String): Int
+
+    @Query("UPDATE outbox SET replaces = NULL WHERE id = :id")
+    suspend fun replaced(id: Long)
 
     @Insert
     suspend fun insertFiles(files: List<OutboxFileEntity>)

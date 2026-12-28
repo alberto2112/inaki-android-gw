@@ -54,7 +54,7 @@ class SwipeToEditTest {
 
     @Test
     fun `a long enough swipe left edits and the message goes back to its place`() {
-        compose.setContent { UserMessage(bubble, "Inaki", onRewind = { edits++ }) }
+        compose.setContent { UserMessage(bubble, onRewind = { edits++ }) }
         val before = message.getUnclippedBoundsInRoot()
 
         message.performTouchInput { drag((-90).dp) }
@@ -65,7 +65,7 @@ class SwipeToEditTest {
 
     @Test
     fun `a short swipe, or one to the right, does nothing`() {
-        compose.setContent { UserMessage(bubble, "Inaki", onRewind = { edits++ }) }
+        compose.setContent { UserMessage(bubble, onRewind = { edits++ }) }
         val before = message.getUnclippedBoundsInRoot()
 
         message.performTouchInput { drag((-50).dp) }
@@ -77,7 +77,7 @@ class SwipeToEditTest {
 
     @Test
     fun `coming back before releasing does nothing`() {
-        compose.setContent { UserMessage(bubble, "Inaki", onRewind = { edits++ }) }
+        compose.setContent { UserMessage(bubble, onRewind = { edits++ }) }
 
         message.performTouchInput {
             drag((-90).dp, release = false)
@@ -90,7 +90,7 @@ class SwipeToEditTest {
 
     @Test
     fun `without a rewind on offer the message does not move`() {
-        compose.setContent { UserMessage(bubble, "Inaki") }
+        compose.setContent { UserMessage(bubble) }
         val before = message.getUnclippedBoundsInRoot()
 
         message.performTouchInput { drag((-90).dp, release = false) }
@@ -102,7 +102,7 @@ class SwipeToEditTest {
     @Test
     fun `a rewind withdrawn halfway puts the message back`() {
         var offered by mutableStateOf(true)
-        compose.setContent { UserMessage(bubble, "Inaki", onRewind = if (offered) ({ edits++ }) else null) }
+        compose.setContent { UserMessage(bubble, onRewind = if (offered) ({ edits++ }) else null) }
         val before = message.getUnclippedBoundsInRoot()
 
         message.performTouchInput { drag((-90).dp, release = false) }
@@ -120,7 +120,7 @@ class SwipeToEditTest {
         val list = LazyListState()
         compose.setContent {
             LazyColumn(Modifier.height(300.dp), state = list) {
-                item { UserMessage(bubble, "Inaki", onRewind = { edits++ }) }
+                item { UserMessage(bubble, onRewind = { edits++ }) }
                 item { Text("filler", Modifier.fillMaxWidth().height(2000.dp)) }
             }
         }
@@ -144,7 +144,7 @@ class SwipeToEditTest {
         )
         val note = ChatBubble("k1", ChatRole.USER, "", listOf(Attachment("f1", "voz.m4a", "audio/mp4", 2)), voice = true, transcription = "hola")
         compose.setContent {
-            UserMessage(note, "Inaki", voice = VoicePlayback("file:f1", loading = false), onVoice = {}, actions = actions, onRewind = { edits++ })
+            UserMessage(note, voice = VoicePlayback("file:f1", loading = false), onVoice = {}, actions = actions, onRewind = { edits++ })
         }
 
         compose.onNodeWithContentDescription(context.getString(R.string.chat_media_seek)).performTouchInput { drag((-90).dp) }
@@ -157,7 +157,7 @@ class SwipeToEditTest {
 
     @Test
     fun `a screen reader can edit without the gesture`() {
-        compose.setContent { UserMessage(bubble, "Inaki", onRewind = { edits++ }) }
+        compose.setContent { UserMessage(bubble, onRewind = { edits++ }) }
 
         val edit = message.fetchSemanticsNode().config[SemanticsActions.CustomActions].single()
         assertEquals(context.getString(R.string.chat_edit_from_here), edit.label)
