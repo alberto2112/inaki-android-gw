@@ -2,6 +2,7 @@ package dev.inaki.core.servers
 
 import dev.inaki.core.events.ServerEvent
 import dev.inaki.core.events.StreamUpdate
+import dev.inaki.core.outbox.Outbox
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -40,6 +41,10 @@ class LiveEvents(
     /** Every `message.created` is kept here, open chat or not, so it can be read offline. */
     private val messages: MessageCache,
     private val resync: suspend (serverId: String) -> Unit,
+    /** Where the messages sent from here wait, also the ones on the server the agent has not read. */
+    private val outbox: Outbox,
+    /** Some of those have to be sent again. */
+    private val resend: () -> Unit,
     private val open: (Server, lastEventId: Long?) -> Flow<StreamUpdate>?,
 ) {
     private val updatesFlow = MutableSharedFlow<LiveUpdate>(extraBufferCapacity = 64)
@@ -95,14 +100,33 @@ class LiveEvents(
             is ServerEvent.MessageCreated -> messages.keep(serverId, event.sessionId, listOf(event.message))
             is ServerEvent.SessionCreated -> store.upsert(serverId, event.session)
             is ServerEvent.SessionUpdated -> store.upsert(serverId, event.session)
-            is ServerEvent.SessionDeleted -> store.remove(serverId, event.sessionId)
-            is ServerEvent.MessagesTruncated -> messages.dropFrom(serverId, event.sessionId, event.fromId)
+            is ServerEvent.SessionDeleted -> {
+                store.remove(serverId, event.sessionId)
+                outbox.forget(serverId, event.sessionId)
+            }
+            is ServerEvent.MessagesTruncated -> {
+                messages.dropFrom(serverId, event.sessionId, event.fromId)
+                // What waited there was erased with the rest: a resync must not send it again.
+                outbox.forget(serverId, event.sessionId)
+            }
+            is ServerEvent.MessagesTaken -> {
+                messages.taken(serverId, event.sessionId, event.ids)
+                outbox.confirm(serverId, event.sessionId, event.clientMessageIds)
+            }
+            is ServerEvent.MessagesWithdrawn -> {
+                messages.withdrawn(serverId, event.sessionId, event.ids)
+                // Ours when this device asked and did not hear the answer: they are only here now.
+                if (outbox.returned(serverId, event.sessionId, event.clientMessageIds)) resend()
+            }
             is ServerEvent.UnreadChanged -> store.setUnread(serverId, event.sessionId, event.unread)
             is ServerEvent.TurnStarted -> store.setWorking(serverId, event.sessionId, true)
             is ServerEvent.TurnFinished -> store.setWorking(serverId, event.sessionId, false)
             is ServerEvent.TurnFailed -> store.setWorking(serverId, event.sessionId, false)
             ServerEvent.Resync -> {
                 messages.startOver(serverId)
+                // What happened to them may be among the lost events. Sent again, the server
+                // recognises them and says whether they were read.
+                if (outbox.returnAll(serverId)) resend()
                 resync(serverId)
             }
             else -> Unit

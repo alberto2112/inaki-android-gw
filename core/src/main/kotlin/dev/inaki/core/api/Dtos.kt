@@ -41,6 +41,9 @@ data class Me(
     companion object {
         /** Messages may carry a `client_message_id`: sent again, the server recognises them. */
         const val CLIENT_MESSAGE_ID = "client_message_id"
+
+        /** The server says which messages the agent has still to read, and gives back the ones waiting for it. */
+        const val MESSAGE_QUEUE = "message_queue"
     }
 }
 
@@ -97,7 +100,17 @@ data class Message(
     @SerialName("client_message_id") val clientMessageId: String? = null,
     /** Whether the tool succeeded, on a "tool" message; null when the server does not say (an older one, or an older message). */
     @SerialName("tool_ok") val toolOk: Boolean? = null,
-)
+    /** Why the agent has not read this user message yet ([QUEUED], [DEPOSITED]); null once it has, or when the server does not say. */
+    @SerialName("entrega") val delivery: String? = null,
+) {
+    companion object {
+        /** The running turn, or the next one, will read it: until then it can be taken back. */
+        const val QUEUED = "encolado"
+
+        /** Kept without a turn: the agent reads it with the next message. */
+        const val DEPOSITED = "depositado"
+    }
+}
 
 data class MessagePage(
     val messages: List<Message>,
@@ -134,6 +147,8 @@ data class SendResult(
     val warning: String? = null,
     /** The message's id on the server; null when the server does not say it. */
     val messageId: Long? = null,
+    /** Like [Message.delivery]: the agent has not read it yet. */
+    val delivery: String? = null,
 )
 
 data class DownloadedFile(

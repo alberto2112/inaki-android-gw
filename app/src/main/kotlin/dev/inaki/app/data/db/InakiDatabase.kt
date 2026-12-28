@@ -34,7 +34,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         WaitingSmsEntity::class,
         SmsTurnEntity::class,
     ],
-    version = 20,
+    version = 21,
     exportSchema = true,
 )
 abstract class InakiDatabase : RoomDatabase() {
@@ -319,8 +319,16 @@ abstract class InakiDatabase : RoomDatabase() {
             }
         }
 
+        /** 20 → 21: a queued message stays until the agent reads it, and may be edited (message-queue). What waits now, still waits. */
+        private val ADD_OUTBOX_ON_SERVER = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `outbox` ADD COLUMN `onServer` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `outbox` ADD COLUMN `replaces` TEXT")
+            }
+        }
+
         /** Every schema step, oldest first: an installed database is migrated, never dropped. */
-        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS, ADD_AUTO_PLAY, ADD_JOURNAL_AGENT, AGENT_AVATARS, AGENT_AVATAR_COLOR_ONLY, ADD_SESSION_SYNC, ADD_CLIENT_MESSAGE_ID, ADD_FOLDERS, ADD_SMS_SUBSCRIPTIONS)
+        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS, ADD_AUTO_PLAY, ADD_JOURNAL_AGENT, AGENT_AVATARS, AGENT_AVATAR_COLOR_ONLY, ADD_SESSION_SYNC, ADD_CLIENT_MESSAGE_ID, ADD_FOLDERS, ADD_SMS_SUBSCRIPTIONS, ADD_OUTBOX_ON_SERVER)
 
         /** The [DatabaseKey] for this database: a new passphrase drops the old file first. */
         fun key(context: Context, keyFile: java.io.File, cipher: AesGcmCipher): DatabaseKey =

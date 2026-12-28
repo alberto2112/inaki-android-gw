@@ -39,7 +39,7 @@ class VoiceNoteTest {
         val bubble = ChatBubble("k1", ChatRole.USER, "", listOf(audio), voice = true, transcription = "hola")
         val toggled = mutableListOf<String>()
         var playback by mutableStateOf<VoicePlayback?>(null)
-        compose.setContent { UserMessage(bubble, "Inaki", voice = playback, onVoice = { toggled += it }) }
+        compose.setContent { UserMessage(bubble, voice = playback, onVoice = { toggled += it }) }
 
         compose.onNodeWithContentDescription(play).performClick()
         // The player marks a note by its file (audio-cascade S8), also when a cascade started it.
@@ -88,7 +88,7 @@ class VoiceNoteTest {
     @Test
     fun `a note still on its way has nothing to play`() {
         val bubble = ChatBubble("local-1", ChatRole.USER, "", pending = true, voice = true)
-        compose.setContent { UserMessage(bubble, "Inaki", onVoice = {}) }
+        compose.setContent { UserMessage(bubble, onVoice = {}) }
 
         compose.onNodeWithContentDescription(play).assertDoesNotExist()
     }
@@ -96,7 +96,7 @@ class VoiceNoteTest {
     @Test
     fun `a note paused from the notification offers to play again`() {
         val bubble = ChatBubble("k1", ChatRole.USER, "", listOf(audio), voice = true, transcription = "hola")
-        compose.setContent { UserMessage(bubble, "Inaki", voice = VoicePlayback("file:f1", loading = false, paused = true), onVoice = {}) }
+        compose.setContent { UserMessage(bubble, voice = VoicePlayback("file:f1", loading = false, paused = true), onVoice = {}) }
 
         compose.onNodeWithContentDescription(play).assertExists()
         compose.onNodeWithContentDescription(stop).assertDoesNotExist()

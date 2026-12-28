@@ -47,7 +47,7 @@ class ToolPeekTest {
         compose.setContent {
             Conversation(
                 state = state, agentName = "Inaki", onOlder = {}, onNewer = {}, onNewest = {}, onFocusHandled = {},
-                onUnreadHandled = {}, onCancelQueued = {}, onRetryQueued = {}, onVoice = {}, actions = actions, onRewind = {},
+                onUnreadHandled = {}, onCancelQueued = {}, onRetryQueued = {}, onVoice = {}, actions = actions, onRewind = {}, onEdit = {},
             )
         }
         compose.waitForIdle()

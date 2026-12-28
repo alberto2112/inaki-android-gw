@@ -148,7 +148,15 @@
     <string name="chat_queued">Pending · will be sent when back online</string>
     <string name="chat_queued_failed">Could not be sent (%1$s)</string>
     <string name="chat_sending">Sending…</string>
-    <string name="chat_taken_in">%1$s: “I’ll fold it into what I’m doing”</string>
+    <string name="chat_edit">Edit</string>
+    <string name="chat_editing_queued">Editing a queued message</string>
+    <string name="chat_paused">Paused while you edit</string>
+    <string name="chat_tick_waiting">Not sent yet</string>
+    <string name="chat_tick_received">Received by the server</string>
+    <string name="chat_tick_read">Read by the agent</string>
+    <string name="chat_edit_too_late">The agent has already read that message.</string>
+    <string name="chat_edit_offline">No network: that message is already on the server and cannot be edited now.</string>
+    <string name="chat_edit_failed">The message could not be taken out of the queue. Nothing changed.</string>
     <!-- Shown one at a time, at random, while the agent answers; the first one opens every turn. -->
     <string-array name="chat_working_words">
         <item>Working</item>

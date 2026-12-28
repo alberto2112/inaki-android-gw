@@ -4,6 +4,7 @@ import dev.inaki.core.api.Session
 import dev.inaki.core.api.User
 import dev.inaki.core.events.ServerEvent
 import dev.inaki.core.events.StreamUpdate
+import dev.inaki.core.outbox.FakeOutbox
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -33,7 +34,7 @@ class LiveEventsRecoveryTest {
             }
         } else store,
         FakeMessageCache(),
-        resync = {},
+        resync = {}, outbox = FakeOutbox(), resend = {},
     ) { server, last ->
         opened += server.id to last
         Channel<StreamUpdate>(Channel.UNLIMITED).also { streams[server.id] = it }.receiveAsFlow()
@@ -118,7 +119,7 @@ class LiveEventsRecoveryTest {
                 }
             },
             FakeMessageCache(),
-            resync = {},
+            resync = {}, outbox = FakeOutbox(), resend = {},
         ) { server, last ->
             opened += server.id to last
             Channel<StreamUpdate>(Channel.UNLIMITED).also { streams[server.id] = it }.receiveAsFlow()

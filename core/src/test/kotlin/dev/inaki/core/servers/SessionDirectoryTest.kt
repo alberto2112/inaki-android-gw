@@ -713,6 +713,14 @@ class FakeMessageCache : MessageCache {
         startedOver += serverId
     }
 
+    override suspend fun taken(serverId: String, sessionId: String, ids: Collection<Long>) {
+        kept[serverId to sessionId]?.replaceAll { if (it.id in ids) it.copy(delivery = null) else it }
+    }
+
+    override suspend fun withdrawn(serverId: String, sessionId: String, ids: Collection<Long>) {
+        kept[serverId to sessionId]?.removeAll { it.id in ids }
+    }
+
     val dropped = mutableListOf<Triple<String, String, Long>>()
 
     override suspend fun dropFrom(serverId: String, sessionId: String, fromId: Long) {

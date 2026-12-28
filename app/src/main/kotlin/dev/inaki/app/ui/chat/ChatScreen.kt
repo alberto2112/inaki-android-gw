@@ -1,5 +1,7 @@
 package dev.inaki.app.ui.chat
 
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.BorderStroke
 import android.annotation.SuppressLint
 import android.widget.Toast
 import dev.inaki.app.ui.agents.AgentAvatarOf
@@ -329,6 +331,7 @@ fun ChatScreen(
         } },
         snackbarHost = { DismissibleSnackbarHost(snackbar) },
         bottomBar = {
+            val editing = state.rewind != null || state.edit?.open == true
             Composer(
                 draft = state.draft,
                 working = state.turn != null,
@@ -337,8 +340,8 @@ fun ChatScreen(
                 onSend = {
                     // A message sent opens the listening window again (audio-autoplay S3).
                     autoPlay?.messageSent()
-                    // A rewind is text only: the picked files stay out of it.
-                    if (state.rewind != null) viewModel.send()
+                    // An edit is text only: the picked files stay out of it.
+                    if (editing) viewModel.send()
                     else picker.send(state.draft, viewModel::send, viewModel::sendShared, viewModel::setDraft)
                 },
                 onStop = viewModel::stop,
@@ -346,11 +349,13 @@ fun ChatScreen(
                     autoPlay?.messageSent()
                     viewModel.sendVoice(it)
                 },
-                attachments = if (state.rewind != null) emptyList() else picker.files,
-                onAttach = picker::pick.takeIf { state.rewind == null },
+                attachments = if (editing) emptyList() else picker.files,
+                onAttach = picker::pick.takeIf { !editing },
                 onDetach = picker::remove,
                 rewindCount = state.rewind?.let { state.rewindCount() },
                 onCancelRewind = viewModel::cancelRewind,
+                editingQueued = state.edit?.open == true,
+                onCancelEdit = viewModel::cancelEdit,
                 commands = state.commands,
             )
         },
@@ -378,6 +383,7 @@ fun ChatScreen(
                     onVoice = { viewModel.toggleVoice(it, subtitle) },
                     actions = actions,
                     onRewind = viewModel::startRewind,
+                    onEdit = viewModel::startEdit,
                 )
             }
         }
@@ -685,6 +691,8 @@ internal fun Conversation(
     onVoice: (String) -> Unit,
     actions: AttachmentActions,
     onRewind: (String) -> Unit,
+    /** Edits a message the agent has not read, by its client id. */
+    onEdit: (String) -> Unit,
 ) {
     val list = rememberLazyListState()
     // Newest at the bottom: the list is reversed, so item 0 is the last thing said.
@@ -829,21 +837,33 @@ internal fun Conversation(
         }
         // Waiting for the network: below everything already said, the newest last.
         items(state.queued.asReversed(), key = { "queued-${it.id}" }) { queued ->
-            QueuedMessageItem(queued.text, queued.failure, onCancel = { onCancelQueued(queued.id) }, onRetry = { onRetryQueued(queued.id) }, files = queued.files, sending = queued.sending)
+            QueuedMessageItem(
+                queued.text,
+                queued.failure,
+                onCancel = { onCancelQueued(queued.id) },
+                onRetry = { onRetryQueued(queued.id) },
+                files = queued.files,
+                sending = queued.sending,
+                edited = state.edit != null && queued.clientMessageId == state.edit.clientMessageId,
+                paused = state.isPaused(queued),
+                onEdit = if (state.canEdit(queued)) ({ onEdit(queued.clientMessageId!!) }) else null,
+            )
         }
         // Messages sent during the turn show in its trail, where the agent was when they went.
-        state.turn?.let { turn -> turnTrail(turn, peek) { bubble -> UserMessage(bubble, agentName, voice = state.voice, onVoice = onVoice, actions = actions) } }
+        state.turn?.let { turn -> turnTrail(turn, peek) { bubble -> UserMessage(bubble, voice = state.voice, onVoice = onVoice, actions = actions, tellsRead = state.tellsRead) } }
         newestFirst.forEach { bubble -> item(key = bubble.key) {
             Highlighted(on = state.highlightOn, enabled = bubble.id != null && bubble.id == state.highlightId) {
             when (bubble.role) {
                 ChatRole.USER -> UserMessage(
                     bubble,
-                    agentName,
                     voice = state.voice,
                     onVoice = onVoice,
                     actions = actions,
                     rewound = state.isRewound(bubble),
                     onRewind = if (state.canRewind(bubble)) ({ onRewind(bubble.key) }) else null,
+                    onEdit = if (state.canEdit(bubble)) ({ onEdit(bubble.clientMessageId!!) }) else null,
+                    edited = state.edit != null && bubble.clientMessageId == state.edit.clientMessageId,
+                    tellsRead = state.tellsRead,
                 )
                 ChatRole.AGENT -> AgentMessage(bubble, actions)
                 ChatRole.TOOLS -> ToolGroup(bubble, running = false, peek)
@@ -934,7 +954,6 @@ internal fun TimeMarkRow(mark: TimeMark) {
 @Composable
 internal fun UserMessage(
     bubble: ChatBubble,
-    agentName: String,
     voice: VoicePlayback? = null,
     onVoice: ((String) -> Unit)? = null,
     actions: AttachmentActions? = null,
@@ -942,16 +961,28 @@ internal fun UserMessage(
     rewound: Boolean = false,
     /** Starts a rewind to this message; null when none is offered (S1). */
     onRewind: (() -> Unit)? = null,
+    /** Edits it before the agent reads it; null when it cannot be (message-queue). */
+    onEdit: (() -> Unit)? = null,
+    /** It is the one being edited. */
+    edited: Boolean = false,
+    /** Whether the server says when the agent reads a message. */
+    tellsRead: Boolean = true,
 ) {
     val text = bubble.rewindText()
+    val tick = bubble.tick(tellsRead)
     var selecting by remember { mutableStateOf(false) }
     if (selecting) SelectTextSheet(onDismiss = { selecting = false }) { Text(text, style = MaterialTheme.typography.bodyLarge) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        SwipeToEdit(onRewind) {
-            MessageMenu(userActions(text, onRewind, onSelect = { selecting = true }), UserBubble) { openMenu ->
+        SwipeToEdit(onEdit ?: onRewind) {
+            MessageMenu(userActions(text, onRewind, onEdit, onSelect = { selecting = true }), UserBubble) { openMenu ->
                 Surface(
                     shape = UserBubble,
-                    color = if (rewound) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer,
+                    color = when {
+                        rewound -> MaterialTheme.colorScheme.surfaceVariant
+                        tick == MessageTick.WAITING -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = ON_DEVICE_ALPHA)
+                        else -> MaterialTheme.colorScheme.primaryContainer
+                    },
+                    border = if (edited) editedBorder() else null,
                     contentColor = if (rewound) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.widthIn(max = 300.dp),
                 ) {
@@ -971,23 +1002,32 @@ internal fun UserMessage(
                         }
                         // The note's own audio file is the voice row above.
                         Attachments(bubble.attachments.filterNot { bubble.voice && it.mime.startsWith("audio/") }, actions, onHold = openMenu)
-                        if (bubble.text.isNotBlank()) Text(bubble.text, style = MaterialTheme.typography.bodyLarge)
+                        MarkedBody(bubble.text) { if (tick != null) TickMark(tick) }
                     }
                 }
             }
         }
-        when {
-            bubble.acknowledged -> Note(stringResource(R.string.chat_taken_in, agentName))
-            bubble.pending -> Note(stringResource(R.string.chat_sending))
-        }
     }
+}
+
+/** How strong the bubble of a message still on this device is. */
+private const val ON_DEVICE_ALPHA = 0.6f
+
+@Composable
+private fun editedBorder() = BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+
+/** What a bubble says with its [mark] in the corner, or the mark alone under its files or voice note. */
+@Composable
+private fun ColumnScope.MarkedBody(text: String, mark: @Composable () -> Unit) {
+    if (text.isNotBlank()) MarkedText(text, mark) else Box(Modifier.align(Alignment.End)) { mark() }
 }
 
 /** What holding one of the user's messages offers: a photo without text has nothing to copy. */
 @Composable
-private fun userActions(text: String, onRewind: (() -> Unit)?, onSelect: () -> Unit): List<MessageAction> {
+private fun userActions(text: String, onRewind: (() -> Unit)?, onEdit: (() -> Unit)?, onSelect: () -> Unit): List<MessageAction> {
     val clipboard = LocalClipboardManager.current
     return buildList {
+        if (onEdit != null) add(MessageAction(stringResource(R.string.chat_edit), Icons.Filled.Edit, shortcut = true, onEdit))
         if (onRewind != null) add(MessageAction(stringResource(R.string.chat_edit_from_here), Icons.Filled.Edit, shortcut = true, onRewind))
         if (text.isNotBlank()) {
             add(MessageAction(stringResource(R.string.chat_copy), CopyIcon) { clipboard.setText(AnnotatedString(text)) })
@@ -1006,25 +1046,46 @@ internal fun QueuedMessageItem(
     files: List<QueuedFile> = emptyList(),
     /** On its way right now: too late to cancel it. */
     sending: Boolean = false,
+    /** Being edited in the composer (message-queue). */
+    edited: Boolean = false,
+    /** It waits for the edit of one before it. */
+    paused: Boolean = false,
+    /** Edits it; null when it cannot be. */
+    onEdit: (() -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-        Surface(
-            shape = UserBubble,
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.widthIn(max = 300.dp),
-        ) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                files.forEach { file ->
-                    if (file.voice) VoiceNote(transcription = null) else AttachmentChip(Attachment("", file.name, file.mime, -1))
+        SwipeToEdit(onEdit) {
+            MessageMenu(queuedActions(text, onEdit), UserBubble) {
+                Surface(
+                    shape = UserBubble,
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = ON_DEVICE_ALPHA),
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    border = if (edited) editedBorder() else null,
+                    modifier = Modifier.widthIn(max = 300.dp),
+                ) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        files.forEach { file ->
+                            if (file.voice) VoiceNote(transcription = null) else AttachmentChip(Attachment("", file.name, file.mime, -1))
+                        }
+                        MarkedBody(text) {
+                            when {
+                                edited -> BubbleMark(Icons.Filled.Edit, stringResource(R.string.chat_editing_queued), MaterialTheme.colorScheme.primary)
+                                // The note under it says it.
+                                paused -> BubbleMark(PauseIcon, description = null)
+                                failure == null -> TickMark(MessageTick.WAITING)
+                            }
+                        }
+                    }
                 }
-                if (text.isNotBlank() || files.isEmpty()) Text(text, style = MaterialTheme.typography.bodyLarge)
             }
         }
+        // The bar over the composer says it, and has its Cancel.
+        if (edited) return@Column
         Row(verticalAlignment = Alignment.CenterVertically) {
             Note(
                 when {
                     failure != null -> stringResource(R.string.chat_queued_failed, failure)
+                    paused -> stringResource(R.string.chat_paused)
                     sending -> stringResource(R.string.chat_sending)
                     else -> stringResource(R.string.chat_queued)
                 },
@@ -1035,6 +1096,16 @@ internal fun QueuedMessageItem(
             }
             if (!sending) TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
         }
+    }
+}
+
+/** What holding a message still on this device offers. */
+@Composable
+private fun queuedActions(text: String, onEdit: (() -> Unit)?): List<MessageAction> {
+    val clipboard = LocalClipboardManager.current
+    return buildList {
+        if (onEdit != null) add(MessageAction(stringResource(R.string.chat_edit), Icons.Filled.Edit, shortcut = true, onEdit))
+        if (text.isNotBlank()) add(MessageAction(stringResource(R.string.chat_copy), CopyIcon) { clipboard.setText(AnnotatedString(text)) })
     }
 }
 
@@ -1133,6 +1204,9 @@ internal fun Composer(
     /** How many messages an open rewind erases (S2); null when none is open. Attach and voice are hidden then. */
     rewindCount: Int? = null,
     onCancelRewind: () -> Unit = {},
+    /** The draft is a queued message being edited (message-queue). Attach and voice are hidden then too. */
+    editingQueued: Boolean = false,
+    onCancelEdit: () -> Unit = {},
     /** The running turn was asked to stop: asking again does nothing. */
     stopping: Boolean = false,
     /** The slash commands offered while a `/` is being typed (gateway-slash-commands S6). */
@@ -1145,17 +1219,19 @@ internal fun Composer(
     // RF-I8: the server takes up to 50 MB a file; a bigger one is caught before it is sent.
     val tooLarge = attachments.filter { (it.size ?: 0) > ShareViewModel.MAX_UPLOAD_BYTES }.map { it.name }
     val hasContent = draft.isNotBlank() || attachments.isNotEmpty()
-    val field = rememberDraftField(draft, onDraft, editing = rewindCount != null)
+    val editing = rewindCount != null || editingQueued
+    val field = rememberDraftField(draft, onDraft, editing)
     Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
-        if (rewindCount != null) {
+        if (editing) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Away from Send, which is right under the other end: a hurried tap must not mix them up.
-                TextButton(onClick = onCancelRewind) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = if (rewindCount != null) onCancelRewind else onCancelEdit) { Text(stringResource(R.string.cancel)) }
                 Text(
-                    pluralStringResource(R.plurals.chat_rewind_erases, rewindCount, rewindCount),
+                    if (rewindCount != null) pluralStringResource(R.plurals.chat_rewind_erases, rewindCount, rewindCount)
+                    else stringResource(R.string.chat_editing_queued),
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1240,8 +1316,8 @@ internal fun Composer(
                         modifier = Modifier.weight(1f).focusRequester(field.focus),
                     )
                 }
-                // A note goes alone: with text or files in the draft, or a rewind open, there is no mic.
-                if (recording || (!hasContent && rewindCount == null)) VoiceMic(note, onVoice, Modifier.padding(end = 4.dp))
+                // A note goes alone: with text or files in the draft, or an edit open, there is no mic.
+                if (recording || (!hasContent && !editing)) VoiceMic(note, onVoice, Modifier.padding(end = 4.dp))
             }
             Box(Modifier.size(48.dp)) {
                 when {
@@ -1401,6 +1477,9 @@ internal fun problemMessage(problem: ChatProblem, agentName: String): String = w
         (problem.error as? ApiResult.HttpError)?.error == "rebobinado_invalido" -> stringResource(R.string.chat_rewind_invalid)
         else -> stringResource(R.string.chat_rewind_failed)
     }
+    ChatProblem.EditTooLate -> stringResource(R.string.chat_edit_too_late)
+    is ChatProblem.EditFailed ->
+        stringResource(if (problem.error is ApiResult.NetworkError) R.string.chat_edit_offline else R.string.chat_edit_failed)
     ChatProblem.RewindUnconfirmed -> stringResource(R.string.chat_rewind_unconfirmed)
     ChatProblem.RenameFailed -> stringResource(R.string.chat_rename_failed)
     ChatProblem.MarkUnreadFailed -> stringResource(R.string.unread_failed)

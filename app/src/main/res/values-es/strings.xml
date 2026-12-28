@@ -138,7 +138,15 @@
     <string name="chat_queued">Pendiente · se enviará al reconectar</string>
     <string name="chat_queued_failed">No se pudo enviar (%1$s)</string>
     <string name="chat_sending">Enviando…</string>
-    <string name="chat_taken_in">%1$s: «Lo incorporo a lo que estoy haciendo»</string>
+    <string name="chat_edit">Editar</string>
+    <string name="chat_editing_queued">Editando mensaje en cola</string>
+    <string name="chat_paused">En pausa mientras editas</string>
+    <string name="chat_tick_waiting">Sin enviar todavía</string>
+    <string name="chat_tick_received">Recibido por el servidor</string>
+    <string name="chat_tick_read">Leído por el agente</string>
+    <string name="chat_edit_too_late">El agente ya leyó ese mensaje.</string>
+    <string name="chat_edit_offline">Sin conexión: ese mensaje ya está en el servidor y ahora no se puede editar.</string>
+    <string name="chat_edit_failed">No se pudo sacar el mensaje de la cola. No cambió nada.</string>
     <!-- Shown one at a time, at random, while the agent answers; the first one opens every turn. -->
     <string-array name="chat_working_words">
         <item>Trabajando</item>

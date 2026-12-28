@@ -507,6 +507,25 @@ class InakiApiTest {
     }
 
     @Test
+    fun `a message sent again says whether the agent has still to read it`() = runTest {
+        respond(202, """{"estado":"duplicado","mensaje_id":7,"client_message_id":"c1","entrega":"encolado"}""")
+
+        assertEquals(SendResult(SendState.DUPLICATE, messageId = 7, delivery = Message.QUEUED), api.sendText("01J2", "x").ok())
+    }
+
+    @Test
+    fun `withdraw names the messages and returns the ones taken back`() = runTest {
+        respond(200, """{"retirados":["c1","c2"]}""")
+
+        assertEquals(listOf("c1", "c2"), api.withdraw("01J2", listOf("c1", "c2")).ok())
+
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("/v1/sessions/01J2/messages/withdraw", request.url.encodedPath)
+        assertEquals("""{"client_message_ids":["c1","c2"]}""", request.body!!.utf8())
+    }
+
+    @Test
     fun `sendText with a rewind point sends rebobinar_desde next to texto`() = runTest {
         respond(202, """{"estado":"iniciado"}""")
 

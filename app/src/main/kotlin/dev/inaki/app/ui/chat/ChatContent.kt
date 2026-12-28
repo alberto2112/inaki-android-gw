@@ -16,9 +16,6 @@ internal data class HistoryWindow(
     val newer: Long?,
 )
 
-/** A message sent from here, once the copy holds it: it keeps the [key] it was shown with. */
-internal data class Mine(val key: String, val acknowledged: Boolean)
-
 /** What there is to show: the conversation, and the running turn with its latest steps. */
 internal data class Shown(val messages: List<ChatBubble>, val turn: TurnActivity?)
 
@@ -56,8 +53,8 @@ internal data class ChatContent(
     private val places: Map<String, Long> = emptyMap(),
     /** The ids the server gave to messages sent from here, by key. */
     private val sentIds: Map<String, Long> = emptyMap(),
-    /** The messages sent from here that the copy holds, by id. */
-    private val mine: Map<Long, Mine> = emptyMap(),
+    /** The keys the messages sent from here were shown with, by their id once the copy holds them: they keep them. */
+    private val mine: Map<Long, String> = emptyMap(),
     private val history: HistoryBubbles = HistoryBubbles(),
 ) {
     val older: Long? get() = if (window != null) window.older else kept?.oldest?.takeIf { kept.hasOlder }
@@ -144,7 +141,7 @@ internal data class ChatContent(
 
     /** The messages from [fromId] on were erased, with everything that came after them. One still on its way stays. */
     fun truncated(fromId: Long): ChatContent {
-        val erased = mine.filterKeys { it >= fromId }.values.map { it.key }.toSet()
+        val erased = mine.filterKeys { it >= fromId }.values.toSet()
         val left = live.items.filter {
             if (it.role == ChatRole.USER) it.key !in erased else (places[it.key] ?: 0) < fromId
         }
@@ -207,19 +204,14 @@ internal data class ChatContent(
         copy(live = live.copy(items = live.items + bubble), places = if (place == null) places else places + (bubble.key to place)).placed()
 
     /** The server took the message [key]: as [id], when it says it. */
-    fun taken(key: String, id: Long?, joined: Boolean = false): ChatContent =
-        copy(sentIds = if (id == null) sentIds else sentIds + (key to id)).let { if (joined) it.acknowledged(key, null) else it }
+    fun taken(key: String, id: Long?): ChatContent = copy(
+        sentIds = if (id == null) sentIds else sentIds + (key to id),
+        live = live.copy(items = live.items.map { if (it.key == key) it.copy(sent = true) else it }),
+    )
 
     /** The message [key] is not shown as sent any more, unless the copy holds it. */
     fun unsent(key: String): ChatContent =
         if (key in confirmedKeys()) this else copy(live = live.copy(items = live.items.filterNot { it.key == key }))
-
-    /** The agent took the message [key] (with the server's [id], if it has one) into the running turn. */
-    fun acknowledged(key: String, id: Long?): ChatContent = copy(
-        live = live.copy(items = live.items.map { if (it.key == key) it.copy(acknowledged = true) else it }),
-        mine = mine.mapValues { (_, own) -> if (own.key == key) own.copy(acknowledged = true) else own }
-            .let { if (id == null || id in it) it else it + (id to Mine(key, true)) },
-    )
 
     /** Notes which messages sent from here the copy holds by now. */
     fun settled(): ChatContent {
@@ -230,7 +222,7 @@ internal data class ChatContent(
         val found = waiting.mapNotNull { sent ->
             theirs.firstOrNull { sent.isIn(it) }?.let { row ->
                 theirs -= row
-                row.id!! to Mine(sent.key, sent.acknowledged)
+                row.id!! to sent.key
             }
         }
         return if (found.isEmpty()) this else copy(mine = mine + found)
@@ -246,7 +238,7 @@ internal data class ChatContent(
         }
     }
 
-    private fun confirmedKeys() = mine.values.map { it.key }.toSet()
+    private fun confirmedKeys() = mine.values.toSet()
 
     private fun placed(): ChatContent {
         val now = newest ?: Long.MAX_VALUE
@@ -272,7 +264,7 @@ internal data class ChatContent(
         }
         val said = history.of(rows, liveRows, running, outcomes).map { bubble ->
             if (bubble.role == ChatRole.TOOLS) return@map groupKeys[bubble.key]?.let { bubble.copy(key = it) } ?: bubble
-            mine[bubble.id]?.let { bubble.copy(key = it.key, acknowledged = it.acknowledged) } ?: bubble
+            mine[bubble.id]?.let { bubble.copy(key = it) } ?: bubble
         }
         val stored = if (since == null) emptySet() else said.filter { it.role == ChatRole.AGENT && it.after(since) }.map { it.text }.toSet()
         val confirmed = confirmedKeys()
@@ -357,5 +349,5 @@ private fun Message.toBubble(): ChatBubble? {
         return ChatBubble(key, role, files.text, attachments, id = id, sentAt = sentAt, caption = caption, filePaths = files.paths)
     }
     val body = MessageBody.parse(content)
-    return ChatBubble(key, role, body.text, attachments, clientMessageId = clientMessageId, id = id, voice = body.voice, transcription = body.transcription, sentAt = sentAt)
+    return ChatBubble(key, role, body.text, attachments, clientMessageId = clientMessageId, id = id, voice = body.voice, transcription = body.transcription, sentAt = sentAt, delivery = delivery)
 }

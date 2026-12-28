@@ -22,8 +22,10 @@ import java.util.concurrent.ConcurrentHashMap
 /** [MessageCache] on the encrypted Room database; each message is kept as JSON. */
 class RoomMessageCache(
     db: InakiDatabase,
-    /** Messages sent from here that arrived in the server's copy, by their client ids: they no longer wait. */
+    /** Messages sent from here that arrived in the server's copy as read, by their client ids: they are done. */
     private val confirm: suspend (serverId: String, sessionId: String, clientMessageIds: List<String>) -> Unit = { _, _, _ -> },
+    /** The same, for the ones the agent has still to read: they do not have to be sent. */
+    private val delivered: suspend (serverId: String, sessionId: String, clientMessageIds: List<String>) -> Unit = { _, _, _ -> },
 ) : MessageCache {
     private val dao = db.sessionMessageDao()
 
@@ -71,6 +73,12 @@ class RoomMessageCache(
     override suspend fun dropFrom(serverId: String, sessionId: String, fromId: Long) =
         dao.dropFrom(serverId, sessionId, fromId)
 
+    override suspend fun taken(serverId: String, sessionId: String, ids: Collection<Long>) =
+        dao.rewrite(serverId, sessionId, ids) { row -> decodeOrNull(row)?.let { encode(it.copy(delivery = null)) } ?: row }
+
+    override suspend fun withdrawn(serverId: String, sessionId: String, ids: Collection<Long>) =
+        dao.rewrite(serverId, sessionId, ids) { null }
+
     override suspend fun keep(serverId: String, sessionId: String, messages: List<Message>) {
         val rows = rows(serverId, sessionId, messages)
         if (rows.isNotEmpty()) dao.keepLive(serverId, sessionId, rows, limit(serverId, sessionId))
@@ -81,8 +89,9 @@ class RoomMessageCache(
         rows(serverId, sessionId, listOf(message)).forEach { dao.keepSent(it, limit(serverId, sessionId)) }
 
     private suspend fun confirmSent(serverId: String, sessionId: String, messages: List<Message>) {
-        val ids = messages.mapNotNull { it.clientMessageId }
-        if (ids.isNotEmpty()) confirm(serverId, sessionId, ids)
+        val (queued, read) = messages.filter { it.clientMessageId != null }.partition { it.delivery == Message.QUEUED }
+        if (read.isNotEmpty()) confirm(serverId, sessionId, read.mapNotNull { it.clientMessageId })
+        if (queued.isNotEmpty()) delivered(serverId, sessionId, queued.mapNotNull { it.clientMessageId })
     }
 
     override suspend fun mark(serverId: String, sessionId: String): SyncMark {
@@ -117,6 +126,8 @@ class RoomMessageCache(
     )
 
     private fun rows(serverId: String, sessionId: String, messages: List<Message>) = messages.mapNotNull { message ->
-        message.id?.let { SessionMessageEntity(serverId, sessionId, it, InakiApi.JSON.encodeToString(Message.serializer(), message)) }
+        message.id?.let { SessionMessageEntity(serverId, sessionId, it, encode(message)) }
     }
+
+    private fun encode(message: Message) = InakiApi.JSON.encodeToString(Message.serializer(), message)
 }

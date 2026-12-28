@@ -1,5 +1,6 @@
 package dev.inaki.core.events
 
+import dev.inaki.core.api.Message
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -50,6 +51,24 @@ class ServerEventsTest {
         val failed = assertIs<ServerEvent.TurnFailed>(ServerEvents.parse("turn.failed", """{"session_id":"s1","error_clase":"cancelado"}""", "8"))
         assertEquals("cancelado", failed.errorClass)
         assertEquals(8L, failed.seq)
+    }
+
+    @Test
+    fun `messages read by the agent, or taken back, are named by both ids`() {
+        val data = """{"session_id":"s1","ids":[4,5],"client_message_ids":["c4"]}"""
+
+        assertEquals(ServerEvent.MessagesTaken("s1", listOf(4, 5), listOf("c4"), 9), ServerEvents.parse("messages.taken", data, "9"))
+        assertEquals(ServerEvent.MessagesWithdrawn("s1", listOf(4, 5), listOf("c4"), 10), ServerEvents.parse("messages.withdrawn", data, "10"))
+    }
+
+    @Test
+    fun `a created message says whether the agent has still to read it`() {
+        fun created(extra: String) = assertIs<ServerEvent.MessageCreated>(
+            ServerEvents.parse("message.created", """{"session_id":"s1","message":{"id":4,"role":"user","content":"x"$extra}}""", "1"),
+        ).message
+
+        assertEquals(Message.QUEUED, created(""","entrega":"encolado"""").delivery)
+        assertNull(created("").delivery)
     }
 
     @Test

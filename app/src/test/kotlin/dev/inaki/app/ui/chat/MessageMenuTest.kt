@@ -46,7 +46,7 @@ class MessageMenuTest {
 
     @Test
     fun `holding a message offers to edit, copy and select it`() {
-        compose.setContent { UserMessage(bubble, "Inaki", onRewind = { edits++ }) }
+        compose.setContent { UserMessage(bubble, onRewind = { edits++ }) }
 
         hold("buy bread")
         compose.onNodeWithText(copy).assertExists()
@@ -59,7 +59,7 @@ class MessageMenuTest {
 
     @Test
     fun `without a rewind on offer the message can still be copied`() {
-        compose.setContent { UserMessage(bubble, "Inaki") }
+        compose.setContent { UserMessage(bubble) }
 
         hold("buy bread")
         compose.onNodeWithText(edit).assertDoesNotExist()
@@ -71,7 +71,7 @@ class MessageMenuTest {
     @Test
     fun `a voice note copies its transcription`() {
         val note = ChatBubble("k1", ChatRole.USER, "", voice = true, transcription = "call mum")
-        compose.setContent { UserMessage(note, "Inaki") }
+        compose.setContent { UserMessage(note) }
 
         compose.onNodeWithText("call mum", substring = true).performTouchInput { longClick() }
         compose.onNodeWithText(copy).performClick()
@@ -81,7 +81,7 @@ class MessageMenuTest {
 
     @Test
     fun `selecting opens the text apart`() {
-        compose.setContent { UserMessage(bubble, "Inaki") }
+        compose.setContent { UserMessage(bubble) }
 
         hold("buy bread")
         compose.onNodeWithText(select).performClick()
@@ -93,7 +93,7 @@ class MessageMenuTest {
     fun `neither a tap nor the menu moves the messages above`() {
         compose.setContent {
             Column {
-                UserMessage(bubble, "Inaki", onRewind = {})
+                UserMessage(bubble, onRewind = {})
                 Text("next")
             }
         }
@@ -107,7 +107,7 @@ class MessageMenuTest {
 
     @Test
     fun `a screen reader can open the menu`() {
-        compose.setContent { UserMessage(bubble, "Inaki", onRewind = {}) }
+        compose.setContent { UserMessage(bubble, onRewind = {}) }
 
         compose.onNodeWithText("buy bread").performSemanticsAction(SemanticsActions.OnLongClick)
 
@@ -130,7 +130,7 @@ class MessageMenuTest {
             onOpen = {},
             opening = null,
         )
-        compose.setContent { UserMessage(ChatBubble("k1", ChatRole.USER, "", listOf(photo)), "Inaki", actions = actions, onRewind = { edits++ }) }
+        compose.setContent { UserMessage(ChatBubble("k1", ChatRole.USER, "", listOf(photo)), actions = actions, onRewind = { edits++ }) }
         val image = compose.onNode(hasTestTag("image:p1"), useUnmergedTree = true)
 
         image.performTouchInput { down(center); up() }

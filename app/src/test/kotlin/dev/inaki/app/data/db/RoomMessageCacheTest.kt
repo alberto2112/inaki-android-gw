@@ -411,4 +411,20 @@ class RoomMessageCacheTest {
         assertEquals((103L..358L).toList(), ids())
         assertTrue(cache.mark("srv-1", "s1").hasOlder)
     }
+
+    /** message-queue: the agent read one and another was taken back; a page asked for before that is stale. */
+    @Test
+    fun `read messages stop waiting, taken back ones go, and an older page does not undo it`() = runTest {
+        fun queued(id: Long) = Message(id, "user", "m$id", clientMessageId = "c$id", delivery = Message.QUEUED)
+        cache.keep("srv-1", "s1", listOf(queued(1), queued(2), queued(3)))
+        val before = cache.mark("srv-1", "s1")
+
+        cache.taken("srv-1", "s1", listOf(1, 99))
+        cache.withdrawn("srv-1", "s1", listOf(2))
+
+        val expected = listOf(queued(1).copy(delivery = null), queued(3))
+        assertEquals(expected, cache.recent("srv-1", "s1"))
+        assertFalse(cache.sync("srv-1", "s1", before, null, MessagePage(listOf(queued(3), queued(2), queued(1)), null)))
+        assertEquals(expected, cache.recent("srv-1", "s1"))
+    }
 }

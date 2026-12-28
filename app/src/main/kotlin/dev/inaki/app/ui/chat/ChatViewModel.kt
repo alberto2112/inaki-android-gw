@@ -21,12 +21,13 @@ import dev.inaki.app.playback.ChatTarget
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.api.DownloadedFileInfo
+import dev.inaki.core.api.Message
 import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.SendResult
-import dev.inaki.core.api.SendState
 import dev.inaki.core.api.Session
 import dev.inaki.core.api.Upload
 import dev.inaki.core.events.ServerEvent
+import dev.inaki.core.outbox.QueueEditor
 import dev.inaki.core.outbox.QueuedMessage
 import dev.inaki.core.servers.KeptMessages
 import kotlinx.coroutines.flow.Flow
@@ -111,7 +112,10 @@ interface ChatSource {
     /** Streams an attachment (`GET /v1/files/{id}`) into [target]: media to show or play (CA-9, S5). */
     suspend fun downloadTo(fileId: String, target: File): ApiResult<DownloadedFileInfo>
 
-    /** This session's messages waiting on the device for the network (S10), oldest first. */
+    /**
+     * This session's messages kept on the device, oldest first: waiting for the network (S10), or on
+     * the server until the agent reads them ([QueuedMessage.onServer]).
+     */
     val queued: Flow<List<QueuedMessage>>
 
     /**
@@ -121,6 +125,18 @@ interface ChatSource {
     suspend fun queue(text: String, files: List<Upload> = emptyList(), voice: Upload? = null)
 
     suspend fun cancelQueued(id: Long)
+
+    /** Whether this server says when the agent reads a message; null when it cannot be asked now. */
+    suspend fun tellsRead(): Boolean? = null
+
+    /** Takes a message the agent has not read, and the ones after it, out of the queue to edit it. */
+    suspend fun beginEdit(clientMessageId: String): QueueEditor.Edit
+
+    /** Puts it back with [text], and the ones after it. False when the agent read it meanwhile. */
+    suspend fun saveEdit(clientMessageId: String, text: String): Boolean
+
+    /** Puts it back as it was, and the ones after it; also as the chat goes away. */
+    fun cancelEdit()
 
     /** A message the server refused waits to be sent again. */
     suspend fun retryQueued(id: Long)
@@ -161,8 +177,10 @@ data class ChatBubble(
     val pending: Boolean = false,
     /** The id the app that sent it gave it: what tells the server's copy of a message sent from here. */
     val clientMessageId: String? = null,
-    /** Joined a turn already running: the agent takes it into account. */
-    val acknowledged: Boolean = false,
+    /** The server has it, though its own copy has not arrived ([pending]). */
+    val sent: Boolean = false,
+    /** Why the agent has not read it yet, as the server says it ([Message.delivery]); null once it has. */
+    val delivery: String? = null,
     val id: Long? = null,
     /** A voice note (S11): [text] is then its caption. */
     val voice: Boolean = false,
@@ -219,6 +237,12 @@ sealed interface ChatProblem {
     /** A rewind that did not happen (no network, a turn running, an invalid message): nothing was erased. */
     data class RewindFailed(val error: ApiResult<Nothing>) : ChatProblem
 
+    /** A queued message that could not be edited: the agent read it first. What was typed, if anything, stays in the composer. */
+    data object EditTooLate : ChatProblem
+
+    /** A queued message that could not be taken back from the server: it stays as it was. */
+    data class EditFailed(val error: ApiResult<Nothing>) : ChatProblem
+
     /** The rewind's answer was lost and the server could not be asked whether it took it. */
     data object RewindUnconfirmed : ChatProblem
 
@@ -274,6 +298,13 @@ data class RenameDialog(val busy: Boolean)
  */
 data class Rewind(val key: String, val fromId: Long, val draft: String, val sending: Boolean)
 
+/**
+ * A message the agent has not read being edited (message-queue): the one sent with
+ * [clientMessageId]. Once [open] it is out of the queue and its text is in the composer; [draft] is
+ * what that held before. [saving]: it is going back with its new text.
+ */
+data class QueuedEdit(val clientMessageId: String, val draft: String = "", val open: Boolean = false, val saving: Boolean = false)
+
 data class ChatState(
     val title: String?,
     val messages: List<ChatBubble> = emptyList(),
@@ -297,8 +328,13 @@ data class ChatState(
     val opening: String? = null,
     /** A cached file the screen must open now; it answers with [ChatViewModel.openHandled]. */
     val openRequest: OpenRequest? = null,
-    /** Written without network: waiting on this device to be sent (S10). */
+    /** Written without network, or taken back to be edited: waiting on this device to be sent (S10). */
     val queued: List<QueuedMessage> = emptyList(),
+    /** Messages sent from here that wait on the server, by client id: they can still be edited. */
+    val editable: Set<String> = emptySet(),
+    val edit: QueuedEdit? = null,
+    /** Whether the server says when the agent reads a message; one that never says it only has them received. */
+    val tellsRead: Boolean = true,
     /** Picked files a send gave back (the server refused them): they return to the composer. */
     val returnedFiles: List<SharedFile> = emptyList(),
     /** Rewinding to one of the person's messages: it and the ones after it show grayed out. */
@@ -328,11 +364,24 @@ data class ChatState(
 
     /**
      * Whether [bubble] can be rewound to (S1): the person's own message that has a server id and is
-     * not pending, while no turn runs, nothing waits for the network and no rewind is open.
+     * not pending, while no turn runs, nothing waits for the network and nothing else is being edited.
      */
     fun canRewind(bubble: ChatBubble): Boolean =
         bubble.role == ChatRole.USER && bubble.id != null && !bubble.pending &&
-            turn == null && queued.isEmpty() && rewind == null
+            turn == null && queued.isEmpty() && rewind == null && edit == null && bubble.delivery != Message.QUEUED
+
+    /** Whether [bubble] can still be edited: sent from this device, and the agent has not read it. */
+    fun canEdit(bubble: ChatBubble): Boolean =
+        bubble.delivery == Message.QUEUED && bubble.clientMessageId in editable && edit == null && rewind == null
+
+    /** The same for a message still on this device. */
+    fun canEdit(message: QueuedMessage): Boolean = message.editable && edit == null && rewind == null
+
+    /** Whether [message] waits behind the one being edited. */
+    fun isPaused(message: QueuedMessage): Boolean {
+        val edited = queued.firstOrNull { it.clientMessageId == edit?.clientMessageId && edit != null } ?: return false
+        return message.failure == null && message.id > edited.id
+    }
 
     /** How many messages the open rewind will erase (the chosen one and all after it). */
     fun rewindCount(): Int {
@@ -387,6 +436,9 @@ class ChatViewModel(
     /** What the messages on screen are worked out from: changed only through [show]. */
     private var content = ChatContent()
 
+    /** This session's messages kept in the outbox. */
+    private var kept: List<QueuedMessage> = emptyList()
+
     /** The copy waits to be shown until the chat knows where in the history it opens. */
     private var held = true
 
@@ -405,8 +457,8 @@ class ChatViewModel(
     private var highlightJob: Job? = null
 
     init {
-        // A deleted session forgets its draft.
-        viewModelScope.keepDraft(draft, state.map { if (it.deleted) "" else it.draft }) { saved ->
+        // A deleted session forgets its draft. The text of an edit is not one: if this is cut, the original goes.
+        viewModelScope.keepDraft(draft, state.map { if (it.deleted) "" else it.edit?.takeIf(QueuedEdit::open)?.draft ?: it.draft }) { saved ->
             mutable.update { if (it.draft.isEmpty()) it.copy(draft = saved) else it }
         }
         viewModelScope.launch { source.messages.collect { kept ->
@@ -419,8 +471,19 @@ class ChatViewModel(
             val commands = SlashCommands.forRole(source.role())
             mutable.update { it.copy(commands = commands) }
         }
-        viewModelScope.launch { source.reconnected.collect { load() } }
-        viewModelScope.launch { source.queued.collect { queued -> mutable.update { it.copy(queued = queued) } } }
+        viewModelScope.launch { askTellsRead() }
+        viewModelScope.launch {
+            source.reconnected.collect {
+                viewModelScope.launch { askTellsRead() }
+                load()
+            }
+        }
+        viewModelScope.launch {
+            source.queued.collect {
+                kept = it
+                mutable.update { state -> state.withKept() }
+            }
+        }
         player?.let { audio -> viewModelScope.launch { audio.current.collect(::onPlayback) } }
         viewModelScope.launch {
             if (source.session()?.working == true) show { started(clock()) }
@@ -437,12 +500,29 @@ class ChatViewModel(
         }
     }
 
+    private suspend fun askTellsRead() {
+        val tells = source.tellsRead() ?: return
+        mutable.update { it.copy(tellsRead = tells) }
+    }
+
+    /** What waits here to be sent, but not what the conversation shows already: it is on its way out of it. */
+    private fun ChatState.withKept(): ChatState {
+        val shown = content.kept?.messages.orEmpty().mapNotNull { it.clientMessageId }.toSet()
+        return copy(
+            queued = kept.filter { !it.onServer && (it.failure != null || it.clientMessageId == null || it.clientMessageId !in shown) },
+            editable = kept.filter { it.onServer && it.editable }.mapNotNull { it.clientMessageId }.toSet(),
+        )
+    }
+
+    /** Whether something waits here to be sent: what is written next goes behind it. */
+    private fun isWaiting() = kept.any { !it.onServer && it.failure == null }
+
     /** Changes what there is to show, and shows it. */
     private fun show(change: ChatContent.() -> ChatContent) {
         content = content.change().settled()
         val shown = content.shown()
         mutable.update { state ->
-            val next = state.copy(messages = shown.messages, turn = shown.turn, olderCursor = content.older, newerCursor = content.newer)
+            val next = state.copy(messages = shown.messages, turn = shown.turn, olderCursor = content.older, newerCursor = content.newer).withKept()
             // An open rewind whose message went is over. Our own on its way is not: its answer closes it.
             if (state.rewind?.let { !it.sending && content.lost(it.fromId) } == true) next.endRewind() else next
         }
@@ -682,8 +762,56 @@ class ChatViewModel(
         val text = mutable.value.draft.trim()
         if (text.isEmpty()) return
         mutable.value.rewind?.let { return sendRewind(it, text) }
+        mutable.value.edit?.takeIf(QueuedEdit::open)?.let { return saveEdit(it, text) }
         mutable.update { it.copy(draft = "") }
         sendText(text)
+    }
+
+    /**
+     * Edits the message [clientMessageId], which the agent has not read: it and the ones after it leave
+     * the queue, and its text replaces the draft. Too late, or without the server, nothing changes.
+     */
+    fun startEdit(clientMessageId: String) {
+        val state = mutable.value
+        if (state.edit != null || state.rewind != null) return
+        mutable.update { it.copy(edit = QueuedEdit(clientMessageId), problem = null) }
+        viewModelScope.launch {
+            val chat = coroutineContext.job
+            withContext(NonCancellable) {
+                val result = source.beginEdit(clientMessageId)
+                if (!chat.isActive) {
+                    if (result is QueueEditor.Edit.Open) source.cancelEdit()
+                    return@withContext
+                }
+                mutable.update {
+                    when (result) {
+                        is QueueEditor.Edit.Open -> it.copy(edit = QueuedEdit(clientMessageId, it.draft, open = true), draft = result.text)
+                        QueueEditor.Edit.AlreadyRead -> it.copy(edit = null, problem = ChatProblem.EditTooLate)
+                        is QueueEditor.Edit.Failed -> it.copy(edit = null, problem = ChatProblem.EditFailed(result.error))
+                    }
+                }
+            }
+        }
+    }
+
+    /** Leaves the edit: the original goes back to the queue, and the composer gets its draft back. */
+    fun cancelEdit() {
+        val edit = mutable.value.edit?.takeIf { it.open && !it.saving } ?: return
+        source.cancelEdit()
+        mutable.update { it.copy(edit = null, draft = edit.draft) }
+    }
+
+    private fun saveEdit(edit: QueuedEdit, text: String) {
+        if (edit.saving) return
+        mutable.update { it.copy(edit = edit.copy(saving = true)) }
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                val saved = source.saveEdit(edit.clientMessageId, text)
+                mutable.update {
+                    if (saved) it.copy(edit = null, draft = edit.draft) else it.copy(edit = null, problem = ChatProblem.EditTooLate)
+                }
+            }
+        }
     }
 
     /** Opens a rewind at the bubble [key] if one is offered (S1): its text replaces the draft (S2). */
@@ -782,7 +910,7 @@ class ChatViewModel(
 
     private fun sendText(text: String) {
         leaveWindow()
-        if (mutable.value.queued.any { it.failure == null }) {
+        if (isWaiting()) {
             // Earlier messages still wait for the network: this one goes behind them, in order.
             mutable.update { it.copy(problem = null) }
             // Kept even if the person leaves the chat right away.
@@ -823,7 +951,7 @@ class ChatViewModel(
                 when (result) {
                     is ApiResult.Ok -> {
                         taken()
-                        show { taken(key, result.value.messageId, joined = result.value.state == SendState.QUEUED) }
+                        show { taken(key, result.value.messageId) }
                         // A voice note kept without a turn stays in the conversation, unanswered.
                         result.value.warning?.let { warning -> mutable.update { it.copy(problem = ChatProblem.VoiceNotTranscribed(warning)) } }
                     }
@@ -875,7 +1003,7 @@ class ChatViewModel(
      * trying the server first. False when nothing waits.
      */
     private fun queueBehindWaiting(text: String, files: List<Upload>, voice: Upload?, picked: List<SharedFile> = emptyList()): Boolean {
-        if (mutable.value.queued.none { it.failure == null }) return false
+        if (!isWaiting()) return false
         mutable.update { it.copy(problem = null) }
         viewModelScope.launch {
             withContext(NonCancellable) {
@@ -1065,6 +1193,8 @@ class ChatViewModel(
 
     /** What the chat holds that must be given back when it goes away: the file of a pending open. */
     internal fun release() {
+        // Leaving in the middle of an edit sends the original.
+        if (mutable.value.edit?.let { it.open && !it.saving } == true) source.cancelEdit()
         mutable.value.openRequest?.pin?.close()
     }
 
@@ -1261,12 +1391,6 @@ class ChatViewModel(
                 show { ended() }
                 mutable.update { it.copy(problem = ChatProblem.TurnFailed(event.errorClass)) }
                 viewModelScope.launch { catchUp() }
-            }
-            is ServerEvent.InflightAck -> {
-                // The last one sent: in the running turn, or before it.
-                val state = mutable.value
-                val last = (state.messages + state.turn?.items.orEmpty()).lastOrNull { it.role == ChatRole.USER }
-                if (last != null) show { acknowledged(last.key, last.id) }
             }
             else -> Unit
         }

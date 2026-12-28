@@ -59,6 +59,12 @@ interface MessageCache {
      */
     suspend fun dropFrom(serverId: String, sessionId: String, fromId: Long)
 
+    /** The agent read the messages [ids]: the ones kept stop waiting for it ([Message.delivery]). */
+    suspend fun taken(serverId: String, sessionId: String, ids: Collection<Long>)
+
+    /** The messages [ids] were taken back from the server before the agent read them: they go. */
+    suspend fun withdrawn(serverId: String, sessionId: String, ids: Collection<Long>)
+
     companion object {
         /** Messages kept per session while its chat is closed. */
         const val LIMIT = 256
@@ -97,7 +103,9 @@ data class SyncMark(
 /**
  * The newest row of a page that will not change any more: an answer that ended its turn. The rows
  * of a running turn may still be edited in place (a photo gets its analysis), so they are asked for
- * again until the turn has its answer.
+ * again until the turn has its answer. So is a message the agent has still to read, and what follows it.
  */
-fun MessagePage.lastSettled(): Long? =
-    messages.filter { it.role == "assistant" && it.toolCalls.isNullOrEmpty() }.mapNotNull { it.id }.maxOrNull()
+fun MessagePage.lastSettled(): Long? {
+    val unread = messages.filter { it.delivery != null }.mapNotNull { it.id }.minOrNull() ?: Long.MAX_VALUE
+    return messages.filter { it.role == "assistant" && it.toolCalls.isNullOrEmpty() }.mapNotNull { it.id }.filter { it < unread }.maxOrNull()
+}

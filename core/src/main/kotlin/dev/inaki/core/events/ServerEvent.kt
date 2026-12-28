@@ -19,6 +19,20 @@ sealed interface ServerEvent {
     data class TurnFailed(val sessionId: String, val errorClass: String?, override val seq: Long?) : ServerEvent
     /** A rewind erased the session's messages from [fromId] on (this or another device did it). */
     data class MessagesTruncated(val sessionId: String, val fromId: Long, override val seq: Long?) : ServerEvent
+    /** The agent read these messages: they can no longer be taken back. */
+    data class MessagesTaken(
+        val sessionId: String,
+        val ids: List<Long>,
+        val clientMessageIds: List<String>,
+        override val seq: Long?,
+    ) : ServerEvent
+    /** Whoever sent these messages took them back before the agent read them. */
+    data class MessagesWithdrawn(
+        val sessionId: String,
+        val ids: List<Long>,
+        val clientMessageIds: List<String>,
+        override val seq: Long?,
+    ) : ServerEvent
     data class UnreadChanged(val sessionId: String, val unread: Int, override val seq: Long?) : ServerEvent
 
     data class TurnStarted(val sessionId: String) : Transient

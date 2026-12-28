@@ -446,6 +446,7 @@ fun InakiApp(
                     renameSession = graph.sessions::rename,
                     setUnread = graph.sessions::setUnread,
                     pendingUnreads = graph.sessions.observePendingUnreads(),
+                    editor = graph.queueEditor,
                 )
                 ChatViewModel(
                     route.title,

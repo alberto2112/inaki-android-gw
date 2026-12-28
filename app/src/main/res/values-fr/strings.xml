@@ -144,7 +144,15 @@
     <string name="chat_queued">En attente · sera envoyé au retour de la connexion</string>
     <string name="chat_queued_failed">Envoi impossible (%1$s)</string>
     <string name="chat_sending">Envoi…</string>
-    <string name="chat_taken_in">%1$s : « Je l’intègre à ce que je fais »</string>
+    <string name="chat_edit">Modifier</string>
+    <string name="chat_editing_queued">Modification d’un message en attente</string>
+    <string name="chat_paused">En pause pendant la modification</string>
+    <string name="chat_tick_waiting">Pas encore envoyé</string>
+    <string name="chat_tick_received">Reçu par le serveur</string>
+    <string name="chat_tick_read">Lu par l’agent</string>
+    <string name="chat_edit_too_late">L’agent a déjà lu ce message.</string>
+    <string name="chat_edit_offline">Pas de réseau : ce message est déjà sur le serveur et ne peut pas être modifié maintenant.</string>
+    <string name="chat_edit_failed">Impossible de retirer le message de la file. Rien n’a changé.</string>
     <!-- Shown one at a time, at random, while the agent answers; the first one opens every turn. -->
     <string-array name="chat_working_words">
         <item>En cours</item>

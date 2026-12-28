@@ -43,6 +43,12 @@ class SendQueuedTest {
         override suspend fun confirm(serverId: String, sessionId: String, clientMessageIds: Collection<String>) = Unit
         override suspend fun fail(id: Long, errorClass: String) = Unit
         override suspend fun retry(id: Long) = Unit
+        override suspend fun delivered(serverId: String, sessionId: String, clientMessageIds: Collection<String>) = Unit
+        override suspend fun returned(serverId: String, sessionId: String, clientMessageIds: Collection<String>) = false
+        override suspend fun returnAll(serverId: String) = false
+        override suspend fun forget(serverId: String, sessionId: String) = Unit
+        override suspend fun rewrite(id: Long, text: String, clientMessageId: String) = false
+        override suspend fun replaced(id: Long) = Unit
     }
 
     private fun upload(name: String, mime: String, bytes: String) =
