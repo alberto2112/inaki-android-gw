@@ -166,4 +166,20 @@ class ServerHubTest {
 
         hub.servers.filterNotNull().first { it.single().version == "3.2.2" }
     }
+
+    @Test
+    fun `a server removed while it was being asked is no failure`() = runTest {
+        repo.insert(Server("srv-1", "Casa", "https://a", null, pairing))
+        val hub = ServerHub(
+            repo,
+            refreshServer = { id ->
+                repo.delete(id)
+                repo.replaceAgents(id, listOf(Agent("inaki", "Iñaki", null)))
+                ServerStatus.ONLINE
+            },
+            backgroundScope,
+        )
+
+        assertEquals(ServerStatus.UNPAIRED, hub.refresh("srv-1"))
+    }
 }
