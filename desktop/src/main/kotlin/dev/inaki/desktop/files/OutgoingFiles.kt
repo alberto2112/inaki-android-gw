@@ -25,8 +25,12 @@ class DesktopPickedFiles : PickedFiles {
 
 /** [file] is not needed any more: a pasted picture is deleted, a file of the person's is theirs. */
 internal fun letGo(file: SharedFile) {
-    val folder = File(file.ref).parentFile ?: return
-    if (folder.name.startsWith(PASTED) && folder.parentFile == temporary) folder.deleteRecursively()
+    val picture = File(file.ref)
+    val folder = picture.parentFile ?: return
+    if (!folder.name.startsWith(PASTED) || folder.parentFile != temporary || Files.isSymbolicLink(folder.toPath())) return
+    // That file and its folder once empty, never whatever else is in there.
+    picture.delete()
+    folder.delete()
 }
 
 /** This file as one to send. */

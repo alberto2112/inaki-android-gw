@@ -9,7 +9,9 @@ import java.awt.datatransfer.Transferable
 import java.awt.datatransfer.UnsupportedFlavorException
 import java.awt.image.BaseMultiResolutionImage
 import java.awt.image.BufferedImage
+import java.io.File
 import java.io.IOException
+import java.nio.file.Files
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -85,6 +87,26 @@ class OutgoingFilesTest {
         val alike = folder.newFolder("inaki-pasted-1").resolve("a.txt").apply { writeText("mine") }
         DesktopPickedFiles().release(listOf(alike.toSend()))
         assertTrue(alike.exists())
+    }
+
+    @Test
+    fun `letting go of a pasted picture deletes nothing else`() {
+        val theirs = folder.newFolder("photos")
+        val mine = theirs.resolve("a.png").apply { writeText("mine") }
+        val link = File(System.getProperty("java.io.tmpdir"), "inaki-pasted-link-${System.nanoTime()}").toPath()
+        Files.createSymbolicLink(link, theirs.toPath())
+        try {
+            letGo(link.resolve("a.png").toFile().toSend())
+            assertTrue(mine.exists())
+        } finally {
+            Files.delete(link)
+        }
+        val pasted = pastedPicture(picture)
+        val other = pasted.resolveSibling("other.txt").apply { writeText("not ours") }
+        letGo(pasted.toSend())
+        assertFalse(pasted.exists())
+        assertTrue(other.exists())
+        other.parentFile.deleteRecursively()
     }
 
     @Test
