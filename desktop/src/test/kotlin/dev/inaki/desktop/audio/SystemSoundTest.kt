@@ -66,6 +66,30 @@ class SystemSoundTest {
     }
 
     @Test
+    fun `a pause while it opens is kept`() {
+        val sound = SystemSound(silence(seconds = 5))
+        sound.pause()
+        sound.reaches(SoundState.PAUSED)
+        Thread.sleep(500)
+        assertEquals(SoundState.PAUSED, sound.state.value)
+        sound.play()
+        sound.reaches(SoundState.PLAYING)
+        sound.close()
+    }
+
+    @Test
+    fun `moved to its end while paused it ends only when it goes on`() {
+        val sound = SystemSound(silence(seconds = 5))
+        sound.reaches(SoundState.PLAYING)
+        sound.pause()
+        sound.seekTo(5_000)
+        Thread.sleep(500)
+        assertEquals(SoundState.PAUSED, sound.state.value)
+        sound.play()
+        sound.reaches(SoundState.ENDED)
+    }
+
+    @Test
     fun `what is not audio fails`() {
         SystemSound(folder.newFile("broken.mp3").apply { writeText("not audio") }).reaches(SoundState.FAILED)
         SystemSound(File(folder.root, "missing.mp3")).reaches(SoundState.FAILED)

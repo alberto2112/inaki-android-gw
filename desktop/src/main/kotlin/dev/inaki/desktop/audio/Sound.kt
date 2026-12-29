@@ -49,6 +49,9 @@ class SystemSound(file: File) : Sound {
     private val now = MutableStateFlow(SoundState.OPENING)
     override val state: StateFlow<SoundState> = now
 
+    /** What was asked, which the player follows in its own time: it holds from before the file opens. */
+    private var paused = false
+
     init {
         player.play(file.path)
         // The player only tells its end and its failures through its state.
@@ -65,6 +68,8 @@ class SystemSound(file: File) : Sound {
         when {
             player.error != null -> end(SoundState.FAILED)
             player.state == AudioPlayerState.BUFFERING || player.currentPosition() == null -> Unit
+            // Also at its end: what was paused does not give way to the next one.
+            paused -> now.value = SoundState.PAUSED
             player.isPlaying -> now.value = SoundState.PLAYING
             length > 0 && player.positionMs >= length -> end(SoundState.ENDED)
             else -> now.value = SoundState.PAUSED
@@ -81,16 +86,18 @@ class SystemSound(file: File) : Sound {
 
     @Synchronized
     override fun play() {
-        if (now.value != SoundState.PAUSED) return
+        if (now.value.over) return
+        paused = false
         player.play()
-        now.value = SoundState.PLAYING
+        if (now.value == SoundState.PAUSED) now.value = SoundState.PLAYING
     }
 
     @Synchronized
     override fun pause() {
-        if (now.value != SoundState.PLAYING) return
+        if (now.value.over) return
+        paused = true
         player.pause()
-        now.value = SoundState.PAUSED
+        if (now.value == SoundState.PLAYING) now.value = SoundState.PAUSED
     }
 
     override fun seekTo(positionMs: Long) = player.seekTo(positionMs)
