@@ -399,7 +399,7 @@ data class ChatState(
 }
 
 /** What a rewind puts back in the composer: a voice note's transcription, else its caption. */
-internal fun ChatBubble.rewindText(): String = (if (voice) transcription else null) ?: text
+fun ChatBubble.rewindText(): String = (if (voice) transcription else null) ?: text
 
 /**
  * How long a tool event waits before the history is asked for the call's detail: a burst of

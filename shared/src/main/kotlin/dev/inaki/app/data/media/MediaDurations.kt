@@ -1,10 +1,7 @@
 package dev.inaki.app.data.media
 
-import android.media.MediaMetadataRetriever
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -41,18 +38,5 @@ class MediaDurations(
     private companion object {
         /** Remembered for a file that could not be read, so it is not probed again. */
         const val UNREADABLE = -1L
-    }
-}
-
-/** [MediaMetadataRetriever]'s duration of [file], or null if it is not media it can read. */
-suspend fun probeDuration(file: File): Long? = withContext(Dispatchers.IO) {
-    val retriever = MediaMetadataRetriever()
-    try {
-        retriever.setDataSource(file.path)
-        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { it > 0 }
-    } catch (_: Exception) {
-        null
-    } finally {
-        runCatching { retriever.release() }
     }
 }

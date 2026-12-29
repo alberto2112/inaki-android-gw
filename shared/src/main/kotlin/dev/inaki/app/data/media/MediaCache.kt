@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 data class MediaKey(val serverId: String, val fileId: String)
 
 /** Keeps a file from being evicted while it is playing or open; release it with [close]. */
-class MediaPin internal constructor(private val release: () -> Unit) : AutoCloseable {
+class MediaPin(private val release: () -> Unit) : AutoCloseable {
     private val closed = AtomicBoolean(false)
 
     override fun close() {

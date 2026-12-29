@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    `java-test-fixtures`
 }
 
 // What the Android and desktop apps have in common. A plain JVM module on purpose: nothing of
@@ -21,6 +22,11 @@ dependencies {
     // The annotations only: each app declares its own database and runs Room's compiler.
     api(libs.androidx.room.common)
     api(libs.androidx.datastore.preferences.core)
+    api(libs.androidx.lifecycle.viewmodel)
+
+    // What the tests of the apps use too.
+    testFixturesApi(libs.junit)
+    testFixturesApi(libs.kotlinx.coroutines.test)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test)

@@ -19,27 +19,6 @@ import androidx.compose.ui.unit.dp
 import dev.inaki.app.R
 import kotlin.math.ceil
 
-/** How far one of the person's messages got (message-queue S2). */
-internal enum class MessageTick {
-    /** Still on this device. */
-    WAITING,
-
-    /** The server has it. */
-    RECEIVED,
-
-    /** The agent has it. */
-    READ,
-}
-
-/** The tick of a message; null for what the agent says. A server that never says when one is read ([tellsRead]) only has it. */
-internal fun ChatBubble.tick(tellsRead: Boolean = true): MessageTick? = when {
-    role != ChatRole.USER -> null
-    delivery != null -> MessageTick.RECEIVED
-    pending -> if (sent) MessageTick.RECEIVED else MessageTick.WAITING
-    tellsRead -> MessageTick.READ
-    else -> MessageTick.RECEIVED
-}
-
 @Composable
 internal fun TickMark(tick: MessageTick) = when (tick) {
     MessageTick.WAITING -> BubbleMark(ClockIcon, stringResource(R.string.chat_tick_waiting))

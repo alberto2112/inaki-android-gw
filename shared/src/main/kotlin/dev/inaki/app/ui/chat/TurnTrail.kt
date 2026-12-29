@@ -186,13 +186,13 @@ private fun JsonObject.toolArgs(): List<ToolArg>? {
 }
 
 /** The call as one line: `name(key=value, …)`. */
-internal fun ToolRun.callLine(): String =
+fun ToolRun.callLine(): String =
     args.orEmpty().joinToString(", ", prefix = "$name(", postfix = ")") { if (it.key.isEmpty()) it.value else "${it.key}=${it.value}" }
 
 /** A text cut to a length, and how many characters were left out. */
 data class TruncatedText(val text: String, val omitted: Int)
 
-internal fun String.truncatedTo(limit: Int): TruncatedText =
+fun String.truncatedTo(limit: Int): TruncatedText =
     if (length <= limit) TruncatedText(this, 0) else TruncatedText(take(limit), length - limit)
 
 /**

@@ -844,7 +844,7 @@ internal fun Conversation(
                 onRetry = { onRetryQueued(queued.id) },
                 files = queued.files,
                 sending = queued.sending,
-                edited = state.edit != null && queued.clientMessageId == state.edit.clientMessageId,
+                edited = state.edit?.let { it.clientMessageId == queued.clientMessageId } == true,
                 paused = state.isPaused(queued),
                 onEdit = if (state.canEdit(queued)) ({ onEdit(queued.clientMessageId!!) }) else null,
             )
@@ -862,7 +862,7 @@ internal fun Conversation(
                     rewound = state.isRewound(bubble),
                     onRewind = if (state.canRewind(bubble)) ({ onRewind(bubble.key) }) else null,
                     onEdit = if (state.canEdit(bubble)) ({ onEdit(bubble.clientMessageId!!) }) else null,
-                    edited = state.edit != null && bubble.clientMessageId == state.edit.clientMessageId,
+                    edited = state.edit?.let { it.clientMessageId == bubble.clientMessageId } == true,
                     tellsRead = state.tellsRead,
                 )
                 ChatRole.AGENT -> AgentMessage(bubble, actions)
@@ -1263,7 +1263,7 @@ internal fun Composer(
                         ) {
                             Text(command.name, style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                stringResource(command.description),
+                                command.description?.let { stringResource(it) }.orEmpty(),
                                 Modifier.padding(start = 12.dp),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

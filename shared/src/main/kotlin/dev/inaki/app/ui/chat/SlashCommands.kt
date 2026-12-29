@@ -1,25 +1,22 @@
 package dev.inaki.app.ui.chat
 
-import androidx.annotation.StringRes
-import dev.inaki.app.R
-
 /** A slash command the server answers without the agent (gateway-slash-commands S6). */
-data class SlashCommand(val name: String, @StringRes val description: Int)
+data class SlashCommand(val name: String)
 
 object SlashCommands {
     /** The operator role exactly as `GET /v1/me` sends it (`usuario.rol`). */
     const val OPERATOR = "operator"
 
     private val READ = listOf(
-        SlashCommand("/model", R.string.slash_model),
-        SlashCommand("/effort", R.string.slash_effort),
-        SlashCommand("/temperature", R.string.slash_temperature),
+        SlashCommand("/model"),
+        SlashCommand("/effort"),
+        SlashCommand("/temperature"),
     )
-    private val HELP = SlashCommand("/help", R.string.slash_help)
+    private val HELP = SlashCommand("/help")
     private val OPERATOR_ONLY = listOf(
-        SlashCommand("/scheduler", R.string.slash_scheduler),
-        SlashCommand("/backup", R.string.slash_backup),
-        SlashCommand("/reload", R.string.slash_reload),
+        SlashCommand("/scheduler"),
+        SlashCommand("/backup"),
+        SlashCommand("/reload"),
     )
 
     /** What the user's role (`GET /v1/me`) may run; none while the role is unknown. */
