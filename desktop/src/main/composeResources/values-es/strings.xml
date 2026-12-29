@@ -195,4 +195,27 @@
     <string name="artifact_link_ask">La página quiere abrir esta dirección en tu navegador:</string>
     <string name="artifact_link_open">Abrir</string>
     <string name="artifact_link_not_now">Ahora no</string>
+    <string name="audio_play">Reproducir</string>
+    <string name="audio_pause">Pausar</string>
+    <string name="audio_stop">Detener</string>
+    <string name="audio_back">Retroceder 5 segundos</string>
+    <string name="audio_forward">Avanzar 5 segundos</string>
+    <string name="audio_previous">Audio anterior</string>
+    <string name="audio_next">Audio siguiente</string>
+    <string name="audio_position">Posición de reproducción</string>
+    <string name="audio_go_to_message">Ir al mensaje</string>
+    <string name="audio_failed">No se pudo reproducir el audio.</string>
+    <string name="chat_message_gone">Ese mensaje ya no está en la conversación.</string>
+    <string name="audio_menu">Audio</string>
+    <string name="auto_play">Reproducir las respuestas en audio al llegar</string>
+    <string name="auto_play_detail">Solo en esta conversación, durante 7 minutos tras cada mensaje enviado.</string>
+    <string name="cascade">Reproducción en cascada</string>
+    <string name="cascade_detail">Al terminar un audio, empieza el siguiente de su conversación.</string>
+    <plurals name="auto_play_left">
+        <item quantity="one">Respuestas en audio automáticas · queda %1$d min</item>
+        <item quantity="other">Respuestas en audio automáticas · quedan %1$d min</item>
+        <item quantity="many">Respuestas en audio automáticas · quedan %1$d min</item>
+    </plurals>
+    <string name="auto_play_paused">Respuestas en audio automáticas · en pausa hasta tu próximo mensaje</string>
+    <string name="auto_play_off">Desactivar</string>
 </resources>

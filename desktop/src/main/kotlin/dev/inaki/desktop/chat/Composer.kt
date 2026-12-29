@@ -44,7 +44,7 @@ import org.jetbrains.compose.resources.stringResource
  * another line. [onPaste] says whether what was copied are files, which it takes.
  */
 @Composable
-internal fun Composer(state: ChatState, chat: ChatViewModel, picking: Picking, onAttach: () -> Unit, onPaste: () -> Boolean, modifier: Modifier = Modifier) {
+internal fun Composer(state: ChatState, chat: ChatViewModel, picking: Picking, onSent: () -> Unit, onAttach: () -> Unit, onPaste: () -> Boolean, modifier: Modifier = Modifier) {
     var typed by remember { mutableStateOf(state.draft.atEnd()) }
     val focus = remember { FocusRequester() }
     fun type(value: TextFieldValue) {
@@ -57,6 +57,8 @@ internal fun Composer(state: ChatState, chat: ChatViewModel, picking: Picking, o
         if (draft != typed.text) typed = draft.atEnd()
     }
     fun send() {
+        if (typed.text.isBlank() && picking.files.isEmpty()) return
+        onSent()
         if (picking.files.isEmpty()) {
             chat.send()
         } else {

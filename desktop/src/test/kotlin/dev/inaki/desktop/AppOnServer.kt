@@ -24,6 +24,7 @@ import dev.inaki.core.servers.ServerError
 import dev.inaki.core.servers.ServerResult
 import dev.inaki.desktop.artifacts.LocalWebPage
 import dev.inaki.desktop.artifacts.WebPage
+import dev.inaki.desktop.audio.FakeSounds
 import dev.inaki.desktop.files.LocalSystemFiles
 import dev.inaki.desktop.files.SystemFiles
 import dev.inaki.desktop.secrets.MemorySecretStore
@@ -58,6 +59,7 @@ abstract class AppOnServer {
     protected val interrupted = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     protected val system = Desk()
     internal val pages = Pages()
+    protected val sounds = FakeSounds()
     protected val browser = Browser()
     private var graph: DesktopGraph? = null
     private var window by mutableStateOf(true)
@@ -135,7 +137,7 @@ abstract class AppOnServer {
     }
 
     protected fun open() = compose.setContent {
-        if (window) CompositionLocalProvider(LocalSystemFiles provides system, LocalWebPage provides pages, LocalUriHandler provides browser) { InakiTheme { App { DesktopGraph.create(folder.root, folder.root.resolve("cache"), secrets, "Mac", interrupted = interrupted).also { graph = it } } } }
+        if (window) CompositionLocalProvider(LocalSystemFiles provides system, LocalWebPage provides pages, LocalUriHandler provides browser) { InakiTheme { App { DesktopGraph.create(folder.root, folder.root.resolve("cache"), secrets, "Mac", interrupted = interrupted, sounds = sounds).also { graph = it } } } }
     }
 
     protected fun waitFor(text: String) = try {

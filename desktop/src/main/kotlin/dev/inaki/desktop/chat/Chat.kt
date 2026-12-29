@@ -49,6 +49,8 @@ internal fun Chat(
     /** The server and the session. */
     place: Pair<String, String>,
     panel: PanelWidth,
+    /** Something was sent. */
+    onSent: () -> Unit,
     onDeleted: () -> Unit,
     onServers: () -> Unit,
     onReconnect: () -> Unit,
@@ -70,6 +72,7 @@ internal fun Chat(
         onOpen = { if (it.isArtifact) artifact = it else chat.openAttachment(it) },
         versions = versions,
         onSave = { file -> scope.launch { system.askWhereToSave(file.name)?.let { chat.saveAttachment(file, it.path) } } },
+        sound = SoundActions(state.voice, onToggle = { chat.toggleAudio(it, agent) }, onToggleVoice = { chat.toggleVoice(it, agent) }, chat::playbackProgress, chat::seekPlayback),
     )
     LaunchedEffect(state.openRequest) {
         val request = state.openRequest ?: return@LaunchedEffect
@@ -144,7 +147,7 @@ internal fun Chat(
                 }
                 connection?.let { ConnectionNotice(it, onServers, onReconnect) }
                 Composer(
-                    state, chat, picking,
+                    state, chat, picking, onSent,
                     onAttach = { attach { system.askWhatToSend() } },
                     onPaste = { system.copied()?.let { read -> attach { withContext(Dispatchers.IO) { read() } } } != null },
                 )
@@ -168,6 +171,8 @@ private fun ChatProblem.text(agent: String): String? = when (this) {
             else -> Res.string.chat_send_unreadable
         },
     )
+    ChatProblem.VoicePlaybackFailed -> stringResource(Res.string.audio_failed)
+    ChatProblem.MessageNotFound -> stringResource(Res.string.chat_message_gone)
     ChatProblem.StopFailed -> stringResource(Res.string.chat_stop_failed)
     is ChatProblem.TurnFailed -> errorClass?.let { stringResource(Res.string.chat_turn_failed, agent, it) }
         ?: stringResource(Res.string.chat_turn_failed_unknown, agent)

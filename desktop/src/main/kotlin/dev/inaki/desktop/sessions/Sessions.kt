@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,14 +34,22 @@ import dev.inaki.app.ui.sessions.SessionRow
 import dev.inaki.app.ui.sessions.SessionsViewModel
 import dev.inaki.app.ui.sessions.rowDetail
 import dev.inaki.desktop.Unsent
+import dev.inaki.desktop.audio.Audio
+import dev.inaki.desktop.audio.AudioMenu
+import dev.inaki.desktop.audio.ListeningStrip
+import dev.inaki.desktop.audio.listeningMinutes
 import dev.inaki.desktop.chat.Chat
 import dev.inaki.desktop.chat.Connection
 import dev.inaki.desktop.artifacts.PanelWidth
 import dev.inaki.desktop.chat.Picking
 import dev.inaki.desktop.rememberViewModel
 import dev.inaki.desktop.resources.*
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+
+/** A conversation to show, on one of its messages when it is known. */
+internal class GoTo(val session: Pair<String, String>, val message: Long?)
 
 /** The sessions of every server on the left, the [chosen] one (its server and its id) on the right. */
 @Composable
@@ -48,15 +57,21 @@ internal fun Sessions(
     viewModel: SessionsViewModel,
     servers: List<ServerView>,
     unsent: Map<Pair<String, String>, Unsent>,
-    chat: (serverId: String, sessionId: String, title: String?) -> ChatViewModel,
+    chat: (serverId: String, sessionId: String, title: String?, message: Long?) -> ChatViewModel,
+    audio: Audio,
     picking: (session: Pair<String, String>) -> Picking,
     panel: PanelWidth,
     chosen: Pair<String, String>?,
     onChoose: (Pair<String, String>?) -> Unit,
+    /** What was asked to show last, until [onGone] says it was. */
+    goTo: GoTo?,
+    onGone: () -> Unit,
     onServers: () -> Unit,
     onReconnect: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
+    // A search would hide it.
+    LaunchedEffect(goTo) { if (goTo != null && state.row(goTo.session) == null) viewModel.closeSearch() }
     val notices = remember { SnackbarHostState() }
 
     LaunchedEffect(state.opened) {
@@ -94,12 +109,25 @@ internal fun Sessions(
             LaunchedEffect(shown) { last = shown }
             Box(Modifier.weight(1f)) {
                 if (shown == null) Hint(Res.string.session_choose) else {
-                    val conversation = rememberViewModel(shown.key) { chat(shown.serverId, shown.sessionId, shown.title) }
-                    ChosenSession(shown, inbox = state.isInbox(shown), viewModel, toggleUnread) {
+                    val asked = goTo?.takeIf { it.session == shown.key }
+                    // The one a new conversation opened on needs nothing else.
+                    val first = remember(shown.key) { asked }
+                    val conversation = rememberViewModel(shown.key) { chat(shown.serverId, shown.sessionId, shown.title, first?.message) }
+                    LaunchedEffect(asked) {
+                        if (asked == null) return@LaunchedEffect
+                        if (asked !== first) asked.message?.let(conversation::focusOn)
+                        onGone()
+                    }
+                    val scope = rememberCoroutineScope()
+                    ChosenSession(shown, inbox = state.isInbox(shown), viewModel, audio, toggleUnread) {
                         // Another session starts from nothing: its own draft, its own place in the list.
                         key(shown.key) {
                             val connection = servers.firstOrNull { it.server.id == shown.serverId }?.let { Connection(it.server.alias, it.status) }
-                            Chat(conversation, shown.agentName, connection, picking(shown.key), shown.key, panel, onDeleted = { onChoose(null) }, onServers, onReconnect)
+                            Chat(
+                                conversation, shown.agentName, connection, picking(shown.key), shown.key, panel,
+                                onSent = { scope.launch { audio.listening.reopen(shown.serverId, shown.sessionId, at = System.currentTimeMillis()) } },
+                                onDeleted = { onChoose(null) }, onServers, onReconnect,
+                            )
                         }
                     }
                 }
@@ -118,9 +146,12 @@ private fun ChosenSession(
     row: SessionRow,
     inbox: Boolean,
     viewModel: SessionsViewModel,
+    audio: Audio,
     onToggleUnread: (SessionRow) -> Unit,
     conversation: @Composable () -> Unit,
 ) {
+    val minutes by listeningMinutes(audio.listening, row.key)
+    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
@@ -137,10 +168,12 @@ private fun ChosenSession(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            AudioMenu(audio, row.key, listening = minutes != null)
             TextButton(onClick = { onToggleUnread(row) }, enabled = !row.sending) { Text(stringResource(row.toggleLabel())) }
             if (!inbox) TextButton(onClick = { viewModel.askRename(row) }) { Text(stringResource(Res.string.session_rename)) }
         }
         HorizontalDivider()
+        minutes?.let { ListeningStrip(it, onTurnOff = { scope.launch { audio.listening.turnOff(row.serverId, row.sessionId) } }) }
         conversation()
     }
 }

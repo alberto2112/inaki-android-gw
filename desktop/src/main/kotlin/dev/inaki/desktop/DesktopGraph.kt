@@ -1,8 +1,10 @@
 package dev.inaki.desktop
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import dev.inaki.app.data.audio.DataStoreAudioSettingsStore
 import dev.inaki.app.data.crypto.AesGcmCipher
 import dev.inaki.app.data.crypto.DataStoreTokenVault
+import dev.inaki.app.data.db.RoomAutoPlay
 import dev.inaki.app.data.db.RoomDraftStore
 import dev.inaki.app.data.db.RoomMessageCache
 import dev.inaki.app.data.db.RoomOutbox
@@ -16,6 +18,10 @@ import dev.inaki.app.data.media.MediaCache
 import dev.inaki.app.data.media.MediaCacheLimit
 import dev.inaki.app.data.outbox.AttachmentVault
 import dev.inaki.app.data.outbox.outboxSender
+import dev.inaki.app.playback.AutoPlayer
+import dev.inaki.app.playback.CascadePlayer
+import dev.inaki.app.playback.LiveAutoPlaySource
+import dev.inaki.app.playback.LiveCascadeSource
 import dev.inaki.app.ui.chat.ChatViewModel
 import dev.inaki.app.ui.chat.LiveChatSource
 import dev.inaki.app.ui.servers.ManagerActions
@@ -32,6 +38,10 @@ import dev.inaki.core.servers.ServerManager
 import dev.inaki.core.servers.SessionDirectory
 import dev.inaki.core.servers.SessionSync
 import dev.inaki.core.servers.ServerStatus
+import dev.inaki.desktop.audio.Audio
+import dev.inaki.desktop.audio.QueuePlayer
+import dev.inaki.desktop.audio.Sound
+import dev.inaki.desktop.audio.SystemSound
 import dev.inaki.desktop.chat.Resending
 import dev.inaki.desktop.files.DesktopFileSaver
 import dev.inaki.desktop.files.DesktopPickedFiles
@@ -43,6 +53,7 @@ import dev.inaki.desktop.servers.UncutPairing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -78,9 +89,12 @@ class DesktopGraph private constructor(
     private val interrupted: Flow<Unit>,
     private val client: OkHttpClient,
     private val pairing: UncutPairing,
-    private val newChat: (serverId: String, sessionId: String, title: String?) -> ChatViewModel,
+    val audio: Audio,
+    private val newChat: (serverId: String, sessionId: String, title: String?, message: Long?) -> ChatViewModel,
     private val sender: OutboxSender,
     private val scope: CoroutineScope,
+    /** On the main thread, for what sounds. */
+    private val main: CoroutineScope,
     private val database: DesktopDatabase,
 ) {
     val serverActions: ServerActions get() = pairing
@@ -102,11 +116,14 @@ class DesktopGraph private constructor(
         asked.tryEmit(Unit)
     }
 
-    /** The conversation of a session. Whoever asks for it clears it. */
-    fun chat(serverId: String, sessionId: String, title: String?): ChatViewModel = newChat(serverId, sessionId, title)
+    /** The conversation of a session, opened on [message] if there is one. Whoever asks for it clears it. */
+    fun chat(serverId: String, sessionId: String, title: String?, message: Long? = null): ChatViewModel = newChat(serverId, sessionId, title, message)
 
     /** Lets a pairing and the messages on their way end, stops the rest and closes the database. */
     suspend fun close() {
+        // Nothing plays without a window. Not waited for: the main thread is the one that closes.
+        main.cancel()
+        audio.queue.stop()
         pairing.finish()
         // One cut here would stay in the queue and go again the next time, though the server has it.
         withTimeoutOrNull(LAST_SEND_MS) { sender.sending.first { it.isEmpty() } }
@@ -128,6 +145,7 @@ class DesktopGraph private constructor(
             deviceName: String,
             client: OkHttpClient = httpClient(),
             interrupted: Flow<Unit> = interruptions(),
+            sounds: (File) -> Sound = ::SystemSound,
         ): DesktopGraph {
             val key = MasterKey(secrets).apply { get() }
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -189,8 +207,27 @@ class DesktopGraph private constructor(
             val media = MediaCache(cache.resolve("media"), scope + Dispatchers.IO, limitBytes = flowOf(MediaCacheLimit.DEFAULT.bytes))
             val artifacts = ArtifactStore(cache.resolve("artifacts"))
             val drafts = RoomDraftStore(database)
+            val audioSettings = DataStoreAudioSettingsStore.create(scope + Dispatchers.IO) { directory.resolve("audio.preferences_pb") }
+            // What sounds lives on the main thread, for as long as the app is open.
+            val main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+            val queue = QueuePlayer(sounds, main)
+            val player = CascadePlayer(
+                queue,
+                LiveCascadeSource(servers, manager, media, live.updates),
+                enabled = audioSettings.cascade.stateIn(main, SharingStarted.Eagerly, false),
+                scope = main,
+            )
+            val autoPlay = RoomAutoPlay(database)
+            val arrivals = LiveAutoPlaySource(
+                servers, manager, media, autoPlay,
+                titles = { serverId, sessionId ->
+                    sessions.observe().first().find { it.serverId == serverId && it.session.id == sessionId }?.session?.title
+                },
+                events = live.updates,
+            )
+            main.launch { AutoPlayer(arrivals, player).run() }
             val readMarks = RoomReadMarks(database)
-            val chat = { serverId: String, sessionId: String, title: String? ->
+            val chat = { serverId: String, sessionId: String, title: String?, message: Long? ->
                 val source = LiveChatSource(
                     serverId, sessionId, servers, manager,
                     cached = sessions.observe(),
@@ -208,17 +245,19 @@ class DesktopGraph private constructor(
                 ChatViewModel(
                     title,
                     source,
+                    player = player,
                     saver = DesktopFileSaver(),
                     picked = DesktopPickedFiles(),
                     draft = drafts.session(serverId, sessionId),
                     media = media,
+                    focus = message,
                     readMark = readMarks.session(serverId, sessionId),
                     artifacts = artifacts,
                 )
             }
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope, deviceName), scope)
             val unsent = unsent(outbox, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())
-            return DesktopGraph(hub, sessions, unsent, live, interrupted, client, pairing, chat, sender, scope, database)
+            return DesktopGraph(hub, sessions, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay), chat, sender, scope, main, database)
         }
 
         /** How long closing waits for a message on its way. */

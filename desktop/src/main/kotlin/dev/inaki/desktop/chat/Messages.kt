@@ -52,7 +52,7 @@ import java.util.Locale
 
 @Composable
 internal fun UserMessage(bubble: ChatBubble, tellsRead: Boolean, files: FileActions) = Sent {
-    if (bubble.voice) VoiceNote(bubble.transcription)
+    if (bubble.voice) VoiceNote(bubble, files)
     Attachments(bubble.attachments.filterNot { bubble.voice && it.mime.startsWith("audio/") }, files)
     if (bubble.text.isNotBlank()) Selectable(bubble.text) { Text(bubble.text) }
     bubble.tick(tellsRead)?.let { Tick(it, Modifier.align(Alignment.End)) }
@@ -127,8 +127,10 @@ internal fun FileName(name: String) {
 }
 
 @Composable
-private fun VoiceNote(transcription: String?) {
-    FileName(stringResource(Res.string.chat_voice_note))
+private fun VoiceNote(bubble: ChatBubble, files: FileActions) {
+    val file = bubble.attachments.firstOrNull { it.isAudio }
+    val transcription = bubble.transcription
+    if (file != null) VoiceCard(bubble.key, file, files) else FileName(stringResource(Res.string.chat_voice_note))
     if (transcription != null) Selectable(transcription) { Text(transcription, fontStyle = FontStyle.Italic) }
 }
 

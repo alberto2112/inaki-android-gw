@@ -1,6 +1,8 @@
 package dev.inaki.desktop.chat
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.VerticalScrollbar
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,8 +17,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import dev.inaki.app.ui.chat.ChatRole
@@ -58,20 +63,29 @@ internal fun Conversation(state: ChatState, chat: ChatViewModel, files: FileActi
             first = false
         }
     }
+    suspend fun scrollNearTop(row: Int) {
+        follower.hold()
+        list.scrollToItem(row)
+        val height = list.layoutInfo.viewportSize.height
+        val size = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == row }?.size ?: 0
+        // The list is reversed: the offset moves the bottom edge of the row.
+        list.scrollToItem(row, size - height + height / 8)
+        follower.hold()
+    }
     // Opened on the first unread message: its line near the top, with a little of what was read above.
     LaunchedEffect(state.unreadScroll) {
         if (!state.unreadScroll) return@LaunchedEffect
-        follower.hold()
         val line = items.indexOfFirst { it is ChatItem.NewLine }
-        if (line >= 0) {
-            list.scrollToItem(line)
-            val height = list.layoutInfo.viewportSize.height
-            val size = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == line }?.size ?: 0
-            // The list is reversed: the offset moves the bottom edge of the row.
-            list.scrollToItem(line, size - height + height / 8)
-        }
-        follower.hold()
+        if (line >= 0) scrollNearTop(line)
         chat.unreadHandled()
+    }
+
+    // Opened on one message: near the top, whole if it fits.
+    LaunchedEffect(state.focusId) {
+        val id = state.focusId ?: return@LaunchedEffect
+        val row = items.indexOfFirst { it is ChatItem.Said && it.bubble.id == id }
+        if (row >= 0) scrollNearTop(row)
+        chat.focusHandled()
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -84,7 +98,9 @@ internal fun Conversation(state: ChatState, chat: ChatViewModel, files: FileActi
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             items(items, key = { it.key }, contentType = { it::class }) { item ->
-                Box(Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
+                val lit = state.highlightOn && item is ChatItem.Said && item.bubble.id != null && item.bubble.id == state.highlightId
+                val light by animateColorAsState(if (lit) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                Box(Modifier.widthIn(max = 760.dp).fillMaxWidth().background(light, RoundedCornerShape(12.dp))) {
                     when (item) {
                         ChatItem.Newer -> More(Res.string.chat_load_newer, state.loadingNewer, chat::loadNewer)
                         ChatItem.Older -> More(Res.string.chat_load_older, state.loadingOlder, chat::loadOlder)
