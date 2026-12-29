@@ -30,6 +30,7 @@ camerax = "1.7.0"
 composeDesktop = "1.13.0"
 composeDesktopMaterial3 = "1.9.0"
 nucleus = "3.0.9"
+jna = "5.19.1"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -88,6 +89,9 @@ androidx-test-junit = { module = "androidx.test.ext:junit", version.ref = "andro
 compose-desktop-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "composeDesktop" }
 compose-desktop-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeDesktop" }
 compose-desktop-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "composeDesktopMaterial3" }
+jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
+compose-desktop-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "composeDesktop" }
+compose-desktop-ui-test = { module = "org.jetbrains.compose.ui:ui-test-junit4", version.ref = "composeDesktop" }
 nucleus-application = { module = "dev.nucleusframework:nucleus.nucleus-application", version.ref = "nucleus" }
 nucleus-window-material3 = { module = "dev.nucleusframework:nucleus.window-material3", version.ref = "nucleus" }
 

@@ -33,6 +33,7 @@ import dev.inaki.app.data.audio.AudioSettingsStore
 import dev.inaki.app.data.audio.DataStoreAudioSettingsStore
 import dev.inaki.app.ui.chat.AttachmentPicker
 import dev.inaki.app.ui.chat.PickedGrants
+import dev.inaki.app.ui.servers.ManagerActions
 import dev.inaki.app.ui.servers.ServerActions
 import dev.inaki.app.ui.servers.ServerHub
 import dev.inaki.core.ephemeral.Ephemeral
@@ -44,13 +45,9 @@ import dev.inaki.app.data.outbox.outboxSender
 import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.servers.LiveEvents
 import dev.inaki.core.servers.SessionSync
-import dev.inaki.core.servers.Server
 import dev.inaki.core.servers.AgentAvatarStore
 import dev.inaki.core.servers.ServerManager
-import dev.inaki.core.servers.ServerResult
-import dev.inaki.core.servers.ServerStatus
 import dev.inaki.core.servers.SessionDirectory
-import dev.inaki.core.tls.Fingerprint
 import android.util.Log
 import androidx.datastore.preferences.preferencesDataStoreFile
 import dev.inaki.app.data.db.RoomJournalStore
@@ -383,28 +380,4 @@ class AppGraph private constructor(
             ).also { graph -> scope.launch { graph.secretNotices.follow(live.updates) } }
         }
     }
-}
-
-private class ManagerActions(
-    private val servers: RoomServerRepository,
-    private val manager: ServerManager,
-    private val hub: ServerHub,
-    private val scope: CoroutineScope,
-    private val deviceName: String,
-) : ServerActions {
-    override suspend fun get(id: String): Server? = servers.get(id)
-
-    override suspend fun add(alias: String, url: String, port: Int?) = manager.add(alias, url, port)
-
-    override suspend fun edit(id: String, alias: String, url: String, port: Int?) = manager.edit(id, alias, url, port)
-
-    override suspend fun pair(id: String, code: String, confirmed: Fingerprint?): ServerResult<Server> =
-        manager.pair(id, code, deviceName, confirmed).also { result ->
-            // Load its sessions in the background: the form is done once the pairing is.
-            if (result is ServerResult.Ok) scope.launch { hub.paired(id) }
-        }
-
-    override suspend fun remove(id: String) = manager.remove(id)
-
-    override suspend fun check(id: String): ServerStatus = hub.refresh(id)
 }
