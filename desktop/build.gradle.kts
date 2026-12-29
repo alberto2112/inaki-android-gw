@@ -1,4 +1,5 @@
 import dev.nucleusframework.desktop.application.dsl.TargetFormat
+import java.util.UUID
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -44,6 +45,8 @@ dependencies {
     testImplementation(compose.desktop.currentOs)
 }
 
+val macBundleId = "es.albertohernandez.inaki.desktop"
+
 nucleus.application {
     mainClass = "dev.inaki.desktop.MainKt"
     nativeDistributions {
@@ -51,7 +54,13 @@ nucleus.application {
         packageName = "Inaki"
         packageVersion = "1.0.0"
         macOS {
-            bundleID = "es.albertohernandez.inaki.desktop"
+            bundleID = macBundleId
+            infoPlist {
+                extraKeysRawXml = "<key>NSLocalNetworkUsageDescription</key>" +
+                    "<string>Inaki connects to the servers you add on your own network.</string>"
+                localization("es", mapOf("NSLocalNetworkUsageDescription" to "Iñaki se conecta a los servidores de su red que usted agregue."))
+                localization("fr", mapOf("NSLocalNetworkUsageDescription" to "Iñaki se connecte aux serveurs de votre réseau que vous ajoutez."))
+            }
         }
     }
 }
@@ -71,9 +80,13 @@ tasks.register<Exec>("signedApp") {
         "/bin/sh", "-ec",
         """
         rm -rf "$2" && mkdir -p "$(dirname "$2")" && cp -R "$1" "$2"
+        perl -0777 -pi -e 'BEGIN { ${'$'}id = pack("H*", shift) } s/\x1b\0\0\0\x18\0\0\0\K.{16}/${'$'}id/s or die "no LC_UUID"' "$5" "$2/Contents/MacOS/Inaki"
         codesign --force --deep --options runtime --entitlements "$3" --sign "$4" "$2"
         codesign --verify --deep --strict "$2"
         """.trimIndent(),
         "sign", built.get().asFile.path, signed.get().asFile.path, entitlements.asFile.path, identity.get(),
+        // Every jpackage launcher has the LC_UUID of the JDK's template, and macOS tells apps apart by it
+        // for the local network permission: with a shared one, it blocks this app as if it were another.
+        UUID.nameUUIDFromBytes(macBundleId.toByteArray()).toString().replace("-", ""),
     )
 }
