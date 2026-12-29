@@ -1,37 +1,46 @@
 package dev.inaki.desktop.artifacts
 
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
 import dev.inaki.core.artifacts.ArtifactFormat
+import java.io.ByteArrayOutputStream
+import java.io.EOFException
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.BindException
 import java.net.InetAddress
-import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.net.URLConnection
+import java.net.URLDecoder
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.concurrent.Executors
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Serves one unpacked artifact on this computer, at a port of its own: each artifact is its own
  * origin, and what one saves cannot be read by another (cookies apart, which have no port). The
- * page reaches the secure web, and by its policy nothing else on this computer or its network.
+ * page reaches the secure web, and by its policy nothing that listens in plain `http:` on this
+ * computer or its network.
  *
  * Only who comes in by [start] is answered: other programs and the sites open in the browser can
  * also knock on the port.
+ *
+ * It speaks the little HTTP a page needs, instead of using the server that comes with Java: that
+ * one answers by itself to what it does not understand, and a page can open such an answer in a
+ * frame, which has no policy, and go out from there. Here every answer goes through [send].
  */
 internal class ArtifactServer(root: File, port: Int = 0) : AutoCloseable {
     private val base = root.canonicalFile
-    private val pool = Executors.newFixedThreadPool(4) { Thread(it, "artifact").apply { isDaemon = true } }
-    private val server = try {
+    private val door = try {
         listen(port)
     } catch (_: BindException) {
         listen(0)
     }
-    private val host = "127.0.0.1:${server.address.port}"
+    private val open = ConcurrentHashMap.newKeySet<Socket>()
+    private val host = "127.0.0.1:${door.localPort}"
     private val key = ByteArray(24).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
-    private val cookie = "inaki_artifact_${server.address.port}=$key"
+    private val cookie = "inaki_artifact_${door.localPort}=$key"
 
     val origin = "http://$host"
 
@@ -39,80 +48,160 @@ internal class ArtifactServer(root: File, port: Int = 0) : AutoCloseable {
     val start = "$origin/$key"
 
     init {
-        server.executor = pool
-        server.createContext("/") { exchange ->
-            exchange.use {
-                try {
-                    serve(it)
-                } catch (_: IOException) {
-                    // The page did not wait for the rest.
+        // One thread for each request, of the light ones: a film that nobody reads holds only its own.
+        Thread.ofVirtual().name("artifact").start {
+            try {
+                while (true) {
+                    val socket = door.accept()
+                    Thread.ofVirtual().name("artifact").start { attend(socket) }
                 }
+            } catch (_: IOException) {
+                // Closed.
             }
         }
-        server.start()
     }
 
-    private fun serve(exchange: HttpExchange) {
-        val asked = exchange.requestHeaders
-        // Another name is a site that made its own lead to this computer.
-        if (asked.getFirst("Host") != host) return exchange.answer(403)
-        if (exchange.requestMethod != "GET" && exchange.requestMethod != "HEAD") return exchange.answer(405)
-        val path = exchange.requestURI.path.orEmpty().removePrefix("/")
-        if (path == key) {
-            exchange.responseHeaders.add("Set-Cookie", "$cookie; Path=/; HttpOnly; SameSite=Strict")
-            exchange.responseHeaders.add("Location", "/${ArtifactFormat.INDEX}")
-            return exchange.answer(302)
+    private fun attend(socket: Socket) {
+        open += socket
+        try {
+            socket.use {
+                if (door.isClosed) return
+                it.soTimeout = PATIENCE
+                val input = it.getInputStream()
+                val head = headOf(input)
+                send(it.getOutputStream(), if (head == null) Answer(431) else answerTo(head), body = head?.method != "HEAD")
+                // Closing with something unread would throw the answer away.
+                if (head == null || head.all("Content-Length").isNotEmpty() || head.all("Transfer-Encoding").isNotEmpty()) {
+                    it.shutdownOutput()
+                    it.soTimeout = LINGER
+                    val rest = ByteArray(BUFFER)
+                    var left = MOST_LEFT_OVER
+                    while (left > 0) {
+                        val read = input.read(rest)
+                        if (read < 0) break
+                        left -= read
+                    }
+                }
+            }
+        } catch (_: IOException) {
+            // The page did not wait for the rest.
+        } finally {
+            open -= socket
         }
-        if (asked["Cookie"].orEmpty().flatMap { it.split(';') }.none { it.trim() == cookie }) return exchange.answer(403)
+    }
 
-        val file = File(base, path.ifEmpty { ArtifactFormat.INDEX }).canonicalFile
-        if (!file.path.startsWith(base.path + File.separator) || !file.isFile) return exchange.answer(404)
+    private class Head(val method: String, val target: String, private val fields: List<Pair<String, String>>) {
+        fun all(name: String) = fields.filter { it.first.equals(name, ignoreCase = true) }.map { it.second }
+    }
+
+    private class Answer(val status: Int, val headers: Map<String, String> = emptyMap(), val file: File? = null, val part: LongRange = LongRange.EMPTY)
+
+    /** What is asked, or null when it does not end. */
+    private fun headOf(input: InputStream): Head? {
+        val read = ByteArrayOutputStream()
+        val buffer = ByteArray(BUFFER)
+        var end = -1
+        while (end < 0) {
+            if (read.size() > LONGEST_HEAD) return null
+            val count = input.read(buffer)
+            if (count < 0) throw EOFException()
+            read.write(buffer, 0, count)
+            end = read.toString(Charsets.ISO_8859_1).indexOf("\r\n\r\n")
+        }
+        val lines = read.toString(Charsets.ISO_8859_1).take(end).split("\r\n")
+        val asked = lines.first().split(' ')
+        return Head(
+            method = asked.first(),
+            target = asked.getOrElse(1) { "" },
+            fields = lines.drop(1).map { it.substringBefore(':').trim() to it.substringAfter(':', "").trim() },
+        )
+    }
+
+    private fun answerTo(head: Head): Answer {
+        // Another name is a site that made its own lead to this computer.
+        if (head.all("Host").singleOrNull() != host) return Answer(403)
+        if (head.method != "GET" && head.method != "HEAD") return Answer(405)
+        if (!head.target.startsWith("/")) return Answer(400)
+        val path = try {
+            URLDecoder.decode(head.target.drop(1).substringBefore('?').replace("+", "%2B"), Charsets.UTF_8)
+        } catch (_: IllegalArgumentException) {
+            return Answer(400)
+        }
+        if (path == key) {
+            return Answer(302, mapOf("Set-Cookie" to "$cookie; Path=/; HttpOnly; SameSite=Strict", "Location" to "/${ArtifactFormat.INDEX}"))
+        }
+        if (head.all("Cookie").flatMap { it.split(';') }.none { it.trim() == cookie }) return Answer(403)
+
+        val file = try {
+            File(base, path.ifEmpty { ArtifactFormat.INDEX }).canonicalFile
+        } catch (_: IOException) {
+            return Answer(404)
+        }
+        if (!file.path.startsWith(base.path + File.separator) || !file.isFile) return Answer(404)
         val length = file.length()
-        exchange.responseHeaders.apply {
-            set("Content-Type", mimeOf(file))
-            set("Content-Security-Policy", POLICY)
-            set("Cross-Origin-Resource-Policy", "same-origin")
-            set("X-Content-Type-Options", "nosniff")
-            set("Referrer-Policy", "no-referrer")
-            set("Cache-Control", "no-store")
-            set("Accept-Ranges", "bytes")
-        }
-        val part = asked.getFirst("Range")?.let { partOf(it, length) }
-        if (part != null && part.isEmpty()) {
-            exchange.responseHeaders.set("Content-Range", "bytes */$length")
-            return exchange.answer(416)
-        }
-        if (part != null) exchange.responseHeaders.set("Content-Range", "bytes ${part.first}-${part.last}/$length")
-        val size = if (part != null) part.last - part.first + 1 else length
-        val status = if (part != null) 206 else 200
-        if (exchange.requestMethod == "HEAD" || size == 0L) return exchange.answer(status)
-        exchange.sendResponseHeaders(status, size)
-        file.inputStream().use { source ->
-            source.skipNBytes(part?.first ?: 0)
-            val buffer = ByteArray(64 * 1024)
+        val headers = mapOf("Content-Type" to mimeOf(file), "Accept-Ranges" to "bytes")
+        val part = head.all("Range").firstOrNull()?.let { partOf(it, length) } ?: return Answer(200, headers, file, 0..<length)
+        if (part.isEmpty()) return Answer(416, mapOf("Content-Range" to "bytes */$length"))
+        return Answer(206, headers + ("Content-Range" to "bytes ${part.first}-${part.last}/$length"), file, part)
+    }
+
+    /** The only way out: whatever the answer is, it carries the policy. */
+    private fun send(output: OutputStream, answer: Answer, body: Boolean) {
+        // An error says so in a line: a frame without anything to show would never end loading.
+        val text = if (answer.status >= 400) REASONS.getValue(answer.status).toByteArray() else ByteArray(0)
+        val size = if (answer.part.isEmpty()) text.size.toLong() else answer.part.last - answer.part.first + 1
+        val lines = listOf("HTTP/1.1 ${answer.status} ${REASONS.getValue(answer.status)}", "Content-Length: $size", "Connection: close") +
+            (ALWAYS + answer.headers).map { (name, value) -> "$name: $value" }
+        output.write(lines.joinToString("\r\n", postfix = "\r\n\r\n").toByteArray(Charsets.ISO_8859_1))
+        if (!body) return
+        if (answer.file == null) return output.write(text)
+        if (size == 0L) return
+        answer.file.inputStream().use { source ->
+            source.skipNBytes(answer.part.first)
+            val buffer = ByteArray(BUFFER)
             var left = size
             while (left > 0) {
                 val read = source.read(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
                 if (read < 0) break
-                exchange.responseBody.write(buffer, 0, read)
+                output.write(buffer, 0, read)
                 left -= read
             }
         }
     }
 
-    private fun HttpExchange.answer(status: Int) = sendResponseHeaders(status, -1)
-
     override fun close() {
-        server.stop(0)
-        pool.shutdownNow()
+        door.close()
+        open.forEach(Socket::close)
     }
 
     private companion object {
-        /** Everything from here or from the secure web: not `http:`, which is what listens on this computer and its network. */
+        /** Everything from here or from the secure web: not `http:`, the usual of what listens on this computer and its network. */
         const val POLICY = "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https: wss:; " +
             "object-src 'none'; base-uri 'self'; form-action 'self' https:; frame-ancestors 'self'"
 
-        fun listen(port: Int): HttpServer = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 0)
+        val ALWAYS = mapOf(
+            "Content-Security-Policy" to POLICY,
+            "Cross-Origin-Resource-Policy" to "same-origin",
+            "X-Content-Type-Options" to "nosniff",
+            "Referrer-Policy" to "no-referrer",
+            "Cache-Control" to "no-store",
+            "Content-Type" to "text/plain; charset=utf-8",
+        )
+
+        val REASONS = mapOf(
+            200 to "OK", 206 to "Partial Content", 302 to "Found", 400 to "Bad Request", 403 to "Forbidden", 404 to "Not Found",
+            405 to "Method Not Allowed", 416 to "Range Not Satisfiable", 431 to "Request Header Fields Too Large",
+        )
+
+        const val BUFFER = 64 * 1024
+        const val LONGEST_HEAD = 256 * 1024
+        const val MOST_LEFT_OVER = 16 * 1024 * 1024
+
+        /** How long it waits for the next bytes of who is asking. */
+        const val PATIENCE = 10_000
+        const val LINGER = 1_000
+
+        fun listen(port: Int) = ServerSocket(port, 50, InetAddress.getByName("127.0.0.1"))
 
         /** The one part asked for; empty when there is none like it, null for the whole of it. */
         fun partOf(range: String, length: Long): LongRange? {

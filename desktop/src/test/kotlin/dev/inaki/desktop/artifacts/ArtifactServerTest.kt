@@ -11,6 +11,7 @@ import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.IOException
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import kotlin.test.Test
@@ -67,7 +68,8 @@ class ArtifactServerTest {
             assertEquals("text/javascript", it.header("Content-Type"))
         }
         assertEquals("", page.get("${server.origin}/empty.css").use { it.body.string() })
-        assertEquals(404, page.get("${server.origin}/other.html").use { it.code })
+        // Something to show, or a frame would never end loading.
+        assertEquals(404 to "Not Found", page.get("${server.origin}/other.html").use { it.code to it.body.string() })
     }
 
     @Test
@@ -79,17 +81,61 @@ class ArtifactServerTest {
         assertEquals(403, page.get("${server.origin}/index.html", "Host" to "evil.example").use { it.code })
     }
 
+    /** The cookie the page's view was given. */
+    private fun cookie() = page.get(server.start).use { it.priorResponse!!.header("Set-Cookie")!!.substringBefore(';') }
+
+    /** What answers to a request written by hand: no library would send some of these. */
+    private fun raw(line: String, vararg headers: String): String =
+        Socket(InetAddress.getByName("127.0.0.1"), server.origin.substringAfterLast(':').toInt()).use {
+            it.soTimeout = 5_000
+            it.getOutputStream().write((listOf(line, "Host: ${server.origin.removePrefix("http://")}") + headers).joinToString("\r\n", postfix = "\r\n\r\n").toByteArray())
+            it.getInputStream().readBytes().decodeToString()
+        }
+
     @Test
     fun `nothing outside its folder is served`() {
-        page.get(server.start).use { opened ->
-            val sent = opened.priorResponse!!.header("Set-Cookie")!!.substringBefore(';')
-            for (path in listOf("/../secret.txt", "/%2e%2e/secret.txt", "/a%20b/..%2f..%2fsecret.txt", "//etc/passwd", "/a%20b")) {
-                val answer = Socket(InetAddress.getByName("127.0.0.1"), server.origin.substringAfterLast(':').toInt()).use {
-                    it.getOutputStream().write("GET $path HTTP/1.1\r\nHost: ${server.origin.removePrefix("http://")}\r\nCookie: $sent\r\nConnection: close\r\n\r\n".toByteArray())
-                    it.getInputStream().readBytes().decodeToString()
-                }
-                assertTrue(answer.startsWith("HTTP/1.1 40"), "$path: $answer")
+        val sent = "Cookie: ${cookie()}"
+        for (path in listOf("/../secret.txt", "/%2e%2e/secret.txt", "/a%20b/..%2f..%2fsecret.txt", "//etc/passwd", "/a%20b", "/index.html%00")) {
+            val answer = raw("GET $path HTTP/1.1", sent, "Connection: close")
+            assertTrue(answer.startsWith("HTTP/1.1 40"), "$path: $answer")
+        }
+    }
+
+    /** The page can put any of them in a frame and act from there: one without the policy lets it out. */
+    @Test
+    fun `every answer carries the policy, errors too`() {
+        val sent = "Cookie: ${cookie()}"
+        val lines = listOf(
+            "GET /index.html HTTP/1.1", "GET /no-such-file HTTP/1.1", "GET /%zz HTTP/1.1", "GET /a|b HTTP/1.1", "GET /index.html?a|b HTTP/1.1",
+            "GET /%00 HTTP/1.1", "GET /a%20b HTTP/1.1", "POST /index.html HTTP/1.1", "HEAD /index.html HTTP/1.1", "GET http://other/ HTTP/1.1", "GET", "nonsense",
+            "GET /${"x".repeat(100_000)} HTTP/1.1",
+        )
+        for (line in lines) assertPolicy(raw(line, sent, "Connection: close"), line)
+        assertPolicy(raw("GET /index.html HTTP/1.1", "Connection: close"), "without the key")
+        assertPolicy(raw("GET ${server.start.removePrefix(server.origin)} HTTP/1.1", "Connection: close"), "the way in")
+        assertPolicy(raw("GET /song.mp3 HTTP/1.1", sent, "Range: bytes=99-", "Connection: close"), "a part that is not there")
+    }
+
+    private fun assertPolicy(answer: String, of: String) {
+        val head = answer.substringBefore("\r\n\r\n")
+        assertTrue(head.startsWith("HTTP/1.1 ") && head.contains("\r\nContent-Security-Policy: default-src 'self'", ignoreCase = true), "${of.take(60)}: ${head.take(300)}")
+    }
+
+    @Test
+    fun `downloads that nobody reads do not hold the rest`() {
+        folder.root.resolve("page/film.mp4").writeBytes(ByteArray(8 * 1024 * 1024))
+        val sent = cookie()
+        val held = List(12) {
+            Socket().apply {
+                receiveBufferSize = 4096
+                connect(InetSocketAddress("127.0.0.1", server.origin.substringAfterLast(':').toInt()))
+                getOutputStream().write("GET /film.mp4 HTTP/1.1\r\nHost: ${server.origin.removePrefix("http://")}\r\nCookie: $sent\r\n\r\n".toByteArray())
             }
+        }
+        try {
+            assertEquals(200, page.get("${server.origin}/index.html").use { it.code })
+        } finally {
+            held.forEach(Socket::close)
         }
     }
 

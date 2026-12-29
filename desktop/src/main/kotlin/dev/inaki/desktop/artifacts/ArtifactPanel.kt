@@ -40,6 +40,8 @@ import dev.inaki.desktop.resources.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jetbrains.compose.resources.stringResource
 import java.io.IOException
 
@@ -133,27 +135,29 @@ internal fun ArtifactPanel(
 /** The page, and under it the address outside it wants to go to, if the person agrees. */
 @Composable
 private fun Page(server: ArtifactServer) {
-    var wanted by remember { mutableStateOf<String?>(null) }
+    var wanted by remember { mutableStateOf<WebAddress?>(null) }
     val browser = LocalUriHandler.current
     Column(Modifier.fillMaxSize()) {
         LocalWebPage.current.Show(
             server.start,
             mayGo = { url ->
-                staysIn(server.origin, url).also { stays -> if (!stays && isWeb(url)) wanted = url }
+                staysIn(server.origin, url).also { stays -> if (!stays) webAddress(url)?.let { wanted = it } }
             },
             Modifier.weight(1f).fillMaxWidth().background(Color.White),
         )
-        wanted?.let { url ->
+        wanted?.let { web ->
             HorizontalDivider()
             // The view does not tell a click from a script: it is the person who opens the browser.
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 16.dp, top = 8.dp, end = 4.dp)) {
                 Text(stringResource(Res.string.artifact_link_ask), style = MaterialTheme.typography.bodySmall)
-                Text(url, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // Its site apart and whole: a long address could hide it.
+                Text(web.host, Modifier.padding(end = 12.dp), style = MaterialTheme.typography.titleSmall)
+                Text(web.address, Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.align(Alignment.End)) {
                     TextButton(onClick = { wanted = null }) { Text(stringResource(Res.string.artifact_link_not_now)) }
                     TextButton(onClick = {
                         wanted = null
-                        runCatching { browser.openUri(url) }
+                        runCatching { browser.openUri(web.address) }
                     }) { Text(stringResource(Res.string.artifact_link_open)) }
                 }
             }
@@ -165,7 +169,15 @@ private fun Page(server: ArtifactServer) {
 internal fun staysIn(origin: String, url: String): Boolean =
     url == origin || url.startsWith("$origin/") || url.startsWith("blob:$origin/") || url == "about:blank" || url == "about:srcdoc"
 
-private fun isWeb(url: String) = url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
+/** An address of the web, written in the one way every program reads the same, and the site it leads to. */
+internal data class WebAddress(val host: String, val address: String)
+
+/** [url] as an address the browser can open, or null when it is not of the web. */
+internal fun webAddress(url: String): WebAddress? {
+    val web = url.toHttpUrlOrNull() ?: return null
+    val port = if (web.port == HttpUrl.defaultPort(web.scheme)) "" else ":${web.port}"
+    return WebAddress(web.host + port, web.toUri().toString())
+}
 
 /** Its name, and its place among its versions when a later one replaced it. */
 @Composable

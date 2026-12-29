@@ -111,9 +111,11 @@ class ArtifactsTest : AppOnServer() {
         assertTrue(pages.go("about:blank"))
         compose.waitForIdle()
         compose.onAllNodesWithText("Not now").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
-        // Nor another port that begins the same, nor what is not the web.
-        assertFalse(pages.go("${origin}0/x"))
+        // Another port is another place, and what is not the web is not even offered.
+        assertFalse(pages.go("http://127.0.0.1:1/x"))
+        waitFor("127.0.0.1:1")
         click("Not now")
+        assertFalse(pages.go("${origin}0/x"))
         assertFalse(pages.go("file:///etc/passwd"))
         assertFalse(pages.go("ssh://host"))
         compose.waitForIdle()
@@ -121,6 +123,7 @@ class ArtifactsTest : AppOnServer() {
 
         assertFalse(pages.go("https://example.com/a"))
         waitFor("https://example.com/a")
+        compose.onNodeWithText("example.com").assertExists()
         assertTrue(browser.opened.isEmpty())
         compose.onAllNodesWithText("Open").fetchSemanticsNodes().size.let { assertEquals(2, it) }
         compose.onAllNodesWithText("Open")[1].performClick()
@@ -211,5 +214,17 @@ class ArtifactsTest : AppOnServer() {
         val narrowest = width()
         assertTrue(narrowest in 300..before && widest >= before, "$narrowest $before $widest")
         assertEquals(1, pages.shown.size)
+    }
+
+    @Test
+    fun `the site a page wants to open is told apart from its address`() {
+        val long = "https://bank.example.${"a".repeat(200)}@evil.example/%7Cb?c=d|e"
+        val web = webAddress(long)!!
+        assertEquals("evil.example", web.host)
+        // The one shown is the one opened, and Java takes it.
+        assertEquals("evil.example", java.net.URI(web.address).host)
+        assertEquals("other.example:8443", webAddress("http://other.example:8443/")!!.host)
+        assertEquals("https://example.com/a", webAddress("https://example.com/a")!!.address)
+        for (not in listOf("file:///etc/passwd", "mailto:a@b.c", "javascript:alert(1)", "https://", "inaki:x")) assertEquals(null, webAddress(not), not)
     }
 }
