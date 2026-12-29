@@ -4,6 +4,7 @@ package dev.inaki.app.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -14,7 +15,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
-import androidx.media3.session.SessionCommands
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -35,6 +37,8 @@ class PlaybackService : MediaSessionService() {
         val player = ExoPlayer.Builder(this)
             .setAudioAttributes(attributesFor(C.AUDIO_CONTENT_TYPE_MUSIC), /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
+            .setSeekBackIncrementMs(SKIP_MS)
+            .setSeekForwardIncrementMs(SKIP_MS)
             .build()
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -55,7 +59,7 @@ class PlaybackService : MediaSessionService() {
             }
         })
         session = MediaSession.Builder(this, player)
-            .setCallback(Callback(File(cacheDir, "media")))
+            .setCallback(Callback(File(cacheDir, "media"), ::getString))
             .build()
     }
 
@@ -64,7 +68,10 @@ class PlaybackService : MediaSessionService() {
         val current = session ?: return
         val notification = current.mediaNotificationControllerInfo ?: return
         val player = current.player
-        current.setAvailableCommands(notification, SessionCommands.EMPTY, notificationCommandsFor(player.currentMediaItem, player.hasNextMediaItem()))
+        val item = player.currentMediaItem
+        val hasNext = player.hasNextMediaItem()
+        current.setAvailableCommands(notification, NOTIFICATION_SESSION_COMMANDS, notificationCommandsFor(item, hasNext))
+        current.setMediaButtonPreferences(notification, ImmutableList.copyOf(notificationButtonsFor(item, hasNext, ::getString)))
     }
 
     private fun attributesFor(contentType: Int) =
@@ -90,7 +97,7 @@ class PlaybackService : MediaSessionService() {
     private fun openChat(chat: ChatTarget): PendingIntent =
         AndroidMessageNotificationSurface.openChatIntent(this, chat.serverId, chat.sessionId, chat.title.orEmpty())
 
-    private class Callback(private val mediaRoot: File) : MediaSession.Callback {
+    private class Callback(private val mediaRoot: File, private val text: (Int) -> String) : MediaSession.Callback {
         override fun onConnectAsync(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -98,13 +105,33 @@ class PlaybackService : MediaSessionService() {
             if (!session.isMediaNotificationController(controller)) {
                 return super.onConnectAsync(session, controller)
             }
-            // The notification may play and pause, and skip only in a cascade: no seek.
+            // The notification may play, pause and skip 5 seconds, and change audio only in a cascade: no scrubbing.
+            val item = session.player.currentMediaItem
+            val hasNext = session.player.hasNextMediaItem()
             return Futures.immediateFuture(
                 MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                    .setAvailableSessionCommands(SessionCommands.EMPTY)
-                    .setAvailablePlayerCommands(notificationCommandsFor(session.player.currentMediaItem, session.player.hasNextMediaItem()))
+                    .setAvailableSessionCommands(NOTIFICATION_SESSION_COMMANDS)
+                    .setAvailablePlayerCommands(notificationCommandsFor(item, hasNext))
+                    .setMediaButtonPreferences(notificationButtonsFor(item, hasNext, text))
                     .build(),
             )
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            val action = notificationActionOf(customCommand.customAction)
+                ?: return super.onCustomCommand(session, controller, customCommand, args)
+            when (action) {
+                NotificationAction.SEEK_BACK -> session.player.seekBack()
+                NotificationAction.SEEK_FORWARD -> session.player.seekForward()
+                NotificationAction.PREVIOUS -> session.player.seekToPrevious()
+                NotificationAction.NEXT -> session.player.seekToNext()
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
 
         override fun onAddMediaItems(

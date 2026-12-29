@@ -238,6 +238,10 @@
     <string name="chat_media_play">Play</string>
     <string name="chat_media_pause">Pause</string>
     <string name="chat_media_stop">Stop</string>
+    <string name="chat_media_back">Back 5 seconds</string>
+    <string name="chat_media_forward">Forward 5 seconds</string>
+    <string name="chat_media_previous">Previous</string>
+    <string name="chat_media_next">Next</string>
     <string name="chat_media_seek">Playback position</string>
     <string name="chat_media_unavailable">Could not load %1$s</string>
     <string name="chat_image_close">Close</string>

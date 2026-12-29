@@ -236,6 +236,10 @@
     <string name="chat_media_play">Lire</string>
     <string name="chat_media_pause">Mettre en pause</string>
     <string name="chat_media_stop">Arrêter</string>
+    <string name="chat_media_back">Reculer de 5 secondes</string>
+    <string name="chat_media_forward">Avancer de 5 secondes</string>
+    <string name="chat_media_previous">Précédent</string>
+    <string name="chat_media_next">Suivant</string>
     <string name="chat_media_seek">Position de lecture</string>
     <string name="chat_media_unavailable">Impossible de charger %1$s</string>
     <string name="chat_image_close">Fermer</string>
