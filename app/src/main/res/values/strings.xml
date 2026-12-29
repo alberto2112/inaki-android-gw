@@ -46,6 +46,9 @@
     <string name="servers_add">Add server</string>
     <string name="servers_empty">No servers yet.</string>
     <string name="server_paired_as">Paired as %1$s · %2$s</string>
+    <string name="server_address">Address</string>
+    <string name="server_version">Version</string>
+    <string name="server_paired">Paired as</string>
     <string name="server_pair">Pair</string>
     <string name="server_pair_again">Pair again</string>
     <string name="server_key_changed_help">The server answered with another key. If you regenerated its certificate, pair again; otherwise someone may be in the middle.</string>

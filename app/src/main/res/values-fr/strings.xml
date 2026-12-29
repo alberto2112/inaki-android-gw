@@ -43,6 +43,9 @@
     <string name="servers_add">Ajouter un serveur</string>
     <string name="servers_empty">Aucun serveur pour l’instant.</string>
     <string name="server_paired_as">Associé en tant que %1$s · %2$s</string>
+    <string name="server_address">Adresse</string>
+    <string name="server_version">Version</string>
+    <string name="server_paired">Associé en tant que</string>
     <string name="server_pair">Associer</string>
     <string name="server_pair_again">Réassocier</string>
     <string name="server_key_changed_help">Le serveur a répondu avec une autre clé. Si vous avez régénéré son certificat, réassociez-le ; sinon, quelqu’un s’interpose peut-être.</string>

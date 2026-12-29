@@ -213,7 +213,7 @@ class AppGraph private constructor(
                 servers, manager, store, sync,
                 RoomPendingRenames(database), RoomPendingUnreads(database), RoomSessionInstructions(database),
             )
-            val hub = ServerHub(servers, sessions::refreshAndSync, scope)
+            val hub = ServerHub(servers, sessions::refreshAndSync, scope, manager.versions())
             val live = LiveEvents(servers, store, messages, resync = { sessions.refreshAndSync(it) }, outbox = outbox, resend = scheduleOutbox) { server, lastEventId ->
                 manager.events(server)?.updates(lastEventId)
             }

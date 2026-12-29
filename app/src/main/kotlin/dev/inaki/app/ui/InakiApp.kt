@@ -197,6 +197,8 @@ fun InakiApp(
     val sidePlayer by graph.audioSettings.sidePlayer.collectAsStateWithLifecycle(null)
     val sidePlayerHeight by graph.audioSettings.sidePlayerHeight.collectAsStateWithLifecycle(null)
     val playerScope = rememberCoroutineScope()
+    // Outlives the Servers screen, so leaving it does not leave a server stuck "checking".
+    val checkScope = rememberCoroutineScope()
     val top by nav.currentBackStackEntryAsState()
     MiniPlayerHost(
         player = graph.audioPlayer,
@@ -331,6 +333,7 @@ fun InakiApp(
                 onOpenAgent = { key -> nav.navigate(AgentRoute(key.serverId, key.agentId)) },
                 grants = grants,
                 outdated = outdated,
+                onCheck = { id -> checkScope.launch { graph.hub.recheck(id) } },
             )
         }
         composable<AgentRoute> { entry ->

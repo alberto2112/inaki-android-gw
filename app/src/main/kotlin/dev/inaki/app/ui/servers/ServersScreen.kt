@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -14,12 +15,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -30,14 +32,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.inaki.app.R
 import dev.inaki.app.ui.player.MiniPlayerStrip
 import dev.inaki.app.ui.agents.AgentAvatarOf
-import dev.inaki.app.ui.common.StatusChip
+import dev.inaki.app.ui.common.CloudDoneIcon
+import dev.inaki.app.ui.common.CloudOffIcon
+import dev.inaki.app.ui.common.ConnectionColors
+import dev.inaki.app.ui.common.SyncIcon
 import dev.inaki.app.ui.common.label
-import dev.inaki.app.ui.common.tone
 import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.core.devicetools.AgentToolGrant
 import dev.inaki.core.servers.ServerStatus
@@ -58,6 +61,7 @@ fun ServersScreen(
     onOpenAgent: (AgentKey) -> Unit = {},
     grants: Map<AgentKey, AgentToolGrant> = emptyMap(),
     outdated: Set<String> = emptySet(),
+    onCheck: (String) -> Unit = {},
 ) {
     Scaffold(
         topBar = { Column {
@@ -73,13 +77,6 @@ fun ServersScreen(
             )
             MiniPlayerStrip()
         } },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onAdd,
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text(stringResource(R.string.servers_add)) },
-            )
-        },
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
@@ -94,8 +91,16 @@ fun ServersScreen(
                     outdated = view.server.id in outdated,
                     onEdit = { onEdit(view.server.id) },
                     onPair = { onPair(view.server.id) },
+                    onCheck = { onCheck(view.server.id) },
                     onOpenAgent = onOpenAgent,
                 )
+            }
+            // Under the last card, not floating: adding a server is rare and must not cover one.
+            item {
+                OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+                    Text(stringResource(R.string.servers_add))
+                }
             }
         }
     }
@@ -108,31 +113,24 @@ private fun ServerCard(
     outdated: Boolean,
     onEdit: () -> Unit,
     onPair: () -> Unit,
+    onCheck: () -> Unit,
     onOpenAgent: (AgentKey) -> Unit,
 ) {
     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(top = 16.dp, start = 16.dp, end = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ServerIcon(view.status, 40.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(view.server.alias, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        view.server.url + (view.server.port?.let { ":$it" } ?: ""),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                StatusChip(view.status.label(), view.status.tone())
+                Text(view.server.alias, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                ConnectionCheckButton(view.status, onCheck)
                 IconButton(onClick = onEdit) {
                     Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.servers_edit))
                 }
             }
             Column(Modifier.padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                view.server.pairing?.let {
-                    Text(stringResource(R.string.server_paired_as, it.user.name, it.user.role), style = MaterialTheme.typography.bodyMedium)
-                }
+                HorizontalDivider(Modifier.padding(bottom = 4.dp))
+                Field(R.string.server_address, view.server.url + (view.server.port?.let { ":$it" } ?: ""))
+                Field(R.string.server_version, view.version ?: "—")
+                view.server.pairing?.let { Field(R.string.server_paired, "${it.user.name} · ${it.user.role}") }
                 when (view.status) {
                     ServerStatus.KEY_CHANGED -> Help(R.string.server_key_changed_help)
                     ServerStatus.REVOKED -> Help(R.string.server_revoked_help)
@@ -156,6 +154,35 @@ private fun ServerCard(
                 TextButton(onClick = onPair) { Text(stringResource(pairLabel)) }
             }
         }
+    }
+}
+
+/** The connection state as an icon; tapping it tests the connection. */
+@Composable
+private fun ConnectionCheckButton(status: ServerStatus?, onClick: () -> Unit) {
+    val icon = when (status) {
+        ServerStatus.ONLINE -> CloudDoneIcon
+        null -> SyncIcon
+        ServerStatus.OFFLINE, ServerStatus.UNPAIRED -> CloudOffIcon
+        ServerStatus.KEY_CHANGED, ServerStatus.REVOKED -> Icons.Default.Warning
+    }
+    val tint = if (status == ServerStatus.UNPAIRED) ConnectionColors.unpaired else status.toneColor()
+    IconButton(onClick = onClick) {
+        Icon(icon, contentDescription = stringResource(status.label()), tint = tint)
+    }
+}
+
+/** One line of the server's data: what it is, and its value in a column of its own. */
+@Composable
+private fun Field(label: Int, value: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            stringResource(label),
+            Modifier.width(112.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
     }
 }
 

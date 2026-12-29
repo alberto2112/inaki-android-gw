@@ -11,6 +11,7 @@ import dev.inaki.core.servers.ServerPairing
 import dev.inaki.core.servers.ServerStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -135,5 +136,34 @@ class ServerHubTest {
         old.await()
 
         assertEquals(ServerStatus.ONLINE, hub.servers.filterNotNull().first { it.isNotEmpty() }.single().status)
+    }
+
+    @Test
+    fun `checking a server again shows it as being checked until it answers`() = runTest {
+        repo.insert(Server("srv-1", "Casa", "https://a", null, pairing))
+        val answer = CompletableDeferred<ServerStatus>()
+        var asks = 0
+        val hub = ServerHub(repo, refreshServer = { if (asks++ == 0) ServerStatus.ONLINE else answer.await() }, backgroundScope)
+        hub.refresh("srv-1")
+        hub.servers.filterNotNull().first { it.singleOrNull()?.status == ServerStatus.ONLINE }
+
+        val checked = async { hub.recheck("srv-1") }
+
+        hub.servers.filterNotNull().first { it.single().status == null }
+        answer.complete(ServerStatus.OFFLINE)
+        assertEquals(ServerStatus.OFFLINE, checked.await())
+        hub.servers.filterNotNull().first { it.single().status == ServerStatus.OFFLINE }
+    }
+
+    @Test
+    fun `each server carries the version it announced, also when it arrives on its own`() = runTest {
+        repo.insert(Server("srv-1", "Casa", "https://a", null, pairing))
+        val versions = MutableStateFlow<(Server) -> String?> { null }
+        val hub = ServerHub(repo, refreshServer = { ServerStatus.ONLINE }, backgroundScope, versions)
+        hub.servers.filterNotNull().first { it.size == 1 && it.single().version == null }
+
+        versions.value = { "3.2.2" }
+
+        hub.servers.filterNotNull().first { it.single().version == "3.2.2" }
     }
 }
