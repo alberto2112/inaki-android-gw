@@ -5,7 +5,8 @@ import dev.inaki.app.ui.chat.FileSaver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Marks [file] as come from the network, like a browser does: macOS asks before running it, or
@@ -30,19 +31,32 @@ internal fun readyToOpen(file: File): Boolean {
 /** Copies a downloaded file to the path the person chose, over what was there: the dialog already asked. */
 class DesktopFileSaver : FileSaver {
     override suspend fun write(target: String, source: File) = withContext(Dispatchers.IO) {
-        val file = File(target)
-        source.inputStream().use { from ->
-            val to = file.outputStream()
-            try {
-                to.use { from.copyTo(it) }
-            } catch (error: IOException) {
-                // Half a file looks like a whole one.
-                file.delete()
-                throw error
-            }
-        }
-        // A disk that cannot hold the mark still holds the file.
-        markDownloaded(file)
-        Unit
+        replace(File(target)) { copy -> source.inputStream().use { from -> copy.outputStream().use { from.copyTo(it) } } }
     }
+}
+
+/**
+ * Puts in [target] what [write] writes, whole or not at all: until it is whole, what was there
+ * stays, also if the app ends half way.
+ */
+internal fun replace(target: File, write: (File) -> Unit) {
+    val copy = File.createTempFile("inaki-", null, folderBeside(target))
+    try {
+        write(copy)
+        // A disk that cannot hold the mark still holds the file.
+        markDownloaded(copy)
+        Files.move(copy.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+    } finally {
+        copy.delete()
+    }
+}
+
+/**
+ * A folder in the same disk as [target], where a file can be moved from at once. The system's
+ * temporary one when it can be: macOS lets the app write the file chosen, not others next to it.
+ */
+private fun folderBeside(target: File): File {
+    val temporary = File(System.getProperty("java.io.tmpdir"))
+    val chosen = target.absoluteFile.parentFile
+    return if (Files.getFileStore(temporary.toPath()) == Files.getFileStore(chosen.toPath())) temporary else chosen
 }

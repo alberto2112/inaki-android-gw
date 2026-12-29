@@ -38,6 +38,20 @@ class DownloadedFilesTest {
     }
 
     @Test
+    fun `a save that fails half way leaves what was there`() {
+        val kept = folder.newFile("report.pdf").apply { writeText("mine") }
+        assertFailsWith<IOException> {
+            replace(kept) { copy ->
+                copy.writeText("ha")
+                assertEquals("mine", kept.readText(), "nothing changes until the copy is whole")
+                throw IOException("disk full")
+            }
+        }
+        assertEquals("mine", kept.readText())
+        assertEquals(listOf("report.pdf"), folder.root.list()!!.toList())
+    }
+
+    @Test
     fun `saving replaces what was there with a file of the person's own`() {
         val source = folder.newFile("source.txt").apply { writeText("new"); setReadOnly() }
         val target = folder.newFile("target.txt").apply { writeText("something longer") }
