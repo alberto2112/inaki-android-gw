@@ -41,7 +41,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /** What was said, the newest at the bottom, with the running turn after it. */
 @Composable
-internal fun Conversation(state: ChatState, chat: ChatViewModel) {
+internal fun Conversation(state: ChatState, chat: ChatViewModel, files: FileActions) {
     val list = rememberLazyListState()
     val items = remember(state) { state.items() }
     val follower = remember(list) { Follower(list) }
@@ -97,8 +97,8 @@ internal fun Conversation(state: ChatState, chat: ChatViewModel) {
                         is ChatItem.NewLine -> NewMessagesLine(item.count)
                         is ChatItem.Time -> TimeLine(item.mark)
                         is ChatItem.Said -> when (item.bubble.role) {
-                            ChatRole.USER -> UserMessage(item.bubble, state.tellsRead)
-                            ChatRole.AGENT -> AgentMessage(item.bubble)
+                            ChatRole.USER -> UserMessage(item.bubble, state.tellsRead, files)
+                            ChatRole.AGENT -> AgentMessage(item.bubble, files)
                             ChatRole.TOOLS -> ToolGroup(item.bubble, item.filling, tools)
                         }
                     }

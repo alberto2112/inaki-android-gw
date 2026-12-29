@@ -23,6 +23,15 @@ class DataDirectoryTest {
     }
 
     @Test
+    fun `what can be downloaded again is kept apart`() {
+        val cache = { os: String, env: Map<String, String> -> cacheDirectory(os, home, env::get) }
+        assertEquals(File(home, "Library/Caches/Inaki"), cache("Mac OS X", emptyMap()))
+        assertEquals(File(home, "AppData/Local/Inaki/Cache"), cache("Windows 11", emptyMap()))
+        assertEquals(File(home, ".cache/inaki"), cache("Linux", emptyMap()))
+        assertEquals(File("/tmp/c/inaki"), cache("Linux", mapOf("XDG_CACHE_HOME" to "/tmp/c")))
+    }
+
+    @Test
     fun `a relative XDG_DATA_HOME is ignored`() {
         assertEquals(File(home, ".local/share/inaki"), on("Linux", "XDG_DATA_HOME" to "data"))
     }

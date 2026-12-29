@@ -165,4 +165,13 @@
         <item quantity="one">1 message non envoyé</item>
         <item quantity="other">%1$d messages non envoyés</item>
     </plurals>
+    <string name="file_open">Ouvrir</string>
+    <string name="file_save">Enregistrer sous…</string>
+    <string name="file_unavailable">Impossible de charger %1$s.</string>
+    <string name="file_no_app">Aucune application ne peut ouvrir %1$s.</string>
+    <string name="file_saved">%1$s enregistré.</string>
+    <string name="file_not_saved">Impossible d’enregistrer %1$s.</string>
+    <string name="viewer_close">Fermer</string>
+    <string name="viewer_previous">Image précédente</string>
+    <string name="viewer_next">Image suivante</string>
 </resources>

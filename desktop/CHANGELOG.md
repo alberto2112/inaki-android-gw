@@ -11,3 +11,4 @@ Release notes of the desktop app.
 - **It carries on after a cut.** When the Mac wakes up or changes network it connects again at once. Without connection each conversation says so, and what you write waits and is sent when the server is back; the list tells which sessions have messages waiting or not sent.
 - **It respects the server's limit of requests.** When the server asks to wait, the app waits its turn instead of showing it as offline.
 - **Closing the app is safe.** A pairing or a message on its way ends before the app does, and data that cannot be opened is explained instead of closing the app.
+- **See and keep what you receive.** Pictures show in the conversation and open large over the window, with arrows between them and zoom. Any other file, audio and video included, opens with the app your Mac has for it or is saved where you choose, marked as downloaded so macOS checks it before running it.

@@ -31,7 +31,7 @@ fun main(args: Array<String>) {
             ) {
                 MaterialTitleBar { Text(APP_NAME) }
                 Surface(Modifier.fillMaxSize()) {
-                    App { DesktopGraph.create(computer.dataDirectory, computer.secrets, computer.name()).also(opened::set) }
+                    App { DesktopGraph.create(computer.dataDirectory, computer.cacheDirectory, computer.secrets, computer.name()).also(opened::set) }
                 }
             }
         }

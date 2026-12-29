@@ -51,17 +51,17 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
-internal fun UserMessage(bubble: ChatBubble, tellsRead: Boolean) = Sent {
+internal fun UserMessage(bubble: ChatBubble, tellsRead: Boolean, files: FileActions) = Sent {
     if (bubble.voice) VoiceNote(bubble.transcription)
-    bubble.attachments.filterNot { bubble.voice && it.mime.startsWith("audio/") }.forEach { FileName(it.name) }
+    Attachments(bubble.attachments.filterNot { bubble.voice && it.mime.startsWith("audio/") }, files)
     if (bubble.text.isNotBlank()) Selectable(bubble.text) { Text(bubble.text) }
     bubble.tick(tellsRead)?.let { Tick(it, Modifier.align(Alignment.End)) }
 }
 
 @Composable
-internal fun AgentMessage(bubble: ChatBubble) {
+internal fun AgentMessage(bubble: ChatBubble, files: FileActions) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        bubble.attachments.forEach { FileName(it.name) }
+        Attachments(bubble.attachments, files)
         bubble.caption?.let { Selectable(it) { MarkdownText(it) } }
         if (bubble.text.isNotBlank()) Selectable(markdownToPlain(bubble.text)) { MarkdownText(bubble.text) }
     }
@@ -112,9 +112,9 @@ private fun Selectable(whole: String, content: @Composable () -> Unit) {
     }
 }
 
-/** A file that came with a message: only its name, files are not opened here yet. */
+/** A file of a message that cannot be fetched from here: only its name. */
 @Composable
-private fun FileName(name: String) {
+internal fun FileName(name: String) {
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
         Text(
             name,

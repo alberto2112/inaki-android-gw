@@ -23,6 +23,8 @@ dependencies {
     api(libs.androidx.room.common)
     api(libs.androidx.datastore.preferences.core)
     api(libs.androidx.lifecycle.viewmodel)
+    // Each app brings the Coil of its platform.
+    compileOnly(libs.coil.core)
 
     // What the tests of the apps use too.
     testFixturesApi(libs.junit)

@@ -34,6 +34,8 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.sqlite.bundled)
     implementation(libs.jna.platform)
+    implementation(libs.coil.compose)
+    implementation(libs.filekit.dialogs)
     ksp(libs.androidx.room.compiler)
 
     testImplementation(testFixtures(project(":shared")))
