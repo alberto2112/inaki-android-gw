@@ -174,4 +174,13 @@
     <string name="viewer_close">Fermer</string>
     <string name="viewer_previous">Image précédente</string>
     <string name="viewer_next">Image suivante</string>
+    <string name="chat_attach">Joindre des fichiers</string>
+    <string name="chat_attach_remove">Retirer %1$s</string>
+    <string name="chat_drop_here">Déposez les fichiers pour les joindre</string>
+    <string name="attach_folder">Les dossiers ne peuvent pas être joints, seulement les fichiers.</string>
+    <string name="attach_too_many">Un message accepte jusqu’à %1$d fichiers.</string>
+    <string name="attach_too_large">Les fichiers d’un message peuvent totaliser jusqu’à %1$s.</string>
+    <string name="attach_unreadable">La lecture a échoué.</string>
+    <string name="chat_send_too_large">Le serveur n’accepte pas de fichiers aussi volumineux. Le message est revenu dans la zone de saisie.</string>
+    <string name="chat_send_unreadable">Le message n’a pas été envoyé : un de ses fichiers n’a pas pu être lu. Il est revenu dans la zone de saisie.</string>
 </resources>

@@ -33,6 +33,7 @@ import dev.inaki.core.servers.SessionSync
 import dev.inaki.core.servers.ServerStatus
 import dev.inaki.desktop.chat.Resending
 import dev.inaki.desktop.files.DesktopFileSaver
+import dev.inaki.desktop.files.DesktopPickedFiles
 import dev.inaki.desktop.net.WaitForTurn
 import dev.inaki.desktop.net.interruptions
 import dev.inaki.desktop.secrets.MasterKey
@@ -162,6 +163,9 @@ class DesktopGraph private constructor(
             }
             val hub = ServerHub(servers, refresh, scope, manager.versions())
             val sender = outboxSender(servers, manager, outbox, messages, sync)
+            // Copies of files whose message is gone. One a moment old may belong to a message being kept now.
+            val sweepBefore = System.currentTimeMillis() - 60_000
+            scope.launch { runCatching { outbox.sweep(since = sweepBefore) } }
             val resending = Resending(scope) { sender.drain() }
             val editor = QueueEditor(outbox, sender, messages, scope, resending::ask) { serverId, sessionId, ids ->
                 servers.get(serverId)?.let(manager::api)?.withdraw(sessionId, ids) ?: HttpErrors.noToken()
@@ -203,6 +207,7 @@ class DesktopGraph private constructor(
                     title,
                     source,
                     saver = DesktopFileSaver(),
+                    picked = DesktopPickedFiles(),
                     draft = drafts.session(serverId, sessionId),
                     media = media,
                     readMark = readMarks.session(serverId, sessionId),

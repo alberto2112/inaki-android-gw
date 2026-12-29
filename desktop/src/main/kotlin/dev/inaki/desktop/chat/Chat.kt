@@ -19,13 +19,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import dev.inaki.app.ui.chat.ChatProblem
 import dev.inaki.app.ui.chat.ChatViewModel
+import dev.inaki.app.ui.share.SharedFile
+import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.servers.ServerStatus
 import dev.inaki.desktop.files.LocalSystemFiles
 import dev.inaki.desktop.resources.*
 import dev.inaki.desktop.sessions.Hint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
+import java.io.File
+import java.io.IOException
 
 /** The conversation of one session with [agent], and where to write in it. */
 @Composable
@@ -33,6 +39,7 @@ internal fun Chat(
     chat: ChatViewModel,
     agent: String,
     connection: Connection?,
+    picking: Picking,
     onDeleted: () -> Unit,
     onServers: () -> Unit,
     onReconnect: () -> Unit,
@@ -57,6 +64,30 @@ internal fun Chat(
         chat.openHandled(noApp = !system.open(request.file))
     }
 
+    // The files that did not go come back to be sent again.
+    LaunchedEffect(state.returnedFiles) {
+        if (state.returnedFiles.isEmpty()) return@LaunchedEffect
+        picking.restore(state.returnedFiles)
+        chat.filesReturned()
+    }
+    var leftOut by remember { mutableStateOf<LeftOut?>(null) }
+    fun attach(chosen: suspend () -> List<File>) = scope.launch {
+        val (found, not) = try {
+            chosen().let { files -> withContext(Dispatchers.IO) { files.toSend() } }
+        } catch (_: IOException) {
+            emptyList<SharedFile>() to LeftOut.UNREADABLE
+        }
+        leftOut = picking.add(found) ?: not
+    }
+    leftOut?.let { why ->
+        val text = why.text()
+        LaunchedEffect(why, text) {
+            if (text.isEmpty()) return@LaunchedEffect
+            notices.showSnackbar(text)
+            leftOut = null
+        }
+    }
+
     LaunchedEffect(state.deleted) { if (state.deleted) onDeleted() }
     val problem = state.problem
     val said = problem?.text(agent)
@@ -70,19 +101,25 @@ internal fun Chat(
         if (answer == SnackbarResult.ActionPerformed) chat.retry() else chat.problemShown()
     }
 
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.weight(1f)) {
-            val empty = state.messages.isEmpty() && state.turn == null && state.queued.isEmpty()
-            when {
-                empty && state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                empty && offline -> Hint(Res.string.chat_not_here)
-                empty && problem == null -> Hint(Res.string.chat_empty)
-                else -> Conversation(state, chat, files)
+    DropArea(onDrop = { files -> attach { files } }) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.weight(1f)) {
+                val empty = state.messages.isEmpty() && state.turn == null && state.queued.isEmpty()
+                when {
+                    empty && state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    empty && offline -> Hint(Res.string.chat_not_here)
+                    empty && problem == null -> Hint(Res.string.chat_empty)
+                    else -> Conversation(state, chat, files)
+                }
+                SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
             }
-            SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
+            connection?.let { ConnectionNotice(it, onServers, onReconnect) }
+            Composer(
+                state, chat, picking,
+                onAttach = { attach { system.askWhatToSend() } },
+                onPaste = { system.copied()?.let { read -> attach { withContext(Dispatchers.IO) { read() } } } != null },
+            )
         }
-        connection?.let { ConnectionNotice(it, onServers, onReconnect) }
-        Composer(state, chat)
     }
     looking?.let { shown ->
         val all = remember(state.messages) { state.messages.flatMap { it.attachments }.filter { it.isPicture }.distinctBy { it.fileId } }
@@ -94,7 +131,13 @@ internal fun Chat(
 @Composable
 private fun ChatProblem.text(agent: String): String? = when (this) {
     ChatProblem.LoadFailed -> stringResource(Res.string.chat_load_failed)
-    is ChatProblem.SendFailed -> stringResource(Res.string.chat_send_failed)
+    is ChatProblem.SendFailed -> stringResource(
+        when (val why = error) {
+            is ApiResult.HttpError -> if (why.status == 413) Res.string.chat_send_too_large else Res.string.chat_send_failed
+            // Without network it waits: this one could not even be kept.
+            else -> Res.string.chat_send_unreadable
+        },
+    )
     ChatProblem.StopFailed -> stringResource(Res.string.chat_stop_failed)
     is ChatProblem.TurnFailed -> errorClass?.let { stringResource(Res.string.chat_turn_failed, agent, it) }
         ?: stringResource(Res.string.chat_turn_failed_unknown, agent)
