@@ -57,6 +57,8 @@ nucleus.application {
         packageVersion = "1.0.0"
         // Dates in the person's language: without it the packaged Java only knows English.
         modules("jdk.localedata")
+        // Artifacts are served to their page from this computer.
+        modules("jdk.httpserver")
         macOS {
             bundleID = macBundleId
             infoPlist {
