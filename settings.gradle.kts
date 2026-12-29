@@ -14,7 +14,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "inaki-android"
+rootProject.name = "inaki-clients"
 
 include(":core")
-include(":app")
+include(":android")
