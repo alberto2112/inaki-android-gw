@@ -15,6 +15,7 @@ import dev.inaki.app.ui.MainDispatcherRule
 import dev.inaki.core.servers.ServerError
 import dev.inaki.core.servers.ServerResult
 import dev.inaki.desktop.secrets.MemorySecretStore
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -38,6 +39,9 @@ abstract class AppOnServer {
 
     protected val secrets = MemorySecretStore()
     protected val server = FakeServer()
+
+    /** The computer slept, or its network changed. */
+    protected val interrupted = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private var graph: DesktopGraph? = null
     private var window by mutableStateOf(true)
 
@@ -67,7 +71,7 @@ abstract class AppOnServer {
     }
 
     protected fun open() = compose.setContent {
-        if (window) InakiTheme { App { DesktopGraph.create(folder.root, secrets, "Mac").also { graph = it } } }
+        if (window) InakiTheme { App { DesktopGraph.create(folder.root, secrets, "Mac", interrupted = interrupted).also { graph = it } } }
     }
 
     protected fun waitFor(text: String) = try {

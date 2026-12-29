@@ -19,6 +19,7 @@ private enum class Place { SESSIONS, SERVERS }
 @Composable
 fun Home(graph: DesktopGraph) {
     val servers by graph.hub.servers.collectAsState()
+    val unsent by graph.unsent.collectAsState()
     val sessions = sessionsViewModel(graph)
     var chosen by remember { mutableStateOf<Pair<String, String>?>(null) }
     var place by remember { mutableStateOf<Place?>(null) }
@@ -27,11 +28,20 @@ fun Home(graph: DesktopGraph) {
         place = if (loaded.any { it.server.pairing != null }) Place.SESSIONS else Place.SERVERS
     }
     LaunchedEffect(graph) { graph.hub.refreshAll() }
-    LaunchedEffect(graph) { graph.live.run() }
+    LaunchedEffect(graph) { graph.follow() }
 
     when (place) {
         null -> Unit
-        Place.SESSIONS -> Sessions(sessions, graph::chat, chosen, onChoose = { chosen = it }, onServers = { place = Place.SERVERS })
+        Place.SESSIONS -> Sessions(
+            sessions,
+            servers.orEmpty(),
+            unsent,
+            graph::chat,
+            chosen,
+            onChoose = { chosen = it },
+            onServers = { place = Place.SERVERS },
+            onReconnect = graph::reconnect,
+        )
         Place.SERVERS -> Servers(
             graph,
             onSessions = { place = Place.SESSIONS }.takeIf { servers.orEmpty().any { it.server.pairing != null } },

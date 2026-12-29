@@ -407,6 +407,10 @@ fun ChatBubble.rewindText(): String = (if (voice) transcription else null) ?: te
  */
 internal const val TOOL_DETAIL_DELAY_MS = 300L
 
+/** How many times a turn's detail is asked for that soon; from then on, every [TOOL_DETAIL_SPACED_MS]. */
+internal const val TOOL_DETAIL_OFTEN = 8
+internal const val TOOL_DETAIL_SPACED_MS = 3_000L
+
 /** How long the message "Ir al mensaje" opened on stays highlighted. */
 internal const val HIGHLIGHT_MS = 2_500L
 
@@ -1381,13 +1385,13 @@ class ChatViewModel(
                 askToolDetail()
             }
             is ServerEvent.TurnFinished -> {
-                toolDetailJob?.cancel()
+                toolDetailOver()
                 show { ended() }
                 // Not awaited: a slow page must not hold back the events behind this one.
                 viewModelScope.launch { catchUp() }
             }
             is ServerEvent.TurnFailed -> {
-                toolDetailJob?.cancel()
+                toolDetailOver()
                 show { ended() }
                 mutable.update { it.copy(problem = ChatProblem.TurnFailed(event.errorClass)) }
                 viewModelScope.launch { catchUp() }
@@ -1398,16 +1402,35 @@ class ChatViewModel(
 
     private var toolDetailJob: Job? = null
 
+    /** How many times this turn's detail was asked for. */
+    private var toolDetailAsked = 0
+
+    /** [toolDetailJob] has not asked yet: what comes now is in its answer too. */
+    private var toolDetailWaiting = false
+
     /**
      * Brings the copy up to date once the burst of tool events settles: the server writes each call
      * before it runs and its result when it ends, and the calls on screen take their detail from there.
+     *
+     * A long turn asks less often after a while: the server takes 60 requests a minute, and an agent
+     * that calls a tool every second would use them all.
      */
     private fun askToolDetail() {
-        toolDetailJob?.cancel()
+        val often = toolDetailAsked < TOOL_DETAIL_OFTEN
+        if (often) toolDetailJob?.cancel() else if (toolDetailWaiting) return
+        toolDetailWaiting = true
         toolDetailJob = viewModelScope.launch {
-            delay(TOOL_DETAIL_DELAY_MS)
+            delay(if (often) TOOL_DETAIL_DELAY_MS else TOOL_DETAIL_SPACED_MS)
+            toolDetailWaiting = false
+            toolDetailAsked++
             source.catchUp()
         }
+    }
+
+    private fun toolDetailOver() {
+        toolDetailJob?.cancel()
+        toolDetailWaiting = false
+        toolDetailAsked = 0
     }
 
     private companion object {

@@ -28,10 +28,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.inaki.app.ui.chat.ChatViewModel
+import dev.inaki.app.ui.servers.ServerView
 import dev.inaki.app.ui.sessions.SessionRow
 import dev.inaki.app.ui.sessions.SessionsViewModel
 import dev.inaki.app.ui.sessions.rowDetail
+import dev.inaki.desktop.Unsent
 import dev.inaki.desktop.chat.Chat
+import dev.inaki.desktop.chat.Connection
 import dev.inaki.desktop.rememberViewModel
 import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.StringResource
@@ -41,10 +44,13 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun Sessions(
     viewModel: SessionsViewModel,
+    servers: List<ServerView>,
+    unsent: Map<Pair<String, String>, Unsent>,
     chat: (serverId: String, sessionId: String, title: String?) -> ChatViewModel,
     chosen: Pair<String, String>?,
     onChoose: (Pair<String, String>?) -> Unit,
     onServers: () -> Unit,
+    onReconnect: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
     val notices = remember { SnackbarHostState() }
@@ -68,6 +74,8 @@ fun Sessions(
         Row(Modifier.fillMaxSize()) {
             SessionList(
                 state = state,
+                servers = servers,
+                unsent = unsent,
                 chosen = chosen,
                 actions = viewModel,
                 onChoose = { onChoose(it.key) },
@@ -85,7 +93,10 @@ fun Sessions(
                     val conversation = rememberViewModel(shown.key) { chat(shown.serverId, shown.sessionId, shown.title) }
                     ChosenSession(shown, inbox = state.isInbox(shown), viewModel, toggleUnread) {
                         // Another session starts from nothing: its own draft, its own place in the list.
-                        key(shown.key) { Chat(conversation, shown.agentName, onDeleted = { onChoose(null) }) }
+                        key(shown.key) {
+                            val connection = servers.firstOrNull { it.server.id == shown.serverId }?.let { Connection(it.server.alias, it.status) }
+                            Chat(conversation, shown.agentName, connection, onDeleted = { onChoose(null) }, onServers, onReconnect)
+                        }
                     }
                 }
             }

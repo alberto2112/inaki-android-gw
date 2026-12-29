@@ -45,9 +45,12 @@ import dev.inaki.app.ui.sessions.SessionsViewModel
 import dev.inaki.app.ui.sessions.rowDetail
 import dev.inaki.app.ui.sessions.shortTime
 import dev.inaki.core.servers.ServerStatus
+import dev.inaki.app.ui.servers.ServerView
+import dev.inaki.desktop.Unsent
 import dev.inaki.desktop.resources.*
 import dev.inaki.desktop.servers.color
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** How a session is told apart: its server and its id there. */
@@ -69,6 +72,8 @@ internal fun SessionRow.toggleLabel(): StringResource =
 @Composable
 internal fun SessionList(
     state: SessionsUiState,
+    servers: List<ServerView>,
+    unsent: Map<Pair<String, String>, Unsent>,
     chosen: Pair<String, String>?,
     actions: SessionsViewModel,
     onChoose: (SessionRow) -> Unit,
@@ -83,6 +88,12 @@ internal fun SessionList(
                 Text(stringResource(state.overall.label()), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
                 TextButton(onClick = onServers) { Text(stringResource(Res.string.servers_title)) }
             }
+            // With some server connected the light is green: the ones that are not have to be told.
+            val away = servers.filter { it.status == ServerStatus.OFFLINE }.map { it.server.alias }
+            if (state.overall == OverallStatus.CONNECTED && away.isNotEmpty()) {
+                Told(stringResource(Res.string.sessions_offline, away.joinToString()))
+            }
+            unsent.values.fold(Unsent(), Unsent::plus).text()?.let { Told(it) }
             NewSession(state, onCreate = actions::create)
             OutlinedTextField(
                 value = state.query,
@@ -111,7 +122,7 @@ internal fun SessionList(
                         )
                     },
                 ) {
-                    SessionItem(row, inbox, chosen = row.key == chosen, onClick = { onChoose(row) })
+                    SessionItem(row, inbox, unsent[row.key], chosen = row.key == chosen, onClick = { onChoose(row) })
                 }
             }
         }
@@ -119,7 +130,7 @@ internal fun SessionList(
 }
 
 @Composable
-private fun SessionItem(row: SessionRow, inbox: Boolean, chosen: Boolean, onClick: () -> Unit) {
+private fun SessionItem(row: SessionRow, inbox: Boolean, unsent: Unsent?, chosen: Boolean, onClick: () -> Unit) {
     val weight = if (row.shownUnread) FontWeight.Bold else FontWeight.Normal
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
@@ -149,8 +160,20 @@ private fun SessionItem(row: SessionRow, inbox: Boolean, chosen: Boolean, onClic
                 row.unread > 0 -> Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(if (row.unread > 99) "99+" else "${row.unread}") }
             }
         }
+        unsent?.text()?.let { Told(it, if (unsent.refused > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) }
     }
 }
+
+/** What did not reach a server; the refused ones first, as they need the person. Null with nothing to say. */
+@Composable
+private fun Unsent.text(): String? = listOfNotNull(
+    if (refused > 0) pluralStringResource(Res.plurals.unsent_refused, refused, refused) else null,
+    if (waiting > 0) pluralStringResource(Res.plurals.unsent_waiting, waiting, waiting) else null,
+).joinToString(" · ").ifEmpty { null }
+
+@Composable
+private fun Told(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
+    Text(text, style = MaterialTheme.typography.bodySmall, color = color)
 
 /** Starts a session: at once with the only agent there is, or with the one chosen from a menu. */
 @Composable
