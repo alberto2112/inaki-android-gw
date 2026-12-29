@@ -1,13 +1,6 @@
 package dev.inaki.app.ui.chat
 
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.isSpecified
+import dev.inaki.app.ui.chat.RichText.Mark
 
 /**
  * An answer to paste as plain text (message-menu S4): as it reads on screen, without its marks. A
@@ -23,10 +16,10 @@ fun markdownToPlain(text: String): String = markdownBlocks(text).mapNotNull { bl
     }
 }.joinToString("\n\n")
 
-private fun AnnotatedString.plain(): String {
+private fun RichText.plain(): String {
     val out = StringBuilder(text)
-    getLinkAnnotations(0, length).sortedByDescending { it.end }.forEach { link ->
-        val url = (link.item as? LinkAnnotation.Url)?.url ?: return@forEach
+    spans.sortedByDescending { it.end }.forEach { link ->
+        val url = (link.mark as? Mark.Link)?.url ?: return@forEach
         if (url != text.substring(link.start, link.end)) out.insert(link.end, " ($url)")
     }
     return out.toString()
@@ -54,7 +47,7 @@ private class ListItem(val depth: Int, val number: String?, val html: String)
 private val ITEM = Regex("""^( *)(?:• |(?=[☐☑] )|(\d+)[.)] )""")
 
 /** Running text line by line: headings, lists and, for the rest, paragraphs split by blank lines. */
-private fun AnnotatedString.htmlLines(): String {
+private fun RichText.htmlLines(): String {
     val out = StringBuilder()
     val paragraph = mutableListOf<String>()
     val items = mutableListOf<ListItem>()
@@ -66,7 +59,7 @@ private fun AnnotatedString.htmlLines(): String {
         items.clear()
     }
     var start = 0
-    val lines = text.split('\n').map { line -> subSequence(start, start + line.length).also { start += line.length + 1 } }
+    val lines = text.split('\n').map { line -> slice(start, start + line.length).also { start += line.length + 1 } }
     lines.forEachIndexed { index, line ->
         val item = ITEM.find(line.text)
         val heading = line.headingLevel()
@@ -82,7 +75,7 @@ private fun AnnotatedString.htmlLines(): String {
             }
             item != null -> {
                 if (paragraph.isNotEmpty()) flush()
-                val content = line.subSequence(item.range.last + 1, line.length)
+                val content = line.slice(item.range.last + 1, line.text.length)
                 items += ListItem(item.groupValues[1].length, item.groupValues[2].ifEmpty { null }, content.html())
             }
             else -> {
@@ -111,29 +104,25 @@ private fun StringBuilder.list(items: List<ListItem>, from: Int): Int {
     return i
 }
 
-/** A heading is the only text with a size of its own. */
-private fun AnnotatedString.headingLevel(): Int? {
-    val size = spanStyles.firstOrNull { it.start == 0 && it.item.fontSize.isSpecified }?.item?.fontSize?.value ?: return null
-    return if (size > 1.2f) 1 else if (size > 1.1f) 2 else 3
-}
+private fun RichText.headingLevel(): Int? = (spans.firstOrNull { it.start == 0 && it.mark is Mark.Heading }?.mark as? Mark.Heading)?.level
 
 /** One line's styles and links as tags. Spans nest as they were written, the outer one first. */
-private fun AnnotatedString.html(headed: Boolean = false): String {
+private fun RichText.html(headed: Boolean = false): String {
     class Tag(val start: Int, val end: Int, val open: String, val close: String)
 
-    val links = getLinkAnnotations(0, length).mapNotNull { link ->
-        val url = (link.item as? LinkAnnotation.Url)?.url?.takeIf { SAFE_LINK.containsMatchIn(it) } ?: return@mapNotNull null
-        Tag(link.start, link.end, "<a href=\"${escaped(url)}\">", "</a>")
+    val links = spans.mapNotNull { span ->
+        val url = (span.mark as? Mark.Link)?.url?.takeIf { SAFE_LINK.containsMatchIn(it) } ?: return@mapNotNull null
+        Tag(span.start, span.end, "<a href=\"${escaped(url)}\">", "</a>")
     }
-    val styles = spanStyles.filterNot { headed && it.item.fontSize.isSpecified }.mapNotNull { span ->
-        tagOf(span.item)?.let { Tag(span.start, span.end, "<$it>", "</$it>") }
+    val styles = spans.filterNot { headed && it.mark is Mark.Heading }.mapNotNull { span ->
+        tagOf(span.mark)?.let { Tag(span.start, span.end, "<$it>", "</$it>") }
     }
     val tags = (links + styles).filter { it.start < it.end }.sortedWith(compareBy({ it.start }, { -it.end }))
     val open = ArrayDeque<Tag>()
     return buildString {
-        for (i in 0..this@html.length) {
+        for (i in 0..this@html.text.length) {
             while (open.isNotEmpty() && open.last().end <= i) append(open.removeLast().close)
-            if (i == this@html.length) break
+            if (i == this@html.text.length) break
             tags.filter { it.start == i }.forEach {
                 append(it.open)
                 open.addLast(it)
@@ -143,12 +132,12 @@ private fun AnnotatedString.html(headed: Boolean = false): String {
     }
 }
 
-private fun tagOf(style: SpanStyle): String? = when {
-    style.fontFamily == FontFamily.Monospace -> "code"
-    style.fontWeight == FontWeight.Bold -> "b"
-    style.fontStyle == FontStyle.Italic -> "i"
-    style.textDecoration == TextDecoration.LineThrough -> "s"
-    else -> null
+private fun tagOf(mark: Mark): String? = when (mark) {
+    Mark.Code -> "code"
+    Mark.Bold, is Mark.Heading -> "b"
+    Mark.Italic -> "i"
+    Mark.Struck -> "s"
+    is Mark.Link -> null
 }
 
 private val SAFE_LINK = Regex("^(https?|mailto|tel):", RegexOption.IGNORE_CASE)

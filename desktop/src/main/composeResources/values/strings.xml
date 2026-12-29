@@ -76,7 +76,78 @@
     <string name="rename_label">Title</string>
     <string name="rename_failed">The session could not be renamed.</string>
     <string name="unread_failed">The server did not accept the change.</string>
-    <string name="chat_not_yet">The conversation is not in this version yet.</string>
     <string name="start_failed_title">Iñaki could not open its data</string>
     <string name="start_failed_body">Nothing was deleted. Try again; if it keeps failing, this is what happened:</string>
+    <string name="chat_message_hint">Message</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_stop">Stop</string>
+    <string name="chat_stopping">Stopping…</string>
+    <string name="chat_stop_failed">Could not stop. Try again.</string>
+    <string name="chat_queued">Pending · will be sent when back online</string>
+    <string name="chat_queued_failed">Could not be sent (%1$s)</string>
+    <string name="chat_sending">Sending…</string>
+    <string name="chat_tick_waiting">Not sent yet</string>
+    <string name="chat_tick_received">Received by the server</string>
+    <string name="chat_tick_read">Read by the agent</string>
+    <string name="chat_tool_running">running</string>
+    <string name="chat_tool_done">done</string>
+    <string name="chat_tool_failed">failed</string>
+    <string name="chat_tool_detail_pending">The detail is not available yet.</string>
+    <string name="chat_tool_params">Parameters</string>
+    <string name="chat_tool_no_params">No parameters</string>
+    <string name="chat_tool_result">Result</string>
+    <string name="chat_tool_no_result">No result recorded</string>
+    <string name="chat_tool_running_result">The call is still running.</string>
+    <string name="chat_tool_more_chars">… %1$s more characters</string>
+    <string name="chat_tool_copy_call">Copy call</string>
+    <string name="chat_tool_copy_result">Copy result</string>
+    <string name="chat_empty">Write to start the conversation.</string>
+    <string name="chat_load_failed">The conversation could not be loaded.</string>
+    <string name="chat_copy_code">Copy code</string>
+    <string name="chat_copy">Copy</string>
+    <string name="chat_code_copied">Copied</string>
+    <string name="chat_retry">Retry</string>
+    <string name="chat_load_older">Show earlier messages</string>
+    <string name="chat_load_newer">Show later messages</string>
+    <string name="chat_go_newest">Go to latest messages</string>
+    <string name="chat_day_mark">EEEE, MMMM d, yyyy - HH:mm</string>
+    <string name="chat_send_failed">The message was not sent. It is back in the box.</string>
+    <string name="chat_voice_note">Voice note</string>
+    <string name="chat_turn_failed">%1$s could not answer (%2$s).</string>
+    <string name="chat_turn_failed_unknown">%1$s could not answer.</string>
+    <string name="chat_copy_message">Copy message</string>
+    <string-array name="chat_working_words">
+        <item>Working</item>
+        <item>Pondering</item>
+        <item>Mulling</item>
+        <item>Tinkering</item>
+        <item>Untangling</item>
+        <item>Brewing</item>
+        <item>Piecing together</item>
+        <item>Sifting</item>
+        <item>Rummaging</item>
+        <item>Scribbling</item>
+        <item>Polishing</item>
+        <item>Calibrating</item>
+        <item>Distilling</item>
+        <item>Deciphering</item>
+        <item>Noodling</item>
+        <item>Assembling</item>
+        <item>Weaving</item>
+        <item>Crunching</item>
+        <item>Connecting dots</item>
+        <item>Fiddling</item>
+        <item>Reckoning</item>
+        <item>Sketching</item>
+        <item>Sleuthing</item>
+        <item>Chewing on it</item>
+    </string-array>
+    <plurals name="chat_new_messages">
+        <item quantity="one">%1$d new message</item>
+        <item quantity="other">%1$d new messages</item>
+    </plurals>
+    <plurals name="chat_tool_calls">
+        <item quantity="one">%1$d tool call</item>
+        <item quantity="other">%1$d tool calls</item>
+    </plurals>
 </resources>

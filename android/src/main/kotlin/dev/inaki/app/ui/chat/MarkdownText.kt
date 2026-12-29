@@ -71,7 +71,7 @@ private fun Blocks(text: String, style: TextStyle, color: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         blocks.forEach { block ->
             when (block) {
-                is MarkdownBlock.Text -> Text(block.text, style = style, color = color)
+                is MarkdownBlock.Text -> Text(remember(block) { block.text.annotated() }, style = style, color = color)
                 is MarkdownBlock.Table -> MarkdownTable(block, style, color)
                 is MarkdownBlock.Code -> CodeBlock(block.code, block.language, style)
                 is MarkdownBlock.Quote -> Quote(block.text, style)
@@ -175,7 +175,7 @@ private fun CodeBlock(code: String, language: String, style: TextStyle) {
 }
 
 @Composable
-private fun Quote(text: AnnotatedString, style: TextStyle) {
+private fun Quote(text: RichText, style: TextStyle) {
     Row(Modifier.height(IntrinsicSize.Min)) {
         Box(
             Modifier
@@ -184,7 +184,7 @@ private fun Quote(text: AnnotatedString, style: TextStyle) {
                 .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(2.dp)),
         )
         Text(
-            text,
+            remember(text) { text.annotated() },
             modifier = Modifier.padding(start = 10.dp),
             style = style,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -216,7 +216,7 @@ private fun MarkdownTable(table: MarkdownBlock.Table, style: TextStyle, color: C
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
                         ) {
                             Text(
-                                cell,
+                                remember(cell) { cell.annotated() },
                                 modifier = Modifier.fillMaxWidth(),
                                 style = if (r == 0) cellStyle.copy(fontWeight = FontWeight.Bold) else cellStyle,
                                 color = color,

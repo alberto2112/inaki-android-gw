@@ -3,61 +3,13 @@ package dev.inaki.desktop
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import dev.inaki.app.ui.MainDispatcherRule
-import dev.inaki.core.servers.ServerError
-import dev.inaki.core.servers.ServerResult
-import dev.inaki.desktop.secrets.MemorySecretStore
-import kotlinx.coroutines.runBlocking
-import org.junit.After
-import org.junit.Before
-import org.junit.Rule
-import org.junit.rules.TemporaryFolder
-import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** The screens on the real graph, against a server on this computer. */
 @OptIn(ExperimentalTestApi::class)
-class AppTest {
-    private val locale = Locale.getDefault()
-
-    @get:Rule(order = 0)
-    val folder = TemporaryFolder()
-
-    @get:Rule(order = 1)
-    val main = MainDispatcherRule()
-
-    @get:Rule(order = 2)
-    val compose = createComposeRule()
-
-    private val secrets = MemorySecretStore()
-    private val server = FakeServer()
-    private var graph: DesktopGraph? = null
-
-    @Before
-    fun english() = Locale.setDefault(Locale.ENGLISH)
-
-    @After
-    fun close() {
-        runBlocking { graph?.close() }
-        server.close()
-        Locale.setDefault(locale)
-    }
-
-    private fun open() = compose.setContent {
-        InakiTheme { App { DesktopGraph.create(folder.root, secrets, "Mac").also { graph = it } } }
-    }
-
-    private fun waitFor(text: String) = compose.waitUntil(10_000) {
-        compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
-    }
-
-    private fun click(text: String) = compose.onNodeWithText(text).performClick()
-
+class AppTest : AppOnServer() {
     private fun fill(code: String) {
         open()
         waitFor("No servers yet.")
@@ -121,20 +73,6 @@ class AppTest {
         waitFor("Iñaki could not open its data")
     }
 
-    /** Paired in an earlier run, with these sessions on the server. */
-    private fun openPaired(vararg sessions: Pair<String, String>) {
-        server.sessions += sessions
-        runBlocking {
-            val before = DesktopGraph.create(folder.root, secrets, "Mac")
-            val id = (before.serverActions.add("Home", server.url, server.port) as ServerResult.Ok).value.id
-            val ask = (before.serverActions.pair(id, "ABCD-EFGH", null) as ServerResult.Err).error as ServerError.ConfirmFingerprint
-            before.serverActions.pair(id, "ABCD-EFGH", ask.fingerprint)
-            before.close()
-        }
-        open()
-        waitFor("New session")
-    }
-
     @Test
     fun `it starts on the sessions, the inbox first`() {
         openPaired(
@@ -167,7 +105,7 @@ class AppTest {
         openPaired()
         waitFor("No sessions yet.")
         click("New session")
-        waitFor("The conversation is not in this version yet.")
+        waitFor("Write to start the conversation.")
 
         click("Rename")
         waitFor("Rename session")
@@ -179,16 +117,17 @@ class AppTest {
     }
 
     @Test
-    fun `choosing a session does not mark it read, asking for it does`() {
+    fun `opening a session marks it read, and marking it unread leaves it`() {
         openPaired("s1" to server.session("s1", "Garden", unread = 1))
         waitFor("Garden")
         click("Garden")
-        waitFor("Mark as read")
-        assertEquals(0, server.requests.count { it.url.encodedPath.endsWith("/unread") || it.url.encodedPath.endsWith("/read") })
-
-        click("Mark as read")
-
         waitFor("Mark as unread")
+        compose.waitUntil(10_000) { server.requests.any { it.url.encodedPath == "/v1/sessions/s1/unread" && "false" in it.body!!.utf8() } }
+
+        click("Mark as unread")
+
+        waitFor("Choose a session.")
+        compose.waitUntil(10_000) { server.requests.any { it.url.encodedPath == "/v1/sessions/s1/unread" && "true" in it.body!!.utf8() } }
     }
 
     @Test

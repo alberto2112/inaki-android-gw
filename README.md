@@ -40,7 +40,7 @@ The project has four modules:
 - `core`: the typed `/v1` client and the domain logic, with no Android UI.
 - `shared`: what the apps have in common: storage, stores and screen logic. Nothing of Android.
 - `android`: the Compose app for Android, with its own [release notes](android/CHANGELOG.md).
-- `desktop`: the Compose app for the desktop, with its own [release notes](desktop/CHANGELOG.md). For now, it connects to servers and lists their sessions, on macOS.
+- `desktop`: the Compose app for the desktop, with its own [release notes](desktop/CHANGELOG.md). For now, it connects to servers, lists their sessions and has text conversations, on macOS.
 
 ## Build
 

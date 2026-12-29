@@ -72,6 +72,7 @@ internal fun SessionList(
     chosen: Pair<String, String>?,
     actions: SessionsViewModel,
     onChoose: (SessionRow) -> Unit,
+    onToggleUnread: (SessionRow) -> Unit,
     onServers: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -105,7 +106,7 @@ internal fun SessionList(
                 ContextMenuArea(
                     items = {
                         listOfNotNull(
-                            ContextMenuItem(toggle) { actions.toggleUnread(row) },
+                            ContextMenuItem(toggle) { onToggleUnread(row) },
                             if (inbox) null else ContextMenuItem(rename) { actions.askRename(row) },
                         )
                     },

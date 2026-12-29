@@ -1,28 +1,17 @@
 package dev.inaki.app.ui.chat
 
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withLink
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.em
+import dev.inaki.app.ui.chat.RichText.Mark
 
 /** One piece of an answer that is laid out on its own: running text, a table, code, a quote or a rule. */
 sealed interface MarkdownBlock {
-    data class Text(val text: AnnotatedString) : MarkdownBlock
+    data class Text(val text: RichText) : MarkdownBlock
     data class Table(
-        val header: List<AnnotatedString>,
-        val rows: List<List<AnnotatedString>>,
+        val header: List<RichText>,
+        val rows: List<List<RichText>>,
         val alignments: List<CellAlign>,
     ) : MarkdownBlock
     data class Code(val code: String, val language: String) : MarkdownBlock
-    data class Quote(val text: AnnotatedString) : MarkdownBlock
+    data class Quote(val text: RichText) : MarkdownBlock
     data object Rule : MarkdownBlock
 }
 
@@ -59,7 +48,7 @@ fun markdownBlocks(text: String): List<MarkdownBlock> {
             header != null -> {
                 flush()
                 val (cells, alignments) = header
-                val rows = mutableListOf<List<AnnotatedString>>()
+                val rows = mutableListOf<List<RichText>>()
                 i += 2
                 while (i < lines.size && isRow(lines[i])) {
                     val row = splitCells(lines[i])
@@ -93,9 +82,9 @@ fun markdownBlocks(text: String): List<MarkdownBlock> {
  * `-` / `*` and numbered list items, `- [ ]` tasks and `#` headings. Anything else, and any mark
  * that does not close on its line, is shown as written.
  */
-fun markdown(text: String): AnnotatedString = renderLines(text.lines())
+fun markdown(text: String): RichText = renderLines(text.lines())
 
-private fun renderLines(lines: List<String>): AnnotatedString = buildAnnotatedString {
+private fun renderLines(lines: List<String>): RichText = richText {
     lines.forEachIndexed { index, line ->
         if (index > 0) append('\n')
         val heading = HEADING.matchEntire(line)
@@ -103,8 +92,7 @@ private fun renderLines(lines: List<String>): AnnotatedString = buildAnnotatedSt
         val ordered = ORDERED.find(line)
         when {
             heading != null -> {
-                val size = when (heading.groupValues[1].length) { 1 -> 1.25.em; 2 -> 1.15.em; else -> 1.em }
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = size)) { inline(heading.groupValues[2]) }
+                marked(Mark.Heading(heading.groupValues[1].length.coerceAtMost(3))) { inline(heading.groupValues[2]) }
             }
             bullet != null -> {
                 append(indent(bullet.groupValues[1]))
@@ -127,7 +115,7 @@ private fun renderLines(lines: List<String>): AnnotatedString = buildAnnotatedSt
     }
 }
 
-private fun renderInline(text: String): AnnotatedString = buildAnnotatedString { inline(text) }
+private fun renderInline(text: String): RichText = richText { inline(text) }
 
 private fun indent(spaces: String) = " ".repeat(spaces.replace("\t", "    ").length / 2 * 2)
 
@@ -141,7 +129,6 @@ private val SEPARATOR_CELL = Regex("""^:?-+:?$""")
 private val LINK = Regex("""\[([^\]]+)]\(([^)\s]+)\)""")
 private val URL = Regex("""https?://[^\s<>()\[\]]+""")
 private const val ESCAPABLE = """\`*_{}[]()#+-.!|~>"""
-private val LINK_STYLES = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))
 
 /** A header row followed by a `---|:---:` line with as many cells: the start of a table. */
 private fun tableHeader(line: String, next: String): Pair<List<String>, List<CellAlign>>? {
@@ -198,15 +185,15 @@ private fun splitCells(line: String): List<String> {
 
 /** Marks in the order they are tried at each position; the longest first. */
 private val MARKS = listOf(
-    "**" to SpanStyle(fontWeight = FontWeight.Bold),
-    "__" to SpanStyle(fontWeight = FontWeight.Bold),
-    "~~" to SpanStyle(textDecoration = TextDecoration.LineThrough),
-    "`" to SpanStyle(fontFamily = FontFamily.Monospace),
-    "*" to SpanStyle(fontStyle = FontStyle.Italic),
-    "_" to SpanStyle(fontStyle = FontStyle.Italic),
+    "**" to Mark.Bold,
+    "__" to Mark.Bold,
+    "~~" to Mark.Struck,
+    "`" to Mark.Code,
+    "*" to Mark.Italic,
+    "_" to Mark.Italic,
 )
 
-private fun AnnotatedString.Builder.inline(line: String) {
+private fun RichTextBuilder.inline(line: String) {
     var i = 0
     while (i < line.length) {
         val c = line[i]
@@ -217,14 +204,14 @@ private fun AnnotatedString.Builder.inline(line: String) {
         }
         val link = if (c == '[') LINK.matchAt(line, i) else null
         if (link != null) {
-            withLink(LinkAnnotation.Url(link.groupValues[2], LINK_STYLES)) { inline(link.groupValues[1]) }
+            marked(Mark.Link(link.groupValues[2])) { inline(link.groupValues[1]) }
             i = link.range.last + 1
             continue
         }
         val url = if (c == 'h' && !line.getOrElse(i - 1) { ' ' }.isLetterOrDigit()) URL.matchAt(line, i) else null
         if (url != null) {
             val address = url.value.trimEnd('.', ',', ';', ':', '!', '?', '\'', '"')
-            withLink(LinkAnnotation.Url(address, LINK_STYLES)) { append(address) }
+            marked(Mark.Link(address)) { append(address) }
             i += address.length
             continue
         }
@@ -238,7 +225,7 @@ private fun AnnotatedString.Builder.inline(line: String) {
         }
         val (mark, style, close) = opened
         val content = line.substring(i + mark.length, close)
-        withStyle(style) { if (mark == "`") append(content) else inline(content) }
+        marked(style) { if (mark == "`") append(content) else inline(content) }
         i = close + mark.length
     }
 }
