@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 /** [SessionStore] on the encrypted Room database. */
-class RoomSessionStore(db: InakiDatabase) : SessionStore {
+class RoomSessionStore(db: InakiDaos) : SessionStore {
     private val dao = db.sessionDao()
     private val instructions = db.sessionInstructionsDao()
     private val folders = db.folderDao()

@@ -6,7 +6,7 @@ import dev.inaki.core.journal.JournalStore
 import java.time.Instant
 
 /** [JournalStore] in the encrypted database: SMS texts and recipients are not kept in the clear. */
-class RoomJournalStore(db: InakiDatabase) : JournalStore {
+class RoomJournalStore(db: InakiDaos) : JournalStore {
     private val dao = db.journalDao()
 
     override suspend fun insert(entry: JournalEntry) = dao.insert(entry.toEntity())

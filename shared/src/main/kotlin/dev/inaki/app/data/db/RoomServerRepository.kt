@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 /** [ServerRepository] on the encrypted Room database. Deleting a server cascades to its cache. */
-class RoomServerRepository(private val db: InakiDatabase) : ServerRepository {
+class RoomServerRepository(private val db: InakiDaos) : ServerRepository {
     private val servers = db.serverDao()
     private val agentsDao = db.agentDao()
     private val sessionsDao = db.sessionDao()

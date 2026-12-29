@@ -19,7 +19,7 @@ interface ChatDraft {
  * Gives back the saved draft through [restore], then keeps every change of [current] until the
  * view model goes away. [restore] must not overwrite text written in the meantime.
  */
-internal fun CoroutineScope.keepDraft(draft: ChatDraft?, current: Flow<String>, restore: (String) -> Unit) {
+fun CoroutineScope.keepDraft(draft: ChatDraft?, current: Flow<String>, restore: (String) -> Unit) {
     if (draft == null) return
     launch {
         val saved = draft.read()

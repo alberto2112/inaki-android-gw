@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.combine
  * [SessionFolderStore] on the encrypted Room database. What is filed has a table of its own: a
  * sync rewrites a server's cached sessions, and would take a column of theirs with it.
  */
-class RoomSessionFolders(db: InakiDatabase) : SessionFolderStore {
+class RoomSessionFolders(db: InakiDaos) : SessionFolderStore {
     private val dao = db.folderDao()
 
     override fun observe(): Flow<FolderBook> = combine(dao.observeFolders(), dao.observeItems()) { folders, items ->

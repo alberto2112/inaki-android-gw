@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 /** [PendingUnreads] on the encrypted Room database. */
-class RoomPendingUnreads(db: InakiDatabase) : PendingUnreads {
+class RoomPendingUnreads(db: InakiDaos) : PendingUnreads {
     private val dao = db.pendingUnreadDao()
 
     override fun observe(): Flow<List<PendingUnread>> =

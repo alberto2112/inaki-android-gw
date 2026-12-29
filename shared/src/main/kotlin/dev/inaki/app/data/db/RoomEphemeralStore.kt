@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.map
 import dev.inaki.core.api.lastShown
 
 /** [EphemeralStore] on the encrypted Room database; messages and state are kept as JSON. */
-class RoomEphemeralStore(db: InakiDatabase) : EphemeralStore {
+class RoomEphemeralStore(db: InakiDaos) : EphemeralStore {
     private val dao = db.ephemeralDao()
     private val folders = db.folderDao()
 

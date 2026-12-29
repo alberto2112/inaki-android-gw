@@ -6,7 +6,7 @@ import dev.inaki.app.ui.chat.ReadMark
  * The newest message read in each persistent session, in the encrypted database (first-unread S1).
  * It never leaves the device: another device of the same person keeps its own.
  */
-class RoomReadMarks(db: InakiDatabase) {
+class RoomReadMarks(db: InakiDaos) {
     private val dao = db.readMarkDao()
 
     /** The mark of one persistent session. */

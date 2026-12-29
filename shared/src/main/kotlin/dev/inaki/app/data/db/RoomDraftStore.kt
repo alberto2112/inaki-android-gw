@@ -6,7 +6,7 @@ import dev.inaki.app.ui.chat.ChatDraft
  * Unsent composer text per chat, in the encrypted database. It never leaves the device:
  * the server knows nothing of what is being written.
  */
-class RoomDraftStore(db: InakiDatabase) {
+class RoomDraftStore(db: InakiDaos) {
     private val dao = db.draftDao()
 
     suspend fun read(chatKey: String): String = dao.text(chatKey).orEmpty()

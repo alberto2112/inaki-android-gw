@@ -4,7 +4,7 @@ import dev.inaki.core.servers.PendingRename
 import dev.inaki.core.servers.PendingRenames
 
 /** [PendingRenames] on the encrypted Room database. */
-class RoomPendingRenames(db: InakiDatabase) : PendingRenames {
+class RoomPendingRenames(db: InakiDaos) : PendingRenames {
     private val dao = db.pendingRenameDao()
 
     override suspend fun put(rename: PendingRename) =

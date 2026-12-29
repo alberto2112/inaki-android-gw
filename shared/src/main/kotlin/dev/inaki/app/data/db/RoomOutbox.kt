@@ -15,7 +15,7 @@ import kotlinx.coroutines.withContext
  * [Outbox] in the encrypted database: what waits to be sent is not kept in the clear.
  * The files of a queued message (S16) are sealed in [vault]; their keys stay in the database.
  */
-class RoomOutbox(db: InakiDatabase, private val vault: AttachmentVault) : Outbox {
+class RoomOutbox(db: InakiDaos, private val vault: AttachmentVault) : Outbox {
     private val dao = db.outboxDao()
 
     override fun observe(serverId: String, sessionId: String): Flow<List<QueuedMessage>> =

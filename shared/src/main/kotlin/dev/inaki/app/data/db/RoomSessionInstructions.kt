@@ -4,7 +4,7 @@ import dev.inaki.core.servers.SessionInstructions
 import dev.inaki.core.servers.SessionInstructionsStore
 
 /** [SessionInstructionsStore] on the encrypted Room database. */
-class RoomSessionInstructions(db: InakiDatabase) : SessionInstructionsStore {
+class RoomSessionInstructions(db: InakiDaos) : SessionInstructionsStore {
     private val dao = db.sessionInstructionsDao()
 
     override suspend fun get(serverId: String, sessionId: String): SessionInstructions? =

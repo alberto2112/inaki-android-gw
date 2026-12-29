@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** [MessageCache] on the encrypted Room database; each message is kept as JSON. */
 class RoomMessageCache(
-    db: InakiDatabase,
+    db: InakiDaos,
     /** Messages sent from here that arrived in the server's copy as read, by their client ids: they are done. */
     private val confirm: suspend (serverId: String, sessionId: String, clientMessageIds: List<String>) -> Unit = { _, _, _ -> },
     /** The same, for the ones the agent has still to read: they do not have to be sent. */

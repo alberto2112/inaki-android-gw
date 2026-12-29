@@ -13,7 +13,7 @@ data class AgentAvatar(val key: AgentKey, val color: Int? = null) {
 }
 
 /** Agent avatar colors on the encrypted Room database; removing a server removes its agents' colors. */
-class RoomAgentAvatars(db: InakiDatabase) {
+class RoomAgentAvatars(db: InakiDaos) {
     private val dao = db.agentAvatarDao()
 
     /** Every stored avatar, by agent. */

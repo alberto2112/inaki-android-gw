@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Each session's auto-play switch, in the encrypted database (audio-autoplay S1). It never leaves the device. */
-class RoomAutoPlay(db: InakiDatabase) : AutoPlayStore {
+class RoomAutoPlay(db: InakiDaos) : AutoPlayStore {
     private val dao = db.autoPlayDao()
 
     override fun opened(serverId: String, sessionId: String): Flow<Long?> = dao.opened(serverId, sessionId).distinctUntilChanged()

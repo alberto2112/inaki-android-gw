@@ -37,23 +37,23 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
     version = 21,
     exportSchema = true,
 )
-abstract class InakiDatabase : RoomDatabase() {
-    abstract fun serverDao(): ServerDao
-    abstract fun agentDao(): AgentDao
-    abstract fun sessionDao(): SessionDao
-    abstract fun ephemeralDao(): EphemeralDao
-    abstract fun outboxDao(): OutboxDao
-    abstract fun journalDao(): JournalDao
-    abstract fun sessionMessageDao(): SessionMessageDao
-    abstract fun draftDao(): DraftDao
-    abstract fun pendingRenameDao(): PendingRenameDao
-    abstract fun pendingUnreadDao(): PendingUnreadDao
-    abstract fun sessionInstructionsDao(): SessionInstructionsDao
-    abstract fun agentAvatarDao(): AgentAvatarDao
-    abstract fun readMarkDao(): ReadMarkDao
-    abstract fun autoPlayDao(): AutoPlayDao
-    abstract fun folderDao(): FolderDao
-    abstract fun smsSubscriptionDao(): SmsSubscriptionDao
+abstract class InakiDatabase : RoomDatabase(), InakiDaos {
+    abstract override fun serverDao(): ServerDao
+    abstract override fun agentDao(): AgentDao
+    abstract override fun sessionDao(): SessionDao
+    abstract override fun ephemeralDao(): EphemeralDao
+    abstract override fun outboxDao(): OutboxDao
+    abstract override fun journalDao(): JournalDao
+    abstract override fun sessionMessageDao(): SessionMessageDao
+    abstract override fun draftDao(): DraftDao
+    abstract override fun pendingRenameDao(): PendingRenameDao
+    abstract override fun pendingUnreadDao(): PendingUnreadDao
+    abstract override fun sessionInstructionsDao(): SessionInstructionsDao
+    abstract override fun agentAvatarDao(): AgentAvatarDao
+    abstract override fun readMarkDao(): ReadMarkDao
+    abstract override fun autoPlayDao(): AutoPlayDao
+    abstract override fun folderDao(): FolderDao
+    abstract override fun smsSubscriptionDao(): SmsSubscriptionDao
 
     companion object {
         const val FILE_NAME = "inaki.db"
