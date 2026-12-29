@@ -27,7 +27,7 @@ import dev.inaki.core.servers.ServerStatus
 internal fun ServerStatus?.toneColor(): Color = when (tone()) {
     Tone.GOOD -> ConnectionColors.connected
     Tone.BAD -> MaterialTheme.colorScheme.error
-    Tone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
+    Tone.NEUTRAL -> ConnectionColors.offline
 }
 
 /**

@@ -29,6 +29,7 @@ import mockwebserver3.RecordedRequest
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import kotlinx.coroutines.flow.first
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -401,6 +402,27 @@ class ServerManagerTest {
         manager.refreshAgents(added.id).ok()
 
         assertEquals(listOf("a", "b"), repo.agents(added.id).map { it.id })
+    }
+
+    @Test
+    fun `the server version is what me last said at this address, unknown on a server that sends none`() = runTest {
+        val added = manager.add("Casa", webUrl(), null).ok()
+        pairOk()
+        manager.pair(added.id, "reg-1", "Pixel").ok()
+        val server = repo.get(added.id)!!
+        fun me(extra: String) = web.enqueue(
+            MockResponse.Builder().code(200).addHeader("Content-Type", "application/json")
+                .body("""{"usuario":{"id":"marta","nombre":"Marta","rol":"usuario"},"agentes":[]$extra}""").build(),
+        )
+
+        me(""","version":"3.2.2"""")
+        manager.refreshAgents(added.id).ok()
+        assertEquals("3.2.2", manager.versions().first()(server))
+        assertNull(manager.versions().first()(server.copy(url = "https://elsewhere")))
+
+        me("")
+        manager.refreshAgents(added.id).ok()
+        assertNull(manager.versions().first()(server))
     }
 
     // --- avatars follow the version me() announces (agent-avatar S9) ------------------------

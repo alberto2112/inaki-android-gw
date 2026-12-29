@@ -14,6 +14,10 @@ import dev.inaki.core.tls.PairingCode
 import dev.inaki.core.tls.Probe
 import dev.inaki.core.tls.Tls
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -131,6 +135,12 @@ class ServerManager(
 
     private fun Server.where() = Triple(id, url, port)
 
+    /** The version each server announced, by address like [capabilities]. */
+    private val announced = MutableStateFlow<Map<Triple<String, String, Int?>, String>>(emptyMap())
+
+    /** Tells the version of a server, as its last `GET /v1/me` said; null if it said none yet. */
+    fun versions(): Flow<(Server) -> String?> = announced.map { known -> { server: Server -> known[server.where()] } }
+
     /**
      * Whether [server] has a capability of [Me.capabilities]. Known from its last `GET /v1/me`;
      * asked now if there was none since the app started.
@@ -151,7 +161,12 @@ class ServerManager(
      * here, a different user is not (that is a new pairing, not a refresh).
      */
     suspend fun applyMe(serverId: String, api: InakiApi, me: Me) {
-        repository.get(serverId)?.let { capabilities[it.where()] = me.capabilities.toSet() }
+        repository.get(serverId)?.let { server ->
+            capabilities[server.where()] = me.capabilities.toSet()
+            announced.update { known ->
+                me.version?.let { known + (server.where() to it) } ?: (known - server.where())
+            }
+        }
         repository.replaceAgents(serverId, me.agents)
         locked(serverId) {
             val current = repository.get(serverId)

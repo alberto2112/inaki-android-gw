@@ -37,6 +37,8 @@ data class Me(
     @SerialName("agentes") val agents: List<Agent>,
     /** Optional parts of the API this server has; none on a server that predates the list. */
     @SerialName("capacidades") val capabilities: List<String> = emptyList(),
+    /** The harness version; unknown on a server that does not send it. */
+    val version: String? = null,
 ) {
     companion object {
         /** Messages may carry a `client_message_id`: sent again, the server recognises them. */

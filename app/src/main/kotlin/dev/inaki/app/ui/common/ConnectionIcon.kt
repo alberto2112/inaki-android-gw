@@ -31,6 +31,9 @@ import dev.inaki.app.ui.sessions.OverallStatus
 object ConnectionColors {
     val connected = Color(0xFF2E7D32)
     val unpaired = Color(0xFFF9A825)
+
+    /** Nothing answers, or nothing heard yet: light, so it does not read as an alert. */
+    val offline = Color(0xFF888888)
 }
 
 @Composable
@@ -38,7 +41,7 @@ fun OverallStatus.color(): Color = when (this) {
     OverallStatus.CONNECTED -> ConnectionColors.connected
     OverallStatus.ATTENTION -> MaterialTheme.colorScheme.error
     OverallStatus.UNPAIRED -> ConnectionColors.unpaired
-    OverallStatus.CHECKING, OverallStatus.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
+    OverallStatus.CHECKING, OverallStatus.OFFLINE -> ConnectionColors.offline
 }
 
 /** What the long press explains (S6). */
@@ -80,7 +83,7 @@ fun ServersStatusButton(status: OverallStatus, onClick: () -> Unit, onLongClick:
                 Box(corner.background(surface, CircleShape).padding(1.dp)) {
                     CircularProgressIndicator(
                         Modifier.fillMaxSize(),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = ConnectionColors.offline,
                         strokeWidth = 1.5.dp,
                     )
                 }

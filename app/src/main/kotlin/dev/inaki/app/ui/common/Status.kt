@@ -1,13 +1,9 @@
 package dev.inaki.app.ui.common
 
 import androidx.annotation.StringRes
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import dev.inaki.app.R
 import dev.inaki.app.ui.servers.FormProblem
 import dev.inaki.app.ui.sessions.OverallStatus
@@ -68,14 +64,4 @@ fun Tone.color(): Color = when (this) {
     Tone.GOOD -> ConnectionColors.connected
     Tone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
     Tone.BAD -> MaterialTheme.colorScheme.error
-}
-
-@Composable
-fun StatusChip(@StringRes label: Int, tone: Tone) {
-    val color = tone.color()
-    AssistChip(
-        onClick = {},
-        label = { Text(stringResource(label)) },
-        colors = AssistChipDefaults.assistChipColors(labelColor = color),
-    )
 }

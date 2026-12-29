@@ -38,6 +38,9 @@
     <string name="servers_add">Agregar servidor</string>
     <string name="servers_empty">Todavía no hay servidores.</string>
     <string name="server_paired_as">Emparejado como %1$s · %2$s</string>
+    <string name="server_address">Dirección</string>
+    <string name="server_version">Versión</string>
+    <string name="server_paired">Emparejado como</string>
     <string name="server_pair">Emparejar</string>
     <string name="server_pair_again">Volver a emparejar</string>
     <string name="server_key_changed_help">El servidor respondió con otra clave. Si has regenerado su certificado, vuelve a emparejar; si no, alguien podría estar en el medio.</string>
