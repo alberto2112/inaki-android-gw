@@ -127,11 +127,6 @@ import dev.inaki.app.ui.servers.ServerIcon
 import dev.inaki.app.ui.servers.StatusDot
 import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.core.servers.ServerStatus
-import java.time.LocalDate
-import java.time.OffsetDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import kotlin.math.roundToInt
 import dev.inaki.app.ui.common.SmsIcon
 import dev.inaki.app.ui.common.renewalText
@@ -1049,22 +1044,6 @@ private fun SessionFilter.label(): Int = when (this) {
     SessionFilter.ALL -> R.string.filter_all
     SessionFilter.PERSISTENT -> R.string.filter_persistent
     SessionFilter.EPHEMERAL -> R.string.filter_ephemeral
-}
-
-/** Time today, date otherwise; the raw text when the server sent something unexpected. */
-internal fun shortTime(iso: String): String = runCatching {
-    val local = OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault())
-    val formatter = if (local.toLocalDate() == LocalDate.now()) DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
-    else DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
-    local.format(formatter)
-}.getOrDefault(iso)
-
-/** Time today, date otherwise, for a moment kept on this device. */
-internal fun shortTime(millis: Long): String {
-    val local = java.time.Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
-    val formatter = if (local.toLocalDate() == LocalDate.now()) DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
-    else DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
-    return local.format(formatter)
 }
 
 /** A file kind's word in the app's language, for the last-message previews. */

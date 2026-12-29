@@ -58,4 +58,25 @@
     <string name="key_title">Iñaki a besoin de sa clé</string>
     <string name="key_body">La clé qui protège vos serveurs est dans le trousseau du système et n’a pas pu être lue. Si macOS demande l’autorisation, choisissez Toujours autoriser.</string>
     <string name="key_retry">Réessayer</string>
+    <string name="status_attention">Requiert votre attention</string>
+    <string name="servers_to_sessions">Voir les sessions</string>
+    <string name="sessions_search">Rechercher des sessions</string>
+    <string name="inbox_title">Boîte de réception</string>
+    <string name="session_untitled">Nouvelle session</string>
+    <string name="session_working">En cours…</string>
+    <string name="sessions_empty">Aucune session pour l’instant.</string>
+    <string name="sessions_empty_search">Aucune session ne correspond à la recherche.</string>
+    <string name="new_session">Nouvelle session</string>
+    <string name="new_session_failed">La session n’a pas pu être créée. Vérifiez la connexion et réessayez.</string>
+    <string name="session_choose">Choisissez une session.</string>
+    <string name="session_rename">Renommer</string>
+    <string name="session_mark_read">Marquer comme lue</string>
+    <string name="session_mark_unread">Marquer comme non lue</string>
+    <string name="rename_title">Renommer la session</string>
+    <string name="rename_label">Titre</string>
+    <string name="rename_failed">La session n’a pas pu être renommée.</string>
+    <string name="unread_failed">Le serveur n’a pas accepté le changement.</string>
+    <string name="chat_not_yet">La conversation n’est pas encore dans cette version.</string>
+    <string name="start_failed_title">Iñaki n’a pas pu ouvrir ses données</string>
+    <string name="start_failed_body">Rien n’a été supprimé. Réessayez ; si cela continue, voici ce qui s’est passé :</string>
 </resources>

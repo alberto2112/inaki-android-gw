@@ -1,18 +1,28 @@
 package dev.inaki.desktop
 
+import dev.inaki.core.servers.Server
 import dev.inaki.core.servers.ServerError
 import dev.inaki.core.servers.ServerResult
 import dev.inaki.core.servers.ServerStatus
 import dev.inaki.desktop.secrets.MemorySecretStore
 import dev.inaki.desktop.secrets.SecretStoreException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -38,7 +48,7 @@ class DesktopGraphTest {
     }
 
     private suspend fun DesktopGraph.pair(): String {
-        val id = assertIs<ServerResult.Ok<dev.inaki.core.servers.Server>>(serverActions.add("Home", server.url, server.port)).value.id
+        val id = assertIs<ServerResult.Ok<Server>>(serverActions.add("Home", server.url, server.port)).value.id
         val ask = assertIs<ServerError.ConfirmFingerprint>(assertIs<ServerResult.Err>(serverActions.pair(id, "ABCD-EFGH", null)).error)
         assertTrue(server.pairings.isEmpty(), "the token left before the fingerprint was confirmed")
         assertIs<ServerResult.Ok<*>>(serverActions.pair(id, "ABCD-EFGH", ask.fingerprint))
@@ -80,5 +90,36 @@ class DesktopGraphTest {
         withApp { it.serverActions.remove(it.pair()) }
 
         assertEquals(emptyList(), withApp { graph -> graph.hub.servers.first { it != null } })
+    }
+
+    @Test
+    fun `closing while a pairing is on its way does not lose the token`() {
+        val held = CountDownLatch(1).also { server.pairingHeld = it }
+        val id = withApp { graph ->
+            val id = assertIs<ServerResult.Ok<Server>>(graph.serverActions.add("Home", server.url, server.port)).value.id
+            val ask = assertIs<ServerError.ConfirmFingerprint>(assertIs<ServerResult.Err>(graph.serverActions.pair(id, "ABCD-EFGH", null)).error)
+            // The form that asked goes away with the window.
+            val form = CoroutineScope(Dispatchers.Default)
+            form.launch { graph.serverActions.pair(id, "ABCD-EFGH", ask.fingerprint) }
+            withTimeout(10_000) { while (server.pairings.isEmpty()) delay(10) }
+            form.cancel()
+            thread { Thread.sleep(200); held.countDown() }
+            id
+        }
+
+        assertEquals(ServerStatus.ONLINE, withApp { it.hub.refresh(id) })
+    }
+
+    @Test
+    fun `a database that cannot be read is told, and opens once it can`() {
+        withApp { it.pair() }
+        val database = directory.resolve("inaki.db")
+        val good = database.readBytes()
+        database.writeText("this is not a database".repeat(1000))
+
+        assertFails { DesktopGraph.create(directory, secrets, "Mac") }
+
+        database.writeBytes(good)
+        assertEquals(1, withApp { graph -> graph.hub.servers.first { it != null }!!.size })
     }
 }

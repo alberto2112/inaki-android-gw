@@ -36,6 +36,7 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun ServerList(
     servers: List<ServerView>,
+    onSessions: (() -> Unit)?,
     onAdd: () -> Unit,
     onEdit: (String) -> Unit,
     onPair: (String) -> Unit,
@@ -50,6 +51,7 @@ fun ServerList(
         item {
             Row(Modifier.widthIn(max = CONTENT_WIDTH).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(Res.string.servers_title), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                onSessions?.let { TextButton(onClick = it) { Text(stringResource(Res.string.servers_to_sessions)) } }
                 Button(onClick = onAdd) { Text(stringResource(Res.string.servers_add)) }
             }
         }

@@ -2,7 +2,6 @@ package dev.inaki.desktop.servers
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -22,13 +21,12 @@ import kotlinx.coroutines.launch
 /** The form that is open: a new server when [id] is null. */
 private data class OpenForm(val id: String?, val pair: Boolean = false)
 
-/** The servers, and the form to add, edit and pair them. */
+/** The servers, and the form to add, edit and pair them; [onSessions] once there are sessions to go to. */
 @Composable
-fun Servers(graph: DesktopGraph) {
+fun Servers(graph: DesktopGraph, onSessions: (() -> Unit)?) {
     val servers by graph.hub.servers.collectAsState()
     val scope = rememberCoroutineScope()
     var form by remember { mutableStateOf<OpenForm?>(null) }
-    LaunchedEffect(graph) { graph.hub.refreshAll() }
 
     val open = form
     if (open != null) {
@@ -40,6 +38,7 @@ fun Servers(graph: DesktopGraph) {
         servers?.let { list ->
             ServerList(
                 list,
+                onSessions = onSessions,
                 onAdd = { form = OpenForm(null) },
                 onEdit = { form = OpenForm(it) },
                 onPair = { form = OpenForm(it, pair = true) },
