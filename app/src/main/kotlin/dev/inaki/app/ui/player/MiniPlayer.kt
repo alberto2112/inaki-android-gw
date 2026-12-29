@@ -62,12 +62,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -93,6 +96,7 @@ import dev.inaki.app.data.audio.DEFAULT_SIDE_PLAYER_HEIGHT
 import dev.inaki.app.playback.AudioPlayback
 import dev.inaki.app.playback.AudioPlayer
 import dev.inaki.app.playback.AudioProgress
+import dev.inaki.app.playback.SKIP_MS
 import dev.inaki.app.playback.TrackInfo
 import dev.inaki.app.ui.chat.PauseIcon
 import dev.inaki.app.ui.chat.formatDuration
@@ -109,6 +113,8 @@ private class MiniPlayer(
     val progress: () -> AudioProgress?,
     val onToggle: () -> Unit,
     val onStop: () -> Unit,
+    /** Moves the track by that many milliseconds, inside its bounds. */
+    val onSkip: (Long) -> Unit,
     val onOpen: (TrackInfo) -> Unit,
 )
 
@@ -147,6 +153,11 @@ fun MiniPlayerHost(
         progress = player::progress,
         onToggle = { if (player.current.value?.playing == true) player.pause() else player.resume() },
         onStop = player::stop,
+        onSkip = { by ->
+            player.progress()?.let {
+                player.seekTo((it.positionMs + by).coerceIn(0, it.durationMs ?: Long.MAX_VALUE))
+            }
+        },
         onOpen = onOpen,
     )
     var unfolded by remember { mutableStateOf(false) }
@@ -199,7 +210,9 @@ fun MiniPlayerStrip() {
                 .heightIn(min = 44.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ToggleButton(shown.playing, mini.onToggle, Modifier.size(48.dp, 44.dp))
+            SkipButton(forward = false, mini.onSkip, Modifier.size(40.dp, 44.dp))
+            ToggleButton(shown.playing, mini.onToggle, Modifier.size(40.dp, 44.dp))
+            SkipButton(forward = true, mini.onSkip, Modifier.size(40.dp, 44.dp))
             TrackName(info, onClick = { mini.onOpen(info) }, Modifier.weight(1f))
             Position(progress)
             StopButton(mini.onStop, Modifier.size(48.dp, 44.dp))
@@ -312,6 +325,8 @@ private fun SideTab(
                             StopButton(mini.onStop, Modifier.size(48.dp))
                             TrackName(info, onClick = { onUnfold(false); mini.onOpen(info) }, Modifier.weight(1f))
                             Position(progress)
+                            SkipButton(forward = false, { mini.onSkip(it); taps++ }, Modifier.size(40.dp, 48.dp))
+                            SkipButton(forward = true, { mini.onSkip(it); taps++ }, Modifier.size(40.dp, 48.dp))
                         }
                     }
                     ToggleButton(
@@ -505,6 +520,33 @@ private fun ToggleButton(playing: Boolean, onClick: () -> Unit, modifier: Modifi
         )
     }
 }
+
+@Composable
+private fun SkipButton(forward: Boolean, onSkip: (Long) -> Unit, modifier: Modifier) {
+    val by = if (forward) SKIP_MS else -SKIP_MS
+    Box(modifier.clip(CircleShape).clickable(role = Role.Button) { onSkip(by) }, contentAlignment = Alignment.Center) {
+        Icon(
+            if (forward) Forward5Icon else Back5Icon,
+            contentDescription = stringResource(if (forward) R.string.chat_media_forward else R.string.chat_media_back),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+/** A turning arrow around a 5: the core icon set has neither. */
+private val Back5Icon: ImageVector by lazy {
+    skipIcon("Back5", "M12,5V1L7,6l5,5V7c3.31,0 6,2.69 6,6s-2.69,6 -6,6s-6,-2.69 -6,-6H4c0,4.42 3.58,8 8,8s8,-3.58 8,-8s-3.58,-8 -8,-8z")
+}
+
+private val Forward5Icon: ImageVector by lazy {
+    skipIcon("Forward5", "M12,5V1l5,5l-5,5V7c-3.31,0 -6,2.69 -6,6s2.69,6 6,6s6,-2.69 6,-6h2c0,4.42 -3.58,8 -8,8s-8,-3.58 -8,-8s3.58,-8 8,-8z")
+}
+
+private fun skipIcon(name: String, arrow: String): ImageVector =
+    ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+        .addPath(addPathNodes(arrow), fill = SolidColor(Color.Black))
+        .addPath(addPathNodes("M10,10h4v1.2h-2.7v1.2H14v4h-4v-1.2h2.7v-1.6H10z"), fill = SolidColor(Color.Black))
+        .build()
 
 @Composable
 private fun StopButton(onClick: () -> Unit, modifier: Modifier) {

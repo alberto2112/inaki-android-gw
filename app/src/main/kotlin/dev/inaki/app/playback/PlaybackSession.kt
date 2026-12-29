@@ -10,19 +10,65 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.CommandButton
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionCommands
+import dev.inaki.app.R
 import java.io.File
 
 /**
- * What the media notification's controller may do (S8): play and pause, and read what it shows.
- * Without the seek-to-previous / next commands the notification draws no previous / next buttons:
- * only a cascade adds them ([notificationCommandsFor]).
+ * What the media notification's controller may do (S8): play, pause, skip [SKIP_MS] back or forward,
+ * and read what it shows. Only a cascade adds previous and next ([notificationCommandsFor]).
  */
 internal val NOTIFICATION_PLAYER_COMMANDS: Player.Commands = Player.Commands.Builder()
     .add(Player.COMMAND_PLAY_PAUSE)
     .add(Player.COMMAND_GET_CURRENT_MEDIA_ITEM)
     .add(Player.COMMAND_GET_METADATA)
     .add(Player.COMMAND_GET_TIMELINE)
+    .add(Player.COMMAND_SEEK_BACK)
+    .add(Player.COMMAND_SEEK_FORWARD)
     .build()
+
+/** How far the back and forward buttons go, in the notification and in the mini player. */
+internal const val SKIP_MS = 5_000L
+
+/**
+ * The buttons of the notification. They are the app's own session commands: the system draws no
+ * other button in the slots next to play and pause (Android 13+).
+ */
+internal enum class NotificationAction(
+    val id: String,
+    val playerCommand: Int,
+    val icon: Int,
+    val slot: Int,
+    val label: Int,
+) {
+    SEEK_BACK("dev.inaki.app.SEEK_BACK", Player.COMMAND_SEEK_BACK, CommandButton.ICON_SKIP_BACK_5, CommandButton.SLOT_BACK, R.string.chat_media_back),
+    SEEK_FORWARD("dev.inaki.app.SEEK_FORWARD", Player.COMMAND_SEEK_FORWARD, CommandButton.ICON_SKIP_FORWARD_5, CommandButton.SLOT_FORWARD, R.string.chat_media_forward),
+    PREVIOUS("dev.inaki.app.PREVIOUS", Player.COMMAND_SEEK_TO_PREVIOUS, CommandButton.ICON_PREVIOUS, CommandButton.SLOT_BACK_SECONDARY, R.string.chat_media_previous),
+    NEXT("dev.inaki.app.NEXT", Player.COMMAND_SEEK_TO_NEXT, CommandButton.ICON_NEXT, CommandButton.SLOT_FORWARD_SECONDARY, R.string.chat_media_next),
+}
+
+private val MAIN_SLOTS = setOf(CommandButton.SLOT_BACK, CommandButton.SLOT_FORWARD)
+
+internal fun notificationActionOf(id: String): NotificationAction? = NotificationAction.entries.firstOrNull { it.id == id }
+
+internal val NOTIFICATION_SESSION_COMMANDS: SessionCommands = SessionCommands.Builder()
+    .apply { NotificationAction.entries.forEach { add(SessionCommand(it.id, Bundle.EMPTY)) } }
+    .build()
+
+/** The buttons for [item]: the ones whose player command [notificationCommandsFor] allows. [text] reads a string. */
+internal fun notificationButtonsFor(item: MediaItem?, hasNext: Boolean, text: (Int) -> String): List<CommandButton> {
+    val commands = notificationCommandsFor(item, hasNext)
+    return NotificationAction.entries.filter { commands.contains(it.playerCommand) }.map {
+        CommandButton.Builder(it.icon)
+            .setSessionCommand(SessionCommand(it.id, Bundle.EMPTY))
+            .setDisplayName(text(it.label))
+            // Media3 drops a secondary button that cannot go to the overflow.
+            .setSlots(*if (it.slot in MAIN_SLOTS) intArrayOf(it.slot) else intArrayOf(it.slot, CommandButton.SLOT_OVERFLOW))
+            .build()
+    }
+}
 
 private const val EXTRA_SERVER_ID = "server_id"
 private const val EXTRA_SESSION_ID = "session_id"
@@ -34,8 +80,8 @@ private const val EXTRA_MESSAGE_ID = "message_id"
 
 /**
  * What the notification may do while [item] is the current one: in a cascade it also skips to the
- * previous audio, and to the next one when [hasNext] is queued (audio-cascade S5); otherwise only
- * play and pause, as before. Next follows the playlist, which is what the button acts on: once a
+ * previous audio, and to the next one when [hasNext] is queued (audio-cascade S5); otherwise it
+ * has neither. Next follows the playlist, which is what the button acts on: once a
  * cascade ends early nothing more is queued, so it goes away with the last queued one (N2).
  */
 internal fun notificationCommandsFor(item: MediaItem?, hasNext: Boolean): Player.Commands {

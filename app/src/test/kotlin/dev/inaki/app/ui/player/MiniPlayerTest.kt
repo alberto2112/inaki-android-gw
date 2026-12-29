@@ -45,8 +45,10 @@ class MiniPlayerTest {
         override suspend fun play(track: AudioTrack) = true
         override fun resume() { current.value = current.value?.copy(playing = true) }
         override fun pause() { current.value = current.value?.copy(playing = false) }
-        override fun seekTo(positionMs: Long) = Unit
-        override fun progress() = AudioProgress(12_000, 72_000)
+        val seeks = mutableListOf<Long>()
+        var position = 12_000L
+        override fun seekTo(positionMs: Long) { seeks += positionMs }
+        override fun progress() = AudioProgress(position, 72_000)
         override fun stop() { current.value = null }
     }
 
@@ -97,6 +99,41 @@ class MiniPlayerTest {
         pass(1000)
         assertEquals(null, player.current.value)
         compose.onNodeWithText("walk.mp3", substring = true).assertDoesNotExist()
+    }
+
+    private fun skip(name: String) {
+        compose.onNodeWithContentDescription(name).performClick()
+        pass(100)
+    }
+
+    @Test fun `the strip goes back and forward 5 seconds`() {
+        val player = FakePlayer(info)
+        held(player)
+        skip("Back 5 seconds")
+        skip("Forward 5 seconds")
+        assertEquals(listOf(7_000L, 17_000L), player.seeks)
+    }
+
+    @Test fun `skipping 5 seconds stays inside the track`() {
+        val player = FakePlayer(info)
+        held(player)
+        player.position = 2_000
+        skip("Back 5 seconds")
+        player.position = 70_000
+        skip("Forward 5 seconds")
+        assertEquals(listOf(0L, 72_000L), player.seeks)
+    }
+
+    @Test fun `the unfolded side tab goes back and forward 5 seconds`() {
+        side = true
+        val player = FakePlayer(info)
+        held(player)
+        compose.onNodeWithContentDescription("Back 5 seconds").assertDoesNotExist()
+        skip("Pause")
+        pass(600)
+        skip("Back 5 seconds")
+        skip("Forward 5 seconds")
+        assertEquals(listOf(7_000L, 17_000L), player.seeks)
     }
 
     @Test fun `tapping the track opens its message`() {

@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.session.CommandButton
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -17,7 +18,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** S8: the notification only plays and pauses; the service only plays files of the media cache. */
+/** S8: the notification plays, pauses and skips 5 seconds; the service only plays files of the media cache. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PlaybackSessionTest {
@@ -25,20 +26,21 @@ class PlaybackSessionTest {
     val folder = TemporaryFolder()
 
     @Test
-    fun `the notification controller can only play and pause`() {
+    fun `the notification controller can only play, pause and skip 5 seconds`() {
         val commands = NOTIFICATION_PLAYER_COMMANDS
 
         assertTrue(commands.contains(Player.COMMAND_PLAY_PAUSE))
         // What a notification needs to draw itself.
         assertTrue(commands.contains(Player.COMMAND_GET_CURRENT_MEDIA_ITEM))
         assertTrue(commands.contains(Player.COMMAND_GET_METADATA))
-        // No previous / next / seek buttons.
+        assertTrue(commands.contains(Player.COMMAND_SEEK_BACK))
+        assertTrue(commands.contains(Player.COMMAND_SEEK_FORWARD))
+        // No previous / next, and no scrubbing.
         assertFalse(commands.contains(Player.COMMAND_SEEK_TO_NEXT))
         assertFalse(commands.contains(Player.COMMAND_SEEK_TO_PREVIOUS))
         assertFalse(commands.contains(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM))
         assertFalse(commands.contains(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM))
-        assertFalse(commands.contains(Player.COMMAND_SEEK_BACK))
-        assertFalse(commands.contains(Player.COMMAND_SEEK_FORWARD))
+        assertFalse(commands.contains(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM))
         assertFalse(commands.contains(Player.COMMAND_STOP))
     }
 
@@ -79,7 +81,7 @@ class PlaybackSessionTest {
         assertTrue(commands.contains(Player.COMMAND_GET_CURRENT_MEDIA_ITEM))
         assertTrue(commands.contains(Player.COMMAND_SEEK_TO_NEXT))
         assertTrue(commands.contains(Player.COMMAND_SEEK_TO_PREVIOUS))
-        assertFalse(commands.contains(Player.COMMAND_SEEK_BACK))
+        assertTrue(commands.contains(Player.COMMAND_SEEK_BACK))
         assertFalse(commands.contains(Player.COMMAND_STOP))
     }
 
@@ -93,9 +95,51 @@ class PlaybackSessionTest {
     }
 
     @Test
-    fun `without a cascade the notification only plays and pauses, as before`() {
+    fun `without a cascade the notification has no previous or next`() {
         assertEquals(NOTIFICATION_PLAYER_COMMANDS, notificationCommandsFor(track(cascade = false).toMediaItem(), hasNext = true))
         assertEquals(NOTIFICATION_PLAYER_COMMANDS, notificationCommandsFor(null, hasNext = false))
+    }
+
+    private fun buttons(cascade: Boolean, hasNext: Boolean) =
+        notificationButtonsFor(track(cascade).toMediaItem(), hasNext) { "label $it" }
+            .map { it.sessionCommand?.customAction to it.slots.get(0) }
+
+    private val back = NotificationAction.SEEK_BACK.id to CommandButton.SLOT_BACK
+    private val forward = NotificationAction.SEEK_FORWARD.id to CommandButton.SLOT_FORWARD
+
+    @Test
+    fun `without a cascade the notification buttons are back and forward 5 seconds`() {
+        assertEquals(listOf(back, forward), buttons(cascade = false, hasNext = true))
+    }
+
+    @Test
+    fun `in a cascade previous and next sit behind the 5 second buttons`() {
+        val previous = NotificationAction.PREVIOUS.id to CommandButton.SLOT_BACK_SECONDARY
+        val next = NotificationAction.NEXT.id to CommandButton.SLOT_FORWARD_SECONDARY
+
+        assertEquals(listOf(back, forward, previous, next), buttons(cascade = true, hasNext = true))
+        assertEquals(listOf(back, forward, previous), buttons(cascade = true, hasNext = false))
+    }
+
+    /** Media3 keeps one button for back, one for forward and the overflow ones: any other is dropped. */
+    @Test
+    fun `Media3 hands all the cascade buttons to the system`() {
+        val buttons = notificationButtonsFor(track(cascade = true).toMediaItem(), hasNext = true) { "label $it" }
+        val layout = CommandButton::class.java.getDeclaredMethod(
+            "getCustomLayoutFromMediaButtonPreferences",
+            List::class.java, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, Int::class.javaPrimitiveType,
+        ).apply { isAccessible = true }.invoke(null, buttons, true, true, 0) as List<*>
+
+        assertEquals(NotificationAction.entries.map { it.id }, layout.map { (it as CommandButton).sessionCommand?.customAction })
+    }
+
+    @Test
+    fun `each notification button runs its player command`() {
+        assertEquals(
+            listOf(Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD, Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_NEXT),
+            NotificationAction.entries.map { notificationActionOf(it.id)?.playerCommand },
+        )
+        assertNull(notificationActionOf("other"))
     }
 
     /** Correction B1: a cascade's track that ends waits loaded for the next one, which the app may still be downloading. */

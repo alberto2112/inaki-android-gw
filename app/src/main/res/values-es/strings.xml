@@ -230,6 +230,10 @@
     <string name="chat_media_play">Reproducir</string>
     <string name="chat_media_pause">Pausar</string>
     <string name="chat_media_stop">Detener</string>
+    <string name="chat_media_back">Retroceder 5 segundos</string>
+    <string name="chat_media_forward">Avanzar 5 segundos</string>
+    <string name="chat_media_previous">Anterior</string>
+    <string name="chat_media_next">Siguiente</string>
     <string name="chat_media_seek">Posición de reproducción</string>
     <string name="chat_media_unavailable">No se pudo cargar %1$s</string>
     <string name="chat_image_close">Cerrar</string>

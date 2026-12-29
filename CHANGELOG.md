@@ -2,6 +2,13 @@
 
 What changes for the people who use the app, newest version first.
 
+## 0.1.29
+
+### New
+
+- **Go back or forward 5 seconds.** The audio player has two new buttons, so you can hear a sentence again without finding the spot yourself. In the side tab, they appear when it unfolds.
+- **The same in the notification.** It now shows back 5 seconds, play or pause, and forward 5 seconds. With cascade playback on, previous and next are still there when you expand it.
+
 ## 0.1.28
 
 ### New
