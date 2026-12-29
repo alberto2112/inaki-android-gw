@@ -92,6 +92,60 @@ class FilesTest : AppOnServer() {
     }
 
     @Test
+    fun `a picture that is here stays as it is when the connection comes and goes`() {
+        server.files["f1"] = png
+        server.write("s1", "user", "Look at this", attached(Triple("f1", "sea.png", "image/png")))
+        openChat()
+        loaded()
+        server.down = true
+        waitFor("No connection to Home. What you write")
+        loaded()
+        server.down = false
+        compose.waitUntil(20_000) { compose.onAllNodes(hasText("No connection", substring = true)).fetchSemanticsNodes().isEmpty() }
+        loaded()
+        assertEquals(1, asked("f1"))
+    }
+
+    @Test
+    fun `a picture that could not be fetched comes when the connection is back`() {
+        server.write("s1", "user", "Look at this", attached(Triple("f1", "sea.png", "image/png")))
+        openChat()
+        waitFor("Could not load sea.png.")
+        server.down = true
+        waitFor("No connection to Home. What you write")
+        server.files["f1"] = png
+        server.down = false
+        compose.waitUntil(20_000) { compose.onAllNodes(hasText("Could not load", substring = true)).fetchSemanticsNodes().isEmpty() }
+        loaded()
+        waitUntil("no picture") { compose.onAllNodes(hasContentDescription("sea.png")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun `a picture too large to be drawn is a file like any other`() {
+        val huge = ByteArrayOutputStream().also { ImageIO.write(BufferedImage(12_000, 12_000, BufferedImage.TYPE_BYTE_BINARY), "png", it) }
+        server.files["f1"] = huge.toByteArray()
+        server.write("s1", "assistant", "Look at this", attached(Triple("f1", "map.png", "image/png")))
+        openChat()
+        waitFor("PNG · 2.4 MB")
+    }
+
+    @Test
+    fun `the same picture in two messages is one in the viewer`() {
+        server.files += mapOf("f1" to png, "f2" to png)
+        server.write("s1", "assistant", "This one", attached(Triple("f1", "sea.png", "image/png")))
+        server.write("s1", "assistant", "And this", attached(Triple("f2", "hill.png", "image/png")))
+        server.write("s1", "assistant", "Look at this", attached(Triple("f1", "sea.png", "image/png")))
+        openChat()
+        loaded()
+        picture("hill.png").performClick()
+        waitFor("2 / 2")
+        compose.onNodeWithContentDescription("Previous picture").performClick()
+        waitFor("1 / 2")
+        compose.onNodeWithContentDescription("Next picture").performClick()
+        waitFor("2 / 2")
+    }
+
+    @Test
     fun `a file opens with the app of the system`() {
         server.files["f1"] = "the report".toByteArray()
         server.write("s1", "assistant", "Look at this", attached(Triple("f1", "report.pdf", "application/pdf")))

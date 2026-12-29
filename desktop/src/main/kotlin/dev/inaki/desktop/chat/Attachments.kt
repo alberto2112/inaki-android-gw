@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,7 +70,9 @@ internal class FileActions(
 private val DRAWN = setOf("image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif", "image/bmp")
 
 internal val Attachment.isPicture: Boolean
-    get() = fileId.isNotEmpty() && mime.substringBefore(';').trim().lowercase() in DRAWN
+    get() = fileId.isNotEmpty() && isDrawn(mime)
+
+internal fun isDrawn(mime: String) = mime.substringBefore(';').trim().lowercase() in DRAWN
 
 /** The one image loader of the chats: nothing is written to a disk cache of its own. */
 internal val pictures: ImageLoader by lazy {
@@ -77,6 +80,7 @@ internal val pictures: ImageLoader by lazy {
         .components {
             add(MediaImageKeyer())
             add(MediaImageFetcher.Factory())
+            add(TooLarge())
         }
         .diskCache(null)
         .build()
@@ -111,9 +115,11 @@ private sealed interface Drawing {
 
 @Composable
 private fun Picture(file: Attachment, files: FileActions, tile: Boolean) {
-    var attempt by remember(file.fileId, files.online) { mutableStateOf(0) }
-    var drawing by remember(file.fileId, files.online, attempt) { mutableStateOf<Drawing>(Drawing.Loading) }
+    var attempt by remember(file.fileId) { mutableStateOf(0) }
+    var drawing by remember(file.fileId, attempt) { mutableStateOf<Drawing>(Drawing.Loading) }
     var aspect by remember(file.fileId) { mutableStateOf(file.aspectRatio) }
+    // The connection is back: only what is missing is asked for again.
+    LaunchedEffect(files.online) { if (files.online && drawing == Drawing.Missing) attempt += 1 }
     when (drawing) {
         Drawing.Unreadable -> return FileCard(file, files)
         Drawing.Missing -> return Row(verticalAlignment = Alignment.CenterVertically) {
@@ -134,7 +140,7 @@ private fun Picture(file: Attachment, files: FileActions, tile: Boolean) {
             ?: Modifier.size(TILE)
     }
     val density = LocalDensity.current
-    val request = remember(file.fileId, files.online, attempt, tile, density) {
+    val request = remember(file.fileId, attempt, tile, density) {
         val (width, height) = with(density) { if (tile) TILE.roundToPx() to TILE.roundToPx() else MAX_WIDTH.roundToPx() to MAX_HEIGHT.roundToPx() }
         ImageRequest.Builder(PlatformContext.INSTANCE).data(files.image(file)).size(width, height).build()
     }

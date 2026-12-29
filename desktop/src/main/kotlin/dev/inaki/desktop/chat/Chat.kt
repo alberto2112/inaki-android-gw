@@ -85,7 +85,7 @@ internal fun Chat(
         Composer(state, chat)
     }
     looking?.let { shown ->
-        val all = remember(state.messages) { state.messages.flatMap { it.attachments }.filter { it.isPicture } }
+        val all = remember(state.messages) { state.messages.flatMap { it.attachments }.filter { it.isPicture }.distinctBy { it.fileId } }
         PictureViewer(shown, all, files, notices, onShow = { looking = it }, onClose = { looking = null })
     }
 }

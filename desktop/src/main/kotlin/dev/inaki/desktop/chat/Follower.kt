@@ -28,13 +28,19 @@ internal class Follower(private val list: LazyListState) {
         val last = said.indexOfFirst { it.key.startsWith(SENT_HERE) }
         val lastKey = said.getOrNull(last)?.key
         val queued = items.count { it is ChatItem.Waiting }
-        val sentNow = before != null && (lastKey != null && lastKey != sent || queued > waiting)
+        // One that was already there is the newest again when the one after it goes to the queue.
+        val sentNow = before != null && lastKey != null && lastKey != sent && before.none { it.key == lastKey }
+        val queuedNow = before != null && queued > waiting
         sent = lastKey ?: sent
         waiting = queued
         when {
             sentNow -> {
                 following = true
-                floor = if (last >= 0) said.getOrNull(last + 1)?.key else said.firstOrNull()?.key
+                floor = said.getOrNull(last + 1)?.key
+            }
+            queuedNow -> {
+                following = true
+                floor = said.firstOrNull()?.key
             }
             before == null || before.none { it is ChatItem.Said } -> floor = said.firstOrNull()?.key
         }
