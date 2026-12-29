@@ -30,6 +30,16 @@ internal val UpIcon by lazy { glyph("Up", "M7.41,15.41L12,10.83l4.59,4.58L18,14l
 internal val FileIcon by lazy {
     glyph("File", "M14,2H6C4.9,2 4,2.9 4,4v16c0,1.1 0.89,2 1.99,2H18c1.1,0 2,-0.9 2,-2V8L14,2zM18,20H6V4h7v5h5V20z")
 }
+internal val PageIcon by lazy {
+    glyph("Page", "M20,4H4C2.89,4 2,4.9 2,6v12c0,1.1 0.89,2 2,2h16c1.1,0 2,-0.9 2,-2V6C22,4.9 21.11,4 20,4zM20,18H4V8h16V18z")
+}
+internal val ReloadIcon by lazy {
+    glyph(
+        "Reload",
+        "M17.65,6.35C16.2,4.9 14.21,4 12,4c-4.42,0 -7.99,3.58 -7.99,8s3.57,8 7.99,8c3.73,0 6.84,-2.55 7.73,-6h-2.08" +
+            "c-0.82,2.33 -3.04,4 -5.65,4 -3.31,0 -6,-2.69 -6,-6s2.69,-6 6,-6c1.66,0 3.14,0.69 4.22,1.78L13,11h7V4l-2.35,2.35z",
+    )
+}
 internal val AttachIcon by lazy {
     glyph(
         "Attach",

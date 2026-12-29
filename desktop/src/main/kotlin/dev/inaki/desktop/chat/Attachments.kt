@@ -41,6 +41,7 @@ import coil3.PlatformContext
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
+import dev.inaki.app.ui.artifact.ArtifactVersion
 import dev.inaki.app.ui.chat.MediaImage
 import dev.inaki.app.ui.chat.MediaImageFetcher
 import dev.inaki.app.ui.chat.MediaImageKeyer
@@ -50,6 +51,8 @@ import dev.inaki.app.ui.chat.readableSize
 import dev.inaki.app.ui.chat.typeLabel
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.artifacts.isArtifact
+import dev.inaki.desktop.artifacts.artifactTitle
+import dev.inaki.desktop.artifacts.replacedBy
 import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -64,6 +67,8 @@ internal class FileActions(
     val onLook: (Attachment) -> Unit,
     val onOpen: (Attachment) -> Unit,
     val onSave: (Attachment) -> Unit,
+    /** The artifacts a later message replaced, by file id. */
+    val versions: Map<String, ArtifactVersion> = emptyMap(),
 )
 
 /** The kinds of picture that can be drawn here; the rest are files like any other. */
@@ -97,8 +102,8 @@ internal fun Attachments(attachments: List<Attachment>, files: FileActions) {
         }
     }
     others.forEach {
-        // Without an id it cannot be fetched, and artifacts are not shown here yet.
-        if (it.fileId.isEmpty() || it.isArtifact) FileName(it.name) else FileCard(it, files)
+        // Without an id it cannot be fetched.
+        if (it.fileId.isEmpty()) FileName(it.name) else FileCard(it, files)
     }
 }
 
@@ -175,7 +180,7 @@ private fun Picture(file: Attachment, files: FileActions, tile: Boolean) {
     }
 }
 
-/** A file that opens in another app: what it is, and what to do with it. */
+/** A file that opens in another app, or an artifact, beside the chat: what it is, and what to do with it. */
 @Composable
 private fun FileCard(file: Attachment, files: FileActions) = FileMenu(file, files) {
     Surface(shape = FILE_SHAPE, color = MaterialTheme.colorScheme.surfaceVariant) {
@@ -183,10 +188,12 @@ private fun FileCard(file: Attachment, files: FileActions) = FileMenu(file, file
             Modifier.width(CARD_WIDTH).padding(start = 12.dp, top = 8.dp, end = 4.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(FileIcon, contentDescription = null, Modifier.padding(top = 4.dp).size(28.dp), tint = MaterialTheme.colorScheme.primary)
+            Icon(if (file.isArtifact) PageIcon else FileIcon, contentDescription = null, Modifier.padding(top = 4.dp).size(28.dp), tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f)) {
-                Text(file.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                val facts = listOfNotNull(typeLabel(file), file.size.takeIf { it > 0 }?.let(::readableSize))
+                val version = files.versions[file.fileId]
+                Text(artifactTitle(file, version), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                val kind = if (file.isArtifact) stringResource(Res.string.artifact_kind) else typeLabel(file)
+                val facts = listOfNotNull(kind, file.size.takeIf { it > 0 }?.let(::readableSize), version?.let { replacedBy(it) })
                 Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                     val opening = files.opening == file.fileId

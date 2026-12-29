@@ -1,9 +1,16 @@
 package dev.inaki.desktop
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
@@ -15,6 +22,8 @@ import androidx.compose.ui.test.printToString
 import dev.inaki.app.ui.MainDispatcherRule
 import dev.inaki.core.servers.ServerError
 import dev.inaki.core.servers.ServerResult
+import dev.inaki.desktop.artifacts.LocalWebPage
+import dev.inaki.desktop.artifacts.WebPage
 import dev.inaki.desktop.files.LocalSystemFiles
 import dev.inaki.desktop.files.SystemFiles
 import dev.inaki.desktop.secrets.MemorySecretStore
@@ -48,6 +57,8 @@ abstract class AppOnServer {
     /** The computer slept, or its network changed. */
     protected val interrupted = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     protected val system = Desk()
+    internal val pages = Pages()
+    protected val browser = Browser()
     private var graph: DesktopGraph? = null
     private var window by mutableStateOf(true)
 
@@ -69,6 +80,33 @@ abstract class AppOnServer {
         override suspend fun open(file: File) = hasApp.also { opened += file }
 
         override suspend fun askWhereToSave(name: String): File? = place.also { asked += name }
+    }
+
+    /** Stands for the system's web view: what it was given to show. */
+    internal class Pages : WebPage {
+        val shown = CopyOnWriteArrayList<String>()
+
+        /** Goes to an address, as a link or a script of the page does; whether it may. */
+        @Volatile
+        var go: (String) -> Boolean = { false }
+
+        @Composable
+        override fun Show(url: String, mayGo: (String) -> Boolean, modifier: Modifier) {
+            DisposableEffect(Unit) {
+                shown += url
+                go = mayGo
+                onDispose { }
+            }
+            Box(modifier.testTag("page"))
+        }
+    }
+
+    protected class Browser : UriHandler {
+        val opened = CopyOnWriteArrayList<String>()
+
+        override fun openUri(uri: String) {
+            opened += uri
+        }
     }
 
     @Before
@@ -97,7 +135,7 @@ abstract class AppOnServer {
     }
 
     protected fun open() = compose.setContent {
-        if (window) CompositionLocalProvider(LocalSystemFiles provides system) { InakiTheme { App { DesktopGraph.create(folder.root, folder.root.resolve("cache"), secrets, "Mac", interrupted = interrupted).also { graph = it } } } }
+        if (window) CompositionLocalProvider(LocalSystemFiles provides system, LocalWebPage provides pages, LocalUriHandler provides browser) { InakiTheme { App { DesktopGraph.create(folder.root, folder.root.resolve("cache"), secrets, "Mac", interrupted = interrupted).also { graph = it } } } }
     }
 
     protected fun waitFor(text: String) = try {
