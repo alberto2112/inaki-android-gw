@@ -52,6 +52,7 @@ class NetworkCutTest : AppOnServer() {
         send("Hello")
         waitUntil("told in the chat") { shown("Pending") }
         waitUntil("told in the list") { shown("1 message waiting") }
+        waitFor("Try now")
 
         server.down = false
         val before = server.sent.size

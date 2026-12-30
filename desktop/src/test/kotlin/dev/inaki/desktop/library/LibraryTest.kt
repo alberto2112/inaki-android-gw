@@ -29,11 +29,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 
 /** The files of a server and of a session. */
-@OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalTestApi::class)
 class LibraryTest : AppOnServer() {
     private val png = ByteArrayOutputStream().also { ImageIO.write(BufferedImage(80, 40, BufferedImage.TYPE_INT_RGB), "png", it) }.toByteArray()
     private val menu by lazy { runBlocking { appMenu(mainWindow) } }
@@ -88,7 +87,7 @@ class LibraryTest : AppOnServer() {
         openLibrary()
         click("Documents")
         waitGone("song.mp3")
-        assertTrue(isThere("plan.pdf"))
+        waitFor("plan.pdf")
         assertEquals("document", lastAsked().queryParameter("kind"))
 
         click("From the agent")
@@ -108,10 +107,8 @@ class LibraryTest : AppOnServer() {
         waitFor("plan.pdf")
 
         compose.onNode(hasSetTextAction()).performTextInput("PLAN")
-        // Main has a clock of its own in the tests, which does not run while the typing pauses.
-        main.dispatcher.scheduler.advanceTimeBy(1_000)
         waitGone("song.mp3")
-        assertTrue(isThere("plan.pdf"))
+        waitFor("plan.pdf")
 
         click("Newest first")
         waitFor("Oldest first")
@@ -224,10 +221,10 @@ class LibraryTest : AppOnServer() {
         compose.waitForIdle()
         val first = pages()
         assertTrue(first < 3, "$first pages without moving")
-        while (!isThere("note 10.txt")) {
-            compose.onNodeWithTag("library").performScrollToIndex((pages() * 20).coerceAtMost(60))
-            compose.waitForIdle()
+        listOf(20, 40, 60).forEach { row ->
+            waitUntil("row $row did not come") { runCatching { compose.onNodeWithTag("library").performScrollToIndex(row) }.isSuccess }
         }
+        waitFor("note 10.txt")
         assertEquals(3, pages())
     }
 

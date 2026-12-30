@@ -21,7 +21,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.printToString
-import dev.inaki.app.ui.MainDispatcherRule
 import dev.inaki.core.servers.ServerError
 import dev.inaki.core.servers.ServerResult
 import dev.inaki.desktop.artifacts.LocalWebPage
@@ -53,7 +52,7 @@ abstract class AppOnServer {
     val folder = TemporaryFolder()
 
     @get:Rule(order = 1)
-    val main = MainDispatcherRule()
+    val main = UiThreadRule()
 
     @get:Rule(order = 2)
     val compose = createComposeRule()
