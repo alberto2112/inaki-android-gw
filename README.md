@@ -38,26 +38,26 @@ Kotlin, Jetpack Compose and Material 3. Requires Android 10 (API 29) or later.
 The project has two modules:
 
 - `core`: the typed `/v1` client and the domain logic, with no Android UI.
-- `app`: the Compose app.
+- `android`: the Compose app for Android, with its own [release notes](android/CHANGELOG.md).
 
 ## Build
 
 You need JDK 17 and the Android SDK.
 
 ```bash
-./gradlew :app:assembleDebug
+./gradlew :android:assembleDebug
 ```
 
-The APK is written to `app/build/outputs/apk/debug/`. To install it on a connected device:
+The APK is written to `android/build/outputs/apk/debug/`. To install it on a connected device:
 
 ```bash
-./gradlew :app:installDebug
+./gradlew :android:installDebug
 ```
 
 Run the tests:
 
 ```bash
-./gradlew :core:test :app:testDebugUnitTest
+./gradlew :core:test :android:testDebugUnitTest
 ```
 
 ## Using it
