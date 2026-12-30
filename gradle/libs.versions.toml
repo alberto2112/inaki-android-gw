@@ -27,6 +27,9 @@ telephoto = "0.19.0"
 media3 = "1.11.1"
 webkit = "1.14.0"
 camerax = "1.7.0"
+composeDesktop = "1.13.0"
+composeDesktopMaterial3 = "1.9.0"
+nucleus = "3.0.9"
 
 [libraries]
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
@@ -62,6 +65,7 @@ androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "
 androidx-room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
 androidx-room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
 androidx-sqlite = { module = "androidx.sqlite:sqlite", version.ref = "sqlite" }
+androidx-sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sqlite" }
 sqlcipher-android = { module = "net.zetetic:sqlcipher-android", version.ref = "sqlcipher" }
 androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 androidx-work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
@@ -81,6 +85,12 @@ androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTes
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 androidx-test-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestJunit" }
 
+compose-desktop-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "composeDesktop" }
+compose-desktop-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeDesktop" }
+compose-desktop-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "composeDesktopMaterial3" }
+nucleus-application = { module = "dev.nucleusframework:nucleus.nucleus-application", version.ref = "nucleus" }
+nucleus-window-material3 = { module = "dev.nucleusframework:nucleus.window-material3", version.ref = "nucleus" }
+
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
@@ -88,3 +98,5 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 androidx-room = { id = "androidx.room", version.ref = "room" }
+compose-desktop = { id = "org.jetbrains.compose", version.ref = "composeDesktop" }
+nucleus = { id = "dev.nucleusframework", version.ref = "nucleus" }
