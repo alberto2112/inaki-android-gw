@@ -99,15 +99,6 @@ class AttachmentPicker internal constructor(
     }
 }
 
-/** How the chats read what the person picked or shared, and let it go once sent (S17). */
-interface PickedFiles {
-    /** Read from its content uri while it is uploaded: nothing is copied. */
-    fun open(file: SharedFile): Upload
-
-    /** Done with [files]: the server has them, or a sealed copy waits in the outbox. */
-    fun release(files: List<SharedFile>)
-}
-
 /** [PickedFiles] over the content resolver: a released camera shot leaves the device. */
 class ContentPickedFiles(private val context: Context) : PickedFiles {
     override fun open(file: SharedFile) = file.upload(context.contentResolver)

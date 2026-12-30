@@ -17,4 +17,5 @@ dependencyResolutionManagement {
 rootProject.name = "inaki-clients"
 
 include(":core")
+include(":shared")
 include(":android")

@@ -35,9 +35,10 @@ All data shown is made up.
 
 Kotlin, Jetpack Compose and Material 3. Requires Android 10 (API 29) or later.
 
-The project has two modules:
+The project has three modules:
 
 - `core`: the typed `/v1` client and the domain logic, with no Android UI.
+- `shared`: what the apps have in common: storage, stores and screen logic. Nothing of Android.
 - `android`: the Compose app for Android, with its own [release notes](android/CHANGELOG.md).
 
 ## Build
@@ -57,7 +58,7 @@ The APK is written to `android/build/outputs/apk/debug/`. To install it on a con
 Run the tests:
 
 ```bash
-./gradlew :core:test :android:testDebugUnitTest
+./gradlew :core:test :shared:test :android:testDebugUnitTest
 ```
 
 ## Using it
