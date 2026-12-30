@@ -215,4 +215,16 @@
     </plurals>
     <string name="auto_play_paused">Automatic audio replies · paused until your next message</string>
     <string name="auto_play_off">Turn off</string>
+    <string name="voice_record">Record a voice note</string>
+    <string name="voice_opening">Waiting for the microphone…</string>
+    <string name="voice_pause">Pause recording</string>
+    <string name="voice_resume">Resume recording</string>
+    <string name="voice_discard">Discard voice note</string>
+    <string name="voice_full">A voice note cannot be longer.</string>
+    <string name="voice_not_allowed">Iñaki is not allowed to use the microphone. Allow it in System Settings, under Privacy and Security.</string>
+    <string name="voice_settings">Open Settings</string>
+    <string name="voice_no_microphone">The microphone is not available.</string>
+    <string name="voice_disabled">%1$s does not take voice notes.</string>
+    <string name="voice_too_long">The voice note is too long to transcribe.</string>
+    <string name="voice_not_transcribed">The voice note could not be transcribed.</string>
 </resources>

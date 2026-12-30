@@ -65,9 +65,22 @@ nucleus.application {
             bundleID = macBundleId
             infoPlist {
                 extraKeysRawXml = "<key>NSLocalNetworkUsageDescription</key>" +
-                    "<string>Inaki connects to the servers you add on your own network.</string>"
-                localization("es", mapOf("NSLocalNetworkUsageDescription" to "Iñaki se conecta a los servidores de su red que usted agregue."))
-                localization("fr", mapOf("NSLocalNetworkUsageDescription" to "Iñaki se connecte aux serveurs de votre réseau que vous ajoutez."))
+                    "<string>Inaki connects to the servers you add on your own network.</string>" +
+                    "<key>NSMicrophoneUsageDescription</key><string>Inaki listens only while you record a voice note.</string>"
+                localization(
+                    "es",
+                    mapOf(
+                        "NSLocalNetworkUsageDescription" to "Iñaki se conecta a los servidores de su red que usted agregue.",
+                        "NSMicrophoneUsageDescription" to "Iñaki solo escucha mientras usted graba una nota de voz.",
+                    ),
+                )
+                localization(
+                    "fr",
+                    mapOf(
+                        "NSLocalNetworkUsageDescription" to "Iñaki se connecte aux serveurs de votre réseau que vous ajoutez.",
+                        "NSMicrophoneUsageDescription" to "Iñaki n’écoute que pendant que vous enregistrez un message vocal.",
+                    ),
+                )
             }
         }
     }

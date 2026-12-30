@@ -18,6 +18,7 @@ import dev.inaki.desktop.chat.Picking
 import dev.inaki.desktop.servers.Servers
 import dev.inaki.desktop.sessions.GoTo
 import dev.inaki.desktop.sessions.Sessions
+import dev.inaki.desktop.voice.VoiceNote
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 
@@ -31,6 +32,7 @@ fun Home(graph: DesktopGraph) {
     val sessions = sessionsViewModel(graph)
     // Kept while the app is open, like what is written: another session or the servers do not lose them.
     val picking = remember(graph) { mutableMapOf<Pair<String, String>, Picking>() }
+    val voices = remember(graph) { mutableMapOf<Pair<String, String>, VoiceNote>() }
     val panel = remember { PanelWidth() }
     var chosen by remember { mutableStateOf<Pair<String, String>?>(null) }
     var place by remember { mutableStateOf<Place?>(null) }
@@ -59,6 +61,7 @@ fun Home(graph: DesktopGraph) {
                     graph::chat,
                     graph.audio,
                     picking = { picking.getOrPut(it, ::Picking) },
+                    voice = { voices.getOrPut(it, graph::voiceNote) },
                     panel,
                     chosen,
                     onChoose = { chosen = it },
