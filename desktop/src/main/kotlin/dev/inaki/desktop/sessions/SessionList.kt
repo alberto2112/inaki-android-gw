@@ -2,9 +2,7 @@ package dev.inaki.desktop.sessions
 
 import androidx.compose.foundation.ContextMenuArea
 import androidx.compose.foundation.ContextMenuItem
-import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,15 +12,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,7 +44,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -317,50 +309,8 @@ private fun Kinds(state: SessionsUiState, onSelect: (SessionKind) -> Unit) = Row
     }
 }
 
-/** One of the lists the sessions are in while they are grouped by their server or their agent. */
-private class Tab<K>(val id: K, val name: String, val unread: Boolean, val count: Int)
-
-/** The [tabs] there are, if any, in the person's order: the right button moves them. */
 @Composable
-private fun <K> Tabs(tabs: List<Tab<K>>, chosen: K?, onSelect: (K) -> Unit, onMove: (K, Int) -> Unit, icon: (@Composable (Tab<K>) -> Unit)? = null) {
-    if (tabs.isEmpty()) return
-    val left = stringResource(Res.string.tab_move_left)
-    val right = stringResource(Res.string.tab_move_right)
-    val scroll = rememberScrollState()
-    Column {
-        Row(Modifier.fillMaxWidth().testTag("tabs").horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            tabs.forEachIndexed { i, tab -> key(tab.id) {
-                val sight = remember { BringIntoViewRequester() }
-                // Chosen from elsewhere, or moved, it may be out of sight.
-                if (tab.id == chosen) LaunchedEffect(i) { sight.bringIntoView() }
-                val moves = {
-                    listOfNotNull(
-                        if (i > 0) ContextMenuItem(left) { onMove(tab.id, i - 1) } else null,
-                        if (i < tabs.lastIndex) ContextMenuItem(right) { onMove(tab.id, i + 1) } else null,
-                    )
-                }
-                ContextMenuArea(moves) {
-                    FilterChip(
-                        tab.id == chosen,
-                        onClick = { onSelect(tab.id) },
-                        modifier = Modifier.widthIn(max = TAB_MOST).bringIntoViewRequester(sight),
-                        label = { Text(tab.name, fontWeight = if (tab.unread) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = icon?.let { { it(tab) } },
-                        trailingIcon = if (tab.count > 0) ({ Count(tab.count) }) else null,
-                    )
-                }
-            } }
-        }
-        // A mouse without a sideways wheel moves them with this, which also says that there are more.
-        if (scroll.maxValue in 1..<Int.MAX_VALUE) HorizontalScrollbar(rememberScrollbarAdapter(scroll), Modifier.fillMaxWidth().padding(top = 2.dp))
-    }
-}
-
-/** A longer name is cut: it is not to take the place of the others. */
-private val TAB_MOST = 220.dp
-
-@Composable
-private fun Count(unread: Int) = Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(if (unread > 99) "99+" else "$unread") }
+internal fun Count(unread: Int) = Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(if (unread > 99) "99+" else "$unread") }
 
 @Composable
 private fun SessionItem(
