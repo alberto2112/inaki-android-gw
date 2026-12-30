@@ -58,6 +58,14 @@ abstract class AppOnServer {
         var place: File? = null
         val asked = CopyOnWriteArrayList<String>()
 
+        /** What the person chooses to send, and what they copied in another app. */
+        var chosen = emptyList<File>()
+        var copied: (() -> List<File>)? = null
+
+        override suspend fun askWhatToSend() = chosen
+
+        override fun copied() = copied
+
         override suspend fun open(file: File) = hasApp.also { opened += file }
 
         override suspend fun askWhereToSave(name: String): File? = place.also { asked += name }

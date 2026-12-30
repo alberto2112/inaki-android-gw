@@ -174,4 +174,13 @@
     <string name="viewer_close">Cerrar</string>
     <string name="viewer_previous">Imagen anterior</string>
     <string name="viewer_next">Imagen siguiente</string>
+    <string name="chat_attach">Adjuntar archivos</string>
+    <string name="chat_attach_remove">Quitar %1$s</string>
+    <string name="chat_drop_here">Suelta los archivos para adjuntarlos</string>
+    <string name="attach_folder">No se pueden adjuntar carpetas, solo archivos.</string>
+    <string name="attach_too_many">Un mensaje admite hasta %1$d archivos.</string>
+    <string name="attach_too_large">Los archivos de un mensaje pueden sumar hasta %1$s.</string>
+    <string name="attach_unreadable">No se pudo leer.</string>
+    <string name="chat_send_too_large">El servidor no admite archivos tan grandes. El mensaje quedó de nuevo en la caja.</string>
+    <string name="chat_send_unreadable">El mensaje no se envió: no se pudo leer uno de sus archivos. Quedó de nuevo en la caja.</string>
 </resources>

@@ -172,4 +172,13 @@
     <string name="viewer_close">Close</string>
     <string name="viewer_previous">Previous picture</string>
     <string name="viewer_next">Next picture</string>
+    <string name="chat_attach">Attach files</string>
+    <string name="chat_attach_remove">Remove %1$s</string>
+    <string name="chat_drop_here">Drop the files to attach them</string>
+    <string name="attach_folder">Folders cannot be attached, only files.</string>
+    <string name="attach_too_many">A message takes up to %1$d files.</string>
+    <string name="attach_too_large">The files of a message can be up to %1$s together.</string>
+    <string name="attach_unreadable">That could not be read.</string>
+    <string name="chat_send_too_large">The server does not take files this large. The message is back in the box.</string>
+    <string name="chat_send_unreadable">The message was not sent: one of its files could not be read. It is back in the box.</string>
 </resources>

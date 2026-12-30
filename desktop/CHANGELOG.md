@@ -12,3 +12,4 @@ Release notes of the desktop app.
 - **It respects the server's limit of requests.** When the server asks to wait, the app waits its turn instead of showing it as offline.
 - **Closing the app is safe.** A pairing or a message on its way ends before the app does, and data that cannot be opened is explained instead of closing the app.
 - **See and keep what you receive.** Pictures show in the conversation and open large over the window, with arrows between them and zoom. Any other file, audio and video included, opens with the app your Mac has for it or is saved where you choose, marked as downloaded so macOS checks it before running it.
+- **Send files.** Attach them with the paperclip, drop them over the conversation, or paste a file or a picture you copied. They show over the message before it goes, and each can be taken out. A message takes up to 10 files and 50 MB. Without connection it waits with a sealed copy of its files, even if you delete them.

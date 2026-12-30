@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.inaki.app.ui.sessions.SessionsViewModel
+import dev.inaki.desktop.chat.Picking
 import dev.inaki.desktop.servers.Servers
 import dev.inaki.desktop.sessions.Sessions
 import kotlinx.coroutines.flow.first
@@ -21,6 +22,8 @@ fun Home(graph: DesktopGraph) {
     val servers by graph.hub.servers.collectAsState()
     val unsent by graph.unsent.collectAsState()
     val sessions = sessionsViewModel(graph)
+    // Kept while the app is open, like what is written: another session or the servers do not lose them.
+    val picking = remember(graph) { mutableMapOf<Pair<String, String>, Picking>() }
     var chosen by remember { mutableStateOf<Pair<String, String>?>(null) }
     var place by remember { mutableStateOf<Place?>(null) }
     LaunchedEffect(graph) {
@@ -37,6 +40,7 @@ fun Home(graph: DesktopGraph) {
             servers.orEmpty(),
             unsent,
             graph::chat,
+            picking = { picking.getOrPut(it, ::Picking) },
             chosen,
             onChoose = { chosen = it },
             onServers = { place = Place.SERVERS },

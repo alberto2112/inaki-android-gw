@@ -9,6 +9,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockResponseBody
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import okhttp3.MultipartReader
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import okio.Buffer
@@ -188,9 +189,9 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
             ),
         )
         request.url.encodedPath.endsWith("/messages") -> refusal?.let { (status, error) -> json(status, """{"error":"$error","detalle":"no"}""") } ?: run {
-            val text = Json.parseToJsonElement(request.body!!.utf8()).jsonObject.getValue("texto").jsonPrimitive.content
+            val (text, attached) = request.message()
             sendingHeld?.await()
-            json(202, """{"estado":"iniciado","mensaje_id":${write(request.url.pathSegments[2], "user", text)}}""")
+            json(202, """{"estado":"iniciado","mensaje_id":${write(request.url.pathSegments[2], "user", text, attached)}}""")
         }
         request.url.encodedPath.startsWith("/v1/files/") -> files[request.url.pathSegments[2]]
             ?.let { MockResponse.Builder().code(200).addHeader("Content-Type", "application/octet-stream").body(Buffer().write(it)).build() }
@@ -205,6 +206,29 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
         }
         request.url.encodedPath.endsWith("/unread") -> json(200, """{"no_leidos":${if ("true" in request.body!!.utf8()) 1 else 0}}""")
         else -> json(404, """{"error":"no_encontrado","detalle":"no"}""")
+    }
+
+    /** What was sent: its text, and its files as the server tells them back. It keeps the files in [files]. */
+    private fun RecordedRequest.message(): Pair<String, String> {
+        val kind = headers["Content-Type"].orEmpty()
+        if (!kind.startsWith("multipart/")) return Json.parseToJsonElement(body!!.utf8()).jsonObject.getValue("texto").jsonPrimitive.content to ""
+        var text = ""
+        val attached = mutableListOf<String>()
+        MultipartReader(Buffer().write(body!!), kind.substringAfter("boundary=")).use { reader ->
+            while (true) {
+                val part = reader.nextPart() ?: break
+                val field = part.headers["Content-Disposition"].orEmpty()
+                val name = Regex("filename=\"([^\"]*)\"").find(field)?.groupValues?.get(1)
+                if (name != null) {
+                    val id = "sent-${nextId.incrementAndGet()}"
+                    files[id] = part.body.readByteArray()
+                    attached += """{"file_id":"$id","nombre":"$name","mime":"${part.headers["Content-Type"]}","tamano":${files.getValue(id).size}}"""
+                } else if ("\"texto\"" in field) {
+                    text = part.body.readUtf8()
+                }
+            }
+        }
+        return text to ""","adjuntos":[${attached.joinToString()}]"""
     }
 
     private fun json(status: Int, body: String, vararg headers: Pair<String, String>) =

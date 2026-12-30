@@ -35,6 +35,7 @@ import dev.inaki.app.ui.sessions.rowDetail
 import dev.inaki.desktop.Unsent
 import dev.inaki.desktop.chat.Chat
 import dev.inaki.desktop.chat.Connection
+import dev.inaki.desktop.chat.Picking
 import dev.inaki.desktop.rememberViewModel
 import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.StringResource
@@ -47,6 +48,7 @@ fun Sessions(
     servers: List<ServerView>,
     unsent: Map<Pair<String, String>, Unsent>,
     chat: (serverId: String, sessionId: String, title: String?) -> ChatViewModel,
+    picking: (session: Pair<String, String>) -> Picking,
     chosen: Pair<String, String>?,
     onChoose: (Pair<String, String>?) -> Unit,
     onServers: () -> Unit,
@@ -95,7 +97,7 @@ fun Sessions(
                         // Another session starts from nothing: its own draft, its own place in the list.
                         key(shown.key) {
                             val connection = servers.firstOrNull { it.server.id == shown.serverId }?.let { Connection(it.server.alias, it.status) }
-                            Chat(conversation, shown.agentName, connection, onDeleted = { onChoose(null) }, onServers, onReconnect)
+                            Chat(conversation, shown.agentName, connection, picking(shown.key), onDeleted = { onChoose(null) }, onServers, onReconnect)
                         }
                     }
                 }
