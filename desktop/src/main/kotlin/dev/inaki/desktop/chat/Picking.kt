@@ -49,15 +49,56 @@ import dev.inaki.desktop.files.files
 import dev.inaki.desktop.files.letGo
 import dev.inaki.desktop.files.toSend
 import dev.inaki.desktop.resources.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import java.awt.datatransfer.DataFlavor
 import java.io.File
+import java.io.IOException
 
-/** The files chosen for the message being written in a session. They are read when it is sent. */
+/**
+ * The files chosen for the message being written in a session. They are read when it is sent.
+ * What is chosen gets here also when the person went on to another session: [scope] is not of the screen.
+ */
 @Stable
-class Picking {
+class Picking(private val scope: CoroutineScope) {
     var files by mutableStateOf<List<SharedFile>>(emptyList())
         private set
+
+    /** Why some of the last ones are not here, until [leftOutShown]. */
+    var leftOut by mutableStateOf<LeftOut?>(null)
+        private set
+
+    fun leftOutShown() {
+        leftOut = null
+    }
+
+    /** Adds what is [chosen], once it is. */
+    fun attach(chosen: suspend () -> List<File>) {
+        scope.launch {
+            val (found, not) = try {
+                chosen().let { files -> withContext(Dispatchers.IO) { files.toSend() } }
+            } catch (_: IOException) {
+                emptyList<SharedFile>() to LeftOut.UNREADABLE
+            }
+            leftOut = add(found) ?: not
+        }
+    }
+
+    /**
+     * Whether they fit in one message. The ones of a message that came back may be too many together
+     * with the ones chosen since: it is told, and none is taken out without the person.
+     */
+    fun fit(): Boolean {
+        leftOut = when {
+            files.size > MAX_FILES -> LeftOut.TOO_MANY
+            files.sumOf { it.size ?: 0 } > MAX_BYTES -> LeftOut.TOO_LARGE
+            else -> return true
+        }
+        return false
+    }
 
     /** Adds [more], once each, while they fit in a message. Says why, when some were left out. */
     fun add(more: List<SharedFile>): LeftOut? {

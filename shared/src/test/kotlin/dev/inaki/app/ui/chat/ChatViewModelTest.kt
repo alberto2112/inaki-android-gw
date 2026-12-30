@@ -885,6 +885,22 @@ class ChatViewModelTest {
         assertEquals(emptyList(), vm.state.value.returnedFiles)
     }
 
+    @Test
+    fun `a text that comes back while another is written is kept apart`() {
+        source.pages += page()
+        source.sharedAnswer = ApiResult.HttpError(413, "fichero_demasiado_grande", "")
+        val vm = vm()
+        vm.setDraft("a medias")
+
+        vm.sendShared("mirá esto", listOf(photo))
+        vm.sendShared("", listOf(photo))
+
+        assertEquals("a medias", vm.state.value.draft)
+        assertEquals(listOf("mirá esto"), vm.state.value.returnedTexts)
+        vm.textsReturned(listOf("mirá esto"))
+        assertEquals(emptyList(), vm.state.value.returnedTexts)
+    }
+
     /** R1-001: once the server has the files the chat lets them go (a camera shot is deleted). */
     @Test
     fun `files the server took are let go`() {

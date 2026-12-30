@@ -337,6 +337,8 @@ data class ChatState(
     val tellsRead: Boolean = true,
     /** Picked files a send gave back (the server refused them): they return to the composer. */
     val returnedFiles: List<SharedFile> = emptyList(),
+    /** Texts a send gave back while another was being written in [draft]: a screen that can put them back does. */
+    val returnedTexts: List<String> = emptyList(),
     /** Voice notes the server refused, or that could not be kept: a screen that can put them back does. */
     val returnedVoices: List<Upload> = emptyList(),
     /** Rewinding to one of the person's messages: it and the ones after it show grayed out. */
@@ -994,6 +996,9 @@ class ChatViewModel(
     /** The screen put [ChatState.returnedFiles] back in the composer. */
     fun filesReturned() = mutable.update { it.copy(returnedFiles = emptyList()) }
 
+    /** The screen took [texts] of [ChatState.returnedTexts]. */
+    fun textsReturned(texts: List<String>) = mutable.update { it.copy(returnedTexts = it.returnedTexts.drop(texts.size)) }
+
     /** The screen took [notes] of [ChatState.returnedVoices]. */
     fun voicesReturned(notes: List<Upload>) = mutable.update { it.copy(returnedVoices = it.returnedVoices - notes.toSet()) }
 
@@ -1023,6 +1028,7 @@ class ChatViewModel(
                     mutable.update {
                         it.copy(
                             draft = it.draft.ifEmpty { text },
+                            returnedTexts = it.returnedTexts + listOf(text).filter { back -> back.isNotEmpty() && it.draft.isNotEmpty() },
                             problem = ChatProblem.SendFailed(ApiResult.NetworkError(IOException("Not kept"))),
                             returnedFiles = it.returnedFiles + picked,
                             returnedVoices = it.returnedVoices + listOfNotNull(voice),
@@ -1240,6 +1246,7 @@ class ChatViewModel(
         mutable.update {
             it.copy(
                 draft = it.draft.ifEmpty { text },
+                returnedTexts = it.returnedTexts + listOf(text).filter { back -> back.isNotEmpty() && it.draft.isNotEmpty() },
                 problem = ChatProblem.SendFailed(error),
                 returnedFiles = it.returnedFiles + files,
             )

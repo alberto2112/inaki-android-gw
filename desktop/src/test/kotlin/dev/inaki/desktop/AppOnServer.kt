@@ -32,6 +32,7 @@ import dev.inaki.desktop.voice.FakeMicrophone
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -77,7 +78,13 @@ abstract class AppOnServer {
         var chosen = emptyList<File>()
         var copied: (() -> List<File>)? = null
 
-        override suspend fun askWhatToSend() = chosen
+        /** The dialog is on screen until this is done. */
+        var choosing: Job? = null
+
+        override suspend fun askWhatToSend(): List<File> {
+            choosing?.join()
+            return chosen
+        }
 
         override fun copied() = copied
 
