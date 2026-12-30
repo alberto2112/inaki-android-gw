@@ -258,4 +258,42 @@
         <item quantity="one">%1$d unread message</item>
         <item quantity="other">%1$d unread messages</item>
     </plurals>
+    <string name="chat_edit">Edit</string>
+    <string name="chat_edit_from_here">Edit from here</string>
+    <string name="chat_editing_queued">Editing a queued message</string>
+    <string name="chat_paused">Paused while you edit</string>
+    <string name="chat_edit_too_late">The agent has already read that message.</string>
+    <string name="chat_edit_offline">No network: that message is already on the server and cannot be edited now.</string>
+    <string name="chat_edit_failed">The message could not be taken out of the queue. Nothing changed.</string>
+    <plurals name="chat_rewind_erases">
+        <item quantity="one">%1$d message will be erased</item>
+        <item quantity="other">%1$d messages will be erased</item>
+    </plurals>
+    <string name="chat_rewind_offline">No network: nothing was erased. A rewind needs a connection.</string>
+    <string name="chat_rewind_busy">A turn is running in this session. Try again when it finishes.</string>
+    <string name="chat_rewind_invalid">That message can no longer be rewound to.</string>
+    <string name="chat_rewind_failed">The rewind did not happen. Nothing was erased.</string>
+    <string name="chat_rewind_unconfirmed">The connection dropped and it is not known whether the rewind happened. Check the conversation before trying again.</string>
+    <string name="chat_delete">Delete session</string>
+    <string name="chat_delete_failed">The session could not be deleted.</string>
+    <string name="chat_delete_busy">A turn is still finishing. Try again in a moment.</string>
+    <string name="chat_delete_learning_failed">Learning failed, so nothing was deleted. Try again, or delete without learning.</string>
+    <string name="chat_delete_in_progress">The session is already being deleted.</string>
+    <string name="delete_title">Delete the session?</string>
+    <string name="delete_body">“%1$s” is deleted with all its history and attachments, on your other devices too. This cannot be undone.</string>
+    <plurals name="delete_unlearned">
+        <item quantity="one">There is %1$d message %2$s has not learned yet. It can learn it before deleting: you keep it in Telegram and in the app.</item>
+        <item quantity="other">There are %1$d messages %2$s has not learned yet. It can learn them before deleting: you keep them in Telegram and in the app.</item>
+    </plurals>
+    <string name="delete_working">%1$s is working in this session: the current turn is cancelled before deleting.</string>
+    <string name="delete_confirm">Delete</string>
+    <string name="delete_learn">Learn and delete</string>
+    <string name="delete_no_learn">Delete without learning</string>
+    <string name="slash_model">See or change the LLM model</string>
+    <string name="slash_effort">See or change the reasoning effort</string>
+    <string name="slash_temperature">See or change the temperature</string>
+    <string name="slash_scheduler">Manage scheduled tasks</string>
+    <string name="slash_reload">Restart the server</string>
+    <string name="slash_help">List the commands</string>
+    <string name="slash_backup">Export agents and receive the copy here</string>
 </resources>

@@ -69,6 +69,43 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
     @Volatile
     var sendingHeld: CountDownLatch? = null
 
+    /** A turn runs: what is sent waits for the agent to read it, and can be taken back until [read]. */
+    @Volatile
+    var busy = false
+
+    /** What the user may do: with `operator`, all the commands. */
+    @Volatile
+    var role = "usuario"
+
+    /** How many messages of a session the agent has not learned: deleting it asks what to do with them. */
+    @Volatile
+    var unlearned = 0
+
+    /** What a deletion is answered instead of being done: a status and an error. */
+    @Volatile
+    var deletionRefusal: Pair<Int, String>? = null
+
+    /** The agent reads what waited for it; the app may not be [told] yet. */
+    fun read(session: String, told: Boolean = true) {
+        val waiting = said[session].orEmpty().filter { QUEUED in it.second }
+        said[session]?.replaceAll { (id, message) -> id to message.replace(QUEUED, "") }
+        if (!told) return
+        val ids = waiting.map { Json.parseToJsonElement(it.second).jsonObject.getValue("client_message_id").jsonPrimitive.content }
+        say("messages.taken", """{"session_id":"$session","ids":${waiting.map { it.first }},"client_message_ids":[${ids.joinToString { "\"$it\"" }}]}""")
+    }
+
+    /** Takes back what the agent has not read, or nothing when it read the first one. */
+    private fun withdraw(session: String, asked: List<String>): MockResponse {
+        fun row(id: String) = said[session].orEmpty().firstOrNull { "\"$id\"" in it.second }
+        if (row(asked.first())?.let { QUEUED in it.second } == false) return json(409, """{"error":"mensaje_entregado","detalle":"no"}""")
+        val back = asked.filter { row(it) != null }
+        val rows = back.map { row(it)!! }
+        said[session]?.removeAll(rows)
+        val ids = back.joinToString { "\"$it\"" }
+        if (rows.isNotEmpty()) say("messages.withdrawn", """{"session_id":"$session","ids":${rows.map { it.first }},"client_message_ids":[$ids]}""")
+        return json(200, """{"retirados":[$ids]}""")
+    }
+
     /** The messages that were sent here, whatever the answer. */
     val sent get() = requests.filter { it.method == "POST" && it.url.encodedPath.endsWith("/messages") }
 
@@ -194,7 +231,7 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
             pairingHeld?.await().let { if (token in request.body!!.utf8()) json(200, """{"token_dispositivo":"device-tok","device_id":"dev1","usuario":$USER,"agentes":$AGENTS}""")
             else json(401, """{"error":"token_invalido","detalle":"no"}""") }
         request.headers["Authorization"] != "Bearer device-tok" -> json(401, """{"error":"token_invalido","detalle":"no"}""")
-        request.url.encodedPath == "/v1/me" -> json(200, """{"usuario":$USER,"agentes":$AGENTS}""")
+        request.url.encodedPath == "/v1/me" -> json(200, """{"usuario":${USER.replace("usuario", role)},"agentes":$AGENTS,"capacidades":["client_message_id","message_queue"]}""")
         request.url.encodedPath == "/v1/events" -> stream()
         request.url.encodedPath == "/v1/sessions" && request.method == "POST" -> {
             sessions["created"] = session("created", null, updated = "2026-01-03T10:00:00Z")
@@ -213,7 +250,24 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
         )
         request.url.encodedPath.endsWith("/messages") -> run { sendingHeld?.await(); refusal }?.let { (status, error) -> json(status, """{"error":"$error","detalle":"no"}""") } ?: run {
             val (text, attached) = request.message()
-            json(202, """{"estado":"iniciado","mensaje_id":${write(request.url.pathSegments[2], "user", text, attached)}${voiceWarning?.let { ""","aviso":"$it"""" }.orEmpty()}}""")
+            val session = request.url.pathSegments[2]
+            Regex("\"rebobinar_desde\":(\\d+)").find(request.body!!.utf8())?.groupValues?.get(1)?.toLong()?.let { from ->
+                said[session]?.removeAll { it.first >= from }
+                say("messages.truncated", """{"session_id":"$session","desde_id":$from}""")
+            }
+            val mine = Regex("\"client_message_id\":\"[^\"]+\"").find(request.body!!.utf8())?.value?.let { ",$it" }.orEmpty()
+            val waits = if (busy) QUEUED else ""
+            json(202, """{"estado":"${if (busy) "encolado" else "iniciado"}"$waits,"mensaje_id":${write(session, "user", text, attached + mine + waits)}${voiceWarning?.let { ""","aviso":"$it"""" }.orEmpty()}}""")
+        }
+        request.url.encodedPath.endsWith("/withdraw") -> withdraw(request.url.pathSegments[2], Regex("\"([^\"]+)\"").findAll(request.body!!.utf8()).map { it.groupValues[1] }.drop(1).toList())
+        request.method == "DELETE" -> deletionRefusal?.let { (status, error) -> json(status, """{"error":"$error","detalle":"no"}""") } ?: run {
+            val asked = request.url.queryParameter("consolidar")
+            if (unlearned > 0 && asked == null) return json(409, """{"error":"sin_consolidar","detalle":"no","pendientes":$unlearned}""")
+            val id = request.url.pathSegments[2]
+            sessions -= id
+            said -= id
+            say("session.deleted", """{"session_id":"$id"}""")
+            json(200, """{"consolidado":${asked == "si"}}""")
         }
         request.url.encodedPath == "/v1/files" -> json(200, audiosAfter(request.url.queryParameter("session_id")!!, request.url.queryParameter("after_file")))
         request.url.encodedPath.startsWith("/v1/files/") -> files[request.url.pathSegments[2]]
@@ -267,6 +321,7 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
     }
 
     private companion object {
+        const val QUEUED = ""","entrega":"encolado""""
         const val USER = """{"id":"marta","nombre":"Marta","rol":"usuario"}"""
         const val AGENTS = """[{"id":"atlas","nombre":"Atlas","descripcion":""}]"""
     }

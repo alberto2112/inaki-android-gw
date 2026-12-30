@@ -35,6 +35,7 @@ import dev.inaki.desktop.resources.*
 import dev.inaki.desktop.sessions.Hint
 import dev.inaki.desktop.voice.MicrophoneTrouble
 import dev.inaki.desktop.voice.VoiceNote
+import dev.inaki.desktop.voice.VoicePhase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,6 +45,7 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun Chat(
     chat: ChatViewModel,
+    title: String,
     agent: String,
     connection: Connection?,
     picking: Picking,
@@ -142,7 +144,7 @@ internal fun Chat(
             }
         },
     ) {
-        DropArea(onDrop = { files -> picking.attach { files } }) {
+        DropArea(enabled = !correcting, onDrop = { files -> picking.attach { files } }) {
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.weight(1f)) {
                     val empty = state.messages.isEmpty() && state.turn == null && state.queued.isEmpty()
@@ -150,7 +152,7 @@ internal fun Chat(
                         empty && state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                         empty && offline -> Hint(Res.string.chat_not_here)
                         empty && problem == null -> Hint(Res.string.chat_empty)
-                        else -> Conversation(state, chat, files)
+                        else -> Conversation(state, chat, files, free = voice.phase == VoicePhase.IDLE)
                     }
                     SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
                 }
@@ -163,6 +165,7 @@ internal fun Chat(
             }
         }
     }
+    state.delete?.let { DeleteSession(title, agent, it, working = state.turn != null, onConfirm = chat::confirmDelete, onDismiss = chat::dismissDelete) }
     looking?.let { shown ->
         val all = remember(state.messages) { state.messages.flatMap { it.attachments }.filter { it.isPicture }.distinctBy { it.fileId } }
         PictureViewer(shown, all, files, notices, onShow = { looking = it }, onClose = { looking = null })
@@ -187,7 +190,7 @@ private fun MicrophoneNotice(voice: VoiceNote, notices: SnackbarHostState) {
 
 private const val MICROPHONE_SETTINGS = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
 
-/** What to say of a problem. The rest of them belong to what the desktop cannot do yet. */
+/** What to say of a problem. Renaming and marking as unread are told by the list. */
 @Composable
 private fun ChatProblem.text(agent: String): String? = when (this) {
     ChatProblem.LoadFailed -> stringResource(Res.string.chat_load_failed)
@@ -212,5 +215,26 @@ private fun ChatProblem.text(agent: String): String? = when (this) {
     is ChatProblem.NoAppToOpen -> stringResource(Res.string.file_no_app, name)
     is ChatProblem.SaveFailed -> stringResource(Res.string.file_not_saved, name)
     is ChatProblem.FileSaved -> stringResource(Res.string.file_saved, name)
+    ChatProblem.EditTooLate -> stringResource(Res.string.chat_edit_too_late)
+    is ChatProblem.EditFailed -> stringResource(if (error is ApiResult.NetworkError) Res.string.chat_edit_offline else Res.string.chat_edit_failed)
+    ChatProblem.RewindUnconfirmed -> stringResource(Res.string.chat_rewind_unconfirmed)
+    is ChatProblem.RewindFailed -> stringResource(
+        when (val why = error) {
+            is ApiResult.HttpError -> when (why.error) {
+                "turno_en_curso" -> Res.string.chat_rewind_busy
+                "rebobinado_invalido" -> Res.string.chat_rewind_invalid
+                else -> Res.string.chat_rewind_failed
+            }
+            else -> Res.string.chat_rewind_offline
+        },
+    )
+    is ChatProblem.DeleteFailed -> stringResource(
+        when (errorClass) {
+            "turno_en_curso" -> Res.string.chat_delete_busy
+            "consolidacion_fallida" -> Res.string.chat_delete_learning_failed
+            "sesion_borrandose" -> Res.string.chat_delete_in_progress
+            else -> Res.string.chat_delete_failed
+        },
+    )
     else -> null
 }

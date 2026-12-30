@@ -263,4 +263,44 @@
         <item quantity="many">%1$d mensajes sin leer</item>
         <item quantity="other">%1$d mensajes sin leer</item>
     </plurals>
+    <string name="chat_edit">Editar</string>
+    <string name="chat_edit_from_here">Editar desde aquí</string>
+    <string name="chat_editing_queued">Editando mensaje en cola</string>
+    <string name="chat_paused">En pausa mientras editas</string>
+    <string name="chat_edit_too_late">El agente ya leyó ese mensaje.</string>
+    <string name="chat_edit_offline">Sin conexión: ese mensaje ya está en el servidor y ahora no se puede editar.</string>
+    <string name="chat_edit_failed">No se pudo sacar el mensaje de la cola. No cambió nada.</string>
+    <plurals name="chat_rewind_erases">
+        <item quantity="one">Se borrará %1$d mensaje</item>
+        <item quantity="other">Se borrarán %1$d mensajes</item>
+        <item quantity="many">Se borrarán %1$d mensajes</item>
+    </plurals>
+    <string name="chat_rewind_offline">Sin conexión: no se borró nada. Rebobinar necesita conexión.</string>
+    <string name="chat_rewind_busy">Hay un turno en curso en esta sesión. Inténtalo de nuevo cuando termine.</string>
+    <string name="chat_rewind_invalid">Ya no se puede rebobinar hasta ese mensaje.</string>
+    <string name="chat_rewind_failed">No se pudo rebobinar. No se borró nada.</string>
+    <string name="chat_rewind_unconfirmed">Se cortó la conexión y no se sabe si el rebobinado se hizo. Revisa la conversación antes de volver a intentarlo.</string>
+    <string name="chat_delete">Eliminar sesión</string>
+    <string name="chat_delete_failed">No se pudo eliminar la sesión.</string>
+    <string name="chat_delete_busy">Todavía está terminando un turno. Prueba de nuevo en un momento.</string>
+    <string name="chat_delete_learning_failed">No se pudo aprender, así que no se borró nada. Prueba de nuevo o borra sin aprender.</string>
+    <string name="chat_delete_in_progress">La sesión ya se está borrando.</string>
+    <string name="delete_title">¿Eliminar la sesión?</string>
+    <string name="delete_body">Se borra «%1$s» con todo su historial y sus adjuntos, también en los demás dispositivos. No se puede deshacer.</string>
+    <plurals name="delete_unlearned">
+        <item quantity="one">Hay %1$d mensaje que %2$s todavía no aprendió. Puede aprenderlo antes de borrar: te seguirá en Telegram y en la app.</item>
+        <item quantity="other">Hay %1$d mensajes que %2$s todavía no aprendió. Puede aprenderlos antes de borrar: te seguirán en Telegram y en la app.</item>
+        <item quantity="many">Hay %1$d mensajes que %2$s todavía no aprendió. Puede aprenderlos antes de borrar: te seguirán en Telegram y en la app.</item>
+    </plurals>
+    <string name="delete_working">%1$s está trabajando en esta sesión: el turno en curso se cancela antes de borrar.</string>
+    <string name="delete_confirm">Eliminar</string>
+    <string name="delete_learn">Aprender y borrar</string>
+    <string name="delete_no_learn">Borrar sin aprender</string>
+    <string name="slash_model">Ver o cambiar el modelo del LLM</string>
+    <string name="slash_effort">Ver o cambiar el reasoning effort</string>
+    <string name="slash_temperature">Ver o cambiar la temperatura</string>
+    <string name="slash_scheduler">Gestionar tareas programadas</string>
+    <string name="slash_reload">Reiniciar el servidor</string>
+    <string name="slash_help">Listar los comandos</string>
+    <string name="slash_backup">Exportar agentes y recibir la copia aquí</string>
 </resources>

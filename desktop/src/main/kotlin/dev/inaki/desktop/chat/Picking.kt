@@ -201,9 +201,10 @@ private fun Thumbnail(file: SharedFile) {
 /** Takes the files that are dropped over [content], and says so while they are over it. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-internal fun DropArea(onDrop: (List<File>) -> Unit, content: @Composable () -> Unit) {
+internal fun DropArea(enabled: Boolean, onDrop: (List<File>) -> Unit, content: @Composable () -> Unit) {
     var over by remember { mutableStateOf(false) }
     val dropped by rememberUpdatedState(onDrop)
+    val open by rememberUpdatedState(enabled)
     val target = remember {
         object : DragAndDropTarget {
             override fun onEntered(event: DragAndDropEvent) {
@@ -224,7 +225,7 @@ internal fun DropArea(onDrop: (List<File>) -> Unit, content: @Composable () -> U
             }
         }
     }
-    Box(Modifier.fillMaxSize().dragAndDropTarget({ it.awtTransferable.isDataFlavorSupported(DataFlavor.javaFileListFlavor) }, target)) {
+    Box(Modifier.fillMaxSize().dragAndDropTarget({ open && it.awtTransferable.isDataFlavorSupported(DataFlavor.javaFileListFlavor) }, target)) {
         content()
         if (over) {
             Box(

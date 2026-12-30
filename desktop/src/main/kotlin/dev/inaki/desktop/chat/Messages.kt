@@ -1,8 +1,16 @@
 package dev.inaki.desktop.chat
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ContextMenuArea
 import androidx.compose.foundation.ContextMenuDataProvider
 import androidx.compose.foundation.ContextMenuItem
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -14,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -28,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -41,17 +51,22 @@ import dev.inaki.app.ui.chat.markdownToPlain
 import dev.inaki.app.ui.chat.tick
 import dev.inaki.core.outbox.QueuedMessage
 import dev.inaki.desktop.resources.*
-import kotlinx.coroutines.delay
-import org.jetbrains.compose.resources.pluralStringResource
-import org.jetbrains.compose.resources.stringArrayResource
-import org.jetbrains.compose.resources.stringResource
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringArrayResource
+import org.jetbrains.compose.resources.stringResource
 
+/** Writing a message of the person again: what it is called, and how it starts. */
+internal class Correction(val label: StringResource, val start: () -> Unit)
+
+/** [edited] while it is the one being written again in the box. */
 @Composable
-internal fun UserMessage(bubble: ChatBubble, tellsRead: Boolean, files: FileActions) = Sent {
+internal fun UserMessage(bubble: ChatBubble, tellsRead: Boolean, files: FileActions, correction: Correction? = null, edited: Boolean = false) = Sent(correction, edited) {
     if (bubble.voice) VoiceNote(bubble, files)
     Attachments(bubble.attachments.filterNot { bubble.voice && it.mime.startsWith("audio/") }, files)
     if (bubble.text.isNotBlank()) Selectable(bubble.text) { Text(bubble.text) }
@@ -69,37 +84,79 @@ internal fun AgentMessage(bubble: ChatBubble, files: FileActions) {
 
 /** A message still on this computer: waiting to be sent, or refused by the server. */
 @Composable
-internal fun WaitingMessage(message: QueuedMessage, onRetry: () -> Unit, onCancel: () -> Unit) {
+internal fun WaitingMessage(
+    message: QueuedMessage,
+    onRetry: () -> Unit,
+    onCancel: () -> Unit,
+    correction: Correction? = null,
+    edited: Boolean = false,
+    /** It waits for the edit of one before it. */
+    paused: Boolean = false,
+) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-        Sent {
+        Sent(correction, edited) {
             message.files.forEach { FileName(it.name) }
             if (message.text.isNotBlank()) Selectable(message.text) { Text(message.text) }
-            if (message.failure == null) Tick(MessageTick.WAITING, Modifier.align(Alignment.End))
+            if (message.failure == null && !edited) Tick(MessageTick.WAITING, Modifier.align(Alignment.End))
         }
+        // The box says it, and has its Cancel.
+        if (edited) return@Column
         Row(verticalAlignment = Alignment.CenterVertically) {
             val failure = message.failure
             Note(
                 when {
                     failure != null -> stringResource(Res.string.chat_queued_failed, failure)
+                    paused -> stringResource(Res.string.chat_paused)
                     message.sending -> stringResource(Res.string.chat_sending)
                     else -> stringResource(Res.string.chat_queued)
                 },
             )
             if (failure != null) TextButton(onClick = onRetry) { Text(stringResource(Res.string.chat_retry)) }
-            // On its way it is too late to take it back.
-            if (!message.sending) TextButton(onClick = onCancel) { Text(stringResource(Res.string.cancel)) }
+            // On its way it is too late to take it back. While another is edited it would seem to leave the edit.
+            if (!message.sending && !paused) TextButton(onClick = onCancel) { Text(stringResource(Res.string.cancel)) }
         }
     }
 }
 
-/** The bubble of what the person says, at the right. */
+/** The bubble of what the person says, at the right. Its [correction] is in the right-click menu, and beside it under the pointer. */
 @Composable
-private fun Sent(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-        Surface(Modifier.widthIn(max = 560.dp), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+private fun Sent(correction: Correction?, edited: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    val pointer = remember { MutableInteractionSource() }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Row(Modifier.hoverable(pointer), verticalAlignment = Alignment.CenterVertically) {
+            correction?.let { CorrectButton(it, pointer) }
+            Correctable(correction) {
+                Surface(
+                    Modifier.widthIn(max = 560.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    border = if (edited) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                ) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+                }
+            }
         }
     }
+}
+
+/** Always there for the keyboard and for who listens to the screen; seen only under the pointer or with the focus. */
+@Composable
+private fun CorrectButton(correction: Correction, pointer: InteractionSource) {
+    val own = remember { MutableInteractionSource() }
+    val near by pointer.collectIsHoveredAsState()
+    val focused by own.collectIsFocusedAsState()
+    IconButton(correction.start, Modifier.padding(end = 4.dp).size(32.dp).alpha(if (near || focused) 1f else 0f), interactionSource = own) {
+        Icon(EditIcon, contentDescription = stringResource(correction.label), Modifier.size(18.dp))
+    }
+}
+
+/** The whole bubble offers its [correction] with a right click, over its text and its files too. */
+@Composable
+private fun Correctable(correction: Correction?, content: @Composable () -> Unit) {
+    if (correction == null) return content()
+    val label = stringResource(correction.label)
+    val item = ContextMenuItem(label, correction.start)
+    ContextMenuDataProvider(items = { listOf(item) }) { ContextMenuArea(items = { emptyList() }, content = content) }
 }
 
 /** What can be selected with the mouse, with [whole] one right click away. */

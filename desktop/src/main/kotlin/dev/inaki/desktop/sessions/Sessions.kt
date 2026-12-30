@@ -43,6 +43,7 @@ import dev.inaki.desktop.audio.ListeningStrip
 import dev.inaki.desktop.audio.listeningMinutes
 import dev.inaki.desktop.chat.Chat
 import dev.inaki.desktop.chat.Connection
+import dev.inaki.desktop.chat.DeleteIcon
 import dev.inaki.desktop.chat.Picking
 import dev.inaki.desktop.rememberViewModel
 import dev.inaki.desktop.resources.*
@@ -93,6 +94,8 @@ internal fun Sessions(
         if (row.key == chosen && !row.shownUnread) onChoose(null)
         viewModel.toggleUnread(row)
     }
+    // Asked from the list: it opens, so what is about to be deleted is in sight.
+    var deleting by remember { mutableStateOf<Pair<String, String>?>(null) }
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize()) {
             SessionList(
@@ -103,6 +106,10 @@ internal fun Sessions(
                 actions = viewModel,
                 onChoose = { onChoose(it.key) },
                 onToggleUnread = toggleUnread,
+                onDelete = {
+                    onChoose(it.key)
+                    deleting = it.key
+                },
                 onServers = onServers,
                 modifier = Modifier.width(LIST_WIDTH),
             )
@@ -122,13 +129,18 @@ internal fun Sessions(
                         if (asked !== first) asked.message?.let(conversation::focusOn)
                         onGone()
                     }
+                    LaunchedEffect(deleting, conversation) {
+                        if (deleting == shown.key) conversation.askDelete()
+                        deleting = null
+                    }
                     val scope = rememberCoroutineScope()
-                    ChosenSession(shown, inbox = state.isInbox(shown), viewModel, audio, toggleUnread, onMove = { viewModel.askFolder(shown, state) }) {
+                    val inbox = state.isInbox(shown)
+                    ChosenSession(shown, inbox, viewModel, audio, toggleUnread, onMove = { viewModel.askFolder(shown, state) }, onDelete = conversation::askDelete) {
                         // Another session starts from nothing: its own draft, its own place in the list.
                         key(shown.key) {
                             val connection = servers.firstOrNull { it.server.id == shown.serverId }?.let { Connection(it.server.alias, it.status) }
                             Chat(
-                                conversation, shown.agentName, connection, picking(shown.key), voice(shown.key), shown.key, panel,
+                                conversation, shown.name(inbox), shown.agentName, connection, picking(shown.key), voice(shown.key), shown.key, panel,
                                 onSent = { scope.launch { audio.listening.reopen(shown.serverId, shown.sessionId, at = System.currentTimeMillis()) } },
                                 onDeleted = { onChoose(null) }, onServers, onReconnect,
                             )
@@ -162,6 +174,7 @@ private fun ChosenSession(
     audio: Audio,
     onToggleUnread: (SessionRow) -> Unit,
     onMove: () -> Unit,
+    onDelete: () -> Unit,
     conversation: @Composable () -> Unit,
 ) {
     val minutes by listeningMinutes(audio.listening, row.key)
@@ -188,6 +201,7 @@ private fun ChosenSession(
                 TextButton(onClick = { viewModel.askRename(row) }) { Text(stringResource(Res.string.session_rename)) }
                 IconButton(onClick = onMove) { Icon(FolderIcon, contentDescription = stringResource(Res.string.folder_move)) }
             }
+            IconButton(onClick = onDelete) { Icon(DeleteIcon, contentDescription = stringResource(Res.string.chat_delete)) }
         }
         HorizontalDivider()
         minutes?.let { ListeningStrip(it, onTurnOff = { scope.launch { audio.listening.turnOff(row.serverId, row.sessionId) } }) }

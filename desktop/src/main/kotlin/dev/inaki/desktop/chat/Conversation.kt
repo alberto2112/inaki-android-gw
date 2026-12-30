@@ -33,20 +33,26 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import dev.inaki.app.ui.chat.ChatBubble
 import dev.inaki.app.ui.chat.ChatRole
 import dev.inaki.app.ui.chat.ChatState
 import dev.inaki.app.ui.chat.ChatViewModel
+import dev.inaki.core.outbox.QueuedMessage
 import dev.inaki.desktop.resources.*
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-/** What was said, the newest at the bottom, with the running turn after it. */
+/**
+ * What was said, the newest at the bottom, with the running turn after it. The box may be [free]
+ * to write a message again in it.
+ */
 @Composable
-internal fun Conversation(state: ChatState, chat: ChatViewModel, files: FileActions) {
+internal fun Conversation(state: ChatState, chat: ChatViewModel, files: FileActions, free: Boolean) {
     val list = rememberLazyListState()
     val items = remember(state) { state.items() }
     val follower = remember(list) { Follower(list) }
@@ -54,6 +60,16 @@ internal fun Conversation(state: ChatState, chat: ChatViewModel, files: FileActi
     val tools = remember(follower) { OpenTools(onLook = follower::hold, onDone = { follower.moved(false) }) }
     val scope = rememberCoroutineScope()
     val margin = with(LocalDensity.current) { (8.dp - SPACING).roundToPx() }
+
+    fun correction(of: ChatBubble) = when {
+        !free -> null
+        state.canEdit(of) -> Correction(Res.string.chat_edit) { chat.startEdit(of.clientMessageId!!) }
+        state.canRewind(of) -> Correction(Res.string.chat_edit_from_here) { chat.startRewind(of.key) }
+        else -> null
+    }
+    fun correction(of: QueuedMessage) =
+        if (free && state.canEdit(of)) Correction(Res.string.chat_edit) { chat.startEdit(of.clientMessageId!!) } else null
+    fun edited(clientMessageId: String?) = clientMessageId != null && clientMessageId == state.edit?.clientMessageId
 
     follower.show(items, margin)
     LaunchedEffect(list) {
@@ -100,7 +116,8 @@ internal fun Conversation(state: ChatState, chat: ChatViewModel, files: FileActi
             items(items, key = { it.key }, contentType = { it::class }) { item ->
                 val lit = state.highlightOn && item is ChatItem.Said && item.bubble.id != null && item.bubble.id == state.highlightId
                 val light by animateColorAsState(if (lit) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                Box(Modifier.widthIn(max = 760.dp).fillMaxWidth().background(light, RoundedCornerShape(12.dp))) {
+                val erased = item is ChatItem.Said && state.isRewound(item.bubble)
+                Box(Modifier.widthIn(max = 760.dp).fillMaxWidth().background(light, RoundedCornerShape(12.dp)).alpha(if (erased) ERASED_ALPHA else 1f)) {
                     when (item) {
                         ChatItem.Newer -> More(Res.string.chat_load_newer, state.loadingNewer, chat::loadNewer)
                         ChatItem.Older -> More(Res.string.chat_load_older, state.loadingOlder, chat::loadOlder)
@@ -108,12 +125,15 @@ internal fun Conversation(state: ChatState, chat: ChatViewModel, files: FileActi
                             item.message,
                             onRetry = { chat.retryQueued(item.message.id) },
                             onCancel = { chat.cancelQueued(item.message.id) },
+                            correction(item.message),
+                            edited(item.message.clientMessageId),
+                            state.isPaused(item.message),
                         )
                         is ChatItem.Working -> WorkingLine(item.turn)
                         is ChatItem.NewLine -> NewMessagesLine(item.count)
                         is ChatItem.Time -> TimeLine(item.mark)
                         is ChatItem.Said -> when (item.bubble.role) {
-                            ChatRole.USER -> UserMessage(item.bubble, state.tellsRead, files)
+                            ChatRole.USER -> UserMessage(item.bubble, state.tellsRead, files, correction(item.bubble), edited(item.bubble.clientMessageId))
                             ChatRole.AGENT -> AgentMessage(item.bubble, files)
                             ChatRole.TOOLS -> ToolGroup(item.bubble, item.filling, tools)
                         }
@@ -141,6 +161,9 @@ internal fun Conversation(state: ChatState, chat: ChatViewModel, files: FileActi
 }
 
 private val SPACING = 14.dp
+
+/** How much is left to see of what a rewind is about to erase. */
+private const val ERASED_ALPHA = 0.4f
 
 /** How far from the end the button to go back to it shows. */
 private const val AWAY_PX = 150
