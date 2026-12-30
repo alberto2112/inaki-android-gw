@@ -9,13 +9,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,7 +41,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -253,25 +256,33 @@ internal fun SessionList(
             state.placeOf(commands.reached ?: return@LaunchedEffect)?.let { list.bringIntoView(it) }
             commands.reached = null
         }
-        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-            fun sessions(entries: List<ListEntry>, inThread: Boolean = false) = items(entries, key = { it.listKey }) { entry ->
-                val folder = if (state.searching) state.book.folderOf(entry.folderItem)?.name else null
-                ContextMenuArea(items = entry.menu(state, actions, onToggleUnread, onDelete)) {
-                    Box(if (inThread) Modifier.inThread() else Modifier) {
-                        SessionItem(entry, state.showAgent, folder, unsent[entry.key], chosen = entry.key == chosen, onClick = { onChoose(entry.key) })
+        val drag = rememberSessionDrag(list, state)
+        DragScroll(drag, list)
+        Box(Modifier.weight(1f).clipToBounds().dragsSessions(drag) { entry, target -> actions.moveTo(entry.folderItem, target.folderId) }) {
+            LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                fun sessions(entries: List<ListEntry>, inThread: Boolean = false) = items(entries, key = { it.listKey }) { entry ->
+                    val folder = if (state.searching) state.book.folderOf(entry.folderItem)?.name else null
+                    ContextMenuArea(items = entry.menu(state, actions, onToggleUnread, onDelete)) {
+                        Box((if (inThread) Modifier.inThread() else Modifier).alpha(if (drag.entry?.key == entry.key) 0.4f else 1f)) {
+                            SessionItem(entry, state.showAgent, folder, unsent[entry.key], chosen = entry.key == chosen, onClick = { onChoose(entry.key) })
+                        }
                     }
                 }
-            }
-            sessions(pinned)
-            state.folders.forEach { group ->
-                item(key = "folder/${group.id}") {
-                    val waiting = group.entries.mapNotNull { unsent[it.key] }.fold(Unsent(), Unsent::plus)
-                    FolderItem(group, first = state.folderAbove(group.id) == null, waiting, actions)
+                sessions(pinned)
+                state.folders.forEach { group ->
+                    item(key = folderKey(group.id)) {
+                        val waiting = group.entries.mapNotNull { unsent[it.key] }.fold(Unsent(), Unsent::plus)
+                        FolderItem(group, first = state.folderAbove(group.id) == null, waiting, target = drag.target == Target(group.id), actions)
+                    }
+                    if (!group.folded) sessions(group.entries, inThread = true)
                 }
-                if (!group.folded) sessions(group.entries, inThread = true)
+                // With every session in a folder it only shows to take one out.
+                if (state.folders.isNotEmpty() && (loose.isNotEmpty() || drag.filed)) {
+                    item(key = ConversationsKey) { ConversationsLine(target = drag.target == Target(null)) }
+                }
+                sessions(loose)
             }
-            if (state.folders.isNotEmpty() && loose.isNotEmpty()) item(key = "conversations") { ConversationsLine() }
-            sessions(loose)
+            Dragged(drag)
         }
     }
 }
