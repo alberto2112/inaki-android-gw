@@ -152,4 +152,17 @@
         <item quantity="other">%1$d llamadas a herramientas</item>
         <item quantity="many">%1$d llamadas a herramientas</item>
     </plurals>
+    <string name="sessions_offline">Sin conexión con %1$s.</string>
+    <string name="chat_offline">Sin conexión con %1$s. Lo que escribas espera aquí y se envía cuando vuelva.</string>
+    <string name="chat_shut_out">%1$s · %2$s. Abre Servidores para arreglarlo.</string>
+    <string name="chat_try_now">Probar ahora</string>
+    <string name="chat_not_here">Esta conversación todavía no está en este ordenador. Se carga cuando vuelva la conexión.</string>
+    <plurals name="unsent_waiting">
+        <item quantity="one">1 mensaje en espera</item>
+        <item quantity="other">%1$d mensajes en espera</item>
+    </plurals>
+    <plurals name="unsent_refused">
+        <item quantity="one">1 mensaje sin enviar</item>
+        <item quantity="other">%1$d mensajes sin enviar</item>
+    </plurals>
 </resources>

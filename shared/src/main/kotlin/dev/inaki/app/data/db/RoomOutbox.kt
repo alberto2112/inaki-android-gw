@@ -9,6 +9,7 @@ import dev.inaki.core.outbox.QueuedParts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /**
@@ -69,6 +70,9 @@ class RoomOutbox(db: InakiDaos, private val vault: AttachmentVault) : Outbox {
         }
         QueuedParts(opened.filterNot { it.first.voice }.map { it.second }, opened.firstOrNull { it.first.voice }?.second)
     }
+
+    /** The messages of every session that no server has, waiting or refused, without their files. */
+    fun observeUnsent(): Flow<List<QueuedMessage>> = dao.observeUnsent().map { rows -> rows.map { it.toQueued(emptyList()) } }
 
     override suspend fun waiting(): List<QueuedMessage> {
         val rows = dao.waiting()

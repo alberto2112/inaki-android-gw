@@ -150,4 +150,17 @@
         <item quantity="one">%1$d tool call</item>
         <item quantity="other">%1$d tool calls</item>
     </plurals>
+    <string name="sessions_offline">No connection to %1$s.</string>
+    <string name="chat_offline">No connection to %1$s. What you write waits here and is sent when it is back.</string>
+    <string name="chat_shut_out">%1$s · %2$s. Open Servers to fix it.</string>
+    <string name="chat_try_now">Try now</string>
+    <string name="chat_not_here">This conversation is not on this computer yet. It loads when the connection is back.</string>
+    <plurals name="unsent_waiting">
+        <item quantity="one">1 message waiting</item>
+        <item quantity="other">%1$d messages waiting</item>
+    </plurals>
+    <plurals name="unsent_refused">
+        <item quantity="one">1 message not sent</item>
+        <item quantity="other">%1$d messages not sent</item>
+    </plurals>
 </resources>

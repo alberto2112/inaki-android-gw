@@ -28,7 +28,10 @@ import dev.inaki.core.servers.LiveEvents
 import dev.inaki.core.servers.ServerManager
 import dev.inaki.core.servers.SessionDirectory
 import dev.inaki.core.servers.SessionSync
+import dev.inaki.core.servers.ServerStatus
 import dev.inaki.desktop.chat.Resending
+import dev.inaki.desktop.net.WaitForTurn
+import dev.inaki.desktop.net.interruptions
 import dev.inaki.desktop.secrets.MasterKey
 import dev.inaki.desktop.secrets.SecretStore
 import dev.inaki.desktop.servers.UncutPairing
@@ -36,23 +39,38 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /** Everything the screens use, built once per process off the main thread. */
 class DesktopGraph private constructor(
     val hub: ServerHub,
     val sessions: SessionDirectory,
-    /** The servers' live event streams: someone has to run them while the app is open. */
-    val live: LiveEvents,
+    /** What each session has that its server does not. */
+    val unsent: StateFlow<Map<Pair<String, String>, Unsent>>,
+    private val live: LiveEvents,
+    /** The open connections are probably dead. */
+    private val interrupted: Flow<Unit>,
+    private val client: OkHttpClient,
     private val pairing: UncutPairing,
     private val newChat: (serverId: String, sessionId: String, title: String?) -> ChatViewModel,
     private val sender: OutboxSender,
@@ -60,6 +78,23 @@ class DesktopGraph private constructor(
     private val database: DesktopDatabase,
 ) {
     val serverActions: ServerActions get() = pairing
+
+    private val asked = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /**
+     * Follows the servers until cancelled. Every connection is opened again when the open ones are
+     * probably dead or someone asks for it, instead of finding out by waiting.
+     */
+    suspend fun follow() = merge(interrupted, asked).onStart { emit(Unit) }.collectLatest {
+        // The ones kept for the next request died with the rest.
+        withContext(Dispatchers.IO) { client.connectionPool.evictAll() }
+        live.run()
+    }
+
+    /** Tries every server now, whatever is left of the wait for the next try. */
+    fun reconnect() {
+        asked.tryEmit(Unit)
+    }
 
     /** The conversation of a session. Whoever asks for it clears it. */
     fun chat(serverId: String, sessionId: String, title: String?): ChatViewModel = newChat(serverId, sessionId, title)
@@ -80,7 +115,13 @@ class DesktopGraph private constructor(
          * throws `SecretStoreException` with nothing opened. It also throws when the database cannot
          * be read. Either way it can be tried again.
          */
-        fun create(directory: File, secrets: SecretStore, deviceName: String, client: OkHttpClient = httpClient()): DesktopGraph {
+        fun create(
+            directory: File,
+            secrets: SecretStore,
+            deviceName: String,
+            client: OkHttpClient = httpClient(),
+            interrupted: Flow<Unit> = interruptions(),
+        ): DesktopGraph {
             val key = MasterKey(secrets).apply { get() }
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val database = DesktopDatabase.open(directory.resolve("inaki.db"))
@@ -109,21 +150,29 @@ class DesktopGraph private constructor(
                 servers, manager, store, sync,
                 RoomPendingRenames(database), RoomPendingUnreads(database), RoomSessionInstructions(database),
             )
-            val hub = ServerHub(servers, sessions::refreshAndSync, scope, manager.versions())
+            // The servers whose last refresh failed: nothing else would ask them again once they are back.
+            val stale = ConcurrentHashMap.newKeySet<String>()
+            val refresh: suspend (String) -> ServerStatus = { id ->
+                sessions.refreshAndSync(id).also { if (it == ServerStatus.ONLINE) stale -= id else stale += id }
+            }
+            val hub = ServerHub(servers, refresh, scope, manager.versions())
             val sender = outboxSender(servers, manager, outbox, messages, sync)
             val resending = Resending(scope) { sender.drain() }
             val editor = QueueEditor(outbox, sender, messages, scope, resending::ask) { serverId, sessionId, ids ->
                 servers.get(serverId)?.let(manager::api)?.withdraw(sessionId, ids) ?: HttpErrors.noToken()
             }
-            val live = LiveEvents(servers, store, messages, resync = { sessions.refreshAndSync(it) }, outbox = outbox, resend = resending::ask) { server, lastEventId ->
+            val live = LiveEvents(servers, store, messages, resync = { refresh(it) }, outbox = outbox, resend = resending::ask) { server, lastEventId ->
                 manager.events(server)?.updates(lastEventId)
             }
             // The stream knows first when a server drops, comes back, changes key or revokes us.
             scope.launch {
                 live.updates.collect { update ->
                     SessionDirectory.statusOf(update.update)?.let { hub.observed(update.serverId, it) }
-                    // The server is back, its sessions up to date: what waited for it goes now.
-                    if (update.update == StreamUpdate.Connected) launch { runCatching { sender.drain(update.serverId) } }
+                    // The server is back: what waited for it goes now.
+                    if (update.update == StreamUpdate.Connected) {
+                        launch { runCatching { sender.drain(update.serverId) } }
+                        if (stale.remove(update.serverId)) launch { hub.refresh(update.serverId) }
+                    }
                 }
             }
             val drafts = RoomDraftStore(database)
@@ -146,7 +195,8 @@ class DesktopGraph private constructor(
                 ChatViewModel(title, source, draft = drafts.session(serverId, sessionId), readMark = readMarks.session(serverId, sessionId))
             }
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope, deviceName), scope)
-            return DesktopGraph(hub, sessions, live, pairing, chat, sender, scope, database)
+            val unsent = unsent(outbox, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())
+            return DesktopGraph(hub, sessions, unsent, live, interrupted, client, pairing, chat, sender, scope, database)
         }
 
         /** How long closing waits for a message on its way. */
@@ -155,6 +205,9 @@ class DesktopGraph private constructor(
         private fun httpClient() = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor(WaitForTurn())
+            // The ones that wait for their turn must not keep a message from being tried.
+            .dispatcher(Dispatcher().apply { maxRequestsPerHost = maxRequests })
             .build()
     }
 }

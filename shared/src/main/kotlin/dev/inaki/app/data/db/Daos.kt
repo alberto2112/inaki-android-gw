@@ -351,6 +351,10 @@ interface OutboxDao {
     @Query("SELECT * FROM outbox WHERE serverId = :serverId AND sessionId = :sessionId ORDER BY id")
     fun observe(serverId: String, sessionId: String): Flow<List<OutboxEntity>>
 
+    /** What the servers do not have, whether it waits or was refused. */
+    @Query("SELECT * FROM outbox WHERE onServer = 0 ORDER BY id")
+    fun observeUnsent(): Flow<List<OutboxEntity>>
+
     @Query("SELECT * FROM outbox WHERE failure IS NULL AND onServer = 0 ORDER BY id")
     suspend fun waiting(): List<OutboxEntity>
 

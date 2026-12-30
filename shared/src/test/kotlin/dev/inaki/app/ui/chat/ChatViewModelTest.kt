@@ -1305,6 +1305,32 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `a long turn does not use up the requests the server takes`() {
+        source.pages += page(message(1, "user", "Hola"))
+        vm()
+        emit(ServerEvent.TurnStarted("s1"))
+        val before = source.caughtUp
+
+        // A minute of a call every second, each with its beginning and its end.
+        repeat(60) {
+            emit(ServerEvent.ToolStarted("s1", "search"))
+            main.dispatcher.scheduler.advanceTimeBy(500)
+            emit(ServerEvent.ToolFinished("s1", "search", true))
+            main.dispatcher.scheduler.advanceTimeBy(500)
+        }
+
+        val asked = source.caughtUp - before
+        assertTrue(asked in 20..28, "asked $asked times")
+        // The next turn starts over.
+        emit(ServerEvent.TurnFinished("s1", 12))
+        emit(ServerEvent.TurnStarted("s1"))
+        val next = source.caughtUp
+        emit(ServerEvent.ToolStarted("s1", "search"))
+        waitToolDetail()
+        assertEquals(next + 1, source.caughtUp)
+    }
+
+    @Test
     fun `calls the history does not match by name are left without detail`() {
         source.pages += page(message(1, "user", "Hola"))
         val vm = vm()

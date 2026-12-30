@@ -152,4 +152,17 @@
         <item quantity="other">%1$d appels d’outils</item>
         <item quantity="many">%1$d appels d’outils</item>
     </plurals>
+    <string name="sessions_offline">Pas de connexion avec %1$s.</string>
+    <string name="chat_offline">Pas de connexion avec %1$s. Ce que vous écrivez attend ici et part à son retour.</string>
+    <string name="chat_shut_out">%1$s · %2$s. Ouvrez Serveurs pour y remédier.</string>
+    <string name="chat_try_now">Essayer</string>
+    <string name="chat_not_here">Cette conversation n’est pas encore sur cet ordinateur. Elle se charge au retour de la connexion.</string>
+    <plurals name="unsent_waiting">
+        <item quantity="one">1 message en attente</item>
+        <item quantity="other">%1$d messages en attente</item>
+    </plurals>
+    <plurals name="unsent_refused">
+        <item quantity="one">1 message non envoyé</item>
+        <item quantity="other">%1$d messages non envoyés</item>
+    </plurals>
 </resources>

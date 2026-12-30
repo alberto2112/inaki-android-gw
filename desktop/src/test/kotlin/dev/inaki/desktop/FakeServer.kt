@@ -30,7 +30,8 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
         dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requests += request
-                return answer(request)
+                if (down) return json(503, """{"error":"no_disponible","detalle":"no"}""")
+                return turnedAway() ?: answer(request).also { answered += request.url.encodedPath }
             }
         }
         start()
@@ -85,6 +86,47 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
 
     private val nextId = AtomicLong()
 
+    /** Out of reach: its streams end and nothing is answered. */
+    @Volatile
+    var down = false
+
+    /** The streams open before this many changes say nothing more, as after a sleep: only a new one works. */
+    private val silenced = AtomicLong()
+
+    /** The open streams go silent without ending. */
+    fun silence() {
+        silenced.incrementAndGet()
+    }
+
+    /** How many requests it takes in each [window], turning away the rest; null for all of them. */
+    @Volatile
+    var limit: Int? = null
+
+    /** The server's is a minute. */
+    @Volatile
+    var window = 60_000L
+
+    private val taken = ArrayDeque<Long>()
+
+    /** The paths of the requests it took. */
+    val answered = CopyOnWriteArrayList<String>()
+
+    /** The requests turned away by [limit]. */
+    val turnedAway = AtomicLong()
+
+    /** Counts like the server: over the time gone by, and not the ones it turns away. */
+    private fun turnedAway(): MockResponse? = synchronized(taken) {
+        val limit = limit ?: return null
+        val now = System.nanoTime() / 1_000_000
+        while (taken.isNotEmpty() && now - taken.first() >= window) taken.removeFirst()
+        if (taken.size < limit) {
+            taken += now
+            return null
+        }
+        turnedAway.incrementAndGet()
+        json(429, """{"error":"limite_excedido","detalle":"no"}""", "Retry-After" to "${(window - (now - taken.first())) / 1_000 + 1}")
+    }
+
     /** Holds the answer to a pairing until it is counted down. */
     @Volatile
     var pairingHeld: CountDownLatch? = null
@@ -108,8 +150,9 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
             override val contentLength = -1L
 
             override fun writeTo(sink: BufferedSink) {
+                val opened = silenced.get()
                 try {
-                    while (!closed) sink.writeUtf8(events.poll(50, TimeUnit.MILLISECONDS) ?: ": \n\n").flush()
+                    while (!closed && !down) if (silenced.get() != opened) Thread.sleep(50) else sink.writeUtf8(events.poll(50, TimeUnit.MILLISECONDS) ?: ": \n\n").flush()
                 } catch (_: IOException) {
                     // The app went away.
                 }
@@ -157,8 +200,9 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
         else -> json(404, """{"error":"no_encontrado","detalle":"no"}""")
     }
 
-    private fun json(status: Int, body: String) =
-        MockResponse.Builder().code(status).addHeader("Content-Type", "application/json").body(body).build()
+    private fun json(status: Int, body: String, vararg headers: Pair<String, String>) =
+        MockResponse.Builder().code(status).addHeader("Content-Type", "application/json")
+            .apply { headers.forEach { (name, value) -> addHeader(name, value) } }.body(body).build()
 
     override fun close() {
         closed = true
