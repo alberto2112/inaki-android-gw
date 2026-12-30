@@ -14,10 +14,15 @@ import java.util.concurrent.TimeUnit
 class ThisComputer(private val development: Boolean) {
     private val os = System.getProperty("os.name")
     private val isMac = os.startsWith("Mac")
+    private val home = File(System.getProperty("user.home"))
 
     val dataDirectory: File
-        get() = dataDirectory(os, File(System.getProperty("user.home")), System::getenv)
-            .let { if (development) it.resolveSibling("${it.name}-dev") else it }
+        get() = dataDirectory(os, home, System::getenv).apart()
+
+    val cacheDirectory: File
+        get() = cacheDirectory(os, home, System::getenv).apart()
+
+    private fun File.apart() = if (development) resolveSibling("$name-dev") else this
 
     val secrets: SecretStore
         get() = if (isMac) MacKeychain(if (development) "$APP_ID.dev" else APP_ID) else NoSecretStore

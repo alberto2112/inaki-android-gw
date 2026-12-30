@@ -11,6 +11,7 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
+import okio.Buffer
 import okio.BufferedSink
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -83,6 +84,9 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
         val newer = page.lastOrNull()?.first?.takeIf { last -> after != null && all.any { it.first > last } }
         return """{"mensajes":[${page.reversed().joinToString { it.second }}],"siguiente":$older,"recientes":$newer}"""
     }
+
+    /** What `GET /v1/files` gives, by file id. */
+    val files = ConcurrentHashMap<String, ByteArray>()
 
     private val nextId = AtomicLong()
 
@@ -188,6 +192,9 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
             sendingHeld?.await()
             json(202, """{"estado":"iniciado","mensaje_id":${write(request.url.pathSegments[2], "user", text)}}""")
         }
+        request.url.encodedPath.startsWith("/v1/files/") -> files[request.url.pathSegments[2]]
+            ?.let { MockResponse.Builder().code(200).addHeader("Content-Type", "application/octet-stream").body(Buffer().write(it)).build() }
+            ?: json(404, """{"error":"fichero_no_encontrado","detalle":"no"}""")
         request.url.encodedPath.endsWith("/cancel") -> json(200, """{"cancelado":true}""")
         request.url.encodedPath.endsWith("/read") -> json(200, """{"no_leidos":0}""")
         request.method == "PATCH" -> {

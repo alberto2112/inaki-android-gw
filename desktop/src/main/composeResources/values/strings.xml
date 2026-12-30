@@ -163,4 +163,13 @@
         <item quantity="one">1 message not sent</item>
         <item quantity="other">%1$d messages not sent</item>
     </plurals>
+    <string name="file_open">Open</string>
+    <string name="file_save">Save as…</string>
+    <string name="file_unavailable">Could not load %1$s.</string>
+    <string name="file_no_app">No app can open %1$s.</string>
+    <string name="file_saved">Saved %1$s.</string>
+    <string name="file_not_saved">%1$s could not be saved.</string>
+    <string name="viewer_close">Close</string>
+    <string name="viewer_previous">Previous picture</string>
+    <string name="viewer_next">Next picture</string>
 </resources>

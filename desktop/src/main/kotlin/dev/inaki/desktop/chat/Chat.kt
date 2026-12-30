@@ -11,14 +11,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import dev.inaki.app.ui.chat.ChatProblem
 import dev.inaki.app.ui.chat.ChatViewModel
+import dev.inaki.core.api.Attachment
 import dev.inaki.core.servers.ServerStatus
+import dev.inaki.desktop.files.LocalSystemFiles
 import dev.inaki.desktop.resources.*
 import dev.inaki.desktop.sessions.Hint
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 /** The conversation of one session with [agent], and where to write in it. */
@@ -32,11 +38,27 @@ internal fun Chat(
     onReconnect: () -> Unit,
 ) {
     val state by chat.state.collectAsState()
+    val offline = connection?.status == ServerStatus.OFFLINE
     val notices = remember { SnackbarHostState() }
+    val system = LocalSystemFiles.current
+    val scope = rememberCoroutineScope()
+    var looking by remember { mutableStateOf<Attachment?>(null) }
+
+    val files = FileActions(
+        online = !offline,
+        opening = state.opening,
+        image = chat::mediaImage,
+        onLook = { looking = it },
+        onOpen = chat::openAttachment,
+        onSave = { file -> scope.launch { system.askWhereToSave(file.name)?.let { chat.saveAttachment(file, it.path) } } },
+    )
+    LaunchedEffect(state.openRequest) {
+        val request = state.openRequest ?: return@LaunchedEffect
+        chat.openHandled(noApp = !system.open(request.file))
+    }
 
     LaunchedEffect(state.deleted) { if (state.deleted) onDeleted() }
     val problem = state.problem
-    val offline = connection?.status == ServerStatus.OFFLINE
     val said = problem?.text(agent)
     val retry = stringResource(Res.string.chat_retry)
     LaunchedEffect(problem, said) {
@@ -55,12 +77,16 @@ internal fun Chat(
                 empty && state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 empty && offline -> Hint(Res.string.chat_not_here)
                 empty && problem == null -> Hint(Res.string.chat_empty)
-                else -> Conversation(state, chat)
+                else -> Conversation(state, chat, files)
             }
             SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
         }
         connection?.let { ConnectionNotice(it, onServers, onReconnect) }
         Composer(state, chat)
+    }
+    looking?.let { shown ->
+        val all = remember(state.messages) { state.messages.flatMap { it.attachments }.filter { it.isPicture }.distinctBy { it.fileId } }
+        PictureViewer(shown, all, files, notices, onShow = { looking = it }, onClose = { looking = null })
     }
 }
 
@@ -72,5 +98,9 @@ private fun ChatProblem.text(agent: String): String? = when (this) {
     ChatProblem.StopFailed -> stringResource(Res.string.chat_stop_failed)
     is ChatProblem.TurnFailed -> errorClass?.let { stringResource(Res.string.chat_turn_failed, agent, it) }
         ?: stringResource(Res.string.chat_turn_failed_unknown, agent)
+    is ChatProblem.OpenFailed -> stringResource(Res.string.file_unavailable, name)
+    is ChatProblem.NoAppToOpen -> stringResource(Res.string.file_no_app, name)
+    is ChatProblem.SaveFailed -> stringResource(Res.string.file_not_saved, name)
+    is ChatProblem.FileSaved -> stringResource(Res.string.file_saved, name)
     else -> null
 }

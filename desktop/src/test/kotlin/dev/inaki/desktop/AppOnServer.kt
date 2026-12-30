@@ -1,5 +1,6 @@
 package dev.inaki.desktop
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,6 +15,8 @@ import androidx.compose.ui.test.printToString
 import dev.inaki.app.ui.MainDispatcherRule
 import dev.inaki.core.servers.ServerError
 import dev.inaki.core.servers.ServerResult
+import dev.inaki.desktop.files.LocalSystemFiles
+import dev.inaki.desktop.files.SystemFiles
 import dev.inaki.desktop.secrets.MemorySecretStore
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
@@ -21,7 +24,9 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** The screens on the real graph, against a server on this computer. */
 @OptIn(ExperimentalTestApi::class)
@@ -42,8 +47,21 @@ abstract class AppOnServer {
 
     /** The computer slept, or its network changed. */
     protected val interrupted = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    protected val system = Desk()
     private var graph: DesktopGraph? = null
     private var window by mutableStateOf(true)
+
+    /** Answers for the system: what it was asked to open, and where the person saves. */
+    protected class Desk : SystemFiles {
+        val opened = CopyOnWriteArrayList<File>()
+        var hasApp = true
+        var place: File? = null
+        val asked = CopyOnWriteArrayList<String>()
+
+        override suspend fun open(file: File) = hasApp.also { opened += file }
+
+        override suspend fun askWhereToSave(name: String): File? = place.also { asked += name }
+    }
 
     @Before
     fun english() = Locale.setDefault(Locale.ENGLISH)
@@ -71,7 +89,7 @@ abstract class AppOnServer {
     }
 
     protected fun open() = compose.setContent {
-        if (window) InakiTheme { App { DesktopGraph.create(folder.root, secrets, "Mac", interrupted = interrupted).also { graph = it } } }
+        if (window) CompositionLocalProvider(LocalSystemFiles provides system) { InakiTheme { App { DesktopGraph.create(folder.root, folder.root.resolve("cache"), secrets, "Mac", interrupted = interrupted).also { graph = it } } } }
     }
 
     protected fun waitFor(text: String) = try {
@@ -86,7 +104,7 @@ abstract class AppOnServer {
     protected fun openPaired(vararg sessions: Pair<String, String>) {
         server.sessions += sessions
         runBlocking {
-            val before = DesktopGraph.create(folder.root, secrets, "Mac")
+            val before = DesktopGraph.create(folder.root, folder.root.resolve("cache"), secrets, "Mac")
             val id = (before.serverActions.add("Home", server.url, server.port) as ServerResult.Ok).value.id
             val ask = (before.serverActions.pair(id, "ABCD-EFGH", null) as ServerResult.Err).error as ServerError.ConfirmFingerprint
             before.serverActions.pair(id, "ABCD-EFGH", ask.fingerprint)

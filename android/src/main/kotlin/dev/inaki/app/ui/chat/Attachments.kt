@@ -69,7 +69,6 @@ import dev.inaki.core.artifacts.isArtifact
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.Locale
 
 /** What a bubble's attachments can do where they can be fetched (persistent chats, S18). */
 class AttachmentActions(
@@ -407,13 +406,6 @@ internal val MediaShape = RoundedCornerShape(12.dp)
 
 /** The inset of a media card's content; the details strip under it starts at the same edge. */
 internal val MediaCardPadding = 8.dp
-
-/** A file's kind for people: its extension (`OGG`, `PDF`), else its mime subtype; null when neither says. */
-internal fun typeLabel(file: Attachment): String? {
-    val ext = file.name.substringAfterLast('.', "").takeIf { it.length in 1..5 && it.all(Char::isLetterOrDigit) }
-    val sub = file.mime.substringAfter('/', "").substringBefore(';').takeIf { it.isNotBlank() && it.length <= 8 }
-    return (ext ?: sub)?.uppercase(Locale.ROOT)
-}
 
 internal val FileIcon: ImageVector by lazy {
     ImageVector.Builder("File", 24.dp, 24.dp, 24f, 24f)

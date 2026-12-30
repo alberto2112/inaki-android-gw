@@ -27,3 +27,11 @@ internal val ClockIcon by lazy {
 }
 internal val DownIcon by lazy { glyph("Down", "M7.41,8.59L12,13.17l4.59,-4.58L18,10l-6,6 -6,-6 1.41,-1.41z") }
 internal val UpIcon by lazy { glyph("Up", "M7.41,15.41L12,10.83l4.59,4.58L18,14l-6,-6 -6,6z") }
+internal val FileIcon by lazy {
+    glyph("File", "M14,2H6C4.9,2 4,2.9 4,4v16c0,1.1 0.89,2 1.99,2H18c1.1,0 2,-0.9 2,-2V8L14,2zM18,20H6V4h7v5h5V20z")
+}
+internal val CloseIcon by lazy {
+    glyph("Close", "M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z")
+}
+internal val PreviousIcon by lazy { glyph("Previous", "M15.41,7.41L14,6l-6,6 6,6 1.41,-1.41L10.83,12z") }
+internal val NextIcon by lazy { glyph("Next", "M10,6L8.59,7.41 13.17,12l-4.58,4.59L10,18l6,-6z") }

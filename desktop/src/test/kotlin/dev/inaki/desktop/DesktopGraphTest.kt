@@ -39,7 +39,7 @@ class DesktopGraphTest {
     fun close() = server.close()
 
     private fun <T> withApp(block: suspend (DesktopGraph) -> T): T = runBlocking {
-        val graph = DesktopGraph.create(directory, secrets, "Mac of tests")
+        val graph = DesktopGraph.create(directory, directory.resolve("cache"), secrets, "Mac of tests")
         try {
             block(graph)
         } finally {
@@ -77,7 +77,7 @@ class DesktopGraphTest {
     @Test
     fun `without the key nothing is opened, and it can be tried again`() {
         secrets.refusing = true
-        assertFailsWith<SecretStoreException> { DesktopGraph.create(directory, secrets, "Mac") }
+        assertFailsWith<SecretStoreException> { DesktopGraph.create(directory, directory.resolve("cache"), secrets, "Mac") }
         assertTrue(!directory.exists())
 
         secrets.refusing = false
@@ -117,7 +117,7 @@ class DesktopGraphTest {
         val good = database.readBytes()
         database.writeText("this is not a database".repeat(1000))
 
-        assertFails { DesktopGraph.create(directory, secrets, "Mac") }
+        assertFails { DesktopGraph.create(directory, directory.resolve("cache"), secrets, "Mac") }
 
         database.writeBytes(good)
         assertEquals(1, withApp { graph -> graph.hub.servers.first { it != null }!!.size })

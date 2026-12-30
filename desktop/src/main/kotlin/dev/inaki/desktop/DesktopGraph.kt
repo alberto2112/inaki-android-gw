@@ -12,6 +12,8 @@ import dev.inaki.app.data.db.RoomReadMarks
 import dev.inaki.app.data.db.RoomServerRepository
 import dev.inaki.app.data.db.RoomSessionInstructions
 import dev.inaki.app.data.db.RoomSessionStore
+import dev.inaki.app.data.media.MediaCache
+import dev.inaki.app.data.media.MediaCacheLimit
 import dev.inaki.app.data.outbox.AttachmentVault
 import dev.inaki.app.data.outbox.outboxSender
 import dev.inaki.app.ui.chat.ChatViewModel
@@ -30,6 +32,7 @@ import dev.inaki.core.servers.SessionDirectory
 import dev.inaki.core.servers.SessionSync
 import dev.inaki.core.servers.ServerStatus
 import dev.inaki.desktop.chat.Resending
+import dev.inaki.desktop.files.DesktopFileSaver
 import dev.inaki.desktop.net.WaitForTurn
 import dev.inaki.desktop.net.interruptions
 import dev.inaki.desktop.secrets.MasterKey
@@ -45,6 +48,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
@@ -111,12 +115,13 @@ class DesktopGraph private constructor(
 
     companion object {
         /**
-         * Opens what is kept in [directory]. The key comes first: when [secrets] refuses it, this
+         * Opens what is kept in [directory]; what can be downloaded again goes to [cache]. The key comes first: when [secrets] refuses it, this
          * throws `SecretStoreException` with nothing opened. It also throws when the database cannot
          * be read. Either way it can be tried again.
          */
         fun create(
             directory: File,
+            cache: File,
             secrets: SecretStore,
             deviceName: String,
             client: OkHttpClient = httpClient(),
@@ -175,6 +180,8 @@ class DesktopGraph private constructor(
                     }
                 }
             }
+            // In the clear, like the messages: a cache of what the server already sent.
+            val media = MediaCache(cache.resolve("media"), scope + Dispatchers.IO, limitBytes = flowOf(MediaCacheLimit.DEFAULT.bytes))
             val drafts = RoomDraftStore(database)
             val readMarks = RoomReadMarks(database)
             val chat = { serverId: String, sessionId: String, title: String? ->
@@ -192,7 +199,14 @@ class DesktopGraph private constructor(
                     pendingUnreads = sessions.observePendingUnreads(),
                     editor = editor,
                 )
-                ChatViewModel(title, source, draft = drafts.session(serverId, sessionId), readMark = readMarks.session(serverId, sessionId))
+                ChatViewModel(
+                    title,
+                    source,
+                    saver = DesktopFileSaver(),
+                    draft = drafts.session(serverId, sessionId),
+                    media = media,
+                    readMark = readMarks.session(serverId, sessionId),
+                )
             }
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope, deviceName), scope)
             val unsent = unsent(outbox, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())

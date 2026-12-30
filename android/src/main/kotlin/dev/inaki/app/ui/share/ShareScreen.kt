@@ -81,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import dev.inaki.app.ui.chat.readableSize
 import dev.inaki.app.R
 import dev.inaki.app.ui.agents.AgentAvatarOf
 import dev.inaki.app.ui.chat.FileIcon
@@ -100,7 +101,6 @@ import dev.inaki.app.ui.sessions.shortTime
 import dev.inaki.app.ui.sessions.spoken
 import dev.inaki.app.ui.theme.InakiTheme
 import dev.inaki.core.devicetools.AgentKey
-import java.util.Locale
 
 /** With more agents than this, the last tile unfolds the rest. */
 private const val MAX_AGENTS = 8
@@ -585,13 +585,6 @@ private fun SharedFile.kind(): Int = when {
     mime.startsWith("video/") -> R.string.share_kind_video
     mime.startsWith("audio/") -> R.string.share_kind_audio
     else -> R.string.share_kind_file
-}
-
-/** "2,3 MB" in the device's locale. */
-private fun readableSize(bytes: Long): String = when {
-    bytes >= 1024 * 1024 -> String.format(Locale.getDefault(), "%.1f MB", bytes / (1024.0 * 1024))
-    bytes >= 1024 -> String.format(Locale.getDefault(), "%d KB", bytes / 1024)
-    else -> "$bytes B"
 }
 
 /** Material's "link" glyph (Apache 2.0); the icon set the app ships does not include it. */
