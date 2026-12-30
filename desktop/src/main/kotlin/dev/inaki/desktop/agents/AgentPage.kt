@@ -4,21 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -37,11 +29,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.inaki.app.ui.agents.AVATAR_COLORS
 import dev.inaki.app.ui.agents.AvatarError
-import dev.inaki.desktop.chat.PreviousIcon
+import dev.inaki.desktop.Page
 import dev.inaki.desktop.files.LocalSystemFiles
 import dev.inaki.desktop.resources.*
 import kotlinx.coroutines.Dispatchers
@@ -137,28 +128,3 @@ private fun AvatarError.text() = stringResource(
         AvatarError.FAILED -> Res.string.avatar_error_failed
     },
 )
-
-/** A page over the whole window, with the way back. */
-@Composable
-internal fun Page(title: String, subtitle: String?, onBack: () -> Unit, content: @Composable () -> Unit) = Column(Modifier.fillMaxSize()) {
-    PageHeader(title, subtitle, onBack) {}
-    Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = PAGE_WIDTH).fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
-    }
-}
-
-@Composable
-internal fun PageHeader(title: String, subtitle: String?, onBack: () -> Unit, actions: @Composable () -> Unit) = Row(
-    Modifier.fillMaxWidth().padding(start = 12.dp, end = 24.dp, top = 12.dp, bottom = 8.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-) {
-    IconButton(onClick = onBack) { Icon(PreviousIcon, contentDescription = stringResource(Res.string.library_back)) }
-    Column(Modifier.weight(1f)) {
-        Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    }
-    actions()
-}
-
-private val PAGE_WIDTH = 640.dp

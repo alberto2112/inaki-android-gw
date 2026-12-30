@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -60,15 +61,19 @@ import dev.inaki.app.ui.sessions.byDate
 import dev.inaki.app.ui.sessions.folderAbove
 import dev.inaki.app.ui.sessions.folderItem
 import dev.inaki.app.ui.sessions.listKey
+import dev.inaki.app.ui.sessions.previewLine
 import dev.inaki.app.ui.sessions.rowDetail
 import dev.inaki.app.ui.sessions.shortTime
+import dev.inaki.app.notifications.AttachmentKind
 import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.core.servers.ServerStatus
 import dev.inaki.app.ui.servers.ServerView
 import dev.inaki.desktop.Unsent
 import dev.inaki.desktop.agents.Avatar
 import dev.inaki.desktop.chat.MaskIcon
+import dev.inaki.desktop.chat.SettingsIcon
 import dev.inaki.desktop.library.LibraryIcon
+import dev.inaki.desktop.notices.label
 import dev.inaki.desktop.resources.*
 import dev.inaki.desktop.servers.color
 import kotlinx.coroutines.flow.first
@@ -189,6 +194,7 @@ internal fun SessionList(
     onDelete: (Pair<String, String>) -> Unit,
     onServers: () -> Unit,
     onLibrary: () -> Unit,
+    onSettings: () -> Unit,
     commands: SessionCommands,
     modifier: Modifier = Modifier,
 ) {
@@ -204,6 +210,7 @@ internal fun SessionList(
                 Box(Modifier.size(8.dp).background(state.overall.color(), CircleShape))
                 Text(stringResource(state.overall.label()), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
                 IconButton(onClick = onLibrary, enabled = state.libraryServer != null) { Icon(LibraryIcon, contentDescription = stringResource(Res.string.library_title)) }
+                IconButton(onClick = onSettings) { Icon(SettingsIcon, contentDescription = stringResource(Res.string.settings_title)) }
                 TextButton(onClick = onServers) { Text(stringResource(Res.string.servers_title)) }
             }
             // With some server connected the light is green: the ones that are not have to be told.
@@ -227,6 +234,10 @@ internal fun SessionList(
                 singleLine = true,
             )
             if (state.byKind && !state.searching) Kinds(state, actions::selectKind)
+            Tabs(state.tabs.map { Tab(it.serverId, it.alias, it.unread, it.count) }, state.selectedServer, actions::selectServer, actions::moveServer)
+            Tabs(state.agentTabs.map { Tab(it.key, it.label, it.unread, it.count) }, state.selectedAgent, actions::selectAgent, actions::moveAgent) { tab ->
+                Avatar(tab.id, tab.name, 20.dp)
+            }
         }
         val pinned = state.pinned
         val loose = state.loose
@@ -247,7 +258,7 @@ internal fun SessionList(
                 val folder = if (state.searching) state.book.folderOf(entry.folderItem)?.name else null
                 ContextMenuArea(items = entry.menu(state, actions, onToggleUnread, onDelete)) {
                     Box(if (inThread) Modifier.inThread() else Modifier) {
-                        SessionItem(entry, avatar = state.serverAvatars, folder, unsent[entry.key], chosen = entry.key == chosen, onClick = { onChoose(entry.key) })
+                        SessionItem(entry, state.showAgent, folder, unsent[entry.key], chosen = entry.key == chosen, onClick = { onChoose(entry.key) })
                     }
                 }
             }
@@ -298,11 +309,44 @@ private fun Kinds(state: SessionsUiState, onSelect: (SessionKind) -> Unit) = Row
     }
 }
 
+/** One of the lists the sessions are in while they are grouped by their server or their agent. */
+private class Tab<K>(val id: K, val name: String, val unread: Boolean, val count: Int)
+
+/** The [tabs] there are, if any, in the person's order: the right button moves them. */
+@Composable
+private fun <K> Tabs(tabs: List<Tab<K>>, chosen: K?, onSelect: (K) -> Unit, onMove: (K, Int) -> Unit, icon: (@Composable (Tab<K>) -> Unit)? = null) {
+    if (tabs.isEmpty()) return
+    val left = stringResource(Res.string.tab_move_left)
+    val right = stringResource(Res.string.tab_move_right)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        tabs.forEachIndexed { i, tab ->
+            val moves = {
+                listOfNotNull(
+                    if (i > 0) ContextMenuItem(left) { onMove(tab.id, i - 1) } else null,
+                    if (i < tabs.lastIndex) ContextMenuItem(right) { onMove(tab.id, i + 1) } else null,
+                )
+            }
+            ContextMenuArea(moves) {
+                FilterChip(
+                    tab.id == chosen,
+                    onClick = { onSelect(tab.id) },
+                    label = { Text(tab.name, fontWeight = if (tab.unread) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = icon?.let { { it(tab) } },
+                    trailingIcon = if (tab.count > 0) ({ Count(tab.count) }) else null,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Count(unread: Int) = Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(if (unread > 99) "99+" else "$unread") }
+
 @Composable
 private fun SessionItem(
     entry: ListEntry,
     /** Whether its agent is to be seen: not where all of them are of the same one. */
-    avatar: Boolean,
+    agentShown: Boolean,
     /** The folder it is in, when it has to be said. */
     folder: String?,
     unsent: Unsent?,
@@ -320,7 +364,7 @@ private fun SessionItem(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (avatar) Avatar(entry.agent, entry.agentName, 36.dp)
+        if (agentShown) Avatar(entry.agent, entry.agentName, 36.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (row == null) Icon(MaskIcon, contentDescription = stringResource(Res.string.filter_ephemeral), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
@@ -329,7 +373,7 @@ private fun SessionItem(
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    listOfNotNull(folder?.let { stringResource(Res.string.folder_in, it) }, entry.detail()).joinToString(" · "),
+                    listOfNotNull(folder?.let { stringResource(Res.string.folder_in, it) }, entry.detail(showAgent = agentShown)).joinToString(" · "),
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall,
                     color = muted,
@@ -339,7 +383,7 @@ private fun SessionItem(
                 when {
                     row == null -> Unit
                     row.confirming -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                    row.unread > 0 -> Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(if (row.unread > 99) "99+" else "${row.unread}") }
+                    row.unread > 0 -> Count(row.unread)
                 }
             }
             unsent?.Notice()
@@ -352,11 +396,22 @@ private fun ListEntry.time() = when (this) {
     is ListEntry.Temporary -> shortTime(row.updatedAt)
 }
 
-/** Who answers it, and where. */
+/** Its last message, when it is to be shown, or who answers it and where. */
 @Composable
-private fun ListEntry.detail() = when (this) {
-    is ListEntry.Persistent -> rowDetail(row.agentName, row.serverAlias, if (row.working) stringResource(Res.string.session_working) else null, showAgent = true)
-    is ListEntry.Temporary -> stringResource(Res.string.ephemeral_row_detail, rowDetail(row.agentName, row.serverAlias, working = null, showAgent = true))
+private fun ListEntry.detail(showAgent: Boolean): String {
+    val working = (this as? ListEntry.Persistent)?.row?.working == true
+    val last = when (this) {
+        is ListEntry.Persistent -> row.lastMessage
+        is ListEntry.Temporary -> row.lastMessage
+    }
+    if (last != null && !working) {
+        val kinds = AttachmentKind.entries.associateWith { stringResource(it.label()) }
+        return previewLine(last, agentName, stringResource(Res.string.preview_you), kinds::getValue)
+    }
+    return when (this) {
+        is ListEntry.Persistent -> rowDetail(row.agentName, row.serverAlias, if (working) stringResource(Res.string.session_working) else null, showAgent)
+        is ListEntry.Temporary -> stringResource(Res.string.ephemeral_row_detail, rowDetail(row.agentName, row.serverAlias, working = null, showAgent))
+    }
 }
 
 /** What did not reach a server; the refused ones first, as they need the person. Null with nothing to say. */

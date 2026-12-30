@@ -96,6 +96,7 @@ internal fun Sessions(
     onReconnect: () -> Unit,
     commands: SessionCommands,
     library: LibraryCommands,
+    onSettings: () -> Unit,
     onAgent: (AgentKey) -> Unit,
     onInstructions: (session: Pair<String, String>) -> Unit,
 ) {
@@ -107,6 +108,7 @@ internal fun Sessions(
         state.opened?.let {
             onChoose(it.serverId to it.session.id)
             viewModel.selectKind(SessionKind.PERSISTENT)
+            viewModel.selectTabOf(AgentKey(it.serverId, it.session.agentId))
             viewModel.openedHandled()
         }
     }
@@ -114,6 +116,7 @@ internal fun Sessions(
         state.openedEphemeral?.let {
             onChoose(it.serverId to it.ephId)
             viewModel.selectKind(SessionKind.EPHEMERAL)
+            viewModel.selectTabOf(AgentKey(it.serverId, it.agentId))
             viewModel.openedHandled()
         }
     }
@@ -139,6 +142,7 @@ internal fun Sessions(
                 },
                 onServers = onServers,
                 onLibrary = library.open,
+                onSettings = onSettings,
                 commands = commands,
                 modifier = Modifier.width(LIST_WIDTH),
             )
@@ -180,7 +184,16 @@ private fun SessionsViewModel.reveal(session: Pair<String, String>) {
     val now = state.value
     if ((now.pinned + now.folders.flatMap { it.entries } + now.loose).any { it.key == session }) return
     closeSearch()
-    now.entry(session)?.let { selectKind(if (it is ListEntry.Temporary) SessionKind.EPHEMERAL else SessionKind.PERSISTENT) }
+    now.entry(session)?.let {
+        selectKind(if (it is ListEntry.Temporary) SessionKind.EPHEMERAL else SessionKind.PERSISTENT)
+        selectTabOf(it.agent)
+    }
+}
+
+/** Whichever tabs there are, the one with what [agent] has. */
+private fun SessionsViewModel.selectTabOf(agent: AgentKey) {
+    selectServer(agent.serverId)
+    selectAgent(agent)
 }
 
 /** The conversation of a session, asking whether to delete it when it is [toDelete]. */

@@ -35,6 +35,7 @@ internal class Menu(val name: String, val lines: List<Line>)
 /** What goes in the menu bar beside what the window library puts there: the app's own menu and Edit. */
 internal class AppMenu(
     val about: Line.System,
+    val settings: Line.Does,
     val hideOthers: Line.System,
     /** Before Edit. */
     val file: Menu,
@@ -47,7 +48,7 @@ internal class AppMenu(
 /** The menu in the person's language. What it does to [window]'s screen brings it back if it was closed. */
 internal suspend fun appMenu(window: MainWindow): AppMenu {
     val names = names(
-        Res.string.menu_about, Res.string.menu_hide_others, Res.string.menu_file, Res.string.menu_close, Res.string.menu_view,
+        Res.string.menu_about, Res.string.settings_title, Res.string.menu_hide_others, Res.string.menu_file, Res.string.menu_close, Res.string.menu_view,
         Res.string.menu_sessions, Res.string.menu_full_screen, Res.string.menu_session, Res.string.menu_previous, Res.string.menu_next,
         Res.string.menu_playback, Res.string.menu_window, Res.string.menu_minimize, Res.string.menu_zoom, Res.string.menu_show, Res.string.menu_front,
         Res.string.new_session, Res.string.new_ephemeral, Res.string.instructions_title, Res.string.menu_close_ephemeral, Res.string.servers_title, Res.string.sessions_search, Res.string.session_rename,
@@ -78,6 +79,7 @@ internal suspend fun appMenu(window: MainWindow): AppMenu {
 
     return AppMenu(
         about = Line.System(name(Res.string.menu_about), null, "orderFrontStandardAboutPanel:"),
+        settings = does(Res.string.settings_title, Keys(","), asks = true, can = { mayShowSettings }, go = { onSettings() }),
         hideOthers = Line.System(name(Res.string.menu_hide_others), Keys("h", option = true), "hideOtherApplications:"),
         file = Menu(
             name(Res.string.menu_file),

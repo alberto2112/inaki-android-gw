@@ -1,0 +1,148 @@
+package dev.inaki.desktop
+
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.rightClick
+import dev.inaki.desktop.menu.appMenu
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import javax.imageio.ImageIO
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+
+/** What is chosen of the app, and what it changes. */
+@OptIn(ExperimentalTestApi::class)
+class SettingsTest : AppOnServer() {
+    private val settings by lazy { runBlocking { appMenu(mainWindow) }.settings }
+
+    private fun waitUntil(what: String, condition: () -> Boolean) = runCatching { compose.waitUntil(10_000, condition) }.getOrElse { throw AssertionError(what, it) }
+
+    private fun shows(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun waitForGone(text: String) = waitUntil("\"$text\" is still there") { !shows(text) }
+
+    private fun waitChosen(text: String) = waitUntil("\"$text\" is not chosen") {
+        compose.onAllNodes(isSelected() and hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun back() = compose.onNodeWithContentDescription("Back").performClick()
+
+    private fun openSettings() {
+        compose.onNodeWithContentDescription("Settings").performClick()
+        waitFor("By agent")
+    }
+
+    private fun openTwoAgents() {
+        server.agents = """[{"id":"atlas","nombre":"Atlas","descripcion":""},{"id":"nova","nombre":"Nova","descripcion":""}]"""
+        openPaired(
+            "a" to server.session("a", "Garden", updated = "2026-01-03T10:00:00Z"),
+            "b" to server.session("b", "Trip", unread = 2).replace("\"agent_id\":\"atlas\"", "\"agent_id\":\"nova\""),
+        )
+        waitFor("Garden")
+    }
+
+    private fun left(tab: String) = compose.onNode(hasText(tab) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)).fetchSemanticsNode().boundsInRoot.left
+
+    @Test
+    fun `grouped by agent there is a tab for each, in the order the person gives them`() {
+        openTwoAgents()
+        openSettings()
+        waitChosen("Ungrouped")
+        click("By agent")
+        waitChosen("By agent")
+        back()
+        waitFor("Garden")
+        waitForGone("Trip")
+        waitForGone("Persistent")
+        click("Nova")
+        waitFor("Trip")
+        waitForGone("Garden")
+        // One in the other tab, as a notification brings it.
+        mainWindow.show(serverId to "a")
+        waitChosen("Garden")
+
+        assertTrue(left("Atlas") < left("Nova"))
+        compose.onNodeWithText("Nova").performMouseInput { rightClick() }
+        waitFor("Move left")
+        assertFalse(shows("Move right"))
+        click("Move left")
+        waitUntil("it did not move") { left("Nova") < left("Atlas") }
+
+        restart()
+        waitFor("Trip")
+        assertTrue(left("Nova") < left("Atlas"))
+        waitForGone("Garden")
+    }
+
+    @Test
+    fun `a session can show the last thing that was said in it`() {
+        server.write("a", "user", "Water the plants")
+        server.write("a", "assistant", "They are fine")
+        openPaired("a" to server.session("a", "Garden"))
+        waitFor("Garden")
+        click("Garden")
+        waitFor("They are fine")
+        assertFalse(shows("Atlas: They are fine"))
+        openSettings()
+        compose.onNode(isToggleable() and hasText("Show the last message", substring = true)).performClick()
+        back()
+        waitFor("Atlas: They are fine")
+    }
+
+    @Test
+    fun `the downloaded files are deleted after asking, and their limit is kept`() {
+        val picture = ByteArrayOutputStream().also { ImageIO.write(BufferedImage(60, 60, BufferedImage.TYPE_INT_RGB), "png", it) }.toByteArray()
+        server.files["f1"] = picture
+        server.write("a", "assistant", "Here it is", ""","adjuntos":[{"file_id":"f1","nombre":"sea.png","mime":"image/png","tamano":2048}]""")
+        openPaired("a" to server.session("a", "Garden"))
+        waitFor("Garden")
+        compose.onNodeWithContentDescription("Library").performClick()
+        waitUntil("no picture") { compose.onAllNodes(hasContentDescription("Photo: sea.png")).fetchSemanticsNodes().isNotEmpty() }
+        fun kept() = folder.root.resolve("cache/media").walk().count { it.isFile }
+        waitUntil("it was not kept") { kept() == 1 }
+        back()
+        waitFor("Garden")
+        openSettings()
+        waitFor("of 2 GB in use")
+        compose.onNodeWithText("Clear cache").performScrollTo().performClick()
+        waitFor("Clear the media cache?")
+        click("Cancel")
+        assertEquals(1, kept())
+        compose.onNodeWithText("Clear cache").performScrollTo().performClick()
+        click("Clear")
+        waitUntil("it is still there") { kept() == 0 }
+        compose.onNodeWithText("5 GB").performScrollTo().performClick()
+        waitFor("of 5 GB in use")
+
+        restart()
+        waitFor("Garden")
+        openSettings()
+        waitFor("of 5 GB in use")
+    }
+
+    @Test
+    fun `the menu opens them before there is a server, and they close where they were opened`() {
+        open()
+        waitFor("Add server")
+        assertTrue(compose.runOnIdle { settings.can() })
+        compose.runOnIdle { settings.go() }
+        waitFor("By agent")
+        assertFalse(compose.runOnIdle { settings.can() })
+        back()
+        waitFor("Add server")
+    }
+}

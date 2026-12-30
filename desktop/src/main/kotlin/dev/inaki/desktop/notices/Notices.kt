@@ -38,15 +38,15 @@ object NoNotices : Notices {
 
 /** The words for each kind of file in the person's language. */
 internal suspend fun kindNames(): Map<AttachmentKind, String> = AttachmentKind.entries.associateWith {
-    getString(
-        when (it) {
-            AttachmentKind.AUDIO -> Res.string.kind_audio
-            AttachmentKind.PHOTO -> Res.string.kind_photo
-            AttachmentKind.VIDEO -> Res.string.kind_video
-            AttachmentKind.DOCUMENT -> Res.string.kind_document
-            AttachmentKind.ARTIFACT -> Res.string.kind_artifact
-        },
-    )
+    getString(it.label())
+}
+
+internal fun AttachmentKind.label() = when (this) {
+    AttachmentKind.AUDIO -> Res.string.kind_audio
+    AttachmentKind.PHOTO -> Res.string.kind_photo
+    AttachmentKind.VIDEO -> Res.string.kind_video
+    AttachmentKind.DOCUMENT -> Res.string.kind_document
+    AttachmentKind.ARTIFACT -> Res.string.kind_artifact
 }
 
 /** The session under the name the list gives it. */
