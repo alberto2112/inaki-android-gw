@@ -171,6 +171,7 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
                     picking = { picking.getOrPut(it) { Picking(scope) } },
                     voice = { voices.getOrPut(it, graph::voiceNote) },
                     panel,
+                    graph.listWidth,
                     chosen,
                     onChoose = { chosen = it },
                     goTo,

@@ -2,21 +2,27 @@ package dev.inaki.desktop.sessions
 
 import androidx.compose.foundation.ContextMenuArea
 import androidx.compose.foundation.ContextMenuItem
+import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -318,26 +326,38 @@ private fun <K> Tabs(tabs: List<Tab<K>>, chosen: K?, onSelect: (K) -> Unit, onMo
     if (tabs.isEmpty()) return
     val left = stringResource(Res.string.tab_move_left)
     val right = stringResource(Res.string.tab_move_right)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        tabs.forEachIndexed { i, tab ->
-            val moves = {
-                listOfNotNull(
-                    if (i > 0) ContextMenuItem(left) { onMove(tab.id, i - 1) } else null,
-                    if (i < tabs.lastIndex) ContextMenuItem(right) { onMove(tab.id, i + 1) } else null,
-                )
-            }
-            ContextMenuArea(moves) {
-                FilterChip(
-                    tab.id == chosen,
-                    onClick = { onSelect(tab.id) },
-                    label = { Text(tab.name, fontWeight = if (tab.unread) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingIcon = icon?.let { { it(tab) } },
-                    trailingIcon = if (tab.count > 0) ({ Count(tab.count) }) else null,
-                )
-            }
+    val scroll = rememberScrollState()
+    Column {
+        Row(Modifier.fillMaxWidth().testTag("tabs").horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            tabs.forEachIndexed { i, tab -> key(tab.id) {
+                val sight = remember { BringIntoViewRequester() }
+                // Chosen from elsewhere, or moved, it may be out of sight.
+                if (tab.id == chosen) LaunchedEffect(i) { sight.bringIntoView() }
+                val moves = {
+                    listOfNotNull(
+                        if (i > 0) ContextMenuItem(left) { onMove(tab.id, i - 1) } else null,
+                        if (i < tabs.lastIndex) ContextMenuItem(right) { onMove(tab.id, i + 1) } else null,
+                    )
+                }
+                ContextMenuArea(moves) {
+                    FilterChip(
+                        tab.id == chosen,
+                        onClick = { onSelect(tab.id) },
+                        modifier = Modifier.widthIn(max = TAB_MOST).bringIntoViewRequester(sight),
+                        label = { Text(tab.name, fontWeight = if (tab.unread) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingIcon = icon?.let { { it(tab) } },
+                        trailingIcon = if (tab.count > 0) ({ Count(tab.count) }) else null,
+                    )
+                }
+            } }
         }
+        // A mouse without a sideways wheel moves them with this, which also says that there are more.
+        if (scroll.maxValue in 1..<Int.MAX_VALUE) HorizontalScrollbar(rememberScrollbarAdapter(scroll), Modifier.fillMaxWidth().padding(top = 2.dp))
     }
 }
+
+/** A longer name is cut: it is not to take the place of the others. */
+private val TAB_MOST = 220.dp
 
 @Composable
 private fun Count(unread: Int) = Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(if (unread > 99) "99+" else "$unread") }

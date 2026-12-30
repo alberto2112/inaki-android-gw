@@ -1,8 +1,5 @@
 package dev.inaki.desktop.artifacts
 
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,13 +14,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import java.awt.Cursor
+import dev.inaki.desktop.DragEdge
+import dev.inaki.desktop.EDGE
 
 /** How wide the person left the panel: the same for every session while the app is open. */
 @Stable
@@ -54,15 +49,7 @@ internal fun BesideChat(width: PanelWidth, beside: (@Composable () -> Unit)?, ch
             // The same place in the tree however wide it is: moved elsewhere, the page would start again.
             Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(taken)) { beside() }
             if (!over) {
-                val density = LocalDensity.current
-                val drag = rememberDraggableState { width.drag(with(density) { it.toDp() }, room) }
-                Box(
-                    Modifier.align(Alignment.CenterEnd).offset(x = -taken).width(EDGE).fillMaxHeight()
-                        .pointerHoverIcon(PointerIcon(Cursor(Cursor.E_RESIZE_CURSOR)))
-                        .draggable(drag, Orientation.Horizontal)
-                        .testTag("panel edge"),
-                    contentAlignment = Alignment.CenterEnd,
-                ) { VerticalDivider() }
+                DragEdge({ width.drag(it, room) }, Modifier.align(Alignment.CenterEnd).offset(x = -taken).testTag("panel edge")) { VerticalDivider() }
             }
         }
     }
@@ -70,4 +57,3 @@ internal fun BesideChat(width: PanelWidth, beside: (@Composable () -> Unit)?, ch
 
 private val CHAT_LEAST = 340.dp
 private val PANEL_LEAST = 320.dp
-private val EDGE = 10.dp

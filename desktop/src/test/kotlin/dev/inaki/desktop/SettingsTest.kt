@@ -3,12 +3,16 @@ package dev.inaki.desktop
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.ScrollWheel
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
@@ -86,6 +90,33 @@ class SettingsTest : AppOnServer() {
         waitFor("Trip")
         assertTrue(left("Nova") < left("Atlas"))
         waitForGone("Garden")
+    }
+
+    @Test
+    fun `the tabs are in one line that moves, and the chosen one is in sight`() {
+        val agents = List(9) { "agent$it" to "Helper number $it" }
+        server.agents = agents.joinToString(",", "[", "]") { (id, name) -> """{"id":"$id","nombre":"$name","descripcion":""}""" }
+        openPaired(*Array(9) { "s$it" to server.session("s$it", "Session $it").replace("\"agent_id\":\"atlas\"", "\"agent_id\":\"agent$it\"") })
+        openSettings()
+        click("By agent")
+        waitChosen("By agent")
+        back()
+        waitFor("Helper number 8")
+        fun tab(i: Int) = compose.onNode(hasText("Helper number $i") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+        assertEquals(1, agents.indices.map { tab(it).fetchSemanticsNode().positionInRoot.y }.distinct().size)
+        tab(0).assertIsDisplayed()
+        tab(8).assertIsNotDisplayed()
+
+        // As a notification brings it.
+        mainWindow.show(serverId to "s8")
+        waitUntil("the chosen tab is out of sight") { runCatching { tab(8).assertIsDisplayed() }.isSuccess }
+        tab(0).assertIsNotDisplayed()
+
+        compose.onNodeWithTag("tabs").performMouseInput {
+            moveTo(center)
+            scroll(-1_000f, ScrollWheel.Horizontal)
+        }
+        waitUntil("they do not move") { runCatching { tab(0).assertIsDisplayed() }.isSuccess }
     }
 
     @Test

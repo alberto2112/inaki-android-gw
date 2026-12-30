@@ -3,11 +3,13 @@ package dev.inaki.desktop.sessions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -31,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,6 +51,8 @@ import dev.inaki.app.ui.sessions.SessionsViewModel
 import dev.inaki.app.ui.sessions.rowDetail
 import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.desktop.ActionButton
+import dev.inaki.desktop.DragEdge
+import dev.inaki.desktop.EDGE
 import dev.inaki.desktop.Unsent
 import dev.inaki.desktop.agents.Avatar
 import dev.inaki.desktop.artifacts.PanelWidth
@@ -88,6 +93,7 @@ internal fun Sessions(
     picking: (session: Pair<String, String>) -> Picking,
     voice: (session: Pair<String, String>) -> VoiceNote,
     panel: PanelWidth,
+    width: ListWidth,
     chosen: Pair<String, String>?,
     onChoose: (Pair<String, String>?) -> Unit,
     /** What was asked to show last, until [onGone] says it was. */
@@ -127,7 +133,9 @@ internal fun Sessions(
 
     // Asked from the list: it opens, so what is about to be deleted is in sight.
     var deleting by remember { mutableStateOf<Pair<String, String>?>(null) }
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val room = maxWidth
+        val taken = width.within(room)
         Row(Modifier.fillMaxSize()) {
             SessionList(
                 state = state,
@@ -145,7 +153,7 @@ internal fun Sessions(
                 onLibrary = library.open,
                 onSettings = onSettings,
                 commands = commands,
-                modifier = Modifier.width(LIST_WIDTH),
+                modifier = Modifier.width(taken),
             )
             VerticalDivider()
             // The list may leave it out: it is still open.
@@ -164,6 +172,8 @@ internal fun Sessions(
                 }
             }
         }
+        // Over the line and a little of both sides, which keep their room.
+        DragEdge({ width.drag(it, room) }, Modifier.offset(x = taken - EDGE / 2).testTag("list edge"), onDone = { width.keep(room) })
         SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
     }
     state.renaming?.let { row ->
@@ -360,5 +370,3 @@ private fun Notice(failed: Boolean, text: StringResource, notices: SnackbarHostS
     val message = stringResource(text)
     LaunchedEffect(failed) { if (failed) notices.showSnackbar(message) }
 }
-
-private val LIST_WIDTH = 340.dp

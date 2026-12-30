@@ -75,6 +75,7 @@ import dev.inaki.desktop.resources.chat_voice_note
 import dev.inaki.desktop.secrets.MasterKey
 import dev.inaki.desktop.secrets.SecretStore
 import dev.inaki.desktop.servers.UncutPairing
+import dev.inaki.desktop.sessions.ListWidth
 import dev.inaki.desktop.settings.Settings
 import dev.inaki.desktop.voice.Microphone
 import dev.inaki.desktop.voice.SystemMicrophone
@@ -130,6 +131,7 @@ class DesktopGraph private constructor(
     val libraries: Libraries,
     val agents: Agents,
     val settings: Settings,
+    val listWidth: ListWidth,
     /** The last message of each session, and of each ephemeral. */
     val lastMessages: Flow<Map<Pair<String, String>, Message>>,
     val lastEphemeralMessages: Flow<Map<Pair<String, String>, Message>>,
@@ -363,13 +365,14 @@ class DesktopGraph private constructor(
             }
             scope.launch { hub.servers.filterNotNull().map { all -> all.map { it.server.id }.toSet() }.distinctUntilChanged().collect(notices::keepOnly) }
             main.launch { sessions.observe().map { all -> all.sumOf { it.session.unread } }.distinctUntilChanged().collect(notices::unread) }
-            val viewSettings = DataStoreViewSettingsStore(PreferenceDataStoreFactory.create(scope = scope + Dispatchers.IO) { directory.resolve("view.preferences_pb") })
+            val view = PreferenceDataStoreFactory.create(scope = scope + Dispatchers.IO) { directory.resolve("view.preferences_pb") }
+            val viewSettings = DataStoreViewSettingsStore(view)
             val libraries = Libraries(servers, manager, live.updates, hub, sessions, media, player, artifacts, viewSettings)
             val agents = Agents(servers, manager, hub, sessions, RoomAgentAvatars(database), avatars, unfinished)
             val settings = Settings(viewSettings, audioSettings, storage, media, scope)
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope, deviceName), scope)
             val unsent = unsent(kept, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())
-            return DesktopGraph(hub, sessions, RoomSessionFolders(database), ephemerals, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), libraries, agents, settings, messages.observeLast(), ephemerals.observeLast(), microphone, chat, ephemeralChat, sender, unfinished, scope, main, database)
+            return DesktopGraph(hub, sessions, RoomSessionFolders(database), ephemerals, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), libraries, agents, settings, ListWidth(view, scope), messages.observeLast(), ephemerals.observeLast(), microphone, chat, ephemeralChat, sender, unfinished, scope, main, database)
         }
 
         /** How long closing waits for a message on its way. */
