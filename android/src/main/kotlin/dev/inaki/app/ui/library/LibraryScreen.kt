@@ -114,7 +114,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.time.format.TextStyle
 import java.util.Locale
 
 /**
@@ -582,11 +581,6 @@ internal fun bucketTitle(bucket: DayBucket): String = when (bucket) {
     is DayBucket.Month -> monthTitle(bucket.month, java.time.YearMonth.now(), LocalConfiguration.current.locales[0])
 }
 
-internal fun monthTitle(month: java.time.YearMonth, now: java.time.YearMonth, locale: Locale): String {
-    val name = month.month.getDisplayName(TextStyle.FULL_STANDALONE, locale).replaceFirstChar { it.titlecase(locale) }
-    return if (month.year == now.year) name else "$name ${month.year}"
-}
-
 /** Three equal squares to a row, so a last row with fewer keeps the same size. */
 @Composable
 private fun TileRow(
@@ -714,17 +708,6 @@ private fun FileRow(
                 }
             }
         }
-    }
-}
-
-/** When a row's file was sent, in the shortest way its day bucket allows: the time, the weekday and time, or the date. */
-internal fun formatRowDate(at: Instant, bucket: DayBucket, zone: ZoneId, locale: Locale): String {
-    val local = at.atZone(zone)
-    return when (bucket) {
-        DayBucket.Today, DayBucket.Yesterday -> DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).format(local)
-        DayBucket.ThisWeek -> DateTimeFormatter.ofPattern("EEE", locale).format(local) + ", " +
-            DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).format(local)
-        is DayBucket.Month -> DateTimeFormatter.ofPattern("d MMM", locale).format(local)
     }
 }
 

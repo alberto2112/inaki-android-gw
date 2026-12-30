@@ -146,6 +146,8 @@ class LibraryViewModel(
     private val searchDebounceMs: Long = 300,
     /** Learns the length of the cached audio and video (S10); without it only the server's is shown. */
     private val durations: MediaDurations? = null,
+    /** Waits until another thumbnail may be asked of a server: each is a request of the ones it takes in a minute. */
+    private val thumbnailTurn: suspend (serverId: String) -> Unit = {},
 ) : ViewModel() {
     private val mutable = MutableStateFlow(
         LibraryState(serverId, lockedSession = lockedSession, list = LibraryList.empty(FilesQuery(sessionId = lockedSession))),
@@ -345,6 +347,9 @@ class LibraryViewModel(
         loadJob = viewModelScope.launch { fetch(id, state.serverId, state.list.query.copy(before = cursor)) }
     }
 
+    /** Asks again for what is shown, after a time without hearing from the server. What is there stays meanwhile. */
+    fun refresh() = if (mutable.value.loaded) refetch() else reload()
+
     /** The load-failed notice's action: the first page again, or the page that failed. */
     fun retry() {
         if (mutable.value.loaded) loadMore() else reload()
@@ -390,7 +395,10 @@ class LibraryViewModel(
     private suspend fun thumbnailFile(serverId: String, fileId: String): File? {
         val seen = "$serverId/$fileId"
         if (seen in noThumbnail) return null
-        return media.obtain(MediaKey(serverId, THUMBNAIL_PREFIX + fileId), "thumbnail.jpg") { target ->
+        val key = MediaKey(serverId, THUMBNAIL_PREFIX + fileId)
+        // Out here, where one that is no longer looked at gives its place up.
+        if (media.peek(key) == null) thumbnailTurn(serverId)
+        return media.obtain(key, "thumbnail.jpg") { target ->
             when (val result = source.thumbnail(serverId, fileId, target)) {
                 is ApiResult.Ok -> (result.value != null).also { if (!it) noThumbnail += seen }
                 else -> false
