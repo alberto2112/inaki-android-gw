@@ -1,9 +1,11 @@
 package dev.inaki.desktop.servers
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
@@ -24,10 +27,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.inaki.app.ui.servers.ServerView
+import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.core.servers.ServerStatus
+import dev.inaki.desktop.agents.Avatar
 import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -41,6 +48,7 @@ fun ServerList(
     onEdit: (String) -> Unit,
     onPair: (String) -> Unit,
     onCheck: (String) -> Unit,
+    onAgent: (AgentKey) -> Unit,
 ) {
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -66,13 +74,13 @@ fun ServerList(
         }
         items(servers, key = { it.server.id }) { view ->
             val id = view.server.id
-            ServerCard(view, onEdit = { onEdit(id) }, onPair = { onPair(id) }, onCheck = { onCheck(id) })
+            ServerCard(view, onEdit = { onEdit(id) }, onPair = { onPair(id) }, onCheck = { onCheck(id) }, onAgent)
         }
     }
 }
 
 @Composable
-private fun ServerCard(view: ServerView, onEdit: () -> Unit, onPair: () -> Unit, onCheck: () -> Unit) {
+private fun ServerCard(view: ServerView, onEdit: () -> Unit, onPair: () -> Unit, onCheck: () -> Unit, onAgent: (AgentKey) -> Unit) {
     ElevatedCard(Modifier.widthIn(max = CONTENT_WIDTH).fillMaxWidth()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -88,7 +96,13 @@ private fun ServerCard(view: ServerView, onEdit: () -> Unit, onPair: () -> Unit,
             Field(Res.string.server_address, view.server.url + view.server.port?.let { ":$it" }.orEmpty())
             view.version?.let { Field(Res.string.server_version, it) }
             view.server.pairing?.let { Field(Res.string.server_paired, "${it.user.name} · ${it.user.role}") }
-            if (view.agents.isNotEmpty()) Field(Res.string.servers_agents, view.agents.joinToString { it.name })
+            if (view.agents.isNotEmpty()) {
+                Line(Res.string.servers_agents) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        view.agents.forEach { AgentChip(AgentKey(view.server.id, it.id), it.name, onAgent) }
+                    }
+                }
+            }
             when (view.status) {
                 ServerStatus.KEY_CHANGED -> Help(Res.string.server_key_changed_help)
                 ServerStatus.REVOKED -> Help(Res.string.server_revoked_help)
@@ -119,8 +133,22 @@ fun StatusMark(status: ServerStatus?) {
     }
 }
 
+/** One agent, which opens. */
 @Composable
-private fun Field(label: StringResource, value: String) {
+private fun AgentChip(key: AgentKey, name: String, onAgent: (AgentKey) -> Unit) = Row(
+    Modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button) { onAgent(key) }.padding(end = 10.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+) {
+    Avatar(key, name, 28.dp)
+    Text(name, style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+private fun Field(label: StringResource, value: String) = Line(label) { SelectionContainer { Text(value, style = MaterialTheme.typography.bodyMedium) } }
+
+@Composable
+private fun Line(label: StringResource, value: @Composable () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             stringResource(label),
@@ -128,7 +156,7 @@ private fun Field(label: StringResource, value: String) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        SelectionContainer(Modifier.weight(1f)) { Text(value, style = MaterialTheme.typography.bodyMedium) }
+        Box(Modifier.weight(1f)) { value() }
     }
 }
 

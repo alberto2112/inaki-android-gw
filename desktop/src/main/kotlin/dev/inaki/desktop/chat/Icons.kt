@@ -73,3 +73,5 @@ internal val EditIcon by lazy {
 internal val DeleteIcon by lazy {
     glyph("Delete", "M6,19c0,1.1 0.9,2 2,2h8c1.1,0 2,-0.9 2,-2V7H6V19zM19,4h-3.5l-1,-1h-5l-1,1H5v2h14V4z")
 }
+
+internal val InstructionsIcon by lazy { glyph("Instructions", "M14,17H7v-2h7V17zM17,13H7v-2h10V13zM17,9H7V7h10V9zM19,3H5C3.9,3 3,3.9 3,5v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V5C21,3.9 20.1,3 19,3zM19,19H5V5h14V19z", PathFillType.EvenOdd) }
