@@ -80,6 +80,7 @@ internal fun SessionList(
     actions: SessionsViewModel,
     onChoose: (SessionRow) -> Unit,
     onToggleUnread: (SessionRow) -> Unit,
+    onDelete: (SessionRow) -> Unit,
     onServers: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -122,6 +123,7 @@ internal fun SessionList(
                 val toggle = stringResource(row.toggleLabel())
                 val rename = stringResource(Res.string.session_rename)
                 val move = stringResource(Res.string.folder_move)
+                val delete = stringResource(Res.string.chat_delete)
                 val folder = if (state.searching) state.book.folderOf(row.folderItem)?.name else null
                 ContextMenuArea(
                     items = {
@@ -129,6 +131,7 @@ internal fun SessionList(
                             ContextMenuItem(toggle) { onToggleUnread(row) },
                             if (inbox) null else ContextMenuItem(rename) { actions.askRename(row) },
                             if (inbox) null else ContextMenuItem(move) { actions.askFolder(row, state) },
+                            ContextMenuItem(delete) { onDelete(row) },
                         )
                     },
                 ) {

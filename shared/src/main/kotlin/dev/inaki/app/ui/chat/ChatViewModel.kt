@@ -468,8 +468,9 @@ class ChatViewModel(
     private var highlightJob: Job? = null
 
     init {
-        // A deleted session forgets its draft. The text of an edit is not one: if this is cut, the original goes.
-        viewModelScope.keepDraft(draft, state.map { if (it.deleted) "" else it.edit?.takeIf(QueuedEdit::open)?.draft ?: it.draft }) { saved ->
+        // A deleted session forgets its draft. The text of an edit or a rewind is not one: if this is cut, the original
+        // goes, or nothing was erased, and sent later it would be a new message.
+        viewModelScope.keepDraft(draft, state.map { if (it.deleted) "" else it.edit?.takeIf(QueuedEdit::open)?.draft ?: it.rewind?.draft ?: it.draft }) { saved ->
             mutable.update { if (it.draft.isEmpty()) it.copy(draft = saved) else it }
         }
         viewModelScope.launch { source.messages.collect { kept ->
@@ -828,7 +829,7 @@ class ChatViewModel(
             withContext(NonCancellable) {
                 val saved = source.saveEdit(edit.clientMessageId, text)
                 mutable.update {
-                    if (saved) it.copy(edit = null, draft = edit.draft) else it.copy(edit = null, problem = ChatProblem.EditTooLate)
+                    if (saved) it.copy(edit = null, draft = it.edit?.draft ?: edit.draft) else it.copy(edit = null, problem = ChatProblem.EditTooLate)
                 }
             }
         }
@@ -871,7 +872,7 @@ class ChatViewModel(
                         }
                         val bubble = ChatBubble("local-${localKeys++}", ChatRole.USER, text, pending = true, sentAt = clock())
                         show { sent(bubble, place = rewind.fromId - 1).taken(bubble.key, result.value.messageId) }
-                        mutable.update { it.copy(rewind = null, draft = "") }
+                        mutable.update { it.copy(rewind = null, draft = it.rewind?.draft ?: rewind.draft) }
                     }
                     is ApiResult.HttpError ->
                         if (result.error == INVALID_REWIND) reconcileRewind(rewind, text, result) else rewindRefused(rewind, result)
@@ -882,7 +883,7 @@ class ChatViewModel(
     }
 
     private fun rewindRefused(rewind: Rewind, error: ApiResult<Nothing>) = mutable.update {
-        it.copy(rewind = rewind.copy(sending = false), problem = ChatProblem.RewindFailed(error))
+        it.copy(rewind = (it.rewind ?: rewind).copy(sending = false), problem = ChatProblem.RewindFailed(error))
     }
 
     /**
@@ -899,7 +900,7 @@ class ChatViewModel(
     private suspend fun reconcileRewind(rewind: Rewind, text: String, error: ApiResult<Nothing>) {
         val refused = error is ApiResult.HttpError
         fun undecided(problem: ChatProblem) = mutable.update {
-            if (refused) it.copy(rewind = null, problem = problem) else it.copy(rewind = rewind.copy(sending = false), problem = problem)
+            if (refused) it.copy(rewind = null, problem = problem) else it.copy(rewind = (it.rewind ?: rewind).copy(sending = false), problem = problem)
         }
         if (source.catchUp() !is ApiResult.Ok) {
             return undecided(if (refused) ChatProblem.RewindFailed(error) else ChatProblem.RewindUnconfirmed)
@@ -915,7 +916,7 @@ class ChatViewModel(
                 mutable.update {
                     it.copy(
                         rewind = null,
-                        draft = if (saved) "" else it.draft,
+                        draft = if (saved) it.rewind?.draft ?: rewind.draft else it.draft,
                         problem = if (refused) ChatProblem.RewindFailed(error) else null,
                     )
                 }
@@ -1038,9 +1039,7 @@ class ChatViewModel(
                     if (picked.isNotEmpty()) this@ChatViewModel.picked?.release(picked)
                 } catch (_: IOException) {
                     mutable.update {
-                        it.copy(
-                            draft = it.draft.ifEmpty { text },
-                            returnedTexts = it.returnedTexts + listOf(text).filter { back -> back.isNotEmpty() && it.draft.isNotEmpty() },
+                        it.withBack(text).copy(
                             problem = ChatProblem.SendFailed(ApiResult.NetworkError(IOException("Not kept"))),
                             returnedFiles = it.returnedFiles + picked,
                             returnedVoices = it.returnedVoices + listOfNotNull(voice),
@@ -1252,13 +1251,27 @@ class ChatViewModel(
         viewModelScope.launch { source.cancelQueued(id) }
     }
 
+    /**
+     * Puts [text] back in the draft, or apart if there is another. While a message is being corrected
+     * that is the draft that waits for it to end: never the box, which has the other message.
+     */
+    private fun ChatState.withBack(text: String): ChatState {
+        fun before(draft: String) = listOf(text, draft).filter(String::isNotBlank).joinToString("\n\n")
+        val edit = edit?.takeIf(QueuedEdit::open)
+        return when {
+            text.isEmpty() -> this
+            edit != null -> copy(edit = edit.copy(draft = before(edit.draft)))
+            rewind != null -> copy(rewind = rewind.copy(draft = before(rewind.draft)))
+            draft.isEmpty() -> copy(draft = text)
+            else -> copy(returnedTexts = returnedTexts + text)
+        }
+    }
+
     /** Takes back a message the server did not accept and returns its text to the draft. */
     private fun unsent(key: String, text: String, error: ApiResult<Nothing>, files: List<SharedFile> = emptyList()) {
         show { unsent(key) }
         mutable.update {
-            it.copy(
-                draft = it.draft.ifEmpty { text },
-                returnedTexts = it.returnedTexts + listOf(text).filter { back -> back.isNotEmpty() && it.draft.isNotEmpty() },
+            it.withBack(text).copy(
                 problem = ChatProblem.SendFailed(error),
                 returnedFiles = it.returnedFiles + files,
             )
