@@ -3,6 +3,7 @@ package dev.inaki.desktop.sessions
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ContextMenuArea
 import androidx.compose.foundation.ContextMenuItem
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -64,9 +66,16 @@ internal fun SessionsViewModel.askFolder(row: SessionRow, state: SessionsUiState
     if (state.book.folders.isEmpty()) ListMenu.NewFolder(row.folderItem) else ListMenu.Move(row.folderItem, row.title),
 )
 
-/** A folder's own line. Folded it names its newest unread session, and tells what its sessions have [unsent]. */
+/** Behind what a dragged session would go to. */
 @Composable
-internal fun FolderItem(group: FolderGroup, first: Boolean, unsent: Unsent, actions: SessionsViewModel) {
+internal fun dropColor(target: Boolean): Color = if (target) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+
+/**
+ * A folder's own line. Folded it names its newest unread session, and tells what its sessions have [unsent].
+ * It is the [target] while a session is dragged over it.
+ */
+@Composable
+internal fun FolderItem(group: FolderGroup, first: Boolean, unsent: Unsent, target: Boolean, actions: SessionsViewModel) {
     val rename = stringResource(Res.string.folder_rename)
     val up = stringResource(Res.string.folder_up)
     val delete = stringResource(Res.string.folder_delete)
@@ -82,6 +91,7 @@ internal fun FolderItem(group: FolderGroup, first: Boolean, unsent: Unsent, acti
         Row(
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
+                .background(dropColor(target))
                 .clickable(onClickLabel = stringResource(if (group.folded) Res.string.folder_unfold else Res.string.folder_fold)) { actions.toggleFolder(group) }
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -145,11 +155,15 @@ internal fun Modifier.inThread(): Modifier {
         .padding(start = 6.dp)
 }
 
-/** Between the folders and the sessions in none. */
+/** Between the folders and the sessions in none. It is the [target] while a session is dragged out of its folder. */
 @Composable
-internal fun ConversationsLine() {
+internal fun ConversationsLine(target: Boolean) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth()
+            .padding(top = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(dropColor(target))
+            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

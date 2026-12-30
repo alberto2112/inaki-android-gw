@@ -9,11 +9,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,7 +35,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,37 +120,46 @@ internal fun SessionList(
             if (state.query.isNotBlank()) Hint(Res.string.sessions_empty_search)
             else if (state.overall != OverallStatus.CHECKING) Hint(Res.string.sessions_empty)
         }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-            fun sessions(rows: List<SessionRow>, inThread: Boolean = false) = items(rows, key = { "${it.serverId}/${it.sessionId}" }) { row ->
-                val inbox = state.isInbox(row)
-                val toggle = stringResource(row.toggleLabel())
-                val rename = stringResource(Res.string.session_rename)
-                val move = stringResource(Res.string.folder_move)
-                val folder = if (state.searching) state.book.folderOf(row.folderItem)?.name else null
-                ContextMenuArea(
-                    items = {
-                        listOfNotNull(
-                            ContextMenuItem(toggle) { onToggleUnread(row) },
-                            if (inbox) null else ContextMenuItem(rename) { actions.askRename(row) },
-                            if (inbox) null else ContextMenuItem(move) { actions.askFolder(row, state) },
-                        )
-                    },
-                ) {
-                    Box(if (inThread) Modifier.inThread() else Modifier) {
-                        SessionItem(row, inbox, folder, unsent[row.key], chosen = row.key == chosen, onClick = { onChoose(row) })
+        val list = rememberLazyListState()
+        val drag = rememberSessionDrag(list, state)
+        DragScroll(drag, list)
+        Box(Modifier.weight(1f).clipToBounds().dragsSessions(drag) { row, target -> actions.moveTo(row.folderItem, target.folderId) }) {
+            LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                fun sessions(rows: List<SessionRow>, inThread: Boolean = false) = items(rows, key = { it.itemKey }) { row ->
+                    val inbox = state.isInbox(row)
+                    val toggle = stringResource(row.toggleLabel())
+                    val rename = stringResource(Res.string.session_rename)
+                    val move = stringResource(Res.string.folder_move)
+                    val folder = if (state.searching) state.book.folderOf(row.folderItem)?.name else null
+                    ContextMenuArea(
+                        items = {
+                            listOfNotNull(
+                                ContextMenuItem(toggle) { onToggleUnread(row) },
+                                if (inbox) null else ContextMenuItem(rename) { actions.askRename(row) },
+                                if (inbox) null else ContextMenuItem(move) { actions.askFolder(row, state) },
+                            )
+                        },
+                    ) {
+                        Box((if (inThread) Modifier.inThread() else Modifier).alpha(if (drag.row?.key == row.key) 0.4f else 1f)) {
+                            SessionItem(row, inbox, folder, unsent[row.key], chosen = row.key == chosen, onClick = { onChoose(row) })
+                        }
                     }
                 }
-            }
-            sessions(state.sections.inbox)
-            state.folders.forEach { group ->
-                item(key = "folder/${group.id}") {
-                    val waiting = group.rows.mapNotNull { unsent[it.key] }.fold(Unsent(), Unsent::plus)
-                    FolderItem(group, first = state.folderAbove(group.id) == null, waiting, actions)
+                sessions(state.sections.inbox)
+                state.folders.forEach { group ->
+                    item(key = folderKey(group.id)) {
+                        val waiting = group.rows.mapNotNull { unsent[it.key] }.fold(Unsent(), Unsent::plus)
+                        FolderItem(group, first = state.folderAbove(group.id) == null, waiting, target = drag.target == Target(group.id), actions)
+                    }
+                    if (!group.folded) sessions(group.rows, inThread = true)
                 }
-                if (!group.folded) sessions(group.rows, inThread = true)
+                // With every session in a folder it only shows to take one out.
+                if (state.folders.isNotEmpty() && (state.sections.persistent.isNotEmpty() || drag.filed)) {
+                    item(key = ConversationsKey) { ConversationsLine(target = drag.target == Target(null)) }
+                }
+                sessions(state.sections.persistent)
             }
-            if (state.folders.isNotEmpty() && state.sections.persistent.isNotEmpty()) item(key = "conversations") { ConversationsLine() }
-            sessions(state.sections.persistent)
+            Dragged(drag)
         }
     }
 }

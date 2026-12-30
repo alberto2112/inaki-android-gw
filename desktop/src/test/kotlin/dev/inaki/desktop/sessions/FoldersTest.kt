@@ -1,10 +1,12 @@
 package dev.inaki.desktop.sessions
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
@@ -183,5 +185,148 @@ class FoldersTest : AppOnServer() {
 
         waitFor("Kitchen")
         waitFor("1 session")
+    }
+
+    private fun middle(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.center
+
+    /** Presses the mouse on [text] and takes it to [to], without letting go. */
+    private fun drag(text: String, to: Offset) {
+        val from = middle(text)
+        compose.onRoot().performMouseInput {
+            moveTo(from)
+            press()
+            moveTo(from + Offset(0f, 20f))
+            moveTo(to)
+        }
+        compose.waitForIdle()
+    }
+
+    private fun drop() {
+        compose.onRoot().performMouseInput { release() }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun `a session dragged to a folder goes in, even with the folder folded`() {
+        openThree()
+        fileInNew("Garden", "Home things")
+        click("Home things")
+        waitForCount("1 session", 0)
+
+        drag("Recipes", middle("Home things"))
+        drop()
+
+        waitForCount("Recipes", 0)
+        click("Home things")
+        waitFor("2 sessions")
+        compose.onNodeWithText("Recipes").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a session dropped on one that is in a folder goes to that folder`() {
+        openThree()
+        fileInNew("Garden", "Home things")
+
+        drag("Recipes", middle("Garden"))
+        drop()
+
+        waitFor("2 sessions")
+    }
+
+    @Test
+    fun `a session is dragged from one folder to another`() {
+        openThree()
+        fileInNew("Garden", "Below")
+        fileInNew("Trip", "Above", first = false)
+
+        drag("Trip", middle("Below"))
+        drop()
+
+        waitFor("2 sessions")
+        waitFor("empty")
+        assertEquals(true, top("Trip") > top("Below"))
+    }
+
+    @Test
+    fun `a session dragged to the conversations leaves its folder`() {
+        openThree()
+        fileInNew("Garden", "Home things")
+
+        drag("Garden", middle("Recipes"))
+        drop()
+
+        waitFor("empty")
+        compose.onNodeWithText("Garden").assertIsDisplayed()
+    }
+
+    @Test
+    fun `with every session in a folder there is still somewhere to take one out`() {
+        openPaired("a" to server.session("a", "Garden", updated = "2026-01-02T10:00:00Z"))
+        waitFor("Garden")
+        fileInNew("Garden", "Home things")
+        assertEquals(0, count("Conversations"))
+
+        drag("Garden", middle("Garden") + Offset(0f, 30f))
+        waitForCount("Conversations", 1)
+        val outside = middle("Conversations")
+        compose.onRoot().performMouseInput { moveTo(outside) }
+        drop()
+
+        waitFor("empty")
+    }
+
+    @Test
+    fun `the inbox is not dragged, and a session let go outside the list stays where it was`() {
+        openThree()
+        fileInNew("Garden", "Home things")
+
+        drag("Inbox", middle("Home things"))
+        drop()
+        drag("Garden", Offset(middle("Garden").x, 5f))
+        drop()
+
+        waitFor("1 session")
+        assertEquals(0, count("empty"))
+    }
+
+    @Test
+    fun `a click that shakes a little still opens the session`() {
+        openThree()
+        fileInNew("Garden", "Home things")
+        val from = middle("Recipes")
+
+        compose.onRoot().performMouseInput {
+            moveTo(from)
+            press()
+            moveTo(from + Offset(2f, 2f))
+            release()
+        }
+
+        waitFor("Write to start the conversation.")
+    }
+
+    @Test
+    fun `dragging to the edge scrolls to a folder that is out of sight`() {
+        openPaired(*(10..49).map { "s$it" to server.session("s$it", "Session $it", updated = "2026-01-02T10:$it:00Z") }.toTypedArray())
+        waitFor("Session 49")
+        fileInNew("Session 49", "Home things")
+        val list = middle("Session 48")
+        compose.onRoot().performMouseInput {
+            moveTo(list)
+            repeat(30) { scroll(10f) }
+        }
+        waitForCount("Home things", 0)
+        waitFor("Session 10")
+
+        drag("Session 10", Offset(list.x, top("Session 10")))
+        val edge = middle("Search sessions").y + 45f
+        compose.onRoot().performMouseInput { moveTo(Offset(list.x, edge)) }
+        waitForCount("Home things", 1)
+        compose.waitForIdle()
+        val folder = middle("Home things")
+        compose.onRoot().performMouseInput { moveTo(folder) }
+        drop()
+
+        waitFor("2 sessions")
     }
 }
