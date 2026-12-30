@@ -1181,6 +1181,55 @@ class ChatViewModelTest {
         assertEquals("a medias", vm.state.value.draft)
     }
 
+    /** The box holds another message meanwhile: emptied to write it again, it is still that one. */
+    @Test
+    fun `a text that comes back during an edit waits for it to end`() {
+        val vm = twoQueued()
+        source.sendAnswer = CompletableDeferred()
+        vm.setDraft("rechazado")
+        vm.send()
+        vm.startEdit("c2")
+        vm.setDraft("")
+
+        source.sendAnswer!!.complete(ApiResult.HttpError(400, "invalido", ""))
+
+        assertEquals("", vm.state.value.draft)
+        vm.cancelEdit()
+        assertEquals("rechazado", vm.state.value.draft)
+    }
+
+    @Test
+    fun `a text that comes back during an edit is kept apart from the draft that waits`() {
+        val vm = twoQueued()
+        source.sendAnswer = CompletableDeferred()
+        vm.setDraft("rechazado")
+        vm.send()
+        vm.setDraft("a medias")
+        vm.startEdit("c2")
+        vm.setDraft("")
+
+        source.sendAnswer!!.complete(ApiResult.HttpError(400, "invalido", ""))
+
+        assertEquals("", vm.state.value.draft)
+        assertEquals(listOf("rechazado"), vm.state.value.returnedTexts)
+        vm.cancelEdit()
+        assertEquals("a medias", vm.state.value.draft)
+    }
+
+    @Test
+    fun `a text that comes back during a rewind is kept apart`() {
+        conversation()
+        val vm = vm()
+        source.sharedAnswer = ApiResult.HttpError(413, "fichero_demasiado_grande", "")
+        vm.startRewind("m3")
+        vm.setDraft("")
+
+        vm.sendShared("rechazado", listOf(photo))
+
+        assertEquals("", vm.state.value.draft)
+        assertEquals(listOf("rechazado"), vm.state.value.returnedTexts)
+    }
+
     @Test
     fun `leaving the chat in the middle of an edit lets the original go`() {
         val vm = twoQueued()

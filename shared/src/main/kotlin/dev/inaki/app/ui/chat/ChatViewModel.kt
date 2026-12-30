@@ -1038,9 +1038,7 @@ class ChatViewModel(
                     if (picked.isNotEmpty()) this@ChatViewModel.picked?.release(picked)
                 } catch (_: IOException) {
                     mutable.update {
-                        it.copy(
-                            draft = it.draft.ifEmpty { text },
-                            returnedTexts = it.returnedTexts + listOf(text).filter { back -> back.isNotEmpty() && it.draft.isNotEmpty() },
+                        it.withBack(text).copy(
                             problem = ChatProblem.SendFailed(ApiResult.NetworkError(IOException("Not kept"))),
                             returnedFiles = it.returnedFiles + picked,
                             returnedVoices = it.returnedVoices + listOfNotNull(voice),
@@ -1252,13 +1250,22 @@ class ChatViewModel(
         viewModelScope.launch { source.cancelQueued(id) }
     }
 
+    /** Puts [text] back in the draft, or apart if there is another: never in the message being corrected, which has its place meanwhile. */
+    private fun ChatState.withBack(text: String): ChatState {
+        val edit = edit?.takeIf(QueuedEdit::open)
+        return when {
+            text.isEmpty() -> this
+            edit != null && edit.draft.isEmpty() -> copy(edit = edit.copy(draft = text))
+            edit == null && rewind == null && draft.isEmpty() -> copy(draft = text)
+            else -> copy(returnedTexts = returnedTexts + text)
+        }
+    }
+
     /** Takes back a message the server did not accept and returns its text to the draft. */
     private fun unsent(key: String, text: String, error: ApiResult<Nothing>, files: List<SharedFile> = emptyList()) {
         show { unsent(key) }
         mutable.update {
-            it.copy(
-                draft = it.draft.ifEmpty { text },
-                returnedTexts = it.returnedTexts + listOf(text).filter { back -> back.isNotEmpty() && it.draft.isNotEmpty() },
+            it.withBack(text).copy(
                 problem = ChatProblem.SendFailed(error),
                 returnedFiles = it.returnedFiles + files,
             )
