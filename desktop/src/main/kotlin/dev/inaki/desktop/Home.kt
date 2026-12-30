@@ -95,5 +95,6 @@ private fun sessionsViewModel(graph: DesktopGraph): SessionsViewModel = remember
         renameSession = graph.sessions::rename,
         setUnread = graph.sessions::setUnread,
         pendingUnreads = graph.sessions.observePendingUnreads(),
+        folders = graph.folders,
     )
 }

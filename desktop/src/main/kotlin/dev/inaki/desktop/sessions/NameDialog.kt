@@ -24,9 +24,17 @@ import dev.inaki.core.servers.SessionDirectory
 import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.stringResource
 
-/** Asks for a session's new title; the current one starts selected, so typing replaces it. */
+/** Asks for a name, for a session or a folder; the [current] one starts selected, so typing replaces it. */
 @Composable
-internal fun RenameDialog(current: String?, busy: Boolean, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun NameDialog(
+    title: String,
+    label: String,
+    confirm: String,
+    current: String?,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+    busy: Boolean = false,
+) {
     var draft by remember { mutableStateOf(TextFieldValue(current.orEmpty(), TextRange(0, current.orEmpty().length))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -34,20 +42,20 @@ internal fun RenameDialog(current: String?, busy: Boolean, onConfirm: (String) -
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(stringResource(Res.string.rename_title)) },
+        title = { Text(title) },
         text = {
             OutlinedTextField(
                 value = draft,
                 onValueChange = { if (it.text.length <= SessionDirectory.MAX_TITLE) draft = it },
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 enabled = !busy,
-                label = { Text(stringResource(Res.string.rename_label)) },
+                label = { Text(label) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (valid) onConfirm(draft.text) }),
             )
         },
-        confirmButton = { TextButton(onClick = { onConfirm(draft.text) }, enabled = valid) { Text(stringResource(Res.string.form_save)) } },
+        confirmButton = { TextButton(onClick = { onConfirm(draft.text) }, enabled = valid) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(Res.string.cancel)) } },
     )
 }
