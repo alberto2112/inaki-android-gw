@@ -145,4 +145,18 @@ class SettingsTest : AppOnServer() {
         back()
         waitFor("Add server")
     }
+
+    @Test
+    fun `the menu does not open them over a question`() {
+        openPaired("a" to server.session("a", "Garden"))
+        waitFor("Garden")
+        click("Garden")
+        waitForButton("Rename")
+        assertTrue(compose.runOnIdle { settings.can() })
+        press("Rename")
+        waitFor("Rename session")
+        assertFalse(compose.runOnIdle { settings.can() })
+        click("Cancel")
+        waitUntil("they cannot be opened") { compose.runOnIdle { settings.can() } }
+    }
 }

@@ -42,8 +42,10 @@ internal class SessionCommands(
 
     private val state get() = viewModel.state.value
 
-    /** Nothing waits for an answer over them: what is behind a dialog is not to be changed. */
-    private val free get() = mayShow() && !covered && state.menu == null && state.renaming == null && onScreen?.asking?.invoke() != true
+    /** Nothing waits for an answer: what is behind a dialog is not to be changed. */
+    val nothingAsked get() = !covered && state.menu == null && state.renaming == null && onScreen?.asking?.invoke() != true
+
+    private val free get() = mayShow() && nothingAsked
 
     val canShow get() = free
 

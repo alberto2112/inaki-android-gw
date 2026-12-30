@@ -27,6 +27,12 @@ internal class Kept<K, VM : ViewModel>(private val type: KClass<VM>, private val
     operator fun get(key: K): VM =
         ViewModelProvider.create(stores.getOrPut(key, ::ViewModelStore), viewModelFactory { addInitializer(type) { create(key) } })[type]
 
+    /** The one there was, or a new one when that is [spent]. */
+    fun unless(key: K, spent: (VM) -> Boolean): VM {
+        if (key in stores && spent(get(key))) letGo(key)
+        return get(key)
+    }
+
     fun letGo(key: K) {
         stores.remove(key)?.clear()
     }

@@ -125,7 +125,7 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
             canShowServers = { place != Place.SERVERS && commands.canShow },
             onServers = { place = Place.SERVERS },
             // Also before there is a server.
-            canShowSettings = { place != null && place != Place.SETTINGS && !writing },
+            canShowSettings = { place != null && place != Place.SETTINGS && !writing && commands.nothingAsked },
             onSettings = openSettings,
             onInstructions = openInstructions,
         )
@@ -228,7 +228,8 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
                 Place.INSTRUCTIONS -> instructed?.let { session ->
                     val shown = sessions.state.collectAsState().value.entry(session)
                     InstructionsPage(
-                        instructions[session],
+                        // With nothing unsaved they are read again: they may have changed on the phone.
+                        remember(session) { instructions.unless(session) { !it.state.value.dirty } },
                         shown?.name().orEmpty(),
                         onChanged = { writing = it },
                         onLeave = {
