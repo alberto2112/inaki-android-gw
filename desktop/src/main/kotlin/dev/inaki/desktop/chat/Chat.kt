@@ -8,6 +8,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -17,6 +18,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import dev.inaki.app.ui.artifact.artifactVersions
 import dev.inaki.app.ui.chat.ChatProblem
 import dev.inaki.app.ui.chat.ChatViewModel
@@ -32,12 +34,15 @@ import dev.inaki.desktop.artifacts.artifactPort
 import dev.inaki.desktop.files.LocalSystemFiles
 import dev.inaki.desktop.resources.*
 import dev.inaki.desktop.sessions.Hint
+import dev.inaki.desktop.voice.MicrophoneTrouble
+import dev.inaki.desktop.voice.VoiceNote
+import dev.inaki.desktop.voice.VoicePhase
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
-import java.io.File
-import java.io.IOException
 
 /** The conversation of one session with [agent], and where to write in it. */
 @Composable
@@ -46,6 +51,7 @@ internal fun Chat(
     agent: String,
     connection: Connection?,
     picking: Picking,
+    voice: VoiceNote,
     /** The server and the session. */
     place: Pair<String, String>,
     panel: PanelWidth,
@@ -85,6 +91,15 @@ internal fun Chat(
         picking.restore(state.returnedFiles)
         chat.filesReturned()
     }
+    // So does a voice note, unless another one is being recorded: then it waits for that one to end.
+    LaunchedEffect(state.returnedVoice, voice.phase == VoicePhase.IDLE) {
+        val returned = state.returnedVoice ?: return@LaunchedEffect
+        if (voice.phase != VoicePhase.IDLE) return@LaunchedEffect
+        voice.restore(returned)
+        chat.voiceReturned()
+    }
+    DisposableEffect(voice) { onDispose(voice::leave) }
+    MicrophoneNotice(voice, notices)
     var leftOut by remember { mutableStateOf<LeftOut?>(null) }
     fun attach(chosen: suspend () -> List<File>) = scope.launch {
         val (found, not) = try {
@@ -147,7 +162,7 @@ internal fun Chat(
                 }
                 connection?.let { ConnectionNotice(it, onServers, onReconnect) }
                 Composer(
-                    state, chat, picking, onSent,
+                    state, chat, picking, voice, onSent,
                     onAttach = { attach { system.askWhatToSend() } },
                     onPaste = { system.copied()?.let { read -> attach { withContext(Dispatchers.IO) { read() } } } != null },
                 )
@@ -160,6 +175,24 @@ internal fun Chat(
     }
 }
 
+/** Why it is not recording, and the way to the setting that lets it. */
+@Composable
+private fun MicrophoneNotice(voice: VoiceNote, notices: SnackbarHostState) {
+    val trouble = voice.trouble ?: return
+    val denied = trouble == MicrophoneTrouble.NOT_ALLOWED
+    val text = stringResource(if (denied) Res.string.voice_not_allowed else Res.string.voice_no_microphone)
+    val settings = stringResource(Res.string.voice_settings)
+    val system = LocalUriHandler.current
+    LaunchedEffect(trouble, text) {
+        if (text.isEmpty()) return@LaunchedEffect
+        val answer = notices.showSnackbar(text, actionLabel = settings.takeIf { denied }, withDismissAction = denied)
+        if (answer == SnackbarResult.ActionPerformed) runCatching { system.openUri(MICROPHONE_SETTINGS) }
+        voice.troubleShown()
+    }
+}
+
+private const val MICROPHONE_SETTINGS = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+
 /** What to say of a problem. The rest of them belong to what the desktop cannot do yet. */
 @Composable
 private fun ChatProblem.text(agent: String): String? = when (this) {
@@ -171,6 +204,11 @@ private fun ChatProblem.text(agent: String): String? = when (this) {
             else -> Res.string.chat_send_unreadable
         },
     )
+    is ChatProblem.VoiceNotTranscribed -> when (warning) {
+        "voz_deshabilitada" -> stringResource(Res.string.voice_disabled, agent)
+        "audio_demasiado_grande" -> stringResource(Res.string.voice_too_long)
+        else -> stringResource(Res.string.voice_not_transcribed)
+    }
     ChatProblem.VoicePlaybackFailed -> stringResource(Res.string.audio_failed)
     ChatProblem.MessageNotFound -> stringResource(Res.string.chat_message_gone)
     ChatProblem.StopFailed -> stringResource(Res.string.chat_stop_failed)

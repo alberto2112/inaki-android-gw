@@ -28,15 +28,16 @@ import dev.inaki.desktop.audio.FakeSounds
 import dev.inaki.desktop.files.LocalSystemFiles
 import dev.inaki.desktop.files.SystemFiles
 import dev.inaki.desktop.secrets.MemorySecretStore
+import dev.inaki.desktop.voice.FakeMicrophone
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
-import java.io.File
-import java.util.Locale
-import java.util.concurrent.CopyOnWriteArrayList
 
 /** The screens on the real graph, against a server on this computer. */
 @OptIn(ExperimentalTestApi::class)
@@ -60,6 +61,7 @@ abstract class AppOnServer {
     protected val system = Desk()
     internal val pages = Pages()
     protected val sounds = FakeSounds()
+    protected val microphone = FakeMicrophone()
     protected val browser = Browser()
     private var graph: DesktopGraph? = null
     private var window by mutableStateOf(true)
@@ -137,7 +139,7 @@ abstract class AppOnServer {
     }
 
     protected fun open() = compose.setContent {
-        if (window) CompositionLocalProvider(LocalSystemFiles provides system, LocalWebPage provides pages, LocalUriHandler provides browser) { InakiTheme { App { DesktopGraph.create(folder.root, folder.root.resolve("cache"), secrets, "Mac", interrupted = interrupted, sounds = sounds).also { graph = it } } } }
+        if (window) CompositionLocalProvider(LocalSystemFiles provides system, LocalWebPage provides pages, LocalUriHandler provides browser) { InakiTheme { App { DesktopGraph.create(folder.root, folder.root.resolve("cache"), secrets, "Mac", interrupted = interrupted, sounds = sounds, microphone = microphone).also { graph = it } } } }
     }
 
     protected fun waitFor(text: String) = try {

@@ -61,6 +61,10 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
     @Volatile
     var refusal: Pair<Int, String>? = null
 
+    /** Why voice notes are kept without an answer. */
+    @Volatile
+    var voiceWarning: String? = null
+
     /** Holds the answer to a sent message until it is counted down. */
     @Volatile
     var sendingHeld: CountDownLatch? = null
@@ -210,7 +214,7 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
         request.url.encodedPath.endsWith("/messages") -> refusal?.let { (status, error) -> json(status, """{"error":"$error","detalle":"no"}""") } ?: run {
             val (text, attached) = request.message()
             sendingHeld?.await()
-            json(202, """{"estado":"iniciado","mensaje_id":${write(request.url.pathSegments[2], "user", text, attached)}}""")
+            json(202, """{"estado":"iniciado","mensaje_id":${write(request.url.pathSegments[2], "user", text, attached)}${voiceWarning?.let { ""","aviso":"$it"""" }.orEmpty()}}""")
         }
         request.url.encodedPath == "/v1/files" -> json(200, audiosAfter(request.url.queryParameter("session_id")!!, request.url.queryParameter("after_file")))
         request.url.encodedPath.startsWith("/v1/files/") -> files[request.url.pathSegments[2]]
@@ -243,6 +247,7 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
                     val id = "sent-${nextId.incrementAndGet()}"
                     files[id] = part.body.readByteArray()
                     attached += """{"file_id":"$id","nombre":"$name","mime":"${part.headers["Content-Type"]}","tamano":${files.getValue(id).size}}"""
+                    if ("name=\"voz\"" in field) text = "@audio $name (audio/wav) at file:$id\n@transcription: what was said"
                 } else if ("\"texto\"" in field) {
                     text = part.body.readUtf8()
                 }

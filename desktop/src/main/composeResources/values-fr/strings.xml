@@ -218,4 +218,16 @@
     </plurals>
     <string name="auto_play_paused">Réponses audio automatiques · en pause jusqu’à votre prochain message</string>
     <string name="auto_play_off">Désactiver</string>
+    <string name="voice_record">Enregistrer un message vocal</string>
+    <string name="voice_opening">En attente du microphone…</string>
+    <string name="voice_pause">Mettre l’enregistrement en pause</string>
+    <string name="voice_resume">Reprendre l’enregistrement</string>
+    <string name="voice_discard">Supprimer le message vocal</string>
+    <string name="voice_full">Un message vocal ne peut pas être plus long.</string>
+    <string name="voice_not_allowed">Iñaki n’est pas autorisé à utiliser le microphone. Autorisez-le dans Réglages Système, sous Confidentialité et sécurité.</string>
+    <string name="voice_settings">Ouvrir les Réglages</string>
+    <string name="voice_no_microphone">Le microphone n’est pas disponible.</string>
+    <string name="voice_disabled">%1$s n’accepte pas les messages vocaux.</string>
+    <string name="voice_too_long">Le message vocal est trop long pour être transcrit.</string>
+    <string name="voice_not_transcribed">Le message vocal n’a pas pu être transcrit.</string>
 </resources>

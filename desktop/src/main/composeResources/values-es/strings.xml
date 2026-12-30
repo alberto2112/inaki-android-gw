@@ -218,4 +218,16 @@
     </plurals>
     <string name="auto_play_paused">Respuestas en audio automáticas · en pausa hasta tu próximo mensaje</string>
     <string name="auto_play_off">Desactivar</string>
+    <string name="voice_record">Grabar una nota de voz</string>
+    <string name="voice_opening">Esperando al micrófono…</string>
+    <string name="voice_pause">Pausar la grabación</string>
+    <string name="voice_resume">Reanudar la grabación</string>
+    <string name="voice_discard">Descartar la nota de voz</string>
+    <string name="voice_full">Una nota de voz no puede ser más larga.</string>
+    <string name="voice_not_allowed">Iñaki no tiene permiso para usar el micrófono. Puedes darlo en Ajustes del Sistema, en Privacidad y seguridad.</string>
+    <string name="voice_settings">Abrir Ajustes</string>
+    <string name="voice_no_microphone">El micrófono no está disponible.</string>
+    <string name="voice_disabled">%1$s no acepta notas de voz.</string>
+    <string name="voice_too_long">La nota de voz es demasiado larga para transcribirla.</string>
+    <string name="voice_not_transcribed">No se pudo transcribir la nota de voz.</string>
 </resources>

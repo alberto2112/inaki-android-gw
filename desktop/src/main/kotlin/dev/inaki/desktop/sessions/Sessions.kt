@@ -20,8 +20,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,16 +34,17 @@ import dev.inaki.app.ui.sessions.SessionRow
 import dev.inaki.app.ui.sessions.SessionsViewModel
 import dev.inaki.app.ui.sessions.rowDetail
 import dev.inaki.desktop.Unsent
+import dev.inaki.desktop.artifacts.PanelWidth
 import dev.inaki.desktop.audio.Audio
 import dev.inaki.desktop.audio.AudioMenu
 import dev.inaki.desktop.audio.ListeningStrip
 import dev.inaki.desktop.audio.listeningMinutes
 import dev.inaki.desktop.chat.Chat
 import dev.inaki.desktop.chat.Connection
-import dev.inaki.desktop.artifacts.PanelWidth
 import dev.inaki.desktop.chat.Picking
 import dev.inaki.desktop.rememberViewModel
 import dev.inaki.desktop.resources.*
+import dev.inaki.desktop.voice.VoiceNote
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -60,6 +61,7 @@ internal fun Sessions(
     chat: (serverId: String, sessionId: String, title: String?, message: Long?) -> ChatViewModel,
     audio: Audio,
     picking: (session: Pair<String, String>) -> Picking,
+    voice: (session: Pair<String, String>) -> VoiceNote,
     panel: PanelWidth,
     chosen: Pair<String, String>?,
     onChoose: (Pair<String, String>?) -> Unit,
@@ -124,7 +126,7 @@ internal fun Sessions(
                         key(shown.key) {
                             val connection = servers.firstOrNull { it.server.id == shown.serverId }?.let { Connection(it.server.alias, it.status) }
                             Chat(
-                                conversation, shown.agentName, connection, picking(shown.key), shown.key, panel,
+                                conversation, shown.agentName, connection, picking(shown.key), voice(shown.key), shown.key, panel,
                                 onSent = { scope.launch { audio.listening.reopen(shown.serverId, shown.sessionId, at = System.currentTimeMillis()) } },
                                 onDeleted = { onChoose(null) }, onServers, onReconnect,
                             )
