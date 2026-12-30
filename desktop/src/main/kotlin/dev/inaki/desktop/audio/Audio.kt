@@ -13,4 +13,6 @@ class Audio(
     val settings: AudioSettingsStore,
     /** The conversations whose audio replies play when they arrive. */
     val listening: AutoPlayStore,
+    /** Silence for the microphone. */
+    val quiet: Quiet,
 )

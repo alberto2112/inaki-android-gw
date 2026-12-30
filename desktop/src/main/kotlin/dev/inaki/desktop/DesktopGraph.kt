@@ -35,11 +35,12 @@ import dev.inaki.core.outbox.QueueEditor
 import dev.inaki.core.servers.AgentAvatarStore
 import dev.inaki.core.servers.LiveEvents
 import dev.inaki.core.servers.ServerManager
+import dev.inaki.core.servers.ServerStatus
 import dev.inaki.core.servers.SessionDirectory
 import dev.inaki.core.servers.SessionSync
-import dev.inaki.core.servers.ServerStatus
 import dev.inaki.desktop.audio.Audio
 import dev.inaki.desktop.audio.QueuePlayer
+import dev.inaki.desktop.audio.Quiet
 import dev.inaki.desktop.audio.Sound
 import dev.inaki.desktop.audio.SystemSound
 import dev.inaki.desktop.chat.Resending
@@ -50,6 +51,13 @@ import dev.inaki.desktop.net.interruptions
 import dev.inaki.desktop.secrets.MasterKey
 import dev.inaki.desktop.secrets.SecretStore
 import dev.inaki.desktop.servers.UncutPairing
+import dev.inaki.desktop.voice.Microphone
+import dev.inaki.desktop.voice.SystemMicrophone
+import dev.inaki.desktop.voice.VoiceNote
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -73,10 +81,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
-import java.io.File
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 
 /** Everything the screens use, built once per process off the main thread. */
 class DesktopGraph private constructor(
@@ -90,6 +94,7 @@ class DesktopGraph private constructor(
     private val client: OkHttpClient,
     private val pairing: UncutPairing,
     val audio: Audio,
+    private val microphone: Microphone,
     private val newChat: (serverId: String, sessionId: String, title: String?, message: Long?) -> ChatViewModel,
     private val sender: OutboxSender,
     private val scope: CoroutineScope,
@@ -119,6 +124,9 @@ class DesktopGraph private constructor(
     /** The conversation of a session, opened on [message] if there is one. Whoever asks for it clears it. */
     fun chat(serverId: String, sessionId: String, title: String?, message: Long? = null): ChatViewModel = newChat(serverId, sessionId, title, message)
 
+    /** What a conversation records. It is kept by whoever asks for it. */
+    fun voiceNote() = VoiceNote(microphone, audio.quiet, main)
+
     /** Lets a pairing and the messages on their way end, stops the rest and closes the database. */
     suspend fun close() {
         // Nothing plays without a window. Not waited for: the main thread is the one that closes.
@@ -146,6 +154,7 @@ class DesktopGraph private constructor(
             client: OkHttpClient = httpClient(),
             interrupted: Flow<Unit> = interruptions(),
             sounds: (File) -> Sound = ::SystemSound,
+            microphone: Microphone = SystemMicrophone,
         ): DesktopGraph {
             val key = MasterKey(secrets).apply { get() }
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -257,7 +266,7 @@ class DesktopGraph private constructor(
             }
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope, deviceName), scope)
             val unsent = unsent(outbox, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())
-            return DesktopGraph(hub, sessions, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay), chat, sender, scope, main, database)
+            return DesktopGraph(hub, sessions, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), microphone, chat, sender, scope, main, database)
         }
 
         /** How long closing waits for a message on its way. */
