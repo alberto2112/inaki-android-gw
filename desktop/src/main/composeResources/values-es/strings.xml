@@ -355,4 +355,20 @@
     <string name="library_you">Tú</string>
     <string name="library_sent_by_you">Enviado por ti</string>
     <string name="library_sent_by">Enviado por %1$s</string>
+    <string name="new_ephemeral">Nueva sesión efímera</string>
+    <string name="menu_close_ephemeral">Cerrar sesión efímera</string>
+    <string name="filter_persistent">Persistentes</string>
+    <string name="filter_ephemeral">Efímeras</string>
+    <string name="ephemeral_empty">No hay sesiones efímeras en este ordenador.</string>
+    <string name="ephemeral_row_detail">%1$s · no se guarda en el servidor</string>
+    <string name="ephemeral_untitled">Sesión efímera</string>
+    <string name="ephemeral_kind">Efímera · solo en este ordenador</string>
+    <string name="ephemeral_close">Cerrar</string>
+    <string name="ephemeral_notice">%1$s puede consultar lo que ya sabe, pero esta conversación no se guarda en el servidor ni en su memoria. Al cerrarla se borra de este ordenador.</string>
+    <string name="ephemeral_footer">En las efímeras no hay tareas en segundo plano ni recordatorios: no hay dónde entregar el resultado.</string>
+    <string name="ephemeral_message_hint">Mensaje efímero</string>
+    <string name="ephemeral_close_title">¿Cerrar la sesión efímera?</string>
+    <string name="ephemeral_close_body">La conversación se borra de este ordenador y no se puede recuperar.</string>
+    <string name="ephemeral_close_running">%1$s todavía está respondiendo: cerrarla lo detiene.</string>
+    <string name="chat_turn_interrupted">Se cortó la conexión antes de que %1$s respondiera. Tu mensaje volvió a la caja.</string>
 </resources>

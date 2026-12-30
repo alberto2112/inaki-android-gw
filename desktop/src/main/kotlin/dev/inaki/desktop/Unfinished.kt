@@ -1,7 +1,10 @@
 package dev.inaki.desktop
 
 import dev.inaki.app.ui.chat.ChatSource
+import dev.inaki.app.ui.chat.EphemeralChatSource
 import dev.inaki.app.ui.chat.ReadMark
+import dev.inaki.core.api.Message
+import dev.inaki.core.api.TurnState
 import dev.inaki.core.api.Upload
 import dev.inaki.core.outbox.Outbox
 import kotlinx.coroutines.CoroutineScope
@@ -63,4 +66,11 @@ internal class FinishedSending(private val source: ChatSource, private val unfin
 
 internal class FinishedReadMark(private val mark: ReadMark, private val unfinished: Unfinished) : ReadMark by mark {
     override suspend fun write(messageId: Long) = unfinished.run { mark.write(messageId) }
+}
+
+/** An ephemeral conversation that keeps the turn that ended, or is forgotten, though the app closes. */
+internal class FinishedEphemeral(private val source: EphemeralChatSource, private val unfinished: Unfinished) : EphemeralChatSource by source {
+    override suspend fun appendTurn(messages: List<Message>, state: TurnState, title: String?) = unfinished.run { source.appendTurn(messages, state, title) }
+
+    override suspend fun close() = unfinished.run(source::close)
 }

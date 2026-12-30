@@ -164,6 +164,28 @@ class EphemeralChatViewModelTest {
         assertEquals(emptyList(), vm.state.value.queued)
         assertEquals(emptyList(), vm.state.value.messages)
         assertTrue(vm.state.value.problem is ChatProblem.SendFailed)
+        assertEquals(listOf(note), vm.state.value.returnedVoices)
+        vm.voicesReturned(listOf(note))
+        assertEquals(emptyList(), vm.state.value.returnedVoices)
+    }
+
+    /** What no turn kept is in the draft of whoever asks for it, until one does. */
+    @Test
+    fun `what is on its way and what waits are kept as the draft when asked for`() {
+        val drafts = FakeChatDraft()
+        val vm = EphemeralChatViewModel(src, draft = drafts, keepsUnsettled = true)
+
+        vm.setDraft("uno"); vm.send()
+        assertEquals("uno", drafts.saved)
+        src.streams[0].trySend(EphemeralEvent.Interrupted(ApiResult.NetworkError(IOException("offline"))))
+        vm.setDraft("dos")
+        assertEquals("uno\ndos", drafts.saved)
+        assertEquals("dos", vm.state.value.draft)
+
+        src.online.value = false
+        src.online.value = true
+        src.streams[1].trySend(final(msg("user", "uno"), msg("assistant", "listo")))
+        assertEquals("dos", drafts.saved)
     }
 
     private val photo = SharedFile("content://media/1", "IMG_2041.jpg", "image/jpeg", 1)

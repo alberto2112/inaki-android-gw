@@ -59,7 +59,7 @@ class AppMenuTest : AppOnServer() {
     /** The chosen line is whole in the list: with its height, which is the one of any other. */
     private fun assertWhole() {
         compose.waitForIdle()
-        val line = compose.onNode(isSelected()).assertIsDisplayed().fetchSemanticsNode()
+        val line = compose.onNode(isSelected() and hasText("Session", substring = true)).assertIsDisplayed().fetchSemanticsNode()
         assertEquals(line.size.height.toFloat(), line.boundsInRoot.height, 1f)
     }
 

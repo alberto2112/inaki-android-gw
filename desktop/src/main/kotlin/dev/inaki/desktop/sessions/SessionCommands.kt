@@ -3,7 +3,8 @@ package dev.inaki.desktop.sessions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import dev.inaki.app.ui.chat.ChatViewModel
+import dev.inaki.app.ui.sessions.EphemeralRow
+import dev.inaki.app.ui.sessions.ListEntry
 import dev.inaki.app.ui.sessions.SessionRow
 import dev.inaki.app.ui.sessions.SessionsUiState
 import dev.inaki.app.ui.sessions.SessionsViewModel
@@ -17,13 +18,19 @@ internal class SessionCommands(
     private val mayShow: () -> Boolean,
     private val onShow: () -> Unit,
 ) {
-    enum class Ask { NEW, SEARCH }
+    enum class Ask { NEW, NEW_EPHEMERAL, SEARCH }
 
     /** What the list has to open for the person to go on, until it does. */
     var asked by mutableStateOf<Ask?>(null)
 
-    /** The session on the right, which a search may leave out of the list. */
-    class Open(val row: SessionRow, val conversation: ChatViewModel)
+    /** What is on the right, which a search may leave out of the list. */
+    class Open(
+        val entry: ListEntry,
+        /** Asks whether to delete it, or to close an ephemeral. */
+        val askDelete: () -> Unit,
+        /** Whether that question is there. */
+        val asking: () -> Boolean,
+    )
 
     var onScreen: Open? = null
 
@@ -36,7 +43,7 @@ internal class SessionCommands(
     private val state get() = viewModel.state.value
 
     /** Nothing waits for an answer over them: what is behind a dialog is not to be changed. */
-    private val free get() = mayShow() && !covered && state.menu == null && state.renaming == null && onScreen?.conversation?.state?.value?.delete == null
+    private val free get() = mayShow() && !covered && state.menu == null && state.renaming == null && onScreen?.asking?.invoke() != true
 
     val canShow get() = free
 
@@ -45,10 +52,10 @@ internal class SessionCommands(
     val canCreate get() = free && !state.creating && state.newSession.choices.isNotEmpty()
 
     /** Starts one at once with the only agent there is, or asks with which. */
-    fun create() {
+    fun create(ephemeral: Boolean = false) {
         show()
         val only = state.newSession.choices.singleOrNull()
-        if (only != null) viewModel.create(only.key.serverId, only.key.agentId) else asked = Ask.NEW
+        if (only != null) viewModel.create(only, ephemeral) else asked = if (ephemeral) Ask.NEW_EPHEMERAL else Ask.NEW
     }
 
     fun search() {
@@ -56,10 +63,20 @@ internal class SessionCommands(
         asked = Ask.SEARCH
     }
 
-    /** The session on screen, when something can be done with it. */
-    val open: SessionRow? get() = onScreen?.row?.takeIf { free && it.key == chosen() }?.let { state.row(it.key) ?: it }
+    private val here: ListEntry? get() = onScreen?.entry?.takeIf { free && it.key == chosen() }
 
-    /** The same, when it can have a name and a folder: the inbox has neither. */
+    /** The session on screen, when something can be done with it. */
+    val open: SessionRow? get() = (here as? ListEntry.Persistent)?.row?.let { state.row(it.key) ?: it }
+
+    /** The ephemeral on screen, in the same way. */
+    val ephemeral: EphemeralRow? get() = (here as? ListEntry.Temporary)?.row
+
+    val canDelete get() = here != null
+
+    /** What is on screen, when it can be in a folder. */
+    val movable: ListEntry? get() = here?.takeUnless { it is ListEntry.Persistent && it.inbox }
+
+    /** The session on screen, when it can have a name: the inbox has its own. */
     val named: SessionRow? get() = open?.takeUnless(state::isInbox)
 
     fun toggleUnread(row: SessionRow) {
@@ -70,11 +87,11 @@ internal class SessionCommands(
 
     fun rename(row: SessionRow) = viewModel.askRename(row)
 
-    fun move(row: SessionRow) = viewModel.askFolder(row, state)
+    fun move(entry: ListEntry) = viewModel.askFolder(entry, state)
 
     /** It asks before. */
     fun delete() {
-        onScreen?.conversation?.askDelete()
+        onScreen?.askDelete?.invoke()
     }
 
     fun canStep(by: Int) = free && state.beside(chosen(), by) != null
@@ -88,10 +105,10 @@ internal class SessionCommands(
     }
 }
 
-/** The session [by] places from [key] among the ones the list shows, or the first one with none chosen. */
-internal fun SessionsUiState.beside(key: Pair<String, String>?, by: Int): SessionRow? {
-    val shown = sections.inbox + folders.filterNot { it.folded }.flatMap { it.rows } + sections.persistent
-    val all = sections.inbox + folders.flatMap { it.rows } + sections.persistent
+/** What is [by] places from [key] among what the list shows, or the first of it with none chosen. */
+internal fun SessionsUiState.beside(key: Pair<String, String>?, by: Int): ListEntry? {
+    val shown = pinned + folders.filterNot { it.folded }.flatMap { it.entries } + loose
+    val all = pinned + folders.flatMap { it.entries } + loose
     val here = all.indexOfFirst { it.key == key }
     if (here < 0) return shown.firstOrNull()
     // One in a folded folder is not in sight, but has its place.

@@ -37,11 +37,9 @@ import androidx.compose.ui.unit.dp
 import dev.inaki.app.ui.sessions.FolderGroup
 import dev.inaki.app.ui.sessions.ListEntry
 import dev.inaki.app.ui.sessions.ListMenu
-import dev.inaki.app.ui.sessions.SessionRow
 import dev.inaki.app.ui.sessions.SessionsUiState
 import dev.inaki.app.ui.sessions.SessionsViewModel
 import dev.inaki.app.ui.sessions.folderAbove
-import dev.inaki.app.ui.sessions.folderItem
 import dev.inaki.desktop.Unsent
 import dev.inaki.desktop.chat.CloseIcon
 import dev.inaki.desktop.chat.DownIcon
@@ -56,12 +54,9 @@ internal val FolderIcon by lazy {
 }
 private val AddIcon by lazy { glyph("Add", "M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z") }
 
-/** The sessions a folder holds; there are no ephemerals on the desktop. */
-internal val FolderGroup.rows: List<SessionRow> get() = entries.mapNotNull { (it as? ListEntry.Persistent)?.row }
-
 /** Asks where to file a session: in one of the folders there are, or in the first one. */
-internal fun SessionsViewModel.askFolder(row: SessionRow, state: SessionsUiState) = openMenu(
-    if (state.book.folders.isEmpty()) ListMenu.NewFolder(row.folderItem) else ListMenu.Move(row.folderItem, row.title),
+internal fun SessionsViewModel.askFolder(entry: ListEntry, state: SessionsUiState) = openMenu(
+    if (state.book.folders.isEmpty()) ListMenu.NewFolder(entry.folderItem) else ListMenu.Move(entry.folderItem, entry.title),
 )
 
 /** A folder's own line. Folded it names its newest unread session, and tells what its sessions have [unsent]. */
@@ -113,12 +108,12 @@ internal fun FolderItem(group: FolderGroup, first: Boolean, unsent: Unsent, acti
 
 @Composable
 private fun FolderGroup.detail(): String {
-    val headline = (headline as? ListEntry.Persistent)?.row ?: return stringResource(Res.string.folder_empty)
+    val headline = headline ?: return stringResource(Res.string.folder_empty)
     val count = pluralStringResource(Res.plurals.folder_sessions, entries.size, entries.size)
     return when {
         !folded -> count
         working && !shownUnread -> count + " · " + stringResource(Res.string.session_working)
-        else -> headline.name(inbox = false)
+        else -> headline.name()
     }
 }
 
@@ -213,7 +208,7 @@ private fun MoveDialog(menu: ListMenu.Move, state: SessionsUiState, actions: Ses
         title = { Text(stringResource(Res.string.folder_move)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(menu.title?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.session_untitled), Modifier.padding(bottom = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(menu.title?.takeIf { it.isNotBlank() } ?: stringResource(if (menu.item.ephemeral) Res.string.ephemeral_untitled else Res.string.session_untitled), Modifier.padding(bottom = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 state.book.folders.forEach { folder ->
                     val here = folder.id == current
                     Option(FolderIcon, folder.name, side = if (here) stringResource(Res.string.folder_current) else null) {

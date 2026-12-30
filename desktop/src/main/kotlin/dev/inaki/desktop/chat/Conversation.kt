@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.dp
 import dev.inaki.app.ui.chat.ChatBubble
 import dev.inaki.app.ui.chat.ChatRole
 import dev.inaki.app.ui.chat.ChatState
-import dev.inaki.app.ui.chat.ChatViewModel
 import dev.inaki.core.outbox.QueuedMessage
 import dev.inaki.desktop.resources.*
 import kotlinx.coroutines.launch
@@ -52,7 +51,7 @@ import org.jetbrains.compose.resources.stringResource
  * to write a message again in it.
  */
 @Composable
-internal fun Conversation(state: ChatState, chat: ChatViewModel, files: FileActions, free: Boolean) {
+internal fun Conversation(state: ChatState, chat: Talk, files: FileActions, free: Boolean) {
     val list = rememberLazyListState()
     val items = remember(state) { state.items() }
     val follower = remember(list) { Follower(list) }

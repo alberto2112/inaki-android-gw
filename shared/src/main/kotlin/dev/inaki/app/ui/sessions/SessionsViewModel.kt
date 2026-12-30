@@ -29,6 +29,8 @@ import dev.inaki.core.devicetools.SmsRenewal
 data class SessionsUiState(
     /** The rows filed in no folder; while searching, every row (session-folders S5). */
     val sections: SessionSections = SessionSections(emptyList(), emptyList()),
+    /** Every session, whatever the tab, the search and the filter leave out of the list. */
+    val all: SessionSections = SessionSections(emptyList(), emptyList()),
     /** The folders of the tab on screen (session-folders S3); none while searching. */
     val folders: List<FolderGroup> = emptyList(),
     /** Every folder and what is in it, for the menus and the search results. */
@@ -188,11 +190,14 @@ class SessionsViewModel(
         // Without tabs the kind tabs do the filter's work (chat-list-cards S3).
         val filter = if (grouping != SessionGrouping.NONE) controls.filter else SessionFilter.ALL
         val sections = sessionSections(sessions, loaded, filter, controls.query, ephemerals, onlyServer = selected, onlyAgent = selectedAgent)
-        val marked = sections.copy(
-            inbox = sections.inbox.map { it.withMarks() },
-            persistent = sections.persistent.map { it.withMarks() },
-            ephemeral = sections.ephemeral.map { it.copy(lastMessage = lastEphemeral[it.serverId to it.ephId]) },
+        fun SessionSections.marked() = copy(
+            inbox = inbox.map { it.withMarks() },
+            persistent = persistent.map { it.withMarks() },
+            ephemeral = ephemeral.map { it.copy(lastMessage = lastEphemeral[it.serverId to it.ephId]) },
         )
+        val marked = sections.marked()
+        val whole = selected == null && selectedAgent == null && filter == SessionFilter.ALL && controls.query.isBlank()
+        val all = if (whole) marked else sessionSections(sessions, loaded, SessionFilter.ALL, "", ephemerals).marked()
         val byKind = grouping == SessionGrouping.NONE
         val split = tabbed || agentTabbed
         // Only sessions that still exist count: one the server dropped may still be on file.
@@ -227,6 +232,7 @@ class SessionsViewModel(
             persistentUnread = sections.inbox.sumOf { it.unread } + sections.persistent.sumOf { it.unread },
             selectedServer = selected,
             sections = if (controls.searching) marked else marked.unfiled(book),
+            all = all,
             folders = groups,
             book = book,
             overall = if (servers == null) OverallStatus.CHECKING else overallStatus(loaded),

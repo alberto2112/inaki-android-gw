@@ -1,5 +1,6 @@
 package dev.inaki.desktop
 
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -235,6 +236,58 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
         events += "${seq?.let { "id: $it\n" }.orEmpty()}event: $type\ndata: $data\n\n"
     }
 
+    /** What was sent to ephemeral conversations, as it came. */
+    val turns = CopyOnWriteArrayList<String>()
+
+    /** The ephemeral conversations that were closed. */
+    val closedTurns = CopyOnWriteArrayList<String>()
+    private val turnEvents = LinkedBlockingQueue<Pair<String, String>>()
+    private val turnRuns = AtomicBoolean()
+
+    /** Tells the running ephemeral turn something: `final` and `turn.failed` end it, and `cut` breaks it. */
+    fun turn(type: String, data: String = "{}") {
+        turnEvents += type to data
+    }
+
+    /** Ends the ephemeral turn: [asked] was answered with [reply]. */
+    fun answerTurn(asked: String, reply: String, title: String? = null) = turn(
+        "final",
+        """{"respuesta":"$reply","mensajes_nuevos":[{"role":"user","content":"$asked","timestamp":"2026-01-02T10:00:00Z"},{"role":"assistant","content":"$reply","timestamp":"2026-01-02T10:00:01Z"}],"estado":{"sticky_tools":{"n":1}},"titulo":${title?.let { "\"$it\"" }}}""",
+    )
+
+    private fun ephemeralTurn(request: RecordedRequest): MockResponse {
+        turns += request.body!!.utf8()
+        val joins = !turnRuns.compareAndSet(false, true)
+        return MockResponse.Builder().code(200).addHeader("Content-Type", "text/event-stream").body(
+            object : MockResponseBody {
+                override val contentLength = -1L
+
+                override fun writeTo(sink: BufferedSink) {
+                    if (joins) {
+                        sink.writeUtf8("event: inflight.ack\ndata: {}\n\n").flush()
+                        return
+                    }
+                    try {
+                        sink.writeUtf8("event: turn.started\ndata: {}\n\n").flush()
+                        while (!closed) {
+                            val (type, data) = turnEvents.poll(50, TimeUnit.MILLISECONDS) ?: run {
+                                sink.writeUtf8(": \n\n").flush()
+                                null
+                            } ?: continue
+                            if (type == "cut") return
+                            sink.writeUtf8("event: $type\ndata: $data\n\n").flush()
+                            if (type == "final" || type == "turn.failed") return
+                        }
+                    } catch (_: IOException) {
+                        // The app went away, or stopped it.
+                    } finally {
+                        turnRuns.set(false)
+                    }
+                }
+            },
+        ).build()
+    }
+
     /** The event stream: open until the server closes, with what [say] gives it. */
     private fun stream() = MockResponse.Builder().code(200).addHeader("Content-Type", "text/event-stream").body(
         object : MockResponseBody {
@@ -285,6 +338,8 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
             val waits = if (busy) QUEUED else ""
             json(202, """{"estado":"${if (busy) "encolado" else "iniciado"}"$waits,"mensaje_id":${write(session, "user", text, attached + mine + waits)}${voiceWarning?.let { ""","aviso":"$it"""" }.orEmpty()}}""")
         }
+        request.url.encodedPath == "/v1/ephemeral/turn" -> ephemeralTurn(request)
+        request.method == "DELETE" && request.url.encodedPath.startsWith("/v1/ephemeral/") -> json(200, "{}").also { closedTurns += request.url.pathSegments[2] }
         request.url.encodedPath.endsWith("/withdraw") -> withdraw(request.url.pathSegments[2], Regex("\"([^\"]+)\"").findAll(request.body!!.utf8()).map { it.groupValues[1] }.drop(1).toList())
         request.method == "DELETE" -> deletionRefusal?.let { (status, error) -> json(status, """{"error":"$error","detalle":"no"}""") } ?: run {
             val asked = request.url.queryParameter("consolidar")
