@@ -260,7 +260,7 @@ internal fun VoiceCard(message: String, file: Attachment, files: FileActions) = 
 }
 
 @Composable
-private fun PlayButton(playback: VoicePlayback?, onClick: () -> Unit) {
+internal fun PlayButton(playback: VoicePlayback?, onClick: () -> Unit) {
     FilledIconButton(onClick = { if (playback?.loading != true) onClick() }, Modifier.size(40.dp)) {
         when {
             playback == null || playback.paused -> Icon(PlayIcon, contentDescription = stringResource(Res.string.audio_play))

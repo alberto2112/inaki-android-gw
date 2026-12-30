@@ -180,7 +180,10 @@ class LibraryViewModelTest {
         rememberServer = { remembered += it },
         searchDebounceMs = debounce,
         durations = durations,
+        thumbnailTurn = { thumbnailTurn(it) },
     )
+
+    private var thumbnailTurn: suspend (String) -> Unit = {}
 
     private fun page(vararg files: LibraryFile, next: String? = null) = ApiResult.Ok(FilesPage(files.toList(), next))
 
@@ -793,4 +796,44 @@ class LibraryViewModelTest {
     }
 
     private fun LibraryState.endReached() = list.endReached
+
+    @Test
+    fun `asking again brings what came meanwhile and keeps what is shown until then`() {
+        source.answers += page(file("a"))
+        val vm = vm()
+        source.answers += page(file("b"), file("a"))
+        source.gate = CompletableDeferred()
+
+        vm.refresh()
+
+        assertEquals(listOf("a"), vm.state.value.files.map { it.fileId })
+        source.gate!!.complete(Unit)
+        assertEquals(listOf("b", "a"), vm.state.value.files.map { it.fileId })
+    }
+
+    @Test
+    fun `asking again while the first page is on its way does not leave it loading for ever`() {
+        source.gate = CompletableDeferred()
+        val vm = vm()
+        source.answers += ApiResult.NetworkError(java.io.IOException("cut"))
+
+        vm.refresh()
+        source.gate!!.complete(Unit)
+
+        assertFalse(vm.state.value.loading)
+        assertEquals(LibraryProblem.LoadFailed, vm.state.value.problem)
+    }
+
+    @Test
+    fun `a thumbnail waits for its turn, and one already here does not`() = runBlocking {
+        val asked = mutableListOf<String>()
+        thumbnailTurn = { asked += it }
+        val vm = vm()
+
+        assertNotNull(vm.thumbnail(file("a")).load())
+        assertNotNull(vm.thumbnail(file("a")).load())
+
+        assertEquals(listOf("srv-1"), asked)
+        assertEquals(listOf("srv-1/a"), source.thumbs)
+    }
 }

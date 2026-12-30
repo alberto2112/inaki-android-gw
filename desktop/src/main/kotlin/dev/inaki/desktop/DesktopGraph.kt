@@ -20,6 +20,7 @@ import dev.inaki.app.data.media.MediaCache
 import dev.inaki.app.data.media.MediaCacheLimit
 import dev.inaki.app.data.outbox.AttachmentVault
 import dev.inaki.app.data.outbox.outboxSender
+import dev.inaki.app.data.view.DataStoreViewSettingsStore
 import dev.inaki.app.notifications.MessageNotifications
 import dev.inaki.app.playback.AutoPlayer
 import dev.inaki.app.playback.CascadePlayer
@@ -52,6 +53,7 @@ import dev.inaki.desktop.audio.SystemSound
 import dev.inaki.desktop.chat.Resending
 import dev.inaki.desktop.files.DesktopFileSaver
 import dev.inaki.desktop.files.DesktopPickedFiles
+import dev.inaki.desktop.library.Libraries
 import dev.inaki.desktop.net.WaitForTurn
 import dev.inaki.desktop.net.interruptions
 import dev.inaki.desktop.notices.NoNotices
@@ -113,6 +115,7 @@ class DesktopGraph private constructor(
     private val client: OkHttpClient,
     private val pairing: UncutPairing,
     val audio: Audio,
+    val libraries: Libraries,
     private val microphone: Microphone,
     private val newChat: (serverId: String, sessionId: String, title: String?, message: Long?) -> ChatViewModel,
     private val sender: OutboxSender,
@@ -315,9 +318,11 @@ class DesktopGraph private constructor(
             }
             scope.launch { hub.servers.filterNotNull().map { all -> all.map { it.server.id }.toSet() }.distinctUntilChanged().collect(notices::keepOnly) }
             main.launch { sessions.observe().map { all -> all.sumOf { it.session.unread } }.distinctUntilChanged().collect(notices::unread) }
+            val viewSettings = DataStoreViewSettingsStore(PreferenceDataStoreFactory.create(scope = scope + Dispatchers.IO) { directory.resolve("view.preferences_pb") })
+            val libraries = Libraries(servers, manager, live.updates, hub, sessions, media, player, artifacts, viewSettings)
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope, deviceName), scope)
             val unsent = unsent(kept, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())
-            return DesktopGraph(hub, sessions, RoomSessionFolders(database), unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), microphone, chat, sender, unfinished, scope, main, database)
+            return DesktopGraph(hub, sessions, RoomSessionFolders(database), unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), libraries, microphone, chat, sender, unfinished, scope, main, database)
         }
 
         /** How long closing waits for a message on its way. */

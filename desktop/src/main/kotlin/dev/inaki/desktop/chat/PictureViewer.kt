@@ -62,8 +62,8 @@ import kotlin.math.exp
 import kotlin.math.min
 
 /**
- * The picture [shown] over the whole window: the arrows go through [all] of the conversation's, the
- * wheel comes closer, dragging moves it and Escape closes.
+ * The picture [shown] over the whole window: the arrows go through [all] of them, the wheel comes
+ * closer, dragging moves it and Escape closes.
  */
 @Composable
 internal fun PictureViewer(
@@ -73,6 +73,9 @@ internal fun PictureViewer(
     notices: SnackbarHostState,
     onShow: (Attachment) -> Unit,
     onClose: () -> Unit,
+    /** Where it comes from, when it is not from what is behind, and the way to there. */
+    about: String? = null,
+    onGoTo: (() -> Unit)? = null,
 ) {
     val here = all.indexOfFirst { it.fileId == shown.fileId }
     val previous = all.getOrNull(here - 1)
@@ -96,13 +99,11 @@ internal fun PictureViewer(
                 // Below the window's own buttons, which stay on top of everything.
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 32.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val place = if (here >= 0 && all.size > 1) "  ·  ${here + 1} / ${all.size}" else ""
-                    Text(
-                        shown.name + place,
-                        Modifier.weight(1f).padding(start = 12.dp),
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.MiddleEllipsis,
-                    )
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(shown.name + place, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                        about?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                    onGoTo?.let { TextButton(onClick = it) { Text(stringResource(Res.string.audio_go_to_message), color = Color.White) } }
                     TextButton(onClick = { files.onOpen(shown) }, enabled = files.opening == null) { Text(stringResource(Res.string.file_open), color = Color.White) }
                     TextButton(onClick = { files.onSave(shown) }) { Text(stringResource(Res.string.file_save), color = Color.White) }
                     IconButton(onClick = onClose) { Icon(CloseIcon, contentDescription = stringResource(Res.string.viewer_close)) }

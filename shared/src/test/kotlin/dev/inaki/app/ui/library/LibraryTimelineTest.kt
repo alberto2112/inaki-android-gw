@@ -1,5 +1,7 @@
 package dev.inaki.app.ui.library
 
+import java.time.ZoneOffset
+import java.util.Locale
 import dev.inaki.core.api.LibraryFile
 import dev.inaki.core.library.DayBucket
 import dev.inaki.core.library.groupByDay
@@ -65,5 +67,18 @@ class LibraryTimelineTest {
         is TimelineHeader -> "header"
         is TimelineTiles -> "tiles:" + item.files.joinToString(",") { it.fileId }
         is TimelineRow -> "row:" + item.file.fileId
+    }
+
+    @Test
+    fun `a month has its year once it is another one, and a row the shortest date its day allows`() {
+        val now = YearMonth.of(2026, 12)
+        assertEquals("November", monthTitle(YearMonth.of(2026, 11), now, Locale.UK))
+        assertEquals("November 2025", monthTitle(YearMonth.of(2025, 11), now, Locale.UK))
+
+        val at = Instant.parse("2026-12-15T10:05:00Z")
+        fun row(bucket: DayBucket) = formatRowDate(at, bucket, ZoneOffset.UTC, Locale.UK)
+        assertEquals("10:05", row(DayBucket.Today))
+        assertEquals("Tue, 10:05", row(DayBucket.ThisWeek))
+        assertEquals("15 Dec", row(DayBucket.Month(now)))
     }
 }

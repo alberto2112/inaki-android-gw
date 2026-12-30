@@ -3,16 +3,21 @@ package dev.inaki.desktop.menu
 import dev.inaki.desktop.audio.Audio
 import dev.inaki.desktop.audio.SKIP_MS
 import dev.inaki.desktop.audio.skip
+import dev.inaki.desktop.library.LibraryCommands
 import dev.inaki.desktop.sessions.SessionCommands
 
 /** What the menu of the app and its keys do. On the main thread. */
 internal class AppCommands(
     val sessions: SessionCommands,
+    val library: LibraryCommands,
     private val audio: Audio,
     private val canShowServers: () -> Boolean,
     val onServers: () -> Unit,
 ) {
     val mayShowServers get() = canShowServers()
+
+    /** In what is on screen: the files of the library, or the sessions. */
+    fun search() = if (library.isOnScreen) library.searching = true else sessions.search()
 
     private val player get() = audio.player
     private val neighbours get() = audio.queue.neighbours.value
