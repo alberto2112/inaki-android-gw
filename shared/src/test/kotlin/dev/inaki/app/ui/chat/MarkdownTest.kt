@@ -1,10 +1,6 @@
 package dev.inaki.app.ui.chat
 
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
+import dev.inaki.app.ui.chat.RichText.Mark
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -12,7 +8,7 @@ import kotlin.test.assertTrue
 
 class MarkdownTest {
     private fun styled(markdown: String) = markdown(markdown).let { text ->
-        text.spanStyles.map { text.text.substring(it.start, it.end) to it.item }
+        text.spans.map { text.text.substring(it.start, it.end) to it.mark }
     }
 
     @Test
@@ -21,9 +17,9 @@ class MarkdownTest {
 
         assertEquals("Casa El Hayedo, cerca y process_photo", text.text)
         val spans = styled("Casa **El Hayedo**, *cerca* y `process_photo`").toMap()
-        assertEquals(FontWeight.Bold, spans.getValue("El Hayedo").fontWeight)
-        assertEquals(FontStyle.Italic, spans.getValue("cerca").fontStyle)
-        assertEquals(FontFamily.Monospace, spans.getValue("process_photo").fontFamily)
+        assertEquals(Mark.Bold, spans["El Hayedo"])
+        assertEquals(Mark.Italic, spans["cerca"])
+        assertEquals(Mark.Code, spans["process_photo"])
     }
 
     @Test
@@ -31,7 +27,7 @@ class MarkdownTest {
         val text = markdown("## Casas\n- **La Cuadra**, junto al río\n* Picu\n1. Uno")
 
         assertEquals("Casas\n• La Cuadra, junto al río\n• Picu\n1. Uno", text.text)
-        assertEquals(FontWeight.Bold, styled("## Casas").first { it.first == "Casas" }.second.fontWeight)
+        assertEquals(listOf<Pair<String, Mark>>("Casas" to Mark.Heading(2)), styled("## Casas"))
     }
 
     @Test
@@ -45,9 +41,9 @@ class MarkdownTest {
 
         assertEquals("old bold both *not italic*", text.text)
         val spans = styled("~~old~~ **bold *both*** \\*not italic\\*")
-        assertEquals(TextDecoration.LineThrough, spans.first { it.first == "old" }.second.textDecoration)
-        assertTrue(spans.any { it.first == "both" && it.second.fontStyle == FontStyle.Italic })
-        assertTrue(spans.any { it.first == "bold both" && it.second.fontWeight == FontWeight.Bold })
+        assertEquals(Mark.Struck, spans.first { it.first == "old" }.second)
+        assertTrue(spans.any { it.first == "both" && it.second == Mark.Italic })
+        assertTrue(spans.any { it.first == "bold both" && it.second == Mark.Bold })
     }
 
     @Test
@@ -55,10 +51,10 @@ class MarkdownTest {
         val text = markdown("Mira [la web](https://inaki.dev) o https://example.com/a.")
 
         assertEquals("Mira la web o https://example.com/a.", text.text)
-        val urls = text.getLinkAnnotations(0, text.length).map {
-            text.text.substring(it.start, it.end) to (it.item as LinkAnnotation.Url).url
-        }
-        assertEquals(listOf("la web" to "https://inaki.dev", "https://example.com/a" to "https://example.com/a"), urls)
+        assertEquals(
+            listOf<Pair<String, Mark>>("la web" to Mark.Link("https://inaki.dev"), "https://example.com/a" to Mark.Link("https://example.com/a")),
+            styled("Mira [la web](https://inaki.dev) o https://example.com/a."),
+        )
     }
 
     @Test
@@ -89,7 +85,7 @@ class MarkdownTest {
         assertEquals(listOf("Casa", "Plazas", "Precio"), table.header.map { it.text })
         assertEquals(listOf(listOf("La Cuadra", "4", "120 €"), listOf("Picu", "2", "")), table.rows.map { row -> row.map { it.text } })
         assertEquals(listOf(CellAlign.Start, CellAlign.Center, CellAlign.End), table.alignments)
-        assertEquals(FontWeight.Bold, table.rows[0][0].spanStyles.single().item.fontWeight)
+        assertEquals(Mark.Bold, table.rows[0][0].spans.single().mark)
         assertEquals("Fin", assertIs<MarkdownBlock.Text>(blocks[2]).text.text)
     }
 

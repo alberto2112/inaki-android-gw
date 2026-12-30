@@ -1,5 +1,9 @@
 package dev.inaki.desktop
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockResponseBody
@@ -14,6 +18,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /** An Iñaki server with its own certificate that pairs whoever brings [token]. */
 class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
@@ -39,6 +44,46 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
 
     /** What `GET /v1/sessions` lists, by id. */
     val sessions = ConcurrentHashMap<String, String>()
+
+    /** What was said in each session, oldest first: the id of each message and the message. */
+    private val said = ConcurrentHashMap<String, CopyOnWriteArrayList<Pair<Long, String>>>()
+
+    /** The most messages in one page. */
+    @Volatile
+    var pageSize = 100
+
+    /** What a sent message is answered instead of being taken: a status and an error. */
+    @Volatile
+    var refusal: Pair<Int, String>? = null
+
+    /** Holds the answer to a sent message until it is counted down. */
+    @Volatile
+    var sendingHeld: CountDownLatch? = null
+
+    /** The messages that were sent here, whatever the answer. */
+    val sent get() = requests.filter { it.method == "POST" && it.url.encodedPath.endsWith("/messages") }
+
+    /** Adds a message to a session, with the [more] fields a tool call or its result has. */
+    fun write(session: String, role: String, text: String, more: String = ""): Long {
+        val id = nextId.incrementAndGet()
+        val content = JsonPrimitive(text)
+        said.getOrPut(session, ::CopyOnWriteArrayList) +=
+            id to """{"id":$id,"role":"$role","content":$content,"timestamp":"2026-01-02T10:00:00Z"$more}"""
+        return id
+    }
+
+    /** A page as the server cuts it, the newest message first. */
+    private fun page(session: String, before: Long?, after: Long?, limit: Int?): String {
+        val all = said[session].orEmpty()
+        val size = minOf(limit ?: pageSize, pageSize)
+        val there = all.filter { (id, _) -> (before == null || id < before) && (after == null || id > after) }
+        val page = if (after != null) there.take(size) else there.takeLast(size)
+        val older = page.firstOrNull()?.first?.takeIf { first -> all.any { it.first < first } }
+        val newer = page.lastOrNull()?.first?.takeIf { last -> after != null && all.any { it.first > last } }
+        return """{"mensajes":[${page.reversed().joinToString { it.second }}],"siguiente":$older,"recientes":$newer}"""
+    }
+
+    private val nextId = AtomicLong()
 
     /** Holds the answer to a pairing until it is counted down. */
     @Volatile
@@ -82,9 +127,26 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
         request.url.encodedPath == "/v1/events" -> stream()
         request.url.encodedPath == "/v1/sessions" && request.method == "POST" -> {
             sessions["created"] = session("created", null, updated = "2026-01-03T10:00:00Z")
+            say("session.created", """{"session":${sessions["created"]}}""")
             json(201, """{"sesion":${sessions["created"]}}""")
         }
         request.url.encodedPath == "/v1/sessions" -> json(200, """{"sesiones":[${sessions.values.joinToString()}]}""")
+        request.url.encodedPath.endsWith("/messages") && request.method == "GET" -> json(
+            200,
+            page(
+                request.url.pathSegments[2],
+                request.url.queryParameter("before")?.toLong(),
+                request.url.queryParameter("after")?.toLong(),
+                request.url.queryParameter("limit")?.toInt(),
+            ),
+        )
+        request.url.encodedPath.endsWith("/messages") -> refusal?.let { (status, error) -> json(status, """{"error":"$error","detalle":"no"}""") } ?: run {
+            val text = Json.parseToJsonElement(request.body!!.utf8()).jsonObject.getValue("texto").jsonPrimitive.content
+            sendingHeld?.await()
+            json(202, """{"estado":"iniciado","mensaje_id":${write(request.url.pathSegments[2], "user", text)}}""")
+        }
+        request.url.encodedPath.endsWith("/cancel") -> json(200, """{"cancelado":true}""")
+        request.url.encodedPath.endsWith("/read") -> json(200, """{"no_leidos":0}""")
         request.method == "PATCH" -> {
             val id = request.url.pathSegments[2]
             val title = Regex("\"titulo\":\"([^\"]*)\"").find(request.body!!.utf8())!!.groupValues[1]
@@ -101,6 +163,7 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
     override fun close() {
         closed = true
         pairingHeld?.countDown()
+        sendingHeld?.countDown()
         web.close()
     }
 

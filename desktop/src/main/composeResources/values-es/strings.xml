@@ -76,7 +76,80 @@
     <string name="rename_label">Título</string>
     <string name="rename_failed">No se pudo renombrar la sesión.</string>
     <string name="unread_failed">El servidor no aceptó el cambio.</string>
-    <string name="chat_not_yet">La conversación todavía no está en esta versión.</string>
     <string name="start_failed_title">Iñaki no pudo abrir sus datos</string>
     <string name="start_failed_body">No se borró nada. Prueba de nuevo; si sigue fallando, esto es lo que pasó:</string>
+    <string name="chat_message_hint">Mensaje</string>
+    <string name="chat_send">Enviar</string>
+    <string name="chat_stop">Detener</string>
+    <string name="chat_stopping">Deteniendo…</string>
+    <string name="chat_stop_failed">No se pudo detener. Prueba de nuevo.</string>
+    <string name="chat_queued">Pendiente · se enviará al reconectar</string>
+    <string name="chat_queued_failed">No se pudo enviar (%1$s)</string>
+    <string name="chat_sending">Enviando…</string>
+    <string name="chat_tick_waiting">Sin enviar todavía</string>
+    <string name="chat_tick_received">Recibido por el servidor</string>
+    <string name="chat_tick_read">Leído por el agente</string>
+    <string name="chat_tool_running">en curso</string>
+    <string name="chat_tool_done">hecho</string>
+    <string name="chat_tool_failed">falló</string>
+    <string name="chat_tool_detail_pending">El detalle todavía no está disponible.</string>
+    <string name="chat_tool_params">Parámetros</string>
+    <string name="chat_tool_no_params">Sin parámetros</string>
+    <string name="chat_tool_result">Resultado</string>
+    <string name="chat_tool_no_result">Sin resultado registrado</string>
+    <string name="chat_tool_running_result">La llamada sigue en curso.</string>
+    <string name="chat_tool_more_chars">… %1$s caracteres más</string>
+    <string name="chat_tool_copy_call">Copiar llamada</string>
+    <string name="chat_tool_copy_result">Copiar resultado</string>
+    <string name="chat_empty">Escribe para empezar la conversación.</string>
+    <string name="chat_load_failed">No se pudo cargar la conversación.</string>
+    <string name="chat_copy_code">Copiar código</string>
+    <string name="chat_copy">Copiar</string>
+    <string name="chat_code_copied">Copiado</string>
+    <string name="chat_retry">Reintentar</string>
+    <string name="chat_load_older">Ver mensajes anteriores</string>
+    <string name="chat_load_newer">Ver mensajes siguientes</string>
+    <string name="chat_go_newest">Ir a los mensajes más recientes</string>
+    <string name="chat_day_mark">EEEE, d 'de' MMMM 'de' yyyy - HH:mm</string>
+    <string name="chat_send_failed">El mensaje no se envió. Quedó de nuevo en la caja.</string>
+    <string name="chat_voice_note">Nota de voz</string>
+    <string name="chat_turn_failed">%1$s no pudo responder (%2$s).</string>
+    <string name="chat_turn_failed_unknown">%1$s no pudo responder.</string>
+    <string name="chat_copy_message">Copiar mensaje</string>
+    <string-array name="chat_working_words">
+        <item>Trabajando</item>
+        <item>Pensando</item>
+        <item>Rumiando</item>
+        <item>Cavilando</item>
+        <item>Maquinando</item>
+        <item>Tramando</item>
+        <item>Cocinando</item>
+        <item>Hilvanando</item>
+        <item>Desenredando</item>
+        <item>Atando cabos</item>
+        <item>Afinando</item>
+        <item>Puliendo</item>
+        <item>Descifrando</item>
+        <item>Hurgando</item>
+        <item>Rebuscando</item>
+        <item>Garabateando</item>
+        <item>Ensamblando</item>
+        <item>Calibrando</item>
+        <item>Destilando</item>
+        <item>Barajando ideas</item>
+        <item>Echando cuentas</item>
+        <item>Conjeturando</item>
+        <item>Husmeando</item>
+        <item>Masticando</item>
+    </string-array>
+    <plurals name="chat_new_messages">
+        <item quantity="one">%1$d mensaje nuevo</item>
+        <item quantity="other">%1$d mensajes nuevos</item>
+        <item quantity="many">%1$d mensajes nuevos</item>
+    </plurals>
+    <plurals name="chat_tool_calls">
+        <item quantity="one">%1$d llamada a herramienta</item>
+        <item quantity="other">%1$d llamadas a herramientas</item>
+        <item quantity="many">%1$d llamadas a herramientas</item>
+    </plurals>
 </resources>

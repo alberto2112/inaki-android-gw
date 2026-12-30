@@ -3,6 +3,7 @@ package dev.inaki.app.ui.servers
 import dev.inaki.core.servers.Server
 import dev.inaki.core.servers.ServerRepository
 import dev.inaki.core.servers.ServerStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -64,7 +65,15 @@ class ServerHub(
             val last = all[id]
             all + (id to Answer((last?.round ?: 0) + 1, if (forget) null else last?.status))
         }.getValue(id).round
-        val status = refreshServer(id)
+        val status = try {
+            refreshServer(id)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            // Removed while it was being asked: there was nowhere to keep what it answered.
+            if (repository.get(id) != null) throw failure
+            ServerStatus.UNPAIRED
+        }
         answers.update { all -> if (all[id]?.round == round) all + (id to Answer(round, status)) else all }
         return status
     }

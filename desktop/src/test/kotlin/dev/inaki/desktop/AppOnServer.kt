@@ -1,0 +1,94 @@
+package dev.inaki.desktop
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.printToString
+import dev.inaki.app.ui.MainDispatcherRule
+import dev.inaki.core.servers.ServerError
+import dev.inaki.core.servers.ServerResult
+import dev.inaki.desktop.secrets.MemorySecretStore
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import java.util.Locale
+
+/** The screens on the real graph, against a server on this computer. */
+@OptIn(ExperimentalTestApi::class)
+abstract class AppOnServer {
+    private val locale = Locale.getDefault()
+
+    @get:Rule(order = 0)
+    val folder = TemporaryFolder()
+
+    @get:Rule(order = 1)
+    val main = MainDispatcherRule()
+
+    @get:Rule(order = 2)
+    val compose = createComposeRule()
+
+    protected val secrets = MemorySecretStore()
+    protected val server = FakeServer()
+    private var graph: DesktopGraph? = null
+    private var window by mutableStateOf(true)
+
+    @Before
+    fun english() = Locale.setDefault(Locale.ENGLISH)
+
+    @After
+    fun close() {
+        quit()
+        server.close()
+        Locale.setDefault(locale)
+    }
+
+    /** Like the app: the window goes first, then what it was using. */
+    private fun quit() {
+        window = false
+        compose.waitForIdle()
+        runBlocking { graph?.close() }
+        graph = null
+    }
+
+    /** Quits and opens the app again. */
+    protected fun restart() {
+        quit()
+        window = true
+        waitFor("New session")
+    }
+
+    protected fun open() = compose.setContent {
+        if (window) InakiTheme { App { DesktopGraph.create(folder.root, secrets, "Mac").also { graph = it } } }
+    }
+
+    protected fun waitFor(text: String) = try {
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    } catch (late: ComposeTimeoutException) {
+        throw AssertionError("\"$text\" is not in:\n" + compose.onAllNodes(isRoot()).printToString(), late)
+    }
+
+    protected fun click(text: String) = compose.onNodeWithText(text).performClick()
+
+    /** Paired in an earlier run, with these sessions on the server. */
+    protected fun openPaired(vararg sessions: Pair<String, String>) {
+        server.sessions += sessions
+        runBlocking {
+            val before = DesktopGraph.create(folder.root, secrets, "Mac")
+            val id = (before.serverActions.add("Home", server.url, server.port) as ServerResult.Ok).value.id
+            val ask = (before.serverActions.pair(id, "ABCD-EFGH", null) as ServerResult.Err).error as ServerError.ConfirmFingerprint
+            before.serverActions.pair(id, "ABCD-EFGH", ask.fingerprint)
+            before.close()
+        }
+        open()
+        waitFor("New session")
+    }
+}

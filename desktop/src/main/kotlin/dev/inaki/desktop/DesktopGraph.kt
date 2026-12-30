@@ -3,22 +3,32 @@ package dev.inaki.desktop
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import dev.inaki.app.data.crypto.AesGcmCipher
 import dev.inaki.app.data.crypto.DataStoreTokenVault
+import dev.inaki.app.data.db.RoomDraftStore
 import dev.inaki.app.data.db.RoomMessageCache
 import dev.inaki.app.data.db.RoomOutbox
 import dev.inaki.app.data.db.RoomPendingRenames
 import dev.inaki.app.data.db.RoomPendingUnreads
+import dev.inaki.app.data.db.RoomReadMarks
 import dev.inaki.app.data.db.RoomServerRepository
 import dev.inaki.app.data.db.RoomSessionInstructions
 import dev.inaki.app.data.db.RoomSessionStore
 import dev.inaki.app.data.outbox.AttachmentVault
+import dev.inaki.app.data.outbox.outboxSender
+import dev.inaki.app.ui.chat.ChatViewModel
+import dev.inaki.app.ui.chat.LiveChatSource
 import dev.inaki.app.ui.servers.ManagerActions
 import dev.inaki.app.ui.servers.ServerActions
 import dev.inaki.app.ui.servers.ServerHub
+import dev.inaki.core.api.HttpErrors
+import dev.inaki.core.events.StreamUpdate
+import dev.inaki.core.outbox.OutboxSender
+import dev.inaki.core.outbox.QueueEditor
 import dev.inaki.core.servers.AgentAvatarStore
 import dev.inaki.core.servers.LiveEvents
 import dev.inaki.core.servers.ServerManager
 import dev.inaki.core.servers.SessionDirectory
 import dev.inaki.core.servers.SessionSync
+import dev.inaki.desktop.chat.Resending
 import dev.inaki.desktop.secrets.MasterKey
 import dev.inaki.desktop.secrets.SecretStore
 import dev.inaki.desktop.servers.UncutPairing
@@ -26,10 +36,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.UUID
@@ -42,15 +54,23 @@ class DesktopGraph private constructor(
     /** The servers' live event streams: someone has to run them while the app is open. */
     val live: LiveEvents,
     private val pairing: UncutPairing,
+    private val newChat: (serverId: String, sessionId: String, title: String?) -> ChatViewModel,
+    private val sender: OutboxSender,
     private val scope: CoroutineScope,
     private val database: DesktopDatabase,
 ) {
     val serverActions: ServerActions get() = pairing
 
-    /** Lets a pairing on its way end, stops the rest and closes the database. */
+    /** The conversation of a session. Whoever asks for it clears it. */
+    fun chat(serverId: String, sessionId: String, title: String?): ChatViewModel = newChat(serverId, sessionId, title)
+
+    /** Lets a pairing and the messages on their way end, stops the rest and closes the database. */
     suspend fun close() {
         pairing.finish()
-        scope.coroutineContext.job.cancelAndJoin()
+        // One cut here would stay in the queue and go again the next time, though the server has it.
+        withTimeoutOrNull(LAST_SEND_MS) { sender.sending.first { it.isEmpty() } }
+        // A send that cannot be cut must not hold the window's end either.
+        withTimeoutOrNull(LAST_SEND_MS) { scope.coroutineContext.job.cancelAndJoin() }
         database.close()
     }
 
@@ -90,19 +110,47 @@ class DesktopGraph private constructor(
                 RoomPendingRenames(database), RoomPendingUnreads(database), RoomSessionInstructions(database),
             )
             val hub = ServerHub(servers, sessions::refreshAndSync, scope, manager.versions())
-            // Nothing is written here yet, so nothing has to be sent again.
-            val live = LiveEvents(servers, store, messages, resync = { sessions.refreshAndSync(it) }, outbox = outbox, resend = {}) { server, lastEventId ->
+            val sender = outboxSender(servers, manager, outbox, messages, sync)
+            val resending = Resending(scope) { sender.drain() }
+            val editor = QueueEditor(outbox, sender, messages, scope, resending::ask) { serverId, sessionId, ids ->
+                servers.get(serverId)?.let(manager::api)?.withdraw(sessionId, ids) ?: HttpErrors.noToken()
+            }
+            val live = LiveEvents(servers, store, messages, resync = { sessions.refreshAndSync(it) }, outbox = outbox, resend = resending::ask) { server, lastEventId ->
                 manager.events(server)?.updates(lastEventId)
             }
             // The stream knows first when a server drops, comes back, changes key or revokes us.
             scope.launch {
                 live.updates.collect { update ->
                     SessionDirectory.statusOf(update.update)?.let { hub.observed(update.serverId, it) }
+                    // The server is back, its sessions up to date: what waited for it goes now.
+                    if (update.update == StreamUpdate.Connected) launch { runCatching { sender.drain(update.serverId) } }
                 }
             }
+            val drafts = RoomDraftStore(database)
+            val readMarks = RoomReadMarks(database)
+            val chat = { serverId: String, sessionId: String, title: String? ->
+                val source = LiveChatSource(
+                    serverId, sessionId, servers, manager,
+                    cached = sessions.observe(),
+                    updates = live.updates,
+                    outbox = outbox,
+                    sender = sender,
+                    copy = messages,
+                    sync = sync,
+                    scheduleOutbox = resending::ask,
+                    renameSession = sessions::rename,
+                    setUnread = sessions::setUnread,
+                    pendingUnreads = sessions.observePendingUnreads(),
+                    editor = editor,
+                )
+                ChatViewModel(title, source, draft = drafts.session(serverId, sessionId), readMark = readMarks.session(serverId, sessionId))
+            }
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope, deviceName), scope)
-            return DesktopGraph(hub, sessions, live, pairing, scope, database)
+            return DesktopGraph(hub, sessions, live, pairing, chat, sender, scope, database)
         }
+
+        /** How long closing waits for a message on its way. */
+        private const val LAST_SEND_MS = 5_000L
 
         private fun httpClient() = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)

@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -26,16 +27,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.inaki.app.ui.chat.ChatViewModel
 import dev.inaki.app.ui.sessions.SessionRow
 import dev.inaki.app.ui.sessions.SessionsViewModel
 import dev.inaki.app.ui.sessions.rowDetail
+import dev.inaki.desktop.chat.Chat
+import dev.inaki.desktop.rememberViewModel
 import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** The sessions of every server on the left, the [chosen] one (its server and its id) on the right. */
 @Composable
-fun Sessions(viewModel: SessionsViewModel, chosen: Pair<String, String>?, onChoose: (Pair<String, String>) -> Unit, onServers: () -> Unit) {
+fun Sessions(
+    viewModel: SessionsViewModel,
+    chat: (serverId: String, sessionId: String, title: String?) -> ChatViewModel,
+    chosen: Pair<String, String>?,
+    onChoose: (Pair<String, String>?) -> Unit,
+    onServers: () -> Unit,
+) {
     val state by viewModel.state.collectAsState()
     val notices = remember { SnackbarHostState() }
 
@@ -49,6 +59,11 @@ fun Sessions(viewModel: SessionsViewModel, chosen: Pair<String, String>?, onChoo
     Notice(state.renameFailed, Res.string.rename_failed, notices)
     Notice(state.unreadFailed, Res.string.unread_failed, notices)
 
+    // Left open, what comes next would mark it read again.
+    val toggleUnread = { row: SessionRow ->
+        if (row.key == chosen && !row.shownUnread) onChoose(null)
+        viewModel.toggleUnread(row)
+    }
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize()) {
             SessionList(
@@ -56,6 +71,7 @@ fun Sessions(viewModel: SessionsViewModel, chosen: Pair<String, String>?, onChoo
                 chosen = chosen,
                 actions = viewModel,
                 onChoose = { onChoose(it.key) },
+                onToggleUnread = toggleUnread,
                 onServers = onServers,
                 modifier = Modifier.width(LIST_WIDTH),
             )
@@ -66,7 +82,11 @@ fun Sessions(viewModel: SessionsViewModel, chosen: Pair<String, String>?, onChoo
             LaunchedEffect(shown) { last = shown }
             Box(Modifier.weight(1f)) {
                 if (shown == null) Hint(Res.string.session_choose) else {
-                    ChosenSession(shown, inbox = state.isInbox(shown), viewModel)
+                    val conversation = rememberViewModel(shown.key) { chat(shown.serverId, shown.sessionId, shown.title) }
+                    ChosenSession(shown, inbox = state.isInbox(shown), viewModel, toggleUnread) {
+                        // Another session starts from nothing: its own draft, its own place in the list.
+                        key(shown.key) { Chat(conversation, shown.agentName, onDeleted = { onChoose(null) }) }
+                    }
                 }
             }
         }
@@ -77,9 +97,15 @@ fun Sessions(viewModel: SessionsViewModel, chosen: Pair<String, String>?, onChoo
     }
 }
 
-/** Its name, who answers it, and what can be done with it. The conversation goes under it. */
+/** Its name, who answers it, and what can be done with it, over its [conversation]. */
 @Composable
-private fun ChosenSession(row: SessionRow, inbox: Boolean, viewModel: SessionsViewModel) {
+private fun ChosenSession(
+    row: SessionRow,
+    inbox: Boolean,
+    viewModel: SessionsViewModel,
+    onToggleUnread: (SessionRow) -> Unit,
+    conversation: @Composable () -> Unit,
+) {
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
@@ -96,11 +122,11 @@ private fun ChosenSession(row: SessionRow, inbox: Boolean, viewModel: SessionsVi
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            TextButton(onClick = { viewModel.toggleUnread(row) }, enabled = !row.sending) { Text(stringResource(row.toggleLabel())) }
+            TextButton(onClick = { onToggleUnread(row) }, enabled = !row.sending) { Text(stringResource(row.toggleLabel())) }
             if (!inbox) TextButton(onClick = { viewModel.askRename(row) }) { Text(stringResource(Res.string.session_rename)) }
         }
         HorizontalDivider()
-        Hint(Res.string.chat_not_yet)
+        conversation()
     }
 }
 
