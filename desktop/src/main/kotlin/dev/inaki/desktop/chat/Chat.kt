@@ -88,7 +88,10 @@ internal fun Chat(
         chat.filesReturned()
     }
     // Its text too, before what is being written, when it was not let into an empty draft.
-    LaunchedEffect(state.returnedTexts) {
+    // Not over a message being corrected, whose text would take it along.
+    val correcting = state.edit != null || state.rewind != null
+    LaunchedEffect(state.returnedTexts, correcting) {
+        if (correcting) return@LaunchedEffect
         val back = state.returnedTexts.ifEmpty { return@LaunchedEffect }
         chat.setDraft((back + chat.state.value.draft).filter(String::isNotBlank).joinToString("\n\n"))
         chat.textsReturned(back)

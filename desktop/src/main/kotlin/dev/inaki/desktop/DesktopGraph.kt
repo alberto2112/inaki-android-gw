@@ -134,10 +134,12 @@ class DesktopGraph private constructor(
         main.cancel()
         audio.queue.stop()
         pairing.finish()
-        // A message whose files are still being copied is in no queue yet: cut here it would be lost.
-        withTimeoutOrNull(LAST_SEND_MS) { unfinished.end() }
-        // One cut here would stay in the queue and go again the next time, though the server has it.
-        withTimeoutOrNull(LAST_SEND_MS) { sender.sending.first { it.isEmpty() } }
+        withTimeoutOrNull(LAST_SEND_MS) {
+            // A message whose files are still being copied is in no queue yet: cut here it would be lost.
+            unfinished.end()
+            // One cut here would stay in the queue and go again the next time, though the server has it.
+            sender.sending.first { it.isEmpty() }
+        }
         // A send that cannot be cut must not hold the window's end either.
         withTimeoutOrNull(LAST_SEND_MS) { scope.coroutineContext.job.cancelAndJoin() }
         database.close()
@@ -179,9 +181,9 @@ class DesktopGraph private constructor(
             val vault = DataStoreTokenVault(tokens, AesGcmCipher(key::get))
             val avatars = AgentAvatarStore(directory.resolve("agent-avatars"))
             val manager = ServerManager(servers, vault, client, avatars) { UUID.randomUUID().toString() }
-            val unfinished = Unfinished()
+            val unfinished = Unfinished(scope)
             val kept = RoomOutbox(database, AttachmentVault(directory.resolve("outbox")))
-            val outbox = OrderedOutbox(kept, unfinished)
+            val outbox = OrderedOutbox(kept)
             val messages = RoomMessageCache(database, confirm = outbox::confirm, delivered = outbox::delivered)
             val sync = SessionSync(messages) { id -> servers.get(id)?.let(manager::api) }
             val store = RoomSessionStore(database)
@@ -258,7 +260,7 @@ class DesktopGraph private constructor(
                 )
                 ChatViewModel(
                     title,
-                    source,
+                    FinishedSending(source, unfinished),
                     player = player,
                     saver = DesktopFileSaver(),
                     picked = DesktopPickedFiles(),
