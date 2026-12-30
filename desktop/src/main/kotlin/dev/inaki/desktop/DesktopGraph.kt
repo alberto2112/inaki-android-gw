@@ -6,6 +6,7 @@ import dev.inaki.app.data.crypto.AesGcmCipher
 import dev.inaki.app.data.crypto.DataStoreTokenVault
 import dev.inaki.app.data.db.RoomAutoPlay
 import dev.inaki.app.data.db.RoomDraftStore
+import dev.inaki.app.data.db.RoomEphemeralStore
 import dev.inaki.app.data.db.RoomMessageCache
 import dev.inaki.app.data.db.RoomOutbox
 import dev.inaki.app.data.db.RoomPendingRenames
@@ -27,12 +28,17 @@ import dev.inaki.app.playback.CascadePlayer
 import dev.inaki.app.playback.LiveAutoPlaySource
 import dev.inaki.app.playback.LiveCascadeSource
 import dev.inaki.app.ui.chat.ChatViewModel
+import dev.inaki.app.ui.chat.EphemeralChatViewModel
 import dev.inaki.app.ui.chat.LiveChatSource
+import dev.inaki.app.ui.chat.LiveEphemeralSource
 import dev.inaki.app.ui.servers.ManagerActions
 import dev.inaki.app.ui.servers.ServerActions
 import dev.inaki.app.ui.servers.ServerHub
 import dev.inaki.core.api.HttpErrors
 import dev.inaki.core.artifacts.ArtifactStore
+import dev.inaki.core.ephemeral.Ephemeral
+import dev.inaki.core.ephemeral.EphemeralIds
+import dev.inaki.core.ephemeral.EphemeralStore
 import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.outbox.OutboxSender
 import dev.inaki.core.outbox.QueueEditor
@@ -107,6 +113,8 @@ class DesktopGraph private constructor(
     val sessions: SessionDirectory,
     /** The folders of the sessions list, on this computer only. */
     val folders: SessionFolderStore,
+    /** The conversations that are only on this computer. */
+    val ephemerals: EphemeralStore,
     /** What each session has that its server does not. */
     val unsent: StateFlow<Map<Pair<String, String>, Unsent>>,
     private val live: LiveEvents,
@@ -118,6 +126,7 @@ class DesktopGraph private constructor(
     val libraries: Libraries,
     private val microphone: Microphone,
     private val newChat: (serverId: String, sessionId: String, title: String?, message: Long?) -> ChatViewModel,
+    private val newEphemeralChat: (serverId: String, ephId: String) -> EphemeralChatViewModel,
     private val sender: OutboxSender,
     private val unfinished: Unfinished,
     private val scope: CoroutineScope,
@@ -146,6 +155,15 @@ class DesktopGraph private constructor(
 
     /** The conversation of a session, opened on [message] if there is one. Whoever asks for it clears it. */
     fun chat(serverId: String, sessionId: String, title: String?, message: Long? = null): ChatViewModel = newChat(serverId, sessionId, title, message)
+
+    /** A new ephemeral with [agentId]: its server hears of it with its first turn. */
+    suspend fun newEphemeral(serverId: String, agentId: String): Ephemeral {
+        val now = System.currentTimeMillis()
+        return Ephemeral(serverId, EphemeralIds.newId(), agentId, title = null, state = null, createdAt = now, updatedAt = now).also { ephemerals.create(it) }
+    }
+
+    /** The conversation of an ephemeral. Whoever asks for it clears it, and with it the turn it runs. */
+    fun ephemeralChat(serverId: String, ephId: String): EphemeralChatViewModel = newEphemeralChat(serverId, ephId)
 
     /** What a conversation records. It is kept by whoever asks for it. */
     fun voiceNote() = VoiceNote(microphone, audio.quiet, main)
@@ -300,6 +318,17 @@ class DesktopGraph private constructor(
                     inSight = inSight,
                 )
             }
+            val ephemerals = RoomEphemeralStore(database)
+            val ephemeralChat = { serverId: String, ephId: String ->
+                // Nothing tells that this computer has a network: that its server answers, does.
+                val online = hub.servers.map { all -> all.orEmpty().none { it.server.id == serverId && it.status == ServerStatus.OFFLINE } }.distinctUntilChanged()
+                EphemeralChatViewModel(
+                    FinishedEphemeral(LiveEphemeralSource(serverId, ephId, servers, manager, ephemerals, online), unfinished),
+                    picked = DesktopPickedFiles(),
+                    draft = drafts.ephemeral(serverId, ephId),
+                    keepsUnsettled = true,
+                )
+            }
             scope.launch {
                 val kinds = kindNames()
                 MessageNotifications(
@@ -322,7 +351,7 @@ class DesktopGraph private constructor(
             val libraries = Libraries(servers, manager, live.updates, hub, sessions, media, player, artifacts, viewSettings)
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope, deviceName), scope)
             val unsent = unsent(kept, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())
-            return DesktopGraph(hub, sessions, RoomSessionFolders(database), unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), libraries, microphone, chat, sender, unfinished, scope, main, database)
+            return DesktopGraph(hub, sessions, RoomSessionFolders(database), ephemerals, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), libraries, microphone, chat, ephemeralChat, sender, unfinished, scope, main, database)
         }
 
         /** How long closing waits for a message on its way. */

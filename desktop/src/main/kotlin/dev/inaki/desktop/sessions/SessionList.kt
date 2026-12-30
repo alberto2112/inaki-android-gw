@@ -24,9 +24,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,17 +48,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.inaki.app.ui.sessions.EphemeralRow
+import dev.inaki.app.ui.sessions.ListEntry
+import dev.inaki.app.ui.sessions.NewSessionChoice
 import dev.inaki.app.ui.sessions.OverallStatus
+import dev.inaki.app.ui.sessions.SessionKind
 import dev.inaki.app.ui.sessions.SessionRow
 import dev.inaki.app.ui.sessions.SessionsUiState
 import dev.inaki.app.ui.sessions.SessionsViewModel
+import dev.inaki.app.ui.sessions.byDate
 import dev.inaki.app.ui.sessions.folderAbove
 import dev.inaki.app.ui.sessions.folderItem
+import dev.inaki.app.ui.sessions.listKey
 import dev.inaki.app.ui.sessions.rowDetail
 import dev.inaki.app.ui.sessions.shortTime
 import dev.inaki.core.servers.ServerStatus
 import dev.inaki.app.ui.servers.ServerView
 import dev.inaki.desktop.Unsent
+import dev.inaki.desktop.chat.MaskIcon
 import dev.inaki.desktop.library.LibraryIcon
 import dev.inaki.desktop.resources.*
 import dev.inaki.desktop.servers.color
@@ -67,15 +76,59 @@ import org.jetbrains.compose.resources.stringResource
 
 /** How a session is told apart: its server and its id there. */
 internal val SessionRow.key get() = serverId to sessionId
+internal val EphemeralRow.key get() = serverId to ephId
+internal val ListEntry.key
+    get() = when (this) {
+        is ListEntry.Persistent -> row.key
+        is ListEntry.Temporary -> row.key
+    }
 
-internal fun SessionsUiState.row(key: Pair<String, String>?): SessionRow? =
-    (sections.inbox + folders.flatMap { it.rows } + sections.persistent).firstOrNull { it.key == key }
+internal val ListEntry.title
+    get() = when (this) {
+        is ListEntry.Persistent -> row.title
+        is ListEntry.Temporary -> row.title
+    }
 
-internal fun SessionsUiState.isInbox(row: SessionRow) = sections.inbox.any { it.key == row.key }
+internal val ListEntry.folderItem
+    get() = when (this) {
+        is ListEntry.Persistent -> row.folderItem
+        is ListEntry.Temporary -> row.folderItem
+    }
+
+/** One of the sessions, though the list leaves it out; null when there is no such one. */
+internal fun SessionsUiState.entry(key: Pair<String, String>?): ListEntry? = all.byDate().firstOrNull { it.key == key }
+
+internal fun SessionsUiState.row(key: Pair<String, String>?): SessionRow? = (entry(key) as? ListEntry.Persistent)?.row
+
+internal fun SessionsUiState.isInbox(row: SessionRow) = all.inbox.any { it.key == row.key }
+
+/** With the sessions in two lists by their kind, whether the other one is on screen. A search looks in both. */
+private val SessionsUiState.onlyEphemerals get() = byKind && !searching && kind == SessionKind.EPHEMERAL
+
+/** What goes before everything else. */
+internal val SessionsUiState.pinned: List<ListEntry>
+    get() = if (onlyEphemerals) emptyList() else sections.inbox.map { ListEntry.Persistent(it, inbox = true) }
+
+/** What the list shows out of the folders, the newest first. */
+internal val SessionsUiState.loose: List<ListEntry>
+    get() = when {
+        searching || !byKind -> sections
+        kind == SessionKind.PERSISTENT -> sections.copy(ephemeral = emptyList())
+        else -> sections.copy(persistent = emptyList())
+    }.copy(inbox = emptyList()).byDate()
 
 @Composable
 internal fun SessionRow.name(inbox: Boolean): String =
     title?.takeIf { it.isNotBlank() } ?: stringResource(if (inbox) Res.string.inbox_title else Res.string.session_untitled)
+
+@Composable
+internal fun EphemeralRow.name(): String = title?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.ephemeral_untitled)
+
+@Composable
+internal fun ListEntry.name(): String = when (this) {
+    is ListEntry.Persistent -> row.name(inbox)
+    is ListEntry.Temporary -> row.name()
+}
 
 internal fun SessionRow.toggleLabel(): StringResource =
     if (shownUnread) Res.string.session_mark_read else Res.string.session_mark_unread
@@ -83,13 +136,14 @@ internal fun SessionRow.toggleLabel(): StringResource =
 /** Which line of the list [key] is, counting the ones that are not sessions; null when it shows none. */
 private fun SessionsUiState.placeOf(key: Pair<String, String>?): Int? {
     val lines = buildList {
-        addAll(sections.inbox.map { it.key })
+        addAll(pinned.map { it.key })
         folders.forEach { group ->
             add(null)
-            if (!group.folded) addAll(group.rows.map { it.key })
+            if (!group.folded) addAll(group.entries.map { it.key })
         }
-        if (folders.isNotEmpty() && sections.persistent.isNotEmpty()) add(null)
-        addAll(sections.persistent.map { it.key })
+        val loose = loose
+        if (folders.isNotEmpty() && loose.isNotEmpty()) add(null)
+        addAll(loose.map { it.key })
     }
     return if (key == null) null else lines.indexOf(key).takeIf { it >= 0 }
 }
@@ -115,9 +169,10 @@ internal fun SessionList(
     unsent: Map<Pair<String, String>, Unsent>,
     chosen: Pair<String, String>?,
     actions: SessionsViewModel,
-    onChoose: (SessionRow) -> Unit,
+    onChoose: (Pair<String, String>) -> Unit,
     onToggleUnread: (SessionRow) -> Unit,
-    onDelete: (SessionRow) -> Unit,
+    /** Deletes a session, or closes an ephemeral. */
+    onDelete: (Pair<String, String>) -> Unit,
     onServers: () -> Unit,
     onLibrary: () -> Unit,
     commands: SessionCommands,
@@ -157,10 +212,14 @@ internal fun SessionList(
                 label = { Text(stringResource(Res.string.sessions_search)) },
                 singleLine = true,
             )
+            if (state.byKind && !state.searching) Kinds(state, actions::selectKind)
         }
-        if (state.sections.inbox.isEmpty() && state.sections.persistent.isEmpty() && state.folders.isEmpty()) {
+        val pinned = state.pinned
+        val loose = state.loose
+        if (pinned.isEmpty() && loose.isEmpty() && state.folders.isEmpty()) {
             // While the servers are being asked there may be sessions on their way: nothing is said yet.
             if (state.query.isNotBlank()) Hint(Res.string.sessions_empty_search)
+            else if (state.onlyEphemerals) Hint(Res.string.ephemeral_empty)
             else if (state.overall != OverallStatus.CHECKING) Hint(Res.string.sessions_empty)
         }
         val list = rememberLazyListState()
@@ -170,53 +229,72 @@ internal fun SessionList(
             commands.reached = null
         }
         LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-            fun sessions(rows: List<SessionRow>, inThread: Boolean = false) = items(rows, key = { "${it.serverId}/${it.sessionId}" }) { row ->
-                val inbox = state.isInbox(row)
-                val toggle = stringResource(row.toggleLabel())
-                val rename = stringResource(Res.string.session_rename)
-                val move = stringResource(Res.string.folder_move)
-                val delete = stringResource(Res.string.chat_delete)
-                val folder = if (state.searching) state.book.folderOf(row.folderItem)?.name else null
-                ContextMenuArea(
-                    items = {
-                        listOfNotNull(
-                            ContextMenuItem(toggle) { onToggleUnread(row) },
-                            if (inbox) null else ContextMenuItem(rename) { actions.askRename(row) },
-                            if (inbox) null else ContextMenuItem(move) { actions.askFolder(row, state) },
-                            ContextMenuItem(delete) { onDelete(row) },
-                        )
-                    },
-                ) {
+            fun sessions(entries: List<ListEntry>, inThread: Boolean = false) = items(entries, key = { it.listKey }) { entry ->
+                val folder = if (state.searching) state.book.folderOf(entry.folderItem)?.name else null
+                ContextMenuArea(items = entry.menu(state, actions, onToggleUnread, onDelete)) {
                     Box(if (inThread) Modifier.inThread() else Modifier) {
-                        SessionItem(row, inbox, folder, unsent[row.key], chosen = row.key == chosen, onClick = { onChoose(row) })
+                        SessionItem(entry, folder, unsent[entry.key], chosen = entry.key == chosen, onClick = { onChoose(entry.key) })
                     }
                 }
             }
-            sessions(state.sections.inbox)
+            sessions(pinned)
             state.folders.forEach { group ->
                 item(key = "folder/${group.id}") {
-                    val waiting = group.rows.mapNotNull { unsent[it.key] }.fold(Unsent(), Unsent::plus)
+                    val waiting = group.entries.mapNotNull { unsent[it.key] }.fold(Unsent(), Unsent::plus)
                     FolderItem(group, first = state.folderAbove(group.id) == null, waiting, actions)
                 }
-                if (!group.folded) sessions(group.rows, inThread = true)
+                if (!group.folded) sessions(group.entries, inThread = true)
             }
-            if (state.folders.isNotEmpty() && state.sections.persistent.isNotEmpty()) item(key = "conversations") { ConversationsLine() }
-            sessions(state.sections.persistent)
+            if (state.folders.isNotEmpty() && loose.isNotEmpty()) item(key = "conversations") { ConversationsLine() }
+            sessions(loose)
         }
+    }
+}
+
+/** What the right button offers on it. */
+@Composable
+private fun ListEntry.menu(
+    state: SessionsUiState,
+    actions: SessionsViewModel,
+    onToggleUnread: (SessionRow) -> Unit,
+    onDelete: (Pair<String, String>) -> Unit,
+): () -> List<ContextMenuItem> {
+    val row = (this as? ListEntry.Persistent)?.row
+    val inbox = this is ListEntry.Persistent && inbox
+    val toggle = row?.let { stringResource(it.toggleLabel()) }.orEmpty()
+    val rename = stringResource(Res.string.session_rename)
+    val move = stringResource(Res.string.folder_move)
+    val delete = stringResource(if (row == null) Res.string.ephemeral_close else Res.string.chat_delete)
+    return {
+        listOfNotNull(
+            row?.let { ContextMenuItem(toggle) { onToggleUnread(it) } },
+            row?.takeUnless { inbox }?.let { ContextMenuItem(rename) { actions.askRename(it) } },
+            if (inbox) null else ContextMenuItem(move) { actions.askFolder(this, state) },
+            ContextMenuItem(delete) { onDelete(key) },
+        )
+    }
+}
+
+/** The two lists the sessions are in while they are not grouped. */
+@Composable
+private fun Kinds(state: SessionsUiState, onSelect: (SessionKind) -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    SessionKind.entries.forEach { kind ->
+        val name = if (kind == SessionKind.PERSISTENT) Res.string.filter_persistent else Res.string.filter_ephemeral
+        FilterChip(state.kind == kind, onClick = { onSelect(kind) }, label = { Text(stringResource(name)) })
     }
 }
 
 @Composable
 private fun SessionItem(
-    row: SessionRow,
-    inbox: Boolean,
+    entry: ListEntry,
     /** The folder it is in, when it has to be said. */
     folder: String?,
     unsent: Unsent?,
     chosen: Boolean,
     onClick: () -> Unit,
 ) {
-    val weight = if (row.shownUnread) FontWeight.Bold else FontWeight.Normal
+    val row = (entry as? ListEntry.Persistent)?.row
+    val weight = if (row?.shownUnread == true) FontWeight.Bold else FontWeight.Normal
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         Modifier.fillMaxWidth()
@@ -227,13 +305,13 @@ private fun SessionItem(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(row.name(inbox), Modifier.weight(1f), fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(shortTime(row.updatedAt), style = MaterialTheme.typography.labelSmall, color = muted)
+            if (row == null) Icon(MaskIcon, contentDescription = stringResource(Res.string.filter_ephemeral), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(entry.name(), Modifier.weight(1f), fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(entry.time(), style = MaterialTheme.typography.labelSmall, color = muted)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val working = if (row.working) stringResource(Res.string.session_working) else null
             Text(
-                listOfNotNull(folder?.let { stringResource(Res.string.folder_in, it) }, rowDetail(row.agentName, row.serverAlias, working, showAgent = true)).joinToString(" · "),
+                listOfNotNull(folder?.let { stringResource(Res.string.folder_in, it) }, entry.detail()).joinToString(" · "),
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall,
                 color = muted,
@@ -241,12 +319,25 @@ private fun SessionItem(
                 overflow = TextOverflow.Ellipsis,
             )
             when {
+                row == null -> Unit
                 row.confirming -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                 row.unread > 0 -> Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(if (row.unread > 99) "99+" else "${row.unread}") }
             }
         }
         unsent?.Notice()
     }
+}
+
+private fun ListEntry.time() = when (this) {
+    is ListEntry.Persistent -> shortTime(row.updatedAt)
+    is ListEntry.Temporary -> shortTime(row.updatedAt)
+}
+
+/** Who answers it, and where. */
+@Composable
+private fun ListEntry.detail() = when (this) {
+    is ListEntry.Persistent -> rowDetail(row.agentName, row.serverAlias, if (row.working) stringResource(Res.string.session_working) else null, showAgent = true)
+    is ListEntry.Temporary -> stringResource(Res.string.ephemeral_row_detail, rowDetail(row.agentName, row.serverAlias, working = null, showAgent = true))
 }
 
 /** What did not reach a server; the refused ones first, as they need the person. Null with nothing to say. */
@@ -266,29 +357,43 @@ internal fun Unsent.Notice() {
 private fun Told(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
     Text(text, style = MaterialTheme.typography.bodySmall, color = color)
 
-/** Starts a session: at once with the only agent there is, or with the one chosen from a menu. */
+/** Starts a session, or an ephemeral, with an agent. */
+internal fun SessionsViewModel.create(with: NewSessionChoice, ephemeral: Boolean) =
+    if (ephemeral) createEphemeral(with.key.serverId, with.key.agentId) else create(with.key.serverId, with.key.agentId)
+
+/** Starts a session or an ephemeral: at once with the only agent there is, or with the one chosen from a menu. */
 @Composable
-private fun NewSession(state: SessionsUiState, commands: SessionCommands, onCreate: (serverId: String, agentId: String) -> Unit) {
+private fun NewSession(state: SessionsUiState, commands: SessionCommands, onCreate: (NewSessionChoice, ephemeral: Boolean) -> Unit) {
     val choices = state.newSession.choices
+    val can = choices.isNotEmpty() && !state.creating
+    // Which of both is being started.
+    var ephemeral by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
-    LaunchedEffect(commands.asked) {
-        if (commands.asked != SessionCommands.Ask.NEW) return@LaunchedEffect
+    fun choose(isEphemeral: Boolean) {
+        ephemeral = isEphemeral
         choosing = true
+    }
+    fun start(isEphemeral: Boolean) = choices.singleOrNull()?.let { onCreate(it, isEphemeral) } ?: choose(isEphemeral)
+    LaunchedEffect(commands.asked) {
+        when (commands.asked) {
+            SessionCommands.Ask.NEW -> choose(isEphemeral = false)
+            SessionCommands.Ask.NEW_EPHEMERAL -> choose(isEphemeral = true)
+            else -> return@LaunchedEffect
+        }
         commands.asked = null
     }
     Box {
-        Button(
-            onClick = { choices.singleOrNull()?.let { onCreate(it.key.serverId, it.key.agentId) } ?: run { choosing = true } },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = choices.isNotEmpty() && !state.creating,
-        ) { Text(stringResource(Res.string.new_session)) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { start(isEphemeral = false) }, Modifier.weight(1f), enabled = can) { Text(stringResource(Res.string.new_session)) }
+            OutlinedIconButton(onClick = { start(isEphemeral = true) }, enabled = can) { Icon(MaskIcon, contentDescription = stringResource(Res.string.new_ephemeral)) }
+        }
         DropdownMenu(choosing, onDismissRequest = { choosing = false }) {
             choices.forEach { choice ->
                 DropdownMenuItem(
                     text = { Text(listOfNotNull(choice.name, choice.serverAlias).joinToString(" · ")) },
                     onClick = {
                         choosing = false
-                        onCreate(choice.key.serverId, choice.key.agentId)
+                        onCreate(choice, ephemeral)
                     },
                 )
             }

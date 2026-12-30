@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import dev.inaki.app.ui.chat.EphemeralChatViewModel
 import dev.inaki.app.ui.sessions.SessionsViewModel
 import dev.inaki.core.servers.ServerStatus
 import dev.inaki.desktop.artifacts.PanelWidth
@@ -32,7 +33,6 @@ import dev.inaki.desktop.voice.VoiceNote
 import dev.inaki.desktop.voice.VoicePhase
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 
 private enum class Place { SESSIONS, SERVERS, LIBRARY }
 
@@ -46,6 +46,9 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
     val scope = rememberCoroutineScope()
     val picking = remember(graph) { mutableMapOf<Pair<String, String>, Picking>() }
     val voices = remember(graph) { mutableMapOf<Pair<String, String>, VoiceNote>() }
+    // The turn of an ephemeral runs in its conversation: it goes on while another one is on screen.
+    val ephemerals = remember(graph) { Kept(EphemeralChatViewModel::class) { (server, id): Pair<String, String> -> graph.ephemeralChat(server, id) } }
+    DisposableEffect(ephemerals) { onDispose(ephemerals::clear) }
     val panel = remember { PanelWidth() }
     var chosen by remember { mutableStateOf<Pair<String, String>?>(null) }
     var place by remember { mutableStateOf<Place?>(null) }
@@ -122,6 +125,7 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
                     servers.orEmpty(),
                     unsent,
                     graph::chat,
+                    ephemerals::get,
                     graph.audio,
                     picking = { picking.getOrPut(it) { Picking(scope) } },
                     voice = { voices.getOrPut(it, graph::voiceNote) },
@@ -170,9 +174,8 @@ private fun sessionsViewModel(graph: DesktopGraph): SessionsViewModel = remember
         sessions = graph.sessions.observe(),
         refreshAll = graph.hub::refreshAll,
         createSession = graph.sessions::create,
-        // Ephemeral sessions are not on the desktop yet: none to list, none to start.
-        ephemerals = flowOf(emptyList()),
-        newEphemeral = { _, _ -> error("No ephemeral sessions on the desktop") },
+        ephemerals = graph.ephemerals.observe(),
+        newEphemeral = graph::newEphemeral,
         renameSession = graph.sessions::rename,
         setUnread = graph.sessions::setUnread,
         pendingUnreads = graph.sessions.observePendingUnreads(),

@@ -38,7 +38,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import dev.inaki.app.ui.chat.ChatState
-import dev.inaki.app.ui.chat.ChatViewModel
 import dev.inaki.app.ui.chat.SlashCommand
 import dev.inaki.app.ui.chat.SlashCommands
 import dev.inaki.desktop.mac.onMac
@@ -47,6 +46,7 @@ import dev.inaki.desktop.voice.MicIcon
 import dev.inaki.desktop.voice.VoiceBar
 import dev.inaki.desktop.voice.VoiceNote
 import dev.inaki.desktop.voice.VoicePhase
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -56,7 +56,17 @@ import org.jetbrains.compose.resources.stringResource
  * A message already sent can be written again in it: only its text, until it is sent or left with Escape.
  */
 @Composable
-internal fun Composer(state: ChatState, chat: ChatViewModel, picking: Picking, voice: VoiceNote, onSent: () -> Unit, onAttach: () -> Unit, onPaste: () -> Boolean, modifier: Modifier = Modifier) {
+internal fun Composer(
+    state: ChatState,
+    chat: Talk,
+    picking: Picking,
+    voice: VoiceNote,
+    onSent: () -> Unit,
+    onAttach: () -> Unit,
+    onPaste: () -> Boolean,
+    modifier: Modifier = Modifier,
+    hint: StringResource = Res.string.chat_message_hint,
+) {
     var typed by remember { mutableStateOf(state.draft.atEnd()) }
     val focus = remember { FocusRequester() }
     fun type(value: TextFieldValue) {
@@ -65,7 +75,7 @@ internal fun Composer(state: ChatState, chat: ChatViewModel, picking: Picking, v
     }
     // The draft also changes on its own: the saved one is read, or a message the server refused comes back.
     fun follow() {
-        val draft = chat.state.value.draft
+        val draft = chat.draft
         if (draft != typed.text) typed = draft.atEnd()
     }
     val rewind = state.rewind
@@ -169,7 +179,7 @@ internal fun Composer(state: ChatState, chat: ChatViewModel, picking: Picking, v
                     }
                 },
                 readOnly = saving,
-                placeholder = { Text(stringResource(Res.string.chat_message_hint)) },
+                placeholder = { Text(stringResource(hint)) },
                 maxLines = 10,
             )
             val turn = state.turn

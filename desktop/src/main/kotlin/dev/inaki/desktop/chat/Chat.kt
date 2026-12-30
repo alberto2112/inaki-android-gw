@@ -62,6 +62,7 @@ internal fun Chat(
     onCovered: (Boolean) -> Unit,
 ) {
     val state by chat.state.collectAsState()
+    val talk = remember(chat) { SessionTalk(chat) }
     val offline = connection?.status == ServerStatus.OFFLINE
     val notices = remember { SnackbarHostState() }
     val system = LocalSystemFiles.current
@@ -106,15 +107,7 @@ internal fun Chat(
         chat.voicesReturned(state.returnedVoices)
     }
     DisposableEffect(voice) { onDispose(voice::leave) }
-    MicrophoneNotice(voice, notices)
-    picking.leftOut?.let { why ->
-        val text = why.text()
-        LaunchedEffect(why, text) {
-            if (text.isEmpty()) return@LaunchedEffect
-            notices.showSnackbar(text)
-            picking.leftOutShown()
-        }
-    }
+    WritingNotices(picking, voice, notices)
 
     LaunchedEffect(state.deleted) { if (state.deleted) onDeleted() }
     val problem = state.problem
@@ -154,13 +147,13 @@ internal fun Chat(
                         empty && state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                         empty && offline -> Hint(Res.string.chat_not_here)
                         empty && problem == null -> Hint(Res.string.chat_empty)
-                        else -> Conversation(state, chat, files, free = voice.phase == VoicePhase.IDLE)
+                        else -> Conversation(state, talk, files, free = voice.phase == VoicePhase.IDLE)
                     }
                     SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
                 }
                 connection?.let { ConnectionNotice(it, onServers, onReconnect) }
                 Composer(
-                    state, chat, picking, voice, onSent,
+                    state, talk, picking, voice, onSent,
                     onAttach = { picking.attach { system.askWhatToSend() } },
                     onPaste = { system.copied()?.let { read -> picking.attach { withContext(Dispatchers.IO) { read() } } } != null },
                 )
@@ -175,6 +168,19 @@ internal fun Chat(
     looking?.let { shown ->
         val all = remember(state.messages) { state.messages.flatMap { it.attachments }.filter { it.isPicture }.distinctBy { it.fileId } }
         PictureViewer(shown, all, files, notices, onShow = { looking = it }, onClose = { looking = null })
+    }
+}
+
+/** What went wrong with what was being written: a file left out, or the microphone. */
+@Composable
+internal fun WritingNotices(picking: Picking, voice: VoiceNote, notices: SnackbarHostState) {
+    MicrophoneNotice(voice, notices)
+    val why = picking.leftOut ?: return
+    val text = why.text()
+    LaunchedEffect(why, text) {
+        if (text.isEmpty()) return@LaunchedEffect
+        notices.showSnackbar(text)
+        picking.leftOutShown()
     }
 }
 
@@ -198,7 +204,7 @@ private const val MICROPHONE_SETTINGS = "x-apple.systempreferences:com.apple.pre
 
 /** What to say of a problem. Renaming and marking as unread are told by the list. */
 @Composable
-private fun ChatProblem.text(agent: String): String? = when (this) {
+internal fun ChatProblem.text(agent: String): String? = when (this) {
     ChatProblem.LoadFailed -> stringResource(Res.string.chat_load_failed)
     is ChatProblem.SendFailed -> stringResource(
         when (val why = error) {

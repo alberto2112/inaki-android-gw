@@ -348,6 +348,8 @@ class SessionsViewModelTest {
 
         vm.selectServer("srv-3")
         assertEquals(listOf("s3"), vm.state.value.sections.persistent.map { it.sessionId })
+        assertEquals(listOf("s1", "s3"), vm.state.value.all.persistent.map { it.sessionId })
+        assertEquals(listOf("bbbbbbbb"), vm.state.value.all.ephemeral.map { it.ephId })
         assertEquals(emptyList(), vm.state.value.sections.ephemeral)
         assertEquals("srv-3", vm.state.value.targets.first().server.id)
         assertEquals(listOf<String?>("Oficina", "Casa"), vm.state.value.newSession.sections.map { it.title })

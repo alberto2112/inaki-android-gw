@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -12,6 +13,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -31,9 +33,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
 import dev.inaki.app.ui.chat.ChatViewModel
+import dev.inaki.app.ui.chat.EphemeralChatViewModel
 import dev.inaki.app.ui.servers.ServerView
+import dev.inaki.app.ui.sessions.ListEntry
+import dev.inaki.app.ui.sessions.SessionKind
 import dev.inaki.app.ui.sessions.SessionRow
+import dev.inaki.app.ui.sessions.SessionsUiState
 import dev.inaki.app.ui.sessions.SessionsViewModel
 import dev.inaki.app.ui.sessions.rowDetail
 import dev.inaki.desktop.Unsent
@@ -45,6 +52,7 @@ import dev.inaki.desktop.audio.listeningMinutes
 import dev.inaki.desktop.chat.Chat
 import dev.inaki.desktop.chat.Connection
 import dev.inaki.desktop.chat.DeleteIcon
+import dev.inaki.desktop.chat.EphemeralChat
 import dev.inaki.desktop.chat.Picking
 import dev.inaki.desktop.library.LibraryCommands
 import dev.inaki.desktop.library.LibraryIcon
@@ -65,6 +73,7 @@ internal fun Sessions(
     servers: List<ServerView>,
     unsent: Map<Pair<String, String>, Unsent>,
     chat: (serverId: String, sessionId: String, title: String?, message: Long?) -> ChatViewModel,
+    ephemeral: (session: Pair<String, String>) -> EphemeralChatViewModel,
     audio: Audio,
     picking: (session: Pair<String, String>) -> Picking,
     voice: (session: Pair<String, String>) -> VoiceNote,
@@ -80,13 +89,20 @@ internal fun Sessions(
     library: LibraryCommands,
 ) {
     val state by viewModel.state.collectAsState()
-    // A search would hide it.
-    LaunchedEffect(goTo) { if (goTo != null && state.row(goTo.session) == null) viewModel.closeSearch() }
+    LaunchedEffect(goTo) { goTo?.let { viewModel.reveal(it.session) } }
     val notices = remember { SnackbarHostState() }
 
     LaunchedEffect(state.opened) {
         state.opened?.let {
             onChoose(it.serverId to it.session.id)
+            viewModel.selectKind(SessionKind.PERSISTENT)
+            viewModel.openedHandled()
+        }
+    }
+    LaunchedEffect(state.openedEphemeral) {
+        state.openedEphemeral?.let {
+            onChoose(it.serverId to it.ephId)
+            viewModel.selectKind(SessionKind.EPHEMERAL)
             viewModel.openedHandled()
         }
     }
@@ -104,11 +120,11 @@ internal fun Sessions(
                 unsent = unsent,
                 chosen = chosen,
                 actions = viewModel,
-                onChoose = { onChoose(it.key) },
+                onChoose = { onChoose(it) },
                 onToggleUnread = commands::toggleUnread,
                 onDelete = {
-                    onChoose(it.key)
-                    deleting = it.key
+                    onChoose(it)
+                    deleting = it
                 },
                 onServers = onServers,
                 onLibrary = library.open,
@@ -116,42 +132,18 @@ internal fun Sessions(
                 modifier = Modifier.width(LIST_WIDTH),
             )
             VerticalDivider()
-            // The search narrows the list, not what is open on the right.
-            var last by remember { mutableStateOf<SessionRow?>(null) }
-            val shown = state.row(chosen) ?: last?.takeIf { it.key == chosen && state.query.isNotBlank() }
-            LaunchedEffect(shown) { last = shown }
+            // The list may leave it out: it is still open.
+            val shown = state.entry(chosen)
             Box(Modifier.weight(1f)) {
-                if (shown == null) Hint(Res.string.session_choose) else {
+                val connection = servers.firstOrNull { it.server.id == chosen?.first }?.let { Connection(it.server.alias, it.status) }
+                // Another session starts from nothing: its own draft, its own place in the list.
+                if (shown == null) Hint(Res.string.session_choose) else key(shown.key) {
                     val asked = goTo?.takeIf { it.session == shown.key }
-                    // The one a new conversation opened on needs nothing else.
-                    val first = remember(shown.key) { asked }
-                    val conversation = rememberViewModel(shown.key) { chat(shown.serverId, shown.sessionId, shown.title, first?.message) }
-                    DisposableEffect(shown, conversation) {
-                        val open = SessionCommands.Open(shown, conversation)
-                        commands.onScreen = open
-                        onDispose { if (commands.onScreen === open) commands.onScreen = null }
-                    }
-                    LaunchedEffect(asked) {
-                        if (asked == null) return@LaunchedEffect
-                        if (asked !== first) asked.message?.let(conversation::focusOn)
-                        onGone()
-                    }
-                    LaunchedEffect(deleting, conversation) {
-                        if (deleting == shown.key) conversation.askDelete()
-                        deleting = null
-                    }
-                    val scope = rememberCoroutineScope()
-                    val inbox = state.isInbox(shown)
-                    ChosenSession(shown, inbox, viewModel, audio, commands::toggleUnread, onFiles = { library.openOf(shown.key) }, onMove = { viewModel.askFolder(shown, state) }, onDelete = conversation::askDelete) {
-                        // Another session starts from nothing: its own draft, its own place in the list.
-                        key(shown.key) {
-                            val connection = servers.firstOrNull { it.server.id == shown.serverId }?.let { Connection(it.server.alias, it.status) }
-                            Chat(
-                                conversation, shown.name(inbox), shown.agentName, connection, picking(shown.key), voice(shown.key), shown.key, panel,
-                                onSent = { scope.launch { audio.listening.reopen(shown.serverId, shown.sessionId, at = System.currentTimeMillis()) } },
-                                onDeleted = { onChoose(null) }, onServers, onReconnect, onCovered = { commands.covered = it },
-                            )
-                        }
+                    val toDelete = deleting == shown.key
+                    LaunchedEffect(deleting) { deleting = null }
+                    when (shown) {
+                        is ListEntry.Persistent -> OpenSession(shown, state, viewModel, chat, audio, picking(shown.key), voice(shown.key), panel, connection, asked, onGone, toDelete, onDeleted = { onChoose(null) }, onServers, onReconnect, commands, library)
+                        is ListEntry.Temporary -> OpenEphemeral(shown, state, viewModel, ephemeral(shown.key), picking(shown.key), voice(shown.key), connection, asked, onGone, toDelete, onClosed = { onChoose(null) }, onServers, onReconnect, commands)
                     }
                 }
             }
@@ -172,6 +164,118 @@ internal fun Sessions(
     FolderDialogs(state, viewModel)
 }
 
+/** Shows a session in the list, whatever it is narrowed to. */
+private fun SessionsViewModel.reveal(session: Pair<String, String>) {
+    val now = state.value
+    if ((now.pinned + now.folders.flatMap { it.entries } + now.loose).any { it.key == session }) return
+    closeSearch()
+    now.entry(session)?.let { selectKind(if (it is ListEntry.Temporary) SessionKind.EPHEMERAL else SessionKind.PERSISTENT) }
+}
+
+/** The conversation of a session, asking whether to delete it when it is [toDelete]. */
+@Composable
+private fun OpenSession(
+    shown: ListEntry.Persistent,
+    state: SessionsUiState,
+    viewModel: SessionsViewModel,
+    chat: (serverId: String, sessionId: String, title: String?, message: Long?) -> ChatViewModel,
+    audio: Audio,
+    picking: Picking,
+    voice: VoiceNote,
+    panel: PanelWidth,
+    connection: Connection?,
+    asked: GoTo?,
+    onGone: () -> Unit,
+    toDelete: Boolean,
+    onDeleted: () -> Unit,
+    onServers: () -> Unit,
+    onReconnect: () -> Unit,
+    commands: SessionCommands,
+    library: LibraryCommands,
+) {
+    val row = shown.row
+    // The one a new conversation opened on needs nothing else.
+    val first = remember { asked }
+    val conversation = rememberViewModel(row.key) { chat(row.serverId, row.sessionId, row.title, first?.message) }
+    OnScreen(commands, shown, conversation, conversation::askDelete) { conversation.state.value.delete != null }
+    LaunchedEffect(toDelete) { if (toDelete) conversation.askDelete() }
+    LaunchedEffect(asked) {
+        if (asked == null) return@LaunchedEffect
+        if (asked !== first) asked.message?.let(conversation::focusOn)
+        onGone()
+    }
+    val scope = rememberCoroutineScope()
+    ChosenSession(row, shown.inbox, viewModel, audio, commands::toggleUnread, onFiles = { library.openOf(row.key) }, onMove = { viewModel.askFolder(shown, state) }, onDelete = conversation::askDelete) {
+        Chat(
+            conversation, row.name(shown.inbox), row.agentName, connection, picking, voice, row.key, panel,
+            onSent = { scope.launch { audio.listening.reopen(row.serverId, row.sessionId, at = System.currentTimeMillis()) } },
+            onDeleted, onServers, onReconnect, onCovered = { commands.covered = it },
+        )
+    }
+}
+
+/** The conversation of an ephemeral, asking whether to close it when it is [toClose]. */
+@Composable
+private fun OpenEphemeral(
+    shown: ListEntry.Temporary,
+    state: SessionsUiState,
+    viewModel: SessionsViewModel,
+    conversation: EphemeralChatViewModel,
+    picking: Picking,
+    voice: VoiceNote,
+    connection: Connection?,
+    asked: GoTo?,
+    onGone: () -> Unit,
+    toClose: Boolean,
+    onClosed: () -> Unit,
+    onServers: () -> Unit,
+    onReconnect: () -> Unit,
+    commands: SessionCommands,
+) {
+    val row = shown.row
+    OnScreen(commands, shown, conversation, conversation::askClose) { conversation.state.value.confirmClose }
+    LaunchedEffect(toClose) { if (toClose) conversation.askClose() }
+    LaunchedEffect(asked) { if (asked != null) onGone() }
+    Column(Modifier.fillMaxSize()) {
+        Header(row.name(), rowDetail(row.agentName, row.serverAlias, stringResource(Res.string.ephemeral_kind), showAgent = true)) {
+            IconButton(onClick = { viewModel.askFolder(shown, state) }) { Icon(FolderIcon, contentDescription = stringResource(Res.string.folder_move)) }
+            OutlinedButton(onClick = conversation::askClose) { Text(stringResource(Res.string.ephemeral_close)) }
+        }
+        HorizontalDivider()
+        EphemeralChat(conversation, row.agentName, connection, picking, voice, onClosed, onServers, onReconnect)
+    }
+}
+
+/** Tells the menu of the app what is on the right while it is. */
+@Composable
+private fun OnScreen(commands: SessionCommands, entry: ListEntry, conversation: ViewModel, askDelete: () -> Unit, asking: () -> Boolean) {
+    DisposableEffect(entry, conversation) {
+        val open = SessionCommands.Open(entry, askDelete, asking)
+        commands.onScreen = open
+        onDispose { if (commands.onScreen === open) commands.onScreen = null }
+    }
+}
+
+/** What is open, with what can be done with it. */
+@Composable
+private fun Header(name: String, detail: String, actions: @Composable RowScope.() -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    Column(Modifier.weight(1f)) {
+        Text(name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            detail,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+    actions()
+}
+
 /** Its name, who answers it, and what can be done with it, over its [conversation]. */
 @Composable
 private fun ChosenSession(
@@ -188,21 +292,7 @@ private fun ChosenSession(
     val minutes by listeningMinutes(audio.listening, row.key)
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(row.name(inbox), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    rowDetail(row.agentName, row.serverAlias, working = null, showAgent = true),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        Header(row.name(inbox), rowDetail(row.agentName, row.serverAlias, working = null, showAgent = true)) {
             AudioMenu(audio, row.key, listening = minutes != null)
             IconButton(onClick = onFiles) { Icon(LibraryIcon, contentDescription = stringResource(Res.string.library_chat_title)) }
             TextButton(onClick = { onToggleUnread(row) }, enabled = !row.sending) { Text(stringResource(row.toggleLabel())) }

@@ -355,4 +355,20 @@
     <string name="library_you">Vous</string>
     <string name="library_sent_by_you">Envoyé par vous</string>
     <string name="library_sent_by">Envoyé par %1$s</string>
+    <string name="new_ephemeral">Nouvelle session éphémère</string>
+    <string name="menu_close_ephemeral">Fermer la session éphémère</string>
+    <string name="filter_persistent">Persistantes</string>
+    <string name="filter_ephemeral">Éphémères</string>
+    <string name="ephemeral_empty">Aucune session éphémère sur cet ordinateur.</string>
+    <string name="ephemeral_row_detail">%1$s · non conservée sur le serveur</string>
+    <string name="ephemeral_untitled">Session éphémère</string>
+    <string name="ephemeral_kind">Éphémère · cet ordinateur uniquement</string>
+    <string name="ephemeral_close">Fermer</string>
+    <string name="ephemeral_notice">%1$s peut consulter ce qu’il sait déjà, mais cette conversation n’est conservée ni sur le serveur ni dans sa mémoire. La fermer la supprime de cet ordinateur.</string>
+    <string name="ephemeral_footer">Les sessions éphémères n’ont ni tâches de fond ni rappels : il n’y a nulle part où livrer le résultat.</string>
+    <string name="ephemeral_message_hint">Message éphémère</string>
+    <string name="ephemeral_close_title">Fermer cette session éphémère ?</string>
+    <string name="ephemeral_close_body">La conversation est supprimée de cet ordinateur et ne peut pas être récupérée.</string>
+    <string name="ephemeral_close_running">%1$s est en train de répondre : fermer la session l’interrompt.</string>
+    <string name="chat_turn_interrupted">La connexion a été coupée avant la réponse de %1$s. Votre message est revenu dans la zone de saisie.</string>
 </resources>
