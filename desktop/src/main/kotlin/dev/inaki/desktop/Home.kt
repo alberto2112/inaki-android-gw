@@ -39,12 +39,13 @@ import dev.inaki.desktop.sessions.SessionCommands
 import dev.inaki.desktop.sessions.Sessions
 import dev.inaki.desktop.sessions.entry
 import dev.inaki.desktop.sessions.name
+import dev.inaki.desktop.settings.SettingsPage
 import dev.inaki.desktop.voice.VoiceNote
 import dev.inaki.desktop.voice.VoicePhase
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 
-private enum class Place { SESSIONS, SERVERS, LIBRARY, AGENT, EXPORT, INSTRUCTIONS }
+private enum class Place { SESSIONS, SERVERS, LIBRARY, AGENT, EXPORT, INSTRUCTIONS, SETTINGS }
 
 /** The sessions of every server, their files, or the servers themselves; with none paired it starts on these. */
 @Composable
@@ -63,6 +64,7 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
     // The agent that is open, and where it was opened from.
     var agent by remember { mutableStateOf<AgentKey?>(null) }
     var before by remember { mutableStateOf(Place.SESSIONS) }
+    var beforeSettings by remember { mutableStateOf(Place.SESSIONS) }
     // What is written in them is not lost when a message is gone to: only leaving them does.
     var instructed by remember { mutableStateOf<Pair<String, String>?>(null) }
     val instructions = remember(graph) { Kept(SessionInstructionsViewModel::class) { (server, id): Pair<String, String> -> graph.instructions(server, id) } }
@@ -113,11 +115,18 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
         agent = key
         place = Place.AGENT
     }
+    val openSettings = {
+        beforeSettings = place ?: Place.SESSIONS
+        place = Place.SETTINGS
+    }
     DisposableEffect(commands) {
         window.commands = AppCommands(
             commands, libraryCommands, graph.audio,
             canShowServers = { place != Place.SERVERS && commands.canShow },
             onServers = { place = Place.SERVERS },
+            // Also before there is a server.
+            canShowSettings = { place != null && place != Place.SETTINGS && !writing && commands.nothingAsked },
+            onSettings = openSettings,
             onInstructions = openInstructions,
         )
         onDispose { window.commands = null }
@@ -162,6 +171,7 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
                     picking = { picking.getOrPut(it) { Picking(scope) } },
                     voice = { voices.getOrPut(it, graph::voiceNote) },
                     panel,
+                    graph.listWidth,
                     chosen,
                     onChoose = { chosen = it },
                     goTo,
@@ -170,6 +180,7 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
                     onReconnect = graph::reconnect,
                     commands,
                     libraryCommands,
+                    onSettings = openSettings,
                     onAgent = openAgent,
                     onInstructions = openInstructions,
                 )
@@ -214,10 +225,12 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
                         )
                     }
                 }
+                Place.SETTINGS -> SettingsPage(graph.settings, onBack = { place = beforeSettings })
                 Place.INSTRUCTIONS -> instructed?.let { session ->
                     val shown = sessions.state.collectAsState().value.entry(session)
                     InstructionsPage(
-                        instructions[session],
+                        // With nothing unsaved they are read again: they may have changed on the phone.
+                        remember(session) { instructions.unless(session) { !it.state.value.dirty } },
                         shown?.name().orEmpty(),
                         onChanged = { writing = it },
                         onLeave = {
@@ -244,6 +257,14 @@ private fun sessionsViewModel(graph: DesktopGraph): SessionsViewModel = remember
         renameSession = graph.sessions::rename,
         setUnread = graph.sessions::setUnread,
         pendingUnreads = graph.sessions.observePendingUnreads(),
+        grouping = graph.settings.grouping,
+        serverOrder = graph.settings.serverOrder,
+        saveServerOrder = graph.settings::setServerOrder,
+        agentOrder = graph.settings.agentOrder,
+        saveAgentOrder = graph.settings::setAgentOrder,
+        lastMessagePreview = graph.settings.lastMessage,
+        lastMessages = graph.lastMessages,
+        lastEphemeralMessages = graph.lastEphemeralMessages,
         libraryServer = graph.libraries.lastServer,
         folders = graph.folders,
     )

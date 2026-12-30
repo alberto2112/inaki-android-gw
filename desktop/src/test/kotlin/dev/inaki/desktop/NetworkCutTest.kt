@@ -19,7 +19,7 @@ class NetworkCutTest : AppOnServer() {
         waitFor("Garden")
         waitFor("Connected")
         click("Garden")
-        waitFor("Rename")
+        waitForButton("Rename")
     }
 
     private fun send(text: String) {

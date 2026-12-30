@@ -3,23 +3,22 @@ package dev.inaki.desktop.sessions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -34,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -50,6 +50,9 @@ import dev.inaki.app.ui.sessions.SessionsUiState
 import dev.inaki.app.ui.sessions.SessionsViewModel
 import dev.inaki.app.ui.sessions.rowDetail
 import dev.inaki.core.devicetools.AgentKey
+import dev.inaki.desktop.ActionButton
+import dev.inaki.desktop.DragEdge
+import dev.inaki.desktop.EDGE
 import dev.inaki.desktop.Unsent
 import dev.inaki.desktop.agents.Avatar
 import dev.inaki.desktop.artifacts.PanelWidth
@@ -60,9 +63,12 @@ import dev.inaki.desktop.audio.listeningMinutes
 import dev.inaki.desktop.chat.Chat
 import dev.inaki.desktop.chat.Connection
 import dev.inaki.desktop.chat.DeleteIcon
+import dev.inaki.desktop.chat.EditIcon
 import dev.inaki.desktop.chat.EphemeralChat
 import dev.inaki.desktop.chat.InstructionsIcon
 import dev.inaki.desktop.chat.Picking
+import dev.inaki.desktop.chat.ReadIcon
+import dev.inaki.desktop.chat.UnreadIcon
 import dev.inaki.desktop.library.LibraryCommands
 import dev.inaki.desktop.library.LibraryIcon
 import dev.inaki.desktop.rememberViewModel
@@ -87,6 +93,7 @@ internal fun Sessions(
     picking: (session: Pair<String, String>) -> Picking,
     voice: (session: Pair<String, String>) -> VoiceNote,
     panel: PanelWidth,
+    width: ListWidth,
     chosen: Pair<String, String>?,
     onChoose: (Pair<String, String>?) -> Unit,
     /** What was asked to show last, until [onGone] says it was. */
@@ -96,6 +103,7 @@ internal fun Sessions(
     onReconnect: () -> Unit,
     commands: SessionCommands,
     library: LibraryCommands,
+    onSettings: () -> Unit,
     onAgent: (AgentKey) -> Unit,
     onInstructions: (session: Pair<String, String>) -> Unit,
 ) {
@@ -107,6 +115,7 @@ internal fun Sessions(
         state.opened?.let {
             onChoose(it.serverId to it.session.id)
             viewModel.selectKind(SessionKind.PERSISTENT)
+            viewModel.selectTabOf(AgentKey(it.serverId, it.session.agentId))
             viewModel.openedHandled()
         }
     }
@@ -114,6 +123,7 @@ internal fun Sessions(
         state.openedEphemeral?.let {
             onChoose(it.serverId to it.ephId)
             viewModel.selectKind(SessionKind.EPHEMERAL)
+            viewModel.selectTabOf(AgentKey(it.serverId, it.agentId))
             viewModel.openedHandled()
         }
     }
@@ -123,7 +133,9 @@ internal fun Sessions(
 
     // Asked from the list: it opens, so what is about to be deleted is in sight.
     var deleting by remember { mutableStateOf<Pair<String, String>?>(null) }
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val room = maxWidth
+        val taken = width.within(room)
         Row(Modifier.fillMaxSize()) {
             SessionList(
                 state = state,
@@ -139,8 +151,9 @@ internal fun Sessions(
                 },
                 onServers = onServers,
                 onLibrary = library.open,
+                onSettings = onSettings,
                 commands = commands,
-                modifier = Modifier.width(LIST_WIDTH),
+                modifier = Modifier.width(taken),
             )
             VerticalDivider()
             // The list may leave it out: it is still open.
@@ -159,6 +172,8 @@ internal fun Sessions(
                 }
             }
         }
+        // Over the line and a little of both sides, which keep their room.
+        DragEdge({ width.drag(it, room) }, Modifier.offset(x = taken - EDGE / 2).testTag("list edge"), onDone = { width.keep(room) })
         SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
     }
     state.renaming?.let { row ->
@@ -180,7 +195,16 @@ private fun SessionsViewModel.reveal(session: Pair<String, String>) {
     val now = state.value
     if ((now.pinned + now.folders.flatMap { it.entries } + now.loose).any { it.key == session }) return
     closeSearch()
-    now.entry(session)?.let { selectKind(if (it is ListEntry.Temporary) SessionKind.EPHEMERAL else SessionKind.PERSISTENT) }
+    now.entry(session)?.let {
+        selectKind(if (it is ListEntry.Temporary) SessionKind.EPHEMERAL else SessionKind.PERSISTENT)
+        selectTabOf(it.agent)
+    }
+}
+
+/** Whichever tabs there are, the one with what [agent] has. */
+private fun SessionsViewModel.selectTabOf(agent: AgentKey) {
+    selectServer(agent.serverId)
+    selectAgent(agent)
 }
 
 /** The conversation of a session, asking whether to delete it when it is [toDelete]. */
@@ -259,7 +283,7 @@ private fun OpenEphemeral(
     LaunchedEffect(asked) { if (asked != null) onGone() }
     Column(Modifier.fillMaxSize()) {
         Header(shown, rowDetail(row.agentName, row.serverAlias, stringResource(Res.string.ephemeral_kind), showAgent = true), onAgent = { onAgent(shown.agent) }) {
-            IconButton(onClick = { viewModel.askFolder(shown, state) }) { Icon(FolderIcon, contentDescription = stringResource(Res.string.folder_move)) }
+            ActionButton(FolderIcon, stringResource(Res.string.folder_move)) { viewModel.askFolder(shown, state) }
             OutlinedButton(onClick = conversation::askClose) { Text(stringResource(Res.string.ephemeral_close)) }
         }
         HorizontalDivider()
@@ -319,14 +343,14 @@ private fun ChosenSession(
     Column(Modifier.fillMaxSize()) {
         Header(shown, rowDetail(row.agentName, row.serverAlias, working = null, showAgent = true), onAgent) {
             AudioMenu(audio, row.key, listening = minutes != null)
-            IconButton(onClick = onFiles) { Icon(LibraryIcon, contentDescription = stringResource(Res.string.library_chat_title)) }
-            IconButton(onClick = onInstructions) { Icon(InstructionsIcon, contentDescription = stringResource(Res.string.instructions_title)) }
-            TextButton(onClick = { onToggleUnread(row) }, enabled = !row.sending) { Text(stringResource(row.toggleLabel())) }
+            ActionButton(LibraryIcon, stringResource(Res.string.library_chat_title), onClick = onFiles)
+            ActionButton(InstructionsIcon, stringResource(Res.string.instructions_title), onClick = onInstructions)
+            ActionButton(if (row.shownUnread) ReadIcon else UnreadIcon, stringResource(row.toggleLabel()), enabled = !row.sending) { onToggleUnread(row) }
             if (!shown.inbox) {
-                TextButton(onClick = { viewModel.askRename(row) }) { Text(stringResource(Res.string.session_rename)) }
-                IconButton(onClick = onMove) { Icon(FolderIcon, contentDescription = stringResource(Res.string.folder_move)) }
+                ActionButton(EditIcon, stringResource(Res.string.session_rename)) { viewModel.askRename(row) }
+                ActionButton(FolderIcon, stringResource(Res.string.folder_move), onClick = onMove)
             }
-            IconButton(onClick = onDelete) { Icon(DeleteIcon, contentDescription = stringResource(Res.string.chat_delete)) }
+            ActionButton(DeleteIcon, stringResource(Res.string.chat_delete), onClick = onDelete)
         }
         HorizontalDivider()
         minutes?.let { ListeningStrip(it, onTurnOff = { scope.launch { audio.listening.turnOff(row.serverId, row.sessionId) } }) }
@@ -346,5 +370,3 @@ private fun Notice(failed: Boolean, text: StringResource, notices: SnackbarHostS
     val message = stringResource(text)
     LaunchedEffect(failed) { if (failed) notices.showSnackbar(message) }
 }
-
-private val LIST_WIDTH = 340.dp

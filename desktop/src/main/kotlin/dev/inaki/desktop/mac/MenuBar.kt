@@ -51,13 +51,14 @@ internal object MenuBar {
         ObjectiveC.send(app, "setWindowsMenu:", window)
     }
 
-    /** The menu with the name of the app: what it is about goes first, and the others are hidden after it is. */
+    /** The menu with the name of the app: what it is about and its settings go first, and the others are hidden after it is. */
     private fun completeOwn(bar: Pointer, menu: AppMenu, target: Pointer) {
         val own = ObjectiveC.send(bar, "itemAtIndex:", 0L)?.let { ObjectiveC.send(it, "submenu") } ?: return
         val hide = ObjectiveC.function(SEND).invokeLong(ObjectiveC.message(own, "indexOfItemWithTarget:andAction:", null, selector("hide:")))
         if (hide >= 0) ObjectiveC.send(own, "insertItem:atIndex:", made(menu.hideOthers, target), hide + 1)
-        ObjectiveC.send(own, "insertItem:atIndex:", made(Line.Apart, target), 0L)
-        ObjectiveC.send(own, "insertItem:atIndex:", made(menu.about, target), 0L)
+        listOf(menu.about, Line.Apart, menu.settings, Line.Apart).forEachIndexed { i, line ->
+            ObjectiveC.send(own, "insertItem:atIndex:", made(line, target), i.toLong())
+        }
     }
 
     private fun add(bar: Pointer, menu: Pointer, at: Long = ObjectiveC.function(SEND).invokeLong(ObjectiveC.message(bar, "numberOfItems"))) {

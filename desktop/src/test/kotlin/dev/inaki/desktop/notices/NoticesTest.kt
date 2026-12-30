@@ -2,7 +2,6 @@ package dev.inaki.desktop.notices
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -16,9 +15,6 @@ class NoticesTest : AppOnServer() {
     private fun until(what: String, met: () -> Boolean) = compose.waitUntil(what, 10_000, met)
 
     private val reads get() = server.requests.filter { it.url.encodedPath.endsWith("/read") }
-
-    private fun waitForButton(description: String) =
-        until(description) { compose.onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isNotEmpty() }
 
     private fun openTrip() {
         openPaired("trip" to server.session("trip", "Trip"), "none" to server.session("none", null))
@@ -73,7 +69,7 @@ class NoticesTest : AppOnServer() {
         server.arrive("trip", "assistant", "Found three")
         until("a notice") { notices.shown.size == 1 }
 
-        click("Servers")
+        press("Servers")
         waitFor("Edit server")
         click("Edit server")
         waitFor("Remove server")
@@ -108,7 +104,7 @@ class NoticesTest : AppOnServer() {
         inSight.value = false
         server.arrive("trip", "assistant", "And one more")
         until("a notice") { notices.shown.size == 1 }
-        compose.onNodeWithText("Servers").performClick()
+        press("Servers")
         waitFor("Add server")
 
         mainWindow.show(notices.shown.first().let { it.serverId to it.sessionId })

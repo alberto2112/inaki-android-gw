@@ -1,14 +1,9 @@
 package dev.inaki.desktop.agents
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,15 +13,16 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.inaki.app.ui.agents.ExportFailure
 import dev.inaki.app.ui.agents.ExportOutcome
 import dev.inaki.app.ui.agents.ExportPart
 import dev.inaki.app.ui.agents.ExportViewModel
 import dev.inaki.core.api.Agent
+import dev.inaki.desktop.Check
+import dev.inaki.desktop.Page
+import dev.inaki.desktop.Title
 import dev.inaki.desktop.resources.*
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** What to copy of the agents of a server. The copy arrives in the inbox [onSent] is given. */
@@ -64,23 +60,6 @@ internal fun ExportPage(export: ExportViewModel, agent: String, onBack: () -> Un
                 Text(stringResource(Res.string.export_sending))
             }
         }
-    }
-}
-
-@Composable
-internal fun Title(text: StringResource) = Text(stringResource(text), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
-
-/** A line that is on or off: the whole of it is pressed. */
-@Composable
-internal fun Check(title: String, detail: String?, on: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) = Row(
-    Modifier.fillMaxWidth().toggleable(on, enabled = enabled, role = Role.Checkbox, onValueChange = onChange).padding(vertical = 4.dp),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
-) {
-    Checkbox(on, onCheckedChange = null, enabled = enabled)
-    Column(Modifier.weight(1f)) {
-        Text(title)
-        detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 

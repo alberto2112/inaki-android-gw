@@ -13,10 +13,13 @@ internal class AppCommands(
     private val audio: Audio,
     private val canShowServers: () -> Boolean,
     val onServers: () -> Unit,
+    private val canShowSettings: () -> Boolean,
+    val onSettings: () -> Unit,
     /** Opens the instructions of a session. */
     val onInstructions: (Pair<String, String>) -> Unit,
 ) {
     val mayShowServers get() = canShowServers()
+    val mayShowSettings get() = canShowSettings()
 
     /** In what is on screen: the files of the library, or the sessions. */
     fun search() = if (library.isOnScreen) library.searching = true else sessions.search()

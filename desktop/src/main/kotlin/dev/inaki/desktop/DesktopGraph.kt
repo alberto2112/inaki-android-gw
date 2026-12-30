@@ -18,8 +18,8 @@ import dev.inaki.app.data.db.RoomSessionFolders
 import dev.inaki.app.data.db.RoomSessionInstructions
 import dev.inaki.app.data.db.RoomSessionStore
 import dev.inaki.app.data.folders.SessionFolderStore
+import dev.inaki.app.data.media.DataStoreMediaCacheSettings
 import dev.inaki.app.data.media.MediaCache
-import dev.inaki.app.data.media.MediaCacheLimit
 import dev.inaki.app.data.outbox.AttachmentVault
 import dev.inaki.app.data.outbox.outboxSender
 import dev.inaki.app.data.view.DataStoreViewSettingsStore
@@ -37,6 +37,7 @@ import dev.inaki.app.ui.servers.ManagerActions
 import dev.inaki.app.ui.servers.ServerActions
 import dev.inaki.app.ui.servers.ServerHub
 import dev.inaki.core.api.HttpErrors
+import dev.inaki.core.api.Message
 import dev.inaki.core.artifacts.ArtifactStore
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.ephemeral.EphemeralIds
@@ -74,6 +75,8 @@ import dev.inaki.desktop.resources.chat_voice_note
 import dev.inaki.desktop.secrets.MasterKey
 import dev.inaki.desktop.secrets.SecretStore
 import dev.inaki.desktop.servers.UncutPairing
+import dev.inaki.desktop.sessions.ListWidth
+import dev.inaki.desktop.settings.Settings
 import dev.inaki.desktop.voice.Microphone
 import dev.inaki.desktop.voice.SystemMicrophone
 import dev.inaki.desktop.voice.VoiceNote
@@ -95,7 +98,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
@@ -128,6 +130,11 @@ class DesktopGraph private constructor(
     val audio: Audio,
     val libraries: Libraries,
     val agents: Agents,
+    val settings: Settings,
+    val listWidth: ListWidth,
+    /** The last message of each session, and of each ephemeral. */
+    val lastMessages: Flow<Map<Pair<String, String>, Message>>,
+    val lastEphemeralMessages: Flow<Map<Pair<String, String>, Message>>,
     private val microphone: Microphone,
     private val newChat: (serverId: String, sessionId: String, title: String?, message: Long?) -> ChatViewModel,
     private val newEphemeralChat: (serverId: String, ephId: String) -> EphemeralChatViewModel,
@@ -274,8 +281,9 @@ class DesktopGraph private constructor(
                     }
                 }
             }
+            val storage = DataStoreMediaCacheSettings.create(scope + Dispatchers.IO) { directory.resolve("media.preferences_pb") }
             // In the clear, like the messages: a cache of what the server already sent.
-            val media = MediaCache(cache.resolve("media"), scope + Dispatchers.IO, limitBytes = flowOf(MediaCacheLimit.DEFAULT.bytes))
+            val media = MediaCache(cache.resolve("media"), scope + Dispatchers.IO, limitBytes = storage.limit.map { it.bytes })
             val artifacts = ArtifactStore(cache.resolve("artifacts"))
             val drafts = RoomDraftStore(database)
             val audioSettings = DataStoreAudioSettingsStore.create(scope + Dispatchers.IO) { directory.resolve("audio.preferences_pb") }
@@ -357,12 +365,14 @@ class DesktopGraph private constructor(
             }
             scope.launch { hub.servers.filterNotNull().map { all -> all.map { it.server.id }.toSet() }.distinctUntilChanged().collect(notices::keepOnly) }
             main.launch { sessions.observe().map { all -> all.sumOf { it.session.unread } }.distinctUntilChanged().collect(notices::unread) }
-            val viewSettings = DataStoreViewSettingsStore(PreferenceDataStoreFactory.create(scope = scope + Dispatchers.IO) { directory.resolve("view.preferences_pb") })
+            val view = PreferenceDataStoreFactory.create(scope = scope + Dispatchers.IO) { directory.resolve("view.preferences_pb") }
+            val viewSettings = DataStoreViewSettingsStore(view)
             val libraries = Libraries(servers, manager, live.updates, hub, sessions, media, player, artifacts, viewSettings)
             val agents = Agents(servers, manager, hub, sessions, RoomAgentAvatars(database), avatars, unfinished)
+            val settings = Settings(viewSettings, audioSettings, storage, media, scope)
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope, deviceName), scope)
             val unsent = unsent(kept, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())
-            return DesktopGraph(hub, sessions, RoomSessionFolders(database), ephemerals, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), libraries, agents, microphone, chat, ephemeralChat, sender, unfinished, scope, main, database)
+            return DesktopGraph(hub, sessions, RoomSessionFolders(database), ephemerals, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), libraries, agents, settings, ListWidth(view, scope), messages.observeLast(), ephemerals.observeLast(), microphone, chat, ephemeralChat, sender, unfinished, scope, main, database)
         }
 
         /** How long closing waits for a message on its way. */

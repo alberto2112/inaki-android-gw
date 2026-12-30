@@ -89,7 +89,7 @@ class SendFilesTest : AppOnServer() {
         gone("a.txt")
         click("Trip")
         isAttached("a.txt")
-        click("Servers")
+        press("Servers")
         gone("a.txt")
         click("See sessions")
         isAttached("a.txt")

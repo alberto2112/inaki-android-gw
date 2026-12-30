@@ -45,7 +45,7 @@ import dev.inaki.app.ui.instructions.InstructionsMode
 import dev.inaki.app.ui.instructions.InstructionsNotice
 import dev.inaki.app.ui.instructions.SessionInstructionsViewModel
 import dev.inaki.core.servers.SessionDirectory
-import dev.inaki.desktop.agents.PageHeader
+import dev.inaki.desktop.PageHeader
 import dev.inaki.desktop.chat.MarkdownText
 import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.stringResource

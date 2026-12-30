@@ -90,4 +90,15 @@ class InstructionsTest : AppOnServer() {
         waitFor("They will be sent once")
         waitFor("Waiting for the connection")
     }
+
+    @Test
+    fun `left without changes, they are read again the next time`() {
+        openGarden()
+        compose.runOnIdle { line("Sessions").go() }
+        waitFor("Message")
+        // As the phone does.
+        server.instructions["a"] = "Be kind."
+        compose.onNodeWithContentDescription("Session instructions").performClick()
+        waitFor("Be kind.")
+    }
 }

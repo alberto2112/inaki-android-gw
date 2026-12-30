@@ -32,7 +32,7 @@ class MessageActionsTest : AppOnServer() {
         openPaired("s1" to server.session("s1", "Garden"), *more)
         waitFor("Garden")
         click("Garden")
-        waitFor("Rename")
+        waitForButton("Rename")
     }
 
     /** Where the message is written; the search is the other field. */
@@ -300,7 +300,8 @@ class MessageActionsTest : AppOnServer() {
         click("Delete")
 
         waitFor("A turn is still finishing.")
-        assertTrue(shown("Garden") && shown("Rename"))
+        assertTrue(shown("Garden"))
+        waitForButton("Rename")
     }
 
     @Test
