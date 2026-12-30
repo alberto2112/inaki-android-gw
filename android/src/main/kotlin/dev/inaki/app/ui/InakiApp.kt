@@ -8,13 +8,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import dev.inaki.app.ui.agents.AgentInfo
+import dev.inaki.app.ui.agents.agentInfo
+import dev.inaki.app.ui.agents.isOperator
 import dev.inaki.app.ui.agents.AgentNotificationSound
 import dev.inaki.app.ui.agents.AgentScreen
 import dev.inaki.app.ui.agents.AgentViewModel
 import dev.inaki.app.ui.agents.AvatarError
 import dev.inaki.app.ui.agents.LocalAgentAvatarFiles
-import dev.inaki.app.ui.chat.SlashCommands
 import kotlinx.coroutines.flow.distinctUntilChanged
 import dev.inaki.app.ui.agents.LocalAgentAvatars
 import dev.inaki.core.devicetools.AgentKey
@@ -342,10 +342,7 @@ fun InakiApp(
             val viewModel = viewModel {
                 AgentViewModel(
                     key = key,
-                    info = graph.hub.servers.map { views ->
-                        val view = views?.firstOrNull { it.server.id == key.serverId }
-                        view?.agents?.firstOrNull { it.id == key.agentId }?.let { AgentInfo(it.name, it.description, view.server.alias) }
-                    },
+                    info = graph.hub.servers.map { it?.agentInfo(key) },
                     grants = graph.agentToolGrants,
                     phone = graph.deviceToolSettings.settings,
                     avatar = graph.avatars.observe().map { it[key] },
@@ -353,9 +350,7 @@ fun InakiApp(
                     outdated = graph.deviceToolsOutdated.map { key.serverId in it },
                     photo = graph.agentAvatarFiles.files.map { it[key] }.distinctUntilChanged(),
                     // The role the server last told this device (kept on the pairing, refreshed by every me()).
-                    operator = graph.hub.servers.map { views ->
-                        views?.firstOrNull { it.server.id == key.serverId }?.server?.pairing?.user?.role == SlashCommands.OPERATOR
-                    }.distinctUntilChanged(),
+                    operator = graph.hub.servers.map { it?.isOperator(key.serverId) == true }.distinctUntilChanged(),
                     changePhoto = { jpeg -> AvatarError.of(graph.manager.changeAgentAvatar(key.serverId, key.agentId, jpeg)) },
                     subscriptions = graph.smsListening.observe(),
                     stopListening = { graph.smsListening.stop(it.serverId, it.sessionId) },

@@ -61,23 +61,7 @@ val LocalAgentAvatars = compositionLocalOf<Map<AgentKey, AgentAvatar>> { emptyMa
 /** Each agent's photo as the server has it, kept on the device (agent-avatar S9, S10). */
 val LocalAgentAvatarFiles = compositionLocalOf<Map<AgentKey, File>> { emptyMap() }
 
-/** What an agent's default color is derived from: stable for that agent of that server. */
-val AgentKey.avatarSeed: String get() = "$serverId/$agentId"
-
-/** Container and content color of each avatar color, fixed so they read the same in light and dark. */
-val AvatarPalette: List<Pair<Color, Color>> = listOf(
-    Color(0xFFCECBF6) to Color(0xFF3C3489),
-    Color(0xFF9FE1CB) to Color(0xFF085041),
-    Color(0xFFF5C4B3) to Color(0xFF712B13),
-    Color(0xFFF4C0D1) to Color(0xFF72243E),
-    Color(0xFFB5D4F4) to Color(0xFF0C447C),
-    Color(0xFFC0DD97) to Color(0xFF27500A),
-    Color(0xFFFAC775) to Color(0xFF633806),
-    Color(0xFFD3D1C7) to Color(0xFF444441),
-)
-
-/** The color an avatar gets until the person picks one: stable for its [seed]. */
-fun defaultAvatarColor(seed: String): Int = Math.floorMod(seed.hashCode(), AvatarPalette.size)
+private val AvatarPalette: List<Pair<Color, Color>> = AVATAR_COLORS.map { (container, content) -> Color(container) to Color(content) }
 
 /**
  * The agent's avatar at [size]: the server's photo from [LocalAgentAvatarFiles] when it has one,

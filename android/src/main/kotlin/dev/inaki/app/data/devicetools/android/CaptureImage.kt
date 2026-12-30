@@ -3,7 +3,7 @@ package dev.inaki.app.data.devicetools.android
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import androidx.core.graphics.scale
-import dev.inaki.app.ui.agents.AvatarUpload
+import dev.inaki.app.ui.agents.AvatarLimits
 import java.io.ByteArrayOutputStream
 
 /**
@@ -17,7 +17,7 @@ internal object CaptureImage {
     private const val QUALITY = 85
 
     fun encode(source: Bitmap, rotationDegrees: Int = 0): ByteArray {
-        val (width, height) = AvatarUpload.fit(source.width, source.height, MAX_SIDE)
+        val (width, height) = AvatarLimits.fit(source.width, source.height, MAX_SIDE)
         val scaled = if (width == source.width && height == source.height) source else source.scale(width, height)
         val upright = if (rotationDegrees == 0) {
             scaled
