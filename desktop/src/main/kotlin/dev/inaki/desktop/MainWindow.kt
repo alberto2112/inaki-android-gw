@@ -27,6 +27,9 @@ class MainWindow {
     /** The session (its server and its id) somebody asked for from outside, until [sessionShown]. */
     val wanted: StateFlow<Pair<String, String>?> = session.asStateFlow()
 
+    /** What the system says of it now. On the main thread. */
+    val isFullScreen: Boolean get() = window?.isFullscreen == true
+
     /** Told on the main thread when it goes out of sight for being closed. */
     var onHide: () -> Unit = {}
 

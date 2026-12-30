@@ -4,9 +4,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.rememberWindowState
 import dev.inaki.desktop.mac.Dock
 import dev.inaki.desktop.mac.Presence
 import dev.inaki.desktop.mac.onMac
@@ -16,6 +15,7 @@ import dev.nucleusframework.application.LocalNucleusWindow
 import dev.nucleusframework.application.nucleusApplication
 import dev.nucleusframework.window.material.MaterialDecoratedWindow
 import dev.nucleusframework.window.material.MaterialTitleBar
+import dev.nucleusframework.window.tao.TaoMonitors
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.system.exitProcess
@@ -29,15 +29,18 @@ fun main(args: Array<String>) {
     val computer = ThisComputer(development = !packaged)
     val opened = AtomicReference<DesktopGraph>()
     val window = MainWindow()
+    val place = WindowPlace(computer.dataDirectory.resolve("window.properties"))
     val notices = if (onMac && packaged) MacNotices(onOpen = window::show) else NoNotices
     // A second copy ends in here, showing the window of the first: only one opens the data.
     nucleusApplication(args = args, enableSingleInstance = packaged, exitProcessOnExit = false) {
+        val state = remember { place.restore(TaoMonitors.all().map { it.workAreaDp() }) }
+        LaunchedEffect(state) { place.follow(state, fullScreen = { window.isFullScreen }) }
         InakiTheme {
             MaterialDecoratedWindow(
                 // On the Mac an app outlives its window: it stays on the Dock, and tells what arrives.
                 onCloseRequest = { if (onMac && opened.get() != null && !isQuitting) window.hide() else exitApplication() },
                 title = APP_NAME,
-                state = rememberWindowState(width = 1100.dp, height = 760.dp),
+                state = state,
             ) {
                 val here = LocalNucleusWindow.current
                 LaunchedEffect(here) { window.follow(here) }
