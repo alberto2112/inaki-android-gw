@@ -275,8 +275,10 @@ class ChatViewModelTest {
 
     private val readMark = FakeReadMark()
 
+    private val inSight = kotlinx.coroutines.flow.MutableStateFlow(true)
+
     private fun vm(title: String? = "Asturias", focus: Long? = null) =
-        ChatViewModel(title, source, clock = { now }, picked = picked, focus = focus, readMark = readMark)
+        ChatViewModel(title, source, clock = { now }, picked = picked, focus = focus, readMark = readMark, inSight = inSight)
 
     private fun ChatViewModel.texts() = state.value.messages.map { it.text }
 
@@ -1571,6 +1573,38 @@ class ChatViewModelTest {
         emit(ServerEvent.MessageCreated("s1", message(2, "assistant", "hola"), 9))
 
         assertEquals(listOf("hola"), vm.texts())
+    }
+
+    @Test
+    fun `what arrives while nobody looks is read once somebody does`() {
+        source.pages += page(message(1, "assistant", "Hola"))
+        val vm = vm()
+        assertEquals(listOf(1L), readMark.written)
+
+        inSight.value = false
+        emit(ServerEvent.MessageCreated("s1", message(2, "assistant", "Uno"), seq = 8))
+        emit(ServerEvent.MessageCreated("s1", message(3, "assistant", "Dos"), seq = 9))
+
+        assertEquals(listOf("Hola", "Uno", "Dos"), vm.texts())
+        assertEquals(emptyList(), source.reads)
+        assertEquals(listOf(1L), readMark.written)
+
+        inSight.value = true
+
+        assertEquals(listOf(9L), source.reads)
+        assertEquals(listOf(1L, 3L), readMark.written)
+    }
+
+    @Test
+    fun `a chat opened while nobody looks is not read yet`() {
+        inSight.value = false
+        source.pages += page(message(1, "assistant", "Hola"))
+        vm()
+        assertEquals(0, source.opened)
+
+        inSight.value = true
+
+        assertEquals(1, source.opened)
     }
 
     @Test
