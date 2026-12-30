@@ -1,0 +1,242 @@
+package dev.inaki.desktop.sessions
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ContextMenuArea
+import androidx.compose.foundation.ContextMenuItem
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.inaki.app.ui.sessions.FolderGroup
+import dev.inaki.app.ui.sessions.ListEntry
+import dev.inaki.app.ui.sessions.ListMenu
+import dev.inaki.app.ui.sessions.SessionRow
+import dev.inaki.app.ui.sessions.SessionsUiState
+import dev.inaki.app.ui.sessions.SessionsViewModel
+import dev.inaki.app.ui.sessions.folderAbove
+import dev.inaki.app.ui.sessions.folderItem
+import dev.inaki.desktop.Unsent
+import dev.inaki.desktop.chat.CloseIcon
+import dev.inaki.desktop.chat.DownIcon
+import dev.inaki.desktop.chat.glyph
+import dev.inaki.desktop.resources.*
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
+
+// Material glyphs (Apache 2.0).
+internal val FolderIcon by lazy {
+    glyph("Folder", "M10,4H4C2.9,4 2.01,4.9 2.01,6L2,18c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V8c0,-1.1 -0.9,-2 -2,-2h-8L10,4z")
+}
+private val AddIcon by lazy { glyph("Add", "M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z") }
+
+/** The sessions a folder holds; there are no ephemerals on the desktop. */
+internal val FolderGroup.rows: List<SessionRow> get() = entries.mapNotNull { (it as? ListEntry.Persistent)?.row }
+
+/** Asks where to file a session: in one of the folders there are, or in the first one. */
+internal fun SessionsViewModel.askFolder(row: SessionRow, state: SessionsUiState) = openMenu(
+    if (state.book.folders.isEmpty()) ListMenu.NewFolder(row.folderItem) else ListMenu.Move(row.folderItem, row.title),
+)
+
+/** A folder's own line. Folded it names its newest unread session, and tells what its sessions have [unsent]. */
+@Composable
+internal fun FolderItem(group: FolderGroup, first: Boolean, unsent: Unsent, actions: SessionsViewModel) {
+    val rename = stringResource(Res.string.folder_rename)
+    val up = stringResource(Res.string.folder_up)
+    val delete = stringResource(Res.string.folder_delete)
+    ContextMenuArea(
+        items = {
+            listOfNotNull(
+                ContextMenuItem(rename) { actions.openMenu(ListMenu.RenameFolder(group.id)) },
+                if (first) null else ContextMenuItem(up) { actions.moveFolderUp(group.id) },
+                ContextMenuItem(delete) { actions.openMenu(ListMenu.DeleteFolder(group.id)) },
+            )
+        },
+    ) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClickLabel = stringResource(if (group.folded) Res.string.folder_unfold else Res.string.folder_fold)) { actions.toggleFolder(group) }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(FolderIcon, contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    group.name,
+                    fontWeight = if (group.shownUnread) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    group.detail(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (group.folded) unsent.Notice()
+            }
+            FolderBadge(group)
+            val turn by animateFloatAsState(if (group.folded) -90f else 0f, label = "chevron")
+            Icon(DownIcon, contentDescription = null, Modifier.size(20.dp).rotate(turn), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun FolderGroup.detail(): String {
+    val headline = (headline as? ListEntry.Persistent)?.row ?: return stringResource(Res.string.folder_empty)
+    val count = pluralStringResource(Res.plurals.folder_sessions, entries.size, entries.size)
+    return when {
+        !folded -> count
+        working && !shownUnread -> count + " · " + stringResource(Res.string.session_working)
+        else -> headline.name(inbox = false)
+    }
+}
+
+/** The unread total, folded or not; a dot when only a mark says something is unread. */
+@Composable
+private fun FolderBadge(group: FolderGroup) {
+    val count = group.unread
+    if (count > 0) {
+        val said = pluralStringResource(Res.plurals.folder_unread, count, count)
+        Badge(Modifier.semantics { contentDescription = said }, containerColor = MaterialTheme.colorScheme.primary) {
+            Text(if (count > 99) "99+" else "$count")
+        }
+    } else if (group.shownUnread) {
+        Badge(containerColor = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/** Hangs a session from the line that comes down from its folder's icon. */
+@Composable
+internal fun Modifier.inThread(): Modifier {
+    val line = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+    return padding(start = 21.dp)
+        .drawBehind { drawLine(line, Offset(1.dp.toPx(), 0f), Offset(1.dp.toPx(), size.height), 2.dp.toPx()) }
+        .padding(start = 6.dp)
+}
+
+/** Between the folders and the sessions in none. */
+@Composable
+internal fun ConversationsLine() {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            stringResource(Res.string.section_conversations),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        HorizontalDivider(Modifier.weight(1f))
+    }
+}
+
+/** The dialog about folders that is open, if any. */
+@Composable
+internal fun FolderDialogs(state: SessionsUiState, actions: SessionsViewModel) {
+    val close = actions::closeMenu
+    fun folder(id: Long) = state.book.folders.firstOrNull { it.id == id }
+    when (val menu = state.menu) {
+        is ListMenu.Move -> MoveDialog(menu, state, actions)
+        is ListMenu.NewFolder -> NameDialog(
+            title = stringResource(Res.string.folder_new),
+            label = stringResource(Res.string.folder_name),
+            confirm = stringResource(Res.string.folder_create),
+            current = null,
+            onConfirm = { actions.createFolder(it, menu.item) },
+            onDismiss = close,
+        )
+        is ListMenu.RenameFolder -> folder(menu.folderId)?.let { folder ->
+            NameDialog(
+                title = stringResource(Res.string.folder_rename),
+                label = stringResource(Res.string.folder_name),
+                confirm = stringResource(Res.string.form_save),
+                current = folder.name,
+                onConfirm = { actions.renameFolder(folder.id, it) },
+                onDismiss = close,
+            )
+        }
+        is ListMenu.DeleteFolder -> folder(menu.folderId)?.let { folder ->
+            AlertDialog(
+                onDismissRequest = close,
+                title = { Text(stringResource(Res.string.folder_delete_title, folder.name)) },
+                text = { Text(stringResource(Res.string.folder_delete_detail)) },
+                confirmButton = {
+                    TextButton(onClick = { actions.deleteFolder(folder.id) }) {
+                        Text(stringResource(Res.string.folder_delete), color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = { TextButton(onClick = close) { Text(stringResource(Res.string.cancel)) } },
+            )
+        }
+        // What the phone asks from a sheet is in the right-click menus here.
+        is ListMenu.Session, is ListMenu.Folder, null -> Unit
+    }
+}
+
+@Composable
+private fun MoveDialog(menu: ListMenu.Move, state: SessionsUiState, actions: SessionsViewModel) {
+    val current = state.book.folderOf(menu.item)?.id
+    AlertDialog(
+        onDismissRequest = actions::closeMenu,
+        title = { Text(stringResource(Res.string.folder_move)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(menu.title?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.session_untitled), Modifier.padding(bottom = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                state.book.folders.forEach { folder ->
+                    val here = folder.id == current
+                    Option(FolderIcon, folder.name, side = if (here) stringResource(Res.string.folder_current) else null) {
+                        if (here) actions.closeMenu() else actions.moveTo(menu.item, folder.id)
+                    }
+                }
+                if (current != null) Option(CloseIcon, stringResource(Res.string.folder_take_out)) { actions.moveTo(menu.item, null) }
+                Option(AddIcon, stringResource(Res.string.folder_new)) { actions.openMenu(ListMenu.NewFolder(menu.item)) }
+            }
+        },
+        confirmButton = { TextButton(onClick = actions::closeMenu) { Text(stringResource(Res.string.cancel)) } },
+    )
+}
+
+@Composable
+private fun Option(icon: ImageVector, label: String, side: String? = null, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, contentDescription = null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        side?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+    }
+}

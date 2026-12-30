@@ -42,6 +42,8 @@ import dev.inaki.app.ui.sessions.OverallStatus
 import dev.inaki.app.ui.sessions.SessionRow
 import dev.inaki.app.ui.sessions.SessionsUiState
 import dev.inaki.app.ui.sessions.SessionsViewModel
+import dev.inaki.app.ui.sessions.folderAbove
+import dev.inaki.app.ui.sessions.folderItem
 import dev.inaki.app.ui.sessions.rowDetail
 import dev.inaki.app.ui.sessions.shortTime
 import dev.inaki.core.servers.ServerStatus
@@ -57,7 +59,7 @@ import org.jetbrains.compose.resources.stringResource
 internal val SessionRow.key get() = serverId to sessionId
 
 internal fun SessionsUiState.row(key: Pair<String, String>?): SessionRow? =
-    (sections.inbox + sections.persistent).firstOrNull { it.key == key }
+    (sections.inbox + folders.flatMap { it.rows } + sections.persistent).firstOrNull { it.key == key }
 
 internal fun SessionsUiState.isInbox(row: SessionRow) = sections.inbox.any { it.key == row.key }
 
@@ -68,7 +70,7 @@ internal fun SessionRow.name(inbox: Boolean): String =
 internal fun SessionRow.toggleLabel(): StringResource =
     if (shownUnread) Res.string.session_mark_read else Res.string.session_mark_unread
 
-/** The inbox first, then every session by its last change, whatever its server. */
+/** The inbox first, then the folders, then the other sessions by their last change, whatever their server. */
 @Composable
 internal fun SessionList(
     state: SessionsUiState,
@@ -97,40 +99,68 @@ internal fun SessionList(
             NewSession(state, onCreate = actions::create)
             OutlinedTextField(
                 value = state.query,
-                onValueChange = actions::setQuery,
+                onValueChange = {
+                    // A search looks in every folder, so they step aside while there is one.
+                    if (it.isEmpty()) actions.closeSearch() else {
+                        actions.openSearch()
+                        actions.setQuery(it)
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text(stringResource(Res.string.sessions_search)) },
                 singleLine = true,
             )
         }
-        val rows = state.sections.inbox + state.sections.persistent
-        if (rows.isEmpty()) {
+        if (state.sections.inbox.isEmpty() && state.sections.persistent.isEmpty() && state.folders.isEmpty()) {
             // While the servers are being asked there may be sessions on their way: nothing is said yet.
             if (state.query.isNotBlank()) Hint(Res.string.sessions_empty_search)
             else if (state.overall != OverallStatus.CHECKING) Hint(Res.string.sessions_empty)
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-            items(rows, key = { "${it.serverId}/${it.sessionId}" }) { row ->
+            fun sessions(rows: List<SessionRow>, inThread: Boolean = false) = items(rows, key = { "${it.serverId}/${it.sessionId}" }) { row ->
                 val inbox = state.isInbox(row)
                 val toggle = stringResource(row.toggleLabel())
                 val rename = stringResource(Res.string.session_rename)
+                val move = stringResource(Res.string.folder_move)
+                val folder = if (state.searching) state.book.folderOf(row.folderItem)?.name else null
                 ContextMenuArea(
                     items = {
                         listOfNotNull(
                             ContextMenuItem(toggle) { onToggleUnread(row) },
                             if (inbox) null else ContextMenuItem(rename) { actions.askRename(row) },
+                            if (inbox) null else ContextMenuItem(move) { actions.askFolder(row, state) },
                         )
                     },
                 ) {
-                    SessionItem(row, inbox, unsent[row.key], chosen = row.key == chosen, onClick = { onChoose(row) })
+                    Box(if (inThread) Modifier.inThread() else Modifier) {
+                        SessionItem(row, inbox, folder, unsent[row.key], chosen = row.key == chosen, onClick = { onChoose(row) })
+                    }
                 }
             }
+            sessions(state.sections.inbox)
+            state.folders.forEach { group ->
+                item(key = "folder/${group.id}") {
+                    val waiting = group.rows.mapNotNull { unsent[it.key] }.fold(Unsent(), Unsent::plus)
+                    FolderItem(group, first = state.folderAbove(group.id) == null, waiting, actions)
+                }
+                if (!group.folded) sessions(group.rows, inThread = true)
+            }
+            if (state.folders.isNotEmpty() && state.sections.persistent.isNotEmpty()) item(key = "conversations") { ConversationsLine() }
+            sessions(state.sections.persistent)
         }
     }
 }
 
 @Composable
-private fun SessionItem(row: SessionRow, inbox: Boolean, unsent: Unsent?, chosen: Boolean, onClick: () -> Unit) {
+private fun SessionItem(
+    row: SessionRow,
+    inbox: Boolean,
+    /** The folder it is in, when it has to be said. */
+    folder: String?,
+    unsent: Unsent?,
+    chosen: Boolean,
+    onClick: () -> Unit,
+) {
     val weight = if (row.shownUnread) FontWeight.Bold else FontWeight.Normal
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
@@ -148,7 +178,7 @@ private fun SessionItem(row: SessionRow, inbox: Boolean, unsent: Unsent?, chosen
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val working = if (row.working) stringResource(Res.string.session_working) else null
             Text(
-                rowDetail(row.agentName, row.serverAlias, working, showAgent = true),
+                listOfNotNull(folder?.let { stringResource(Res.string.folder_in, it) }, rowDetail(row.agentName, row.serverAlias, working, showAgent = true)).joinToString(" · "),
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall,
                 color = muted,
@@ -160,7 +190,7 @@ private fun SessionItem(row: SessionRow, inbox: Boolean, unsent: Unsent?, chosen
                 row.unread > 0 -> Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(if (row.unread > 99) "99+" else "${row.unread}") }
             }
         }
-        unsent?.text()?.let { Told(it, if (unsent.refused > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) }
+        unsent?.Notice()
     }
 }
 
@@ -170,6 +200,12 @@ private fun Unsent.text(): String? = listOfNotNull(
     if (refused > 0) pluralStringResource(Res.plurals.unsent_refused, refused, refused) else null,
     if (waiting > 0) pluralStringResource(Res.plurals.unsent_waiting, waiting, waiting) else null,
 ).joinToString(" · ").ifEmpty { null }
+
+/** Said under a session, or under the folded folder that hides it. */
+@Composable
+internal fun Unsent.Notice() {
+    text()?.let { Told(it, if (refused > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary) }
+}
 
 @Composable
 private fun Told(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
