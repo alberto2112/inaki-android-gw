@@ -19,6 +19,24 @@ internal object MenuBar {
     /** What the app does, by the number its line has. */
     private val doable = mutableListOf<Line.Does>()
 
+    // The system calls these two for as long as the app runs, so they are never to be collected.
+    private val chosen = object : Chosen {
+        override fun invoke(self: Pointer, selector: Pointer, item: Pointer) {
+            // It may have changed since it was asked: a key does not wait for a menu to open.
+            line(item)?.let { if (it.can()) it.go() }
+        }
+    }
+
+    private val validate = object : Validate {
+        override fun invoke(self: Pointer, selector: Pointer, item: Pointer): Byte {
+            val line = line(item) ?: return NO
+            val name = line.name()
+            val shown = ObjectiveC.send(item, "title")?.let { CFStringRef(it).stringValue() }
+            if (name != shown) name(item, name)
+            return if (line.can()) YES else NO
+        }
+    }
+
     /** Once, on the main thread, with the window made. */
     fun install(menu: AppMenu) {
         // One window: nothing to show in tabs, which macOS would offer in the View menu.
@@ -95,21 +113,6 @@ internal object MenuBar {
         val type = checkNotNull(
             ObjectiveC.function("objc_allocateClassPair").invokePointer(arrayOf(ObjectiveC.type("Foundation", "NSObject"), "InakiMenu", 0L)),
         ) { "The menu is there already" }
-        val chosen = object : Chosen {
-            override fun invoke(self: Pointer, selector: Pointer, item: Pointer) {
-                // It may have changed since it was asked: a key does not wait for a menu to open.
-                line(item)?.let { if (it.can()) it.go() }
-            }
-        }
-        val validate = object : Validate {
-            override fun invoke(self: Pointer, selector: Pointer, item: Pointer): Byte {
-                val line = line(item) ?: return NO
-                val name = line.name()
-                val shown = ObjectiveC.send(item, "title")?.let { CFStringRef(it).stringValue() }
-                if (name != shown) name(item, name)
-                return if (line.can()) YES else NO
-            }
-        }
         ObjectiveC.function("class_addMethod").invokeInt(arrayOf(type, selector(CHOSEN), ObjectiveC.pointerTo(chosen), "v@:@"))
         ObjectiveC.function("class_addMethod").invokeInt(arrayOf(type, selector("validateMenuItem:"), ObjectiveC.pointerTo(validate), "c@:@"))
         ObjectiveC.function("objc_registerClassPair").invokeVoid(arrayOf(type))

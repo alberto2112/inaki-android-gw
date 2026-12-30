@@ -16,16 +16,24 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.rightClick
+import com.sun.jna.Callback
+import com.sun.jna.Function
 import dev.inaki.desktop.AppOnServer
 import dev.inaki.desktop.audio.SoundState
+import dev.inaki.desktop.mac.ObjectiveC
+import dev.inaki.desktop.mac.onMac
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
+import java.lang.ref.WeakReference
 import javax.imageio.ImageIO
-import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
 
 /** What the lines of the menu, and their keys, do on the screens. */
 @OptIn(ExperimentalTestApi::class)
@@ -272,5 +280,31 @@ class AppMenuTest : AppOnServer() {
         choose("Stop")
         waitUntil("still loaded") { !can("Stop") }
         assertTrue(sounds.last.closed)
+    }
+
+    private interface Twice : Callback {
+        fun invoke(number: Int): Int
+    }
+
+    private fun twice() = object : Twice {
+        override fun invoke(number: Int) = 2 * number
+    }
+
+    /** What macOS was given for the menu goes on being there for it, though nobody here remembers it. */
+    @Test
+    fun `what the system may call is not collected`() {
+        assumeTrue(onMac)
+        val forgotten = WeakReference(twice())
+        val (given, pointer) = twice().let { WeakReference(it) to ObjectiveC.pointerTo(it) }
+
+        repeat(20) {
+            if (forgotten.get() == null) return@repeat
+            System.gc()
+            Thread.sleep(20)
+        }
+
+        assertNull(forgotten.get(), "nothing was collected, so this shows nothing")
+        assertNotNull(given.get())
+        assertEquals(42, Function.getFunction(pointer).invokeInt(arrayOf(21)))
     }
 }
