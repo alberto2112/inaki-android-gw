@@ -193,4 +193,26 @@
     <string name="artifact_link_ask">The page wants to open this address in your browser:</string>
     <string name="artifact_link_open">Open</string>
     <string name="artifact_link_not_now">Not now</string>
+    <string name="audio_play">Play</string>
+    <string name="audio_pause">Pause</string>
+    <string name="audio_stop">Stop</string>
+    <string name="audio_back">Back 5 seconds</string>
+    <string name="audio_forward">Forward 5 seconds</string>
+    <string name="audio_previous">Previous audio</string>
+    <string name="audio_next">Next audio</string>
+    <string name="audio_position">Playback position</string>
+    <string name="audio_go_to_message">Go to the message</string>
+    <string name="audio_failed">The audio could not be played.</string>
+    <string name="chat_message_gone">That message is no longer in the conversation.</string>
+    <string name="audio_menu">Audio</string>
+    <string name="auto_play">Play audio replies when they arrive</string>
+    <string name="auto_play_detail">Only in this conversation, for 7 minutes after each message of yours.</string>
+    <string name="cascade">Play in cascade</string>
+    <string name="cascade_detail">When an audio ends, the next one of its conversation starts.</string>
+    <plurals name="auto_play_left">
+        <item quantity="one">Automatic audio replies · %1$d min left</item>
+        <item quantity="other">Automatic audio replies · %1$d min left</item>
+    </plurals>
+    <string name="auto_play_paused">Automatic audio replies · paused until your next message</string>
+    <string name="auto_play_off">Turn off</string>
 </resources>

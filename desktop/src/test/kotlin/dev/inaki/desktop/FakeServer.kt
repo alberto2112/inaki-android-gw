@@ -1,7 +1,9 @@
 package dev.inaki.desktop
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import mockwebserver3.Dispatcher
@@ -73,6 +75,23 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
         said.getOrPut(session, ::CopyOnWriteArrayList) +=
             id to """{"id":$id,"role":"$role","content":$content,"timestamp":"2026-01-02T10:00:00Z"$more}"""
         return id
+    }
+
+    /** Adds a message and tells the ones that are listening. */
+    fun arrive(session: String, role: String, text: String, more: String = "") {
+        val id = write(session, role, text, more)
+        say("message.created", """{"session_id":"$session","message":${said.getValue(session).first { it.first == id }.second}}""")
+    }
+
+    /** The audios of a session after one of them, oldest first: the part of `GET /v1/files` a cascade asks for. */
+    private fun audiosAfter(session: String, file: String?): String {
+        val all = said[session].orEmpty().flatMap { (id, message) ->
+            Json.parseToJsonElement(message).jsonObject["adjuntos"]?.jsonArray.orEmpty().map { it.jsonObject }
+                .filter { it.getValue("mime").jsonPrimitive.content.startsWith("audio/") }
+                .map { JsonObject(it + mapOf("session_id" to JsonPrimitive(session), "mensaje_id" to JsonPrimitive(id), "creado" to JsonPrimitive("2026-01-02T10:00:00Z"))) }
+        }
+        val after = all.drop(all.indexOfFirst { it.getValue("file_id").jsonPrimitive.content == file } + 1)
+        return """{"ficheros":[${after.take(1).joinToString()}],"siguiente":null}"""
     }
 
     /** A page as the server cuts it, the newest message first. */
@@ -193,6 +212,7 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
             sendingHeld?.await()
             json(202, """{"estado":"iniciado","mensaje_id":${write(request.url.pathSegments[2], "user", text, attached)}}""")
         }
+        request.url.encodedPath == "/v1/files" -> json(200, audiosAfter(request.url.queryParameter("session_id")!!, request.url.queryParameter("after_file")))
         request.url.encodedPath.startsWith("/v1/files/") -> files[request.url.pathSegments[2]]
             ?.let { MockResponse.Builder().code(200).addHeader("Content-Type", "application/octet-stream").body(Buffer().write(it)).build() }
             ?: json(404, """{"error":"fichero_no_encontrado","detalle":"no"}""")

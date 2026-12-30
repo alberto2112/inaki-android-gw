@@ -1,5 +1,8 @@
 package dev.inaki.desktop
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -7,10 +10,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import dev.inaki.app.ui.sessions.SessionsViewModel
 import dev.inaki.desktop.artifacts.PanelWidth
+import dev.inaki.desktop.audio.MiniPlayer
 import dev.inaki.desktop.chat.Picking
 import dev.inaki.desktop.servers.Servers
+import dev.inaki.desktop.sessions.GoTo
 import dev.inaki.desktop.sessions.Sessions
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -28,6 +34,7 @@ fun Home(graph: DesktopGraph) {
     val panel = remember { PanelWidth() }
     var chosen by remember { mutableStateOf<Pair<String, String>?>(null) }
     var place by remember { mutableStateOf<Place?>(null) }
+    var goTo by remember { mutableStateOf<GoTo?>(null) }
     LaunchedEffect(graph) {
         val loaded = graph.hub.servers.first { it != null }.orEmpty()
         place = if (loaded.any { it.server.pairing != null }) Place.SESSIONS else Place.SERVERS
@@ -35,24 +42,37 @@ fun Home(graph: DesktopGraph) {
     LaunchedEffect(graph) { graph.hub.refreshAll() }
     LaunchedEffect(graph) { graph.follow() }
 
-    when (place) {
-        null -> Unit
-        Place.SESSIONS -> Sessions(
-            sessions,
-            servers.orEmpty(),
-            unsent,
-            graph::chat,
-            picking = { picking.getOrPut(it, ::Picking) },
-            panel,
-            chosen,
-            onChoose = { chosen = it },
-            onServers = { place = Place.SERVERS },
-            onReconnect = graph::reconnect,
-        )
-        Place.SERVERS -> Servers(
-            graph,
-            onSessions = { place = Place.SESSIONS }.takeIf { servers.orEmpty().any { it.server.pairing != null } },
-        )
+    Column(Modifier.fillMaxSize()) {
+        MiniPlayer(graph.audio, onOpen = {
+            val session = it.chat.serverId to it.chat.sessionId
+            place = Place.SESSIONS
+            chosen = session
+            goTo = GoTo(session, it.messageId)
+        })
+        Box(Modifier.weight(1f)) {
+            when (place) {
+                null -> Unit
+                Place.SESSIONS -> Sessions(
+                    sessions,
+                    servers.orEmpty(),
+                    unsent,
+                    graph::chat,
+                    graph.audio,
+                    picking = { picking.getOrPut(it, ::Picking) },
+                    panel,
+                    chosen,
+                    onChoose = { chosen = it },
+                    goTo,
+                    onGone = { goTo = null },
+                    onServers = { place = Place.SERVERS },
+                    onReconnect = graph::reconnect,
+                )
+                Place.SERVERS -> Servers(
+                    graph,
+                    onSessions = { place = Place.SESSIONS }.takeIf { servers.orEmpty().any { it.server.pairing != null } },
+                )
+            }
+        }
     }
 }
 

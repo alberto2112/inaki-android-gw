@@ -10,13 +10,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,11 +44,13 @@ import coil3.PlatformContext
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
+import dev.inaki.app.playback.AudioProgress
 import dev.inaki.app.ui.artifact.ArtifactVersion
 import dev.inaki.app.ui.chat.MediaImage
 import dev.inaki.app.ui.chat.MediaImageFetcher
 import dev.inaki.app.ui.chat.MediaImageKeyer
 import dev.inaki.app.ui.chat.MediaUnavailable
+import dev.inaki.app.ui.chat.VoicePlayback
 import dev.inaki.app.ui.chat.aspectRatio
 import dev.inaki.app.ui.chat.readableSize
 import dev.inaki.app.ui.chat.typeLabel
@@ -53,6 +58,10 @@ import dev.inaki.core.api.Attachment
 import dev.inaki.core.artifacts.isArtifact
 import dev.inaki.desktop.artifacts.artifactTitle
 import dev.inaki.desktop.artifacts.replacedBy
+import dev.inaki.desktop.audio.PauseIcon
+import dev.inaki.desktop.audio.PlayIcon
+import dev.inaki.desktop.audio.ProgressLine
+import dev.inaki.desktop.audio.clock
 import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -67,9 +76,26 @@ internal class FileActions(
     val onLook: (Attachment) -> Unit,
     val onOpen: (Attachment) -> Unit,
     val onSave: (Attachment) -> Unit,
+    val sound: SoundActions,
     /** The artifacts a later message replaced, by file id. */
     val versions: Map<String, ArtifactVersion> = emptyMap(),
 )
+
+/** The audios of a conversation, which play here. */
+internal class SoundActions(
+    /** The one loaded, if it is of this conversation. */
+    val playing: VoicePlayback?,
+    /** Plays it, pauses it or goes on with it. */
+    val onToggle: (Attachment) -> Unit,
+    /** The same with the voice note of the message with this key. */
+    val onToggleVoice: (String) -> Unit,
+    val progress: () -> AudioProgress?,
+    val onSeek: (Long) -> Unit,
+) {
+    fun of(file: Attachment) = playing?.takeIf { it.key == "file:${file.fileId}" }
+}
+
+internal val Attachment.isAudio: Boolean get() = fileId.isNotEmpty() && mime.startsWith("audio/")
 
 /** The kinds of picture that can be drawn here; the rest are files like any other. */
 private val DRAWN = setOf("image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif", "image/bmp")
@@ -180,7 +206,7 @@ private fun Picture(file: Attachment, files: FileActions, tile: Boolean) {
     }
 }
 
-/** A file that opens in another app, or an artifact, beside the chat: what it is, and what to do with it. */
+/** A file that opens in another app, or an artifact, beside the chat, or an audio, here: what it is, and what to do with it. */
 @Composable
 private fun FileCard(file: Attachment, files: FileActions) = FileMenu(file, files) {
     Surface(shape = FILE_SHAPE, color = MaterialTheme.colorScheme.surfaceVariant) {
@@ -188,13 +214,18 @@ private fun FileCard(file: Attachment, files: FileActions) = FileMenu(file, file
             Modifier.width(CARD_WIDTH).padding(start = 12.dp, top = 8.dp, end = 4.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(if (file.isArtifact) PageIcon else FileIcon, contentDescription = null, Modifier.padding(top = 4.dp).size(28.dp), tint = MaterialTheme.colorScheme.primary)
+            if (file.isAudio) {
+                PlayButton(files.sound.of(file), onClick = { files.sound.onToggle(file) })
+            } else {
+                Icon(if (file.isArtifact) PageIcon else FileIcon, contentDescription = null, Modifier.padding(top = 4.dp).size(28.dp), tint = MaterialTheme.colorScheme.primary)
+            }
             Column(Modifier.weight(1f)) {
                 val version = files.versions[file.fileId]
                 Text(artifactTitle(file, version), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 val kind = if (file.isArtifact) stringResource(Res.string.artifact_kind) else typeLabel(file)
-                val facts = listOfNotNull(kind, file.size.takeIf { it > 0 }?.let(::readableSize), version?.let { replacedBy(it) })
+                val facts = listOfNotNull(kind, file.durationMs?.let(::clock), file.size.takeIf { it > 0 }?.let(::readableSize), version?.let { replacedBy(it) })
                 Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (file.isAudio) SoundLine(file, files.sound)
                 Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                     val opening = files.opening == file.fileId
                     if (opening) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -204,6 +235,38 @@ private fun FileCard(file: Attachment, files: FileActions) = FileMenu(file, file
             }
         }
     }
+}
+
+/** What the person said in the voice note of [message]: the bubble around it is its card. */
+@Composable
+internal fun VoiceCard(message: String, file: Attachment, files: FileActions) = FileMenu(file, files) {
+    Row(Modifier.width(VOICE_WIDTH), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        PlayButton(files.sound.of(file), onClick = { files.sound.onToggleVoice(message) })
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(Res.string.chat_voice_note), style = MaterialTheme.typography.labelLarge)
+            if (files.sound.isLoaded(file)) SoundLine(file, files.sound)
+            else file.durationMs?.let { Text(clock(it), style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+@Composable
+private fun PlayButton(playback: VoicePlayback?, onClick: () -> Unit) {
+    FilledIconButton(onClick = { if (playback?.loading != true) onClick() }, Modifier.size(40.dp)) {
+        when {
+            playback == null || playback.paused -> Icon(PlayIcon, contentDescription = stringResource(Res.string.audio_play))
+            playback.loading -> CircularProgressIndicator(Modifier.size(18.dp), color = LocalContentColor.current, strokeWidth = 2.dp)
+            else -> Icon(PauseIcon, contentDescription = stringResource(Res.string.audio_pause))
+        }
+    }
+}
+
+private fun SoundActions.isLoaded(file: Attachment) = of(file)?.loading == false
+
+/** Where [file] is, once it is loaded. */
+@Composable
+private fun SoundLine(file: Attachment, sound: SoundActions) {
+    if (sound.isLoaded(file)) ProgressLine(file.fileId, sound.progress, sound.onSeek, Modifier.fillMaxWidth().padding(end = 8.dp), known = file.durationMs)
 }
 
 /** The same with the right button, also on what has no buttons of its own. */
@@ -219,3 +282,4 @@ private val MAX_WIDTH = 420.dp
 private val MAX_HEIGHT = 320.dp
 private val TILE = 160.dp
 private val CARD_WIDTH = 340.dp
+private val VOICE_WIDTH = 280.dp

@@ -32,6 +32,7 @@ dependencies {
     implementation(libs.nucleus.application)
     implementation(libs.nucleus.window.material3)
     implementation(libs.nucleus.webview)
+    implementation(libs.nucleus.audio.player)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.sqlite.bundled)
     implementation(libs.jna.platform)
@@ -58,6 +59,8 @@ nucleus.application {
         packageVersion = "1.0.0"
         // Dates in the person's language: without it the packaged Java only knows English.
         modules("jdk.localedata")
+        // The audio player loads this one even for local files, and never opens them without it.
+        modules("jdk.httpserver")
         macOS {
             bundleID = macBundleId
             infoPlist {
