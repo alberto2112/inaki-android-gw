@@ -27,7 +27,7 @@ class ChatTest : AppOnServer() {
         openPaired("s1" to server.session("s1", "Garden"), *others)
         waitFor("Garden")
         click("Garden")
-        waitFor("Rename")
+        waitForButton("Rename")
     }
 
     /** Where the message is written; the search is the other field. */

@@ -13,9 +13,11 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.printToString
@@ -171,6 +173,15 @@ abstract class AppOnServer {
     }
 
     protected fun click(text: String) = compose.onNodeWithText(text).performClick()
+
+    /** A button that is only a drawing. */
+    protected fun waitForButton(name: String) = try {
+        compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription(name)).fetchSemanticsNodes().isNotEmpty() }
+    } catch (late: ComposeTimeoutException) {
+        throw AssertionError("The button \"$name\" is not in:\n" + compose.onAllNodes(isRoot()).printToString(), late)
+    }
+
+    protected fun press(button: String) = compose.onNodeWithContentDescription(button).performClick()
 
     /** Paired in an earlier run, with these sessions on the server. */
     protected fun openPaired(vararg sessions: Pair<String, String>) {

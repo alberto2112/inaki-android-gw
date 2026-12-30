@@ -12,14 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -50,6 +47,7 @@ import dev.inaki.app.ui.sessions.SessionsUiState
 import dev.inaki.app.ui.sessions.SessionsViewModel
 import dev.inaki.app.ui.sessions.rowDetail
 import dev.inaki.core.devicetools.AgentKey
+import dev.inaki.desktop.ActionButton
 import dev.inaki.desktop.Unsent
 import dev.inaki.desktop.agents.Avatar
 import dev.inaki.desktop.artifacts.PanelWidth
@@ -60,9 +58,12 @@ import dev.inaki.desktop.audio.listeningMinutes
 import dev.inaki.desktop.chat.Chat
 import dev.inaki.desktop.chat.Connection
 import dev.inaki.desktop.chat.DeleteIcon
+import dev.inaki.desktop.chat.EditIcon
 import dev.inaki.desktop.chat.EphemeralChat
 import dev.inaki.desktop.chat.InstructionsIcon
 import dev.inaki.desktop.chat.Picking
+import dev.inaki.desktop.chat.ReadIcon
+import dev.inaki.desktop.chat.UnreadIcon
 import dev.inaki.desktop.library.LibraryCommands
 import dev.inaki.desktop.library.LibraryIcon
 import dev.inaki.desktop.rememberViewModel
@@ -272,7 +273,7 @@ private fun OpenEphemeral(
     LaunchedEffect(asked) { if (asked != null) onGone() }
     Column(Modifier.fillMaxSize()) {
         Header(shown, rowDetail(row.agentName, row.serverAlias, stringResource(Res.string.ephemeral_kind), showAgent = true), onAgent = { onAgent(shown.agent) }) {
-            IconButton(onClick = { viewModel.askFolder(shown, state) }) { Icon(FolderIcon, contentDescription = stringResource(Res.string.folder_move)) }
+            ActionButton(FolderIcon, stringResource(Res.string.folder_move)) { viewModel.askFolder(shown, state) }
             OutlinedButton(onClick = conversation::askClose) { Text(stringResource(Res.string.ephemeral_close)) }
         }
         HorizontalDivider()
@@ -332,14 +333,14 @@ private fun ChosenSession(
     Column(Modifier.fillMaxSize()) {
         Header(shown, rowDetail(row.agentName, row.serverAlias, working = null, showAgent = true), onAgent) {
             AudioMenu(audio, row.key, listening = minutes != null)
-            IconButton(onClick = onFiles) { Icon(LibraryIcon, contentDescription = stringResource(Res.string.library_chat_title)) }
-            IconButton(onClick = onInstructions) { Icon(InstructionsIcon, contentDescription = stringResource(Res.string.instructions_title)) }
-            TextButton(onClick = { onToggleUnread(row) }, enabled = !row.sending) { Text(stringResource(row.toggleLabel())) }
+            ActionButton(LibraryIcon, stringResource(Res.string.library_chat_title), onClick = onFiles)
+            ActionButton(InstructionsIcon, stringResource(Res.string.instructions_title), onClick = onInstructions)
+            ActionButton(if (row.shownUnread) ReadIcon else UnreadIcon, stringResource(row.toggleLabel()), enabled = !row.sending) { onToggleUnread(row) }
             if (!shown.inbox) {
-                TextButton(onClick = { viewModel.askRename(row) }) { Text(stringResource(Res.string.session_rename)) }
-                IconButton(onClick = onMove) { Icon(FolderIcon, contentDescription = stringResource(Res.string.folder_move)) }
+                ActionButton(EditIcon, stringResource(Res.string.session_rename)) { viewModel.askRename(row) }
+                ActionButton(FolderIcon, stringResource(Res.string.folder_move), onClick = onMove)
             }
-            IconButton(onClick = onDelete) { Icon(DeleteIcon, contentDescription = stringResource(Res.string.chat_delete)) }
+            ActionButton(DeleteIcon, stringResource(Res.string.chat_delete), onClick = onDelete)
         }
         HorizontalDivider()
         minutes?.let { ListeningStrip(it, onTurnOff = { scope.launch { audio.listening.turnOff(row.serverId, row.sessionId) } }) }

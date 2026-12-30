@@ -107,7 +107,7 @@ class AppTest : AppOnServer() {
         click("New session")
         waitFor("Write to start the conversation.")
 
-        click("Rename")
+        press("Rename")
         waitFor("Rename session")
         compose.onNodeWithText("Title").performTextInput("Trip")
         click("Save")
@@ -121,10 +121,10 @@ class AppTest : AppOnServer() {
         openPaired("s1" to server.session("s1", "Garden", unread = 1))
         waitFor("Garden")
         click("Garden")
-        waitFor("Mark as unread")
+        waitForButton("Mark as unread")
         compose.waitUntil(10_000) { server.requests.any { it.url.encodedPath == "/v1/sessions/s1/unread" && "false" in it.body!!.utf8() } }
 
-        click("Mark as unread")
+        press("Mark as unread")
 
         waitFor("Choose a session.")
         compose.waitUntil(10_000) { server.requests.any { it.url.encodedPath == "/v1/sessions/s1/unread" && "true" in it.body!!.utf8() } }

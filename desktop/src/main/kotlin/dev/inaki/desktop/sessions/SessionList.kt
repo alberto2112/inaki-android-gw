@@ -27,7 +27,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
@@ -68,6 +67,7 @@ import dev.inaki.app.notifications.AttachmentKind
 import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.core.servers.ServerStatus
 import dev.inaki.app.ui.servers.ServerView
+import dev.inaki.desktop.ActionButton
 import dev.inaki.desktop.Unsent
 import dev.inaki.desktop.agents.Avatar
 import dev.inaki.desktop.chat.MaskIcon
@@ -209,8 +209,8 @@ internal fun SessionList(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(8.dp).background(state.overall.color(), CircleShape))
                 Text(stringResource(state.overall.label()), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                IconButton(onClick = onLibrary, enabled = state.libraryServer != null) { Icon(LibraryIcon, contentDescription = stringResource(Res.string.library_title)) }
-                IconButton(onClick = onSettings) { Icon(SettingsIcon, contentDescription = stringResource(Res.string.settings_title)) }
+                ActionButton(LibraryIcon, stringResource(Res.string.library_title), enabled = state.libraryServer != null, onLibrary)
+                ActionButton(SettingsIcon, stringResource(Res.string.settings_title), onClick = onSettings)
                 TextButton(onClick = onServers) { Text(stringResource(Res.string.servers_title)) }
             }
             // With some server connected the light is green: the ones that are not have to be told.

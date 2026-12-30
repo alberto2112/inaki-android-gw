@@ -39,10 +39,6 @@ class VoiceTest : AppOnServer() {
 
     private fun shown(description: String) = compose.onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isNotEmpty()
 
-    private fun waitForButton(description: String) = waitUntil("no \"$description\"") { shown(description) }
-
-    private fun press(description: String) = compose.onNodeWithContentDescription(description).performClick()
-
     private fun press(key: Key) = compose.onAllNodes(isRoot())[0].performKeyInput { pressKey(key) }
 
     private fun record(tenths: Int) {
