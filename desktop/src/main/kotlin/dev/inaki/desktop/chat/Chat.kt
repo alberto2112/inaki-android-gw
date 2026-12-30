@@ -36,7 +36,6 @@ import dev.inaki.desktop.resources.*
 import dev.inaki.desktop.sessions.Hint
 import dev.inaki.desktop.voice.MicrophoneTrouble
 import dev.inaki.desktop.voice.VoiceNote
-import dev.inaki.desktop.voice.VoicePhase
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -91,12 +90,10 @@ internal fun Chat(
         picking.restore(state.returnedFiles)
         chat.filesReturned()
     }
-    // So does a voice note, unless another one is being recorded: then it waits for that one to end.
-    LaunchedEffect(state.returnedVoice, voice.phase == VoicePhase.IDLE) {
-        val returned = state.returnedVoice ?: return@LaunchedEffect
-        if (voice.phase != VoicePhase.IDLE) return@LaunchedEffect
-        voice.restore(returned)
-        chat.voiceReturned()
+    // So do the voice notes, at once: the conversation may be left before there is room for them.
+    LaunchedEffect(state.returnedVoices) {
+        voice.returned += state.returnedVoices
+        chat.voicesReturned(state.returnedVoices)
     }
     DisposableEffect(voice) { onDispose(voice::leave) }
     MicrophoneNotice(voice, notices)

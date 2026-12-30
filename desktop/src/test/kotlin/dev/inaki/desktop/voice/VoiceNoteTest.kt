@@ -165,10 +165,12 @@ class VoiceNoteTest {
         record()
         hear(6)
         val sent = note.take()!!
-        note.restore(sent)
+        note.returned += listOf(sent, sent)
+        note.restore()
         assertEquals(VoicePhase.PAUSED to 600L, note.phase to note.millis)
         assertTrue(sent.bytes().contentEquals(note.take()!!.bytes()))
-        note.restore(sent)
+        note.restore()
+        assertEquals(0, note.returned.size)
         record()
         hear(1)
         assertEquals(700, note.millis)
@@ -205,6 +207,19 @@ class VoiceNoteTest {
         player.play(track("a"))
         player.pause()
         record()
+        note.discard()
+        assertEquals(SoundState.PAUSED, sounds.last.state.value)
+    }
+
+    @Test
+    fun `what the person listened to and stopped meanwhile stays paused`() = recording {
+        player.play(track("a"))
+        record()
+        hear(6)
+        note.pause()
+        player.resume()
+        delay(50)
+        player.pause()
         note.discard()
         assertEquals(SoundState.PAUSED, sounds.last.state.value)
     }

@@ -44,7 +44,8 @@ import kotlin.math.sqrt
 @Composable
 internal fun VoiceBar(note: VoiceNote, onSend: () -> Unit, modifier: Modifier = Modifier) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    // Also after its buttons, which take it when clicked.
+    LaunchedEffect(note.phase) { focus.requestFocus() }
     val colors = MaterialTheme.colorScheme
     val listening = note.phase == VoicePhase.RECORDING
     Row(

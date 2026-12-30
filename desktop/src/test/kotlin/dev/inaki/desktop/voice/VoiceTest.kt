@@ -5,17 +5,22 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import dev.inaki.desktop.AppOnServer
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -123,6 +128,60 @@ class VoiceTest : AppOnServer() {
         press(Key.Enter)
         waitForNote()
         assertEquals(44 + 10 * VoiceNote.MOMENT_BYTES, server.files.values.single().size)
+    }
+
+    @Test
+    fun `refused notes wait for the one being recorded, also in another conversation`() {
+        openChat()
+        val answer = CountDownLatch(1).also { server.sendingHeld = it }
+        server.refusal = 413 to "adjunto_demasiado_grande"
+        for (tenths in listOf(10, 20)) {
+            record(tenths)
+            press(Key.Enter)
+            waitForButton("Record a voice note")
+        }
+        record(30)
+        answer.countDown()
+        waitFor("does not take files this large")
+        waitUntil("not refused") { compose.onAllNodes(hasText("Voice note")).fetchSemanticsNodes().isEmpty() }
+        click("Work")
+        waitForButton("Record a voice note")
+        click("Trip")
+        waitForButton("Resume recording")
+        waitFor("0:03")
+        press("Discard voice note")
+        waitFor("0:01")
+        press("Discard voice note")
+        waitFor("0:02")
+        press("Discard voice note")
+        waitForButton("Record a voice note")
+    }
+
+    @Test
+    fun `a refused note does not take the place of what is being written`() {
+        openChat()
+        val answer = CountDownLatch(1).also { server.sendingHeld = it }
+        server.refusal = 413 to "adjunto_demasiado_grande"
+        record(10)
+        press(Key.Enter)
+        waitForButton("Record a voice note")
+        val message = compose.onAllNodes(hasSetTextAction())[1]
+        message.performTextInput("hi")
+        answer.countDown()
+        waitFor("does not take files this large")
+        message.assertIsFocused().performTextClearance()
+        waitForButton("Resume recording")
+        waitFor("0:01")
+    }
+
+    @Test
+    fun `Enter sends it also after pausing with the mouse`() {
+        openChat()
+        record(10)
+        compose.onNodeWithContentDescription("Pause recording").performMouseInput { click() }
+        waitForButton("Resume recording")
+        press(Key.Enter)
+        waitForNote()
     }
 
     @Test

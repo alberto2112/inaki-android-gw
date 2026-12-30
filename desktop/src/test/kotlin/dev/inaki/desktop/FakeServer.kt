@@ -211,9 +211,8 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
                 request.url.queryParameter("limit")?.toInt(),
             ),
         )
-        request.url.encodedPath.endsWith("/messages") -> refusal?.let { (status, error) -> json(status, """{"error":"$error","detalle":"no"}""") } ?: run {
+        request.url.encodedPath.endsWith("/messages") -> run { sendingHeld?.await(); refusal }?.let { (status, error) -> json(status, """{"error":"$error","detalle":"no"}""") } ?: run {
             val (text, attached) = request.message()
-            sendingHeld?.await()
             json(202, """{"estado":"iniciado","mensaje_id":${write(request.url.pathSegments[2], "user", text, attached)}${voiceWarning?.let { ""","aviso":"$it"""" }.orEmpty()}}""")
         }
         request.url.encodedPath == "/v1/files" -> json(200, audiosAfter(request.url.queryParameter("session_id")!!, request.url.queryParameter("after_file")))

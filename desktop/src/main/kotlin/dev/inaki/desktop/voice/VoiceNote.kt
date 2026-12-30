@@ -65,6 +65,9 @@ class VoiceNote(
     /** How loud each moment was, 0 to 1, newest last. */
     val levels = mutableStateListOf<Float>()
 
+    /** Notes of [take] that could not be sent, oldest first. They wait here for [restore]. */
+    val returned = mutableStateListOf<Upload>()
+
     /** The transcription would not take a longer one. */
     val full get() = millis >= LONGEST_MS
 
@@ -178,9 +181,10 @@ class VoiceNote(
         return Upload(FILE_NAME, MIME, file.toRequestBody(MIME.toMediaType()))
     }
 
-    /** Puts back a note of [take] that could not be sent. Only with none here. */
-    fun restore(note: Upload) {
+    /** Puts back the first of [returned], if any. Only with no other here. */
+    fun restore() {
         check(phase == VoicePhase.IDLE) { "There is another note" }
+        val note = returned.removeFirstOrNull() ?: return
         val file = Buffer().also(note.body::writeTo).apply { skip(HEADER_BYTES.toLong()) }
         samples.write(file.readByteArray())
         millis = samples.size() / BYTES_PER_MS

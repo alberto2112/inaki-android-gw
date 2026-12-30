@@ -79,6 +79,9 @@ internal fun Composer(state: ChatState, chat: ChatViewModel, picking: Picking, v
         chat.sendVoice(note)
     }
     val recording = voice.phase != VoicePhase.IDLE
+    val something = typed.text.isNotBlank() || picking.files.isNotEmpty()
+    // Not over what is being written: the Enter of a message would send it.
+    LaunchedEffect(voice.returned.size, recording, something) { if (!recording && !something) voice.restore() }
     // Also once a file is added: what is left is to write about it, or to send it.
     LaunchedEffect(picking.files.size, recording) { if (!recording) focus.requestFocus() }
 
@@ -109,7 +112,6 @@ internal fun Composer(state: ChatState, chat: ChatViewModel, picking: Picking, v
                 maxLines = 10,
             )
             val turn = state.turn
-            val something = typed.text.isNotBlank() || picking.files.isNotEmpty()
             if (!something) {
                 IconButton(onClick = voice::record) { Icon(MicIcon, contentDescription = stringResource(Res.string.voice_record)) }
             }

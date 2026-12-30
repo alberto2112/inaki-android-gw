@@ -337,8 +337,8 @@ data class ChatState(
     val tellsRead: Boolean = true,
     /** Picked files a send gave back (the server refused them): they return to the composer. */
     val returnedFiles: List<SharedFile> = emptyList(),
-    /** A voice note the server refused, or that could not be kept: a screen that can put it back does. */
-    val returnedVoice: Upload? = null,
+    /** Voice notes the server refused, or that could not be kept: a screen that can put them back does. */
+    val returnedVoices: List<Upload> = emptyList(),
     /** Rewinding to one of the person's messages: it and the ones after it show grayed out. */
     val rewind: Rewind? = null,
     /** Newer messages exist past the last one shown (opened on a message): pass this as `after`. Null at the newest. */
@@ -994,8 +994,8 @@ class ChatViewModel(
     /** The screen put [ChatState.returnedFiles] back in the composer. */
     fun filesReturned() = mutable.update { it.copy(returnedFiles = emptyList()) }
 
-    /** The screen took [ChatState.returnedVoice]. */
-    fun voiceReturned() = mutable.update { it.copy(returnedVoice = null) }
+    /** The screen took [notes] of [ChatState.returnedVoices]. */
+    fun voicesReturned(notes: List<Upload>) = mutable.update { it.copy(returnedVoices = it.returnedVoices - notes.toSet()) }
 
     /**
      * Sends a voice note (S11). Without network it waits on the device, encrypted, like text
@@ -1025,7 +1025,7 @@ class ChatViewModel(
                             draft = it.draft.ifEmpty { text },
                             problem = ChatProblem.SendFailed(ApiResult.NetworkError(IOException("Not kept"))),
                             returnedFiles = it.returnedFiles + picked,
-                            returnedVoice = voice ?: it.returnedVoice,
+                            returnedVoices = it.returnedVoices + listOfNotNull(voice),
                         )
                     }
                 }
@@ -1036,7 +1036,7 @@ class ChatViewModel(
 
     private fun unsentVoice(key: String, voice: Upload, error: ApiResult<Nothing>) {
         show { unsent(key) }
-        mutable.update { it.copy(problem = ChatProblem.SendFailed(error), returnedVoice = voice) }
+        mutable.update { it.copy(problem = ChatProblem.SendFailed(error), returnedVoices = it.returnedVoices + voice) }
     }
 
     private var voiceJob: Job? = null
