@@ -97,6 +97,7 @@ class DesktopGraph private constructor(
     private val microphone: Microphone,
     private val newChat: (serverId: String, sessionId: String, title: String?, message: Long?) -> ChatViewModel,
     private val sender: OutboxSender,
+    private val unfinished: Unfinished,
     private val scope: CoroutineScope,
     /** On the main thread, for what sounds. */
     private val main: CoroutineScope,
@@ -133,8 +134,12 @@ class DesktopGraph private constructor(
         main.cancel()
         audio.queue.stop()
         pairing.finish()
-        // One cut here would stay in the queue and go again the next time, though the server has it.
-        withTimeoutOrNull(LAST_SEND_MS) { sender.sending.first { it.isEmpty() } }
+        withTimeoutOrNull(LAST_SEND_MS) {
+            // A message whose files are still being copied is in no queue yet: cut here it would be lost.
+            unfinished.end()
+            // One cut here would stay in the queue and go again the next time, though the server has it.
+            sender.sending.first { it.isEmpty() }
+        }
         // A send that cannot be cut must not hold the window's end either.
         withTimeoutOrNull(LAST_SEND_MS) { scope.coroutineContext.job.cancelAndJoin() }
         database.close()
@@ -176,7 +181,9 @@ class DesktopGraph private constructor(
             val vault = DataStoreTokenVault(tokens, AesGcmCipher(key::get))
             val avatars = AgentAvatarStore(directory.resolve("agent-avatars"))
             val manager = ServerManager(servers, vault, client, avatars) { UUID.randomUUID().toString() }
-            val outbox = RoomOutbox(database, AttachmentVault(directory.resolve("outbox")))
+            val unfinished = Unfinished(scope)
+            val kept = RoomOutbox(database, AttachmentVault(directory.resolve("outbox")))
+            val outbox = OrderedOutbox(kept)
             val messages = RoomMessageCache(database, confirm = outbox::confirm, delivered = outbox::delivered)
             val sync = SessionSync(messages) { id -> servers.get(id)?.let(manager::api) }
             val store = RoomSessionStore(database)
@@ -193,7 +200,7 @@ class DesktopGraph private constructor(
             val sender = outboxSender(servers, manager, outbox, messages, sync)
             // Copies of files whose message is gone. One a moment old may belong to a message being kept now.
             val sweepBefore = System.currentTimeMillis() - 60_000
-            scope.launch { runCatching { outbox.sweep(since = sweepBefore) } }
+            scope.launch { runCatching { kept.sweep(since = sweepBefore) } }
             val resending = Resending(scope) { sender.drain() }
             val editor = QueueEditor(outbox, sender, messages, scope, resending::ask) { serverId, sessionId, ids ->
                 servers.get(serverId)?.let(manager::api)?.withdraw(sessionId, ids) ?: HttpErrors.noToken()
@@ -253,20 +260,20 @@ class DesktopGraph private constructor(
                 )
                 ChatViewModel(
                     title,
-                    source,
+                    FinishedSending(source, unfinished),
                     player = player,
                     saver = DesktopFileSaver(),
                     picked = DesktopPickedFiles(),
                     draft = drafts.session(serverId, sessionId),
                     media = media,
                     focus = message,
-                    readMark = readMarks.session(serverId, sessionId),
+                    readMark = FinishedReadMark(readMarks.session(serverId, sessionId), unfinished),
                     artifacts = artifacts,
                 )
             }
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope, deviceName), scope)
-            val unsent = unsent(outbox, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())
-            return DesktopGraph(hub, sessions, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), microphone, chat, sender, scope, main, database)
+            val unsent = unsent(kept, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())
+            return DesktopGraph(hub, sessions, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), microphone, chat, sender, unfinished, scope, main, database)
         }
 
         /** How long closing waits for a message on its way. */

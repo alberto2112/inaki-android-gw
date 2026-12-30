@@ -192,6 +192,8 @@
     <string name="artifact_reload">Recargar</string>
     <string name="artifact_close">Cerrar</string>
     <string name="artifact_invalid">No se puede mostrar este artifact: el paquete está dañado o no es un artifact de Iñaki.</string>
+    <string name="artifact_unguarded">No se puede mostrar esta página: no se le pudo impedir el acceso al micrófono y a la cámara.</string>
+    <string name="artifact_address_taken">Otro programa ocupa la dirección de esta página: lo que había guardado no está ahora, y lo que guarde se perderá al cerrarla.</string>
     <string name="artifact_link_ask">La página quiere abrir esta dirección en tu navegador:</string>
     <string name="artifact_link_open">Abrir</string>
     <string name="artifact_link_not_now">Ahora no</string>

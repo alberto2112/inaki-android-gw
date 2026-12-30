@@ -18,8 +18,13 @@ class FakeMicrophone : Microphone {
     val last get() = opened.last()
     val inUse get() = opened.any { !it.closed }
 
-    override fun open(): Listening {
+    /** Something nobody expects goes wrong when it is opened. */
+    @Volatile
+    var broken: Exception? = null
+
+    override suspend fun open(): Listening {
         question?.await()
+        broken?.let { throw it }
         trouble?.let { throw MicrophoneException(it) }
         return FakeListening().also { opened += it }
     }
@@ -28,16 +33,25 @@ class FakeMicrophone : Microphone {
 class FakeListening : Listening {
     private val heard = LinkedBlockingQueue<ByteArray>()
 
+    /** It breaks once everything said is heard. */
+    fun fall() {
+        heard += BROKEN
+    }
+
     @Volatile
     var closed = false
 
     /** This many tenths of a second, all of them [sample]. */
-    fun hear(tenths: Int, sample: Short = 1000) = repeat(tenths) {
-        heard += ByteArray(VoiceNote.MOMENT_BYTES) { i -> (if (i % 2 == 0) sample.toInt() else sample.toInt() shr 8).toByte() }
+    fun hear(tenths: Int, sample: Short = 1000) = hearMillis(tenths * 100, sample)
+
+    /** In pieces of 20 ms. */
+    fun hearMillis(millis: Int, sample: Short = 1000) = repeat(millis / 20) {
+        heard += ByteArray(VoiceNote.READ_BYTES) { i -> (if (i % 2 == 0) sample.toInt() else sample.toInt() shr 8).toByte() }
     }
 
     override fun read(into: ByteArray): Int {
         val moment = heard.take()
+        check(moment !== BROKEN) { "Broken" }
         moment.copyInto(into)
         return moment.size
     }
@@ -45,5 +59,9 @@ class FakeListening : Listening {
     override fun close() {
         closed = true
         heard += ByteArray(0)
+    }
+
+    private companion object {
+        val BROKEN = ByteArray(1)
     }
 }

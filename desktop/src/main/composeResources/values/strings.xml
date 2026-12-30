@@ -190,6 +190,8 @@
     <string name="artifact_reload">Reload</string>
     <string name="artifact_close">Close</string>
     <string name="artifact_invalid">This artifact cannot be shown: the package is damaged or is not an Iñaki artifact.</string>
+    <string name="artifact_unguarded">This page cannot be shown: the microphone and the camera could not be kept from it.</string>
+    <string name="artifact_address_taken">Another program has the address of this page: what it had saved is not here now, and what it saves will be lost when it is closed.</string>
     <string name="artifact_link_ask">The page wants to open this address in your browser:</string>
     <string name="artifact_link_open">Open</string>
     <string name="artifact_link_not_now">Not now</string>

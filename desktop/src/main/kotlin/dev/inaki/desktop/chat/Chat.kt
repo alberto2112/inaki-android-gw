@@ -22,7 +22,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import dev.inaki.app.ui.artifact.artifactVersions
 import dev.inaki.app.ui.chat.ChatProblem
 import dev.inaki.app.ui.chat.ChatViewModel
-import dev.inaki.app.ui.share.SharedFile
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
 import dev.inaki.core.artifacts.isArtifact
@@ -36,8 +35,6 @@ import dev.inaki.desktop.resources.*
 import dev.inaki.desktop.sessions.Hint
 import dev.inaki.desktop.voice.MicrophoneTrouble
 import dev.inaki.desktop.voice.VoiceNote
-import java.io.File
-import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -90,6 +87,15 @@ internal fun Chat(
         picking.restore(state.returnedFiles)
         chat.filesReturned()
     }
+    // Its text too, before what is being written, when it was not let into an empty draft.
+    // Not over a message being corrected, whose text would take it along.
+    val correcting = state.edit != null || state.rewind != null
+    LaunchedEffect(state.returnedTexts, correcting) {
+        if (correcting) return@LaunchedEffect
+        val back = state.returnedTexts.ifEmpty { return@LaunchedEffect }
+        chat.setDraft((back + chat.state.value.draft).filter(String::isNotBlank).joinToString("\n\n"))
+        chat.textsReturned(back)
+    }
     // So do the voice notes, at once: the conversation may be left before there is room for them.
     LaunchedEffect(state.returnedVoices) {
         voice.returned += state.returnedVoices
@@ -97,21 +103,12 @@ internal fun Chat(
     }
     DisposableEffect(voice) { onDispose(voice::leave) }
     MicrophoneNotice(voice, notices)
-    var leftOut by remember { mutableStateOf<LeftOut?>(null) }
-    fun attach(chosen: suspend () -> List<File>) = scope.launch {
-        val (found, not) = try {
-            chosen().let { files -> withContext(Dispatchers.IO) { files.toSend() } }
-        } catch (_: IOException) {
-            emptyList<SharedFile>() to LeftOut.UNREADABLE
-        }
-        leftOut = picking.add(found) ?: not
-    }
-    leftOut?.let { why ->
+    picking.leftOut?.let { why ->
         val text = why.text()
         LaunchedEffect(why, text) {
             if (text.isEmpty()) return@LaunchedEffect
             notices.showSnackbar(text)
-            leftOut = null
+            picking.leftOutShown()
         }
     }
 
@@ -145,7 +142,7 @@ internal fun Chat(
             }
         },
     ) {
-        DropArea(onDrop = { files -> attach { files } }) {
+        DropArea(onDrop = { files -> picking.attach { files } }) {
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.weight(1f)) {
                     val empty = state.messages.isEmpty() && state.turn == null && state.queued.isEmpty()
@@ -160,8 +157,8 @@ internal fun Chat(
                 connection?.let { ConnectionNotice(it, onServers, onReconnect) }
                 Composer(
                     state, chat, picking, voice, onSent,
-                    onAttach = { attach { system.askWhatToSend() } },
-                    onPaste = { system.copied()?.let { read -> attach { withContext(Dispatchers.IO) { read() } } } != null },
+                    onAttach = { picking.attach { system.askWhatToSend() } },
+                    onPaste = { system.copied()?.let { read -> picking.attach { withContext(Dispatchers.IO) { read() } } } != null },
                 )
             }
         }

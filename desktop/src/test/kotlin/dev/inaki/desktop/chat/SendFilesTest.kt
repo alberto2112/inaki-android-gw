@@ -19,10 +19,12 @@ import java.awt.image.BufferedImage
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.concurrent.CountDownLatch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Job
 
 /** Files that go with a message. */
 @OptIn(ExperimentalTestApi::class)
@@ -129,6 +131,50 @@ class SendFilesTest : AppOnServer() {
         server.refusal = null
         click("Send")
         compose.waitUntil(10_000) { server.files.isNotEmpty() }
+    }
+
+    @Test
+    fun `what was refused comes back with what was being written, and has to fit`() {
+        server.refusal = 413 to "adjunto_demasiado_grande"
+        server.sendingHeld = CountDownLatch(1)
+        openChat()
+        attach(*(0..5).map { file("$it.txt") }.toTypedArray())
+        isAttached("5.txt")
+        writing().performTextInput("The first ones")
+        click("Send")
+        compose.waitUntil(10_000) { server.sent.size == 1 }
+        attach(*(6..11).map { file("$it.txt") }.toTypedArray())
+        isAttached("11.txt")
+        writing().performTextInput("And the others")
+        server.sendingHeld!!.countDown()
+        isAttached("0.txt")
+        waitFor("The first ones\n\nAnd the others")
+        waitFor("The server does not take files this large.")
+
+        server.refusal = null
+        click("Send")
+        waitFor("A message takes up to 10 files.")
+        assertEquals(1, server.sent.size)
+        compose.onNodeWithContentDescription("Remove 0.txt").performClick()
+        compose.onNodeWithContentDescription("Remove 1.txt").performClick()
+        click("Send")
+        compose.waitUntil(10_000) { server.files.size == 10 }
+    }
+
+    @Test
+    fun `what is chosen after going to another session waits in its own`() {
+        openChat()
+        val dialog = Job()
+        system.choosing = dialog
+        attach(file("a.txt"), folder.newFolder("photos"))
+        click("Work")
+        waitFor("Write to start the conversation.")
+        dialog.complete()
+        compose.waitForIdle()
+        gone("a.txt")
+        click("Trip")
+        isAttached("a.txt")
+        waitFor("Folders cannot be attached")
     }
 
     @Test

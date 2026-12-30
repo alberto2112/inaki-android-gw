@@ -192,6 +192,8 @@
     <string name="artifact_reload">Recharger</string>
     <string name="artifact_close">Fermer</string>
     <string name="artifact_invalid">Impossible d’afficher cet artifact : le paquet est endommagé ou n’est pas un artifact d’Iñaki.</string>
+    <string name="artifact_unguarded">Impossible d’afficher cette page : l’accès au microphone et à la caméra n’a pas pu lui être bloqué.</string>
+    <string name="artifact_address_taken">Un autre programme occupe l’adresse de cette page : ce qu’elle avait enregistré n’est pas là pour le moment, et ce qu’elle enregistrera sera perdu à sa fermeture.</string>
     <string name="artifact_link_ask">La page veut ouvrir cette adresse dans votre navigateur :</string>
     <string name="artifact_link_open">Ouvrir</string>
     <string name="artifact_link_not_now">Pas maintenant</string>

@@ -33,14 +33,16 @@ class PageGuardTest {
 
     @Test
     fun `every web view is given the guard, and only once`() {
-        val before = setsDelegate()
+        // Also when somebody gives it another one of the kind that answers.
+        val methods = listOf("setNavigationDelegate:", "setUIDelegate:")
+        val before = methods.map(::code)
         PageGuard.install()
-        val after = setsDelegate()
-        assertNotEquals(before, after)
+        val after = methods.map(::code)
+        methods.indices.forEach { assertNotEquals(before[it], after[it], methods[it]) }
         PageGuard.install()
-        assertEquals(after, setsDelegate())
+        assertEquals(after, methods.map(::code))
     }
 
-    private fun setsDelegate(): Pointer = ObjectiveC.function("class_getMethodImplementation")
-        .invokePointer(arrayOf(ObjectiveC.type("WebKit", "WKWebView"), ObjectiveC.selector("setNavigationDelegate:")))
+    private fun code(method: String): Pointer = ObjectiveC.function("class_getMethodImplementation")
+        .invokePointer(arrayOf(ObjectiveC.type("WebKit", "WKWebView"), ObjectiveC.selector(method)))
 }

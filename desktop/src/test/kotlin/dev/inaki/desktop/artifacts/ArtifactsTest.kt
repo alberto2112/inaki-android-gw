@@ -1,5 +1,6 @@
 package dev.inaki.desktop.artifacts
 
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasText
@@ -18,6 +19,8 @@ import androidx.compose.ui.geometry.Offset
 import dev.inaki.desktop.AppOnServer
 import java.io.ByteArrayOutputStream
 import java.net.CookieManager
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -185,6 +188,29 @@ class ArtifactsTest : AppOnServer() {
         server.files["f1"] = packed("index.html" to "x")
         click("Retry")
         page()
+    }
+
+    @Test
+    fun `it is told when its address is taken, and what it saved with it`() {
+        server.files["f1"] = packed("index.html" to "x")
+        artifact("f1")
+        openChat()
+        click("Open")
+        val port = URI(page()).port
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Another program has", substring = true).assertDoesNotExist()
+        ServerSocket(port, 1, InetAddress.getByName("127.0.0.1")).use {
+            click("Open")
+            assertNotEquals(port, URI(page(2)).port)
+            waitFor("Another program has the address of this page")
+        }
+    }
+
+    @Test
+    fun `without the guard there is no page, and it is told`() {
+        compose.setContent { SystemWebPage { error("The web view changed") }.Show("http://127.0.0.1:1", { true }, Modifier) }
+        waitFor("This page cannot be shown")
     }
 
     @Test

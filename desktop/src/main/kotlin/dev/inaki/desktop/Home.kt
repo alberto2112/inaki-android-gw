@@ -9,6 +9,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.inaki.app.ui.sessions.SessionsViewModel
@@ -31,6 +32,7 @@ fun Home(graph: DesktopGraph) {
     val unsent by graph.unsent.collectAsState()
     val sessions = sessionsViewModel(graph)
     // Kept while the app is open, like what is written: another session or the servers do not lose them.
+    val scope = rememberCoroutineScope()
     val picking = remember(graph) { mutableMapOf<Pair<String, String>, Picking>() }
     val voices = remember(graph) { mutableMapOf<Pair<String, String>, VoiceNote>() }
     val panel = remember { PanelWidth() }
@@ -60,7 +62,7 @@ fun Home(graph: DesktopGraph) {
                     unsent,
                     graph::chat,
                     graph.audio,
-                    picking = { picking.getOrPut(it, ::Picking) },
+                    picking = { picking.getOrPut(it) { Picking(scope) } },
                     voice = { voices.getOrPut(it, graph::voiceNote) },
                     panel,
                     chosen,

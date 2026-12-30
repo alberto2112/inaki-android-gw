@@ -1,6 +1,7 @@
 package dev.inaki.desktop.audio
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import dev.inaki.app.playback.TrackInfo
 import dev.inaki.desktop.chat.CloseIcon
 import dev.inaki.desktop.resources.*
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -45,6 +48,20 @@ internal fun MiniPlayer(audio: Audio, onOpen: (TrackInfo) -> Unit) {
     // Drawn while it leaves the screen.
     var last by remember { mutableStateOf(playback) }
     playback?.let { last = it }
+    val broken by audio.queue.broken.collectAsState()
+    if (broken) {
+        // In its place, wherever the person is: nothing else says why it went quiet.
+        LaunchedEffect(Unit) {
+            delay(BROKEN_MS)
+            audio.queue.brokenShown()
+        }
+        Text(
+            stringResource(Res.string.audio_failed),
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 22.dp, vertical = 12.dp),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
     AnimatedVisibility(playback != null) {
         val shown = last ?: return@AnimatedVisibility
         val info = shown.info ?: return@AnimatedVisibility
@@ -66,6 +83,7 @@ internal fun MiniPlayer(audio: Audio, onOpen: (TrackInfo) -> Unit) {
 }
 
 private const val SKIP_MS = 5_000L
+private const val BROKEN_MS = 6_000L
 
 @Composable
 private fun Control(icon: ImageVector, text: StringResource, enabled: Boolean = true, onClick: () -> Unit) {

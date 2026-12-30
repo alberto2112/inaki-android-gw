@@ -63,6 +63,7 @@ internal fun Composer(state: ChatState, chat: ChatViewModel, picking: Picking, v
     }
     fun send() {
         if (typed.text.isBlank() && picking.files.isEmpty()) return
+        if (!picking.fit()) return
         onSent()
         if (picking.files.isEmpty()) {
             chat.send()

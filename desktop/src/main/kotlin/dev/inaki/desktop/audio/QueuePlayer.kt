@@ -40,13 +40,25 @@ class QueuePlayer(private val open: (File) -> Sound, private val scope: Coroutin
     /** Only in a cascade: anything else is played alone. */
     val neighbours: StateFlow<Neighbours> = mutableNeighbours
 
+    private val mutableBroken = MutableStateFlow(false)
+
+    /**
+     * One could not go on, or did not even open when its turn came, and nobody was waiting for its
+     * answer. Until [brokenShown], or until something else plays.
+     */
+    val broken: StateFlow<Boolean> = mutableBroken
+
+    fun brokenShown() {
+        mutableBroken.value = false
+    }
+
     /** Returns once it is known whether the file can be played. One replaced meanwhile did not fail. */
     override suspend fun play(track: AudioTrack): Boolean {
         val before = tracks.toList()
         tracks.clear()
         tracks += track
         at = 0
-        val started = start()
+        val started = start(asked = true)
         before.forEach { it.pin.close() }
         try {
             val opened = withTimeoutOrNull(OPEN_MS) { started.state.first { it != SoundState.OPENING } }
@@ -111,18 +123,34 @@ class QueuePlayer(private val open: (File) -> Sound, private val scope: Coroutin
             tracks.removeAt(0).pin.close()
             at--
         }
-        start()
+        val next = start(asked = false)
+        scope.launch {
+            val opened = withTimeoutOrNull(OPEN_MS) { next.state.first { it != SoundState.OPENING } }
+            if (opened == null && sound === next) breakDown()
+        }
     }
 
-    /** Plays the current track in place of what sounds. */
-    private fun start(): Sound {
+    /** Plays the current track in place of what sounds. Whoever [asked] for it hears that it does not open. */
+    private fun start(asked: Boolean): Sound {
         val before = sound
         val next = open(tracks[at].file)
         sound = next
         before?.close()
+        mutableBroken.value = false
         publish()
-        scope.launch { next.state.onEach { if (sound === next) follow(it) }.first { it.over } }
+        var told = asked
+        scope.launch {
+            next.state.onEach {
+                if (it != SoundState.OPENING && it != SoundState.FAILED) told = false
+                if (sound === next) if (it == SoundState.FAILED && !told) breakDown() else follow(it)
+            }.first { it.over }
+        }
         return next
+    }
+
+    private fun breakDown() {
+        stop()
+        mutableBroken.value = true
     }
 
     private fun follow(state: SoundState) {
