@@ -32,6 +32,7 @@ import dev.inaki.desktop.notices.FakeNotices
 import dev.inaki.desktop.secrets.MemorySecretStore
 import dev.inaki.desktop.voice.FakeMicrophone
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.Job
@@ -82,6 +83,14 @@ abstract class AppOnServer {
     protected class Desk : SystemFiles {
         val opened = CopyOnWriteArrayList<File>()
         var hasApp = true
+
+        /** No dialog can be shown. */
+        var broken = false
+
+        private fun check() {
+            if (broken) throw IOException("no dialog")
+        }
+
         var place: File? = null
         val asked = CopyOnWriteArrayList<String>()
 
@@ -93,6 +102,7 @@ abstract class AppOnServer {
         var choosing: Job? = null
 
         override suspend fun askWhatToSend(): List<File> {
+            check()
             choosing?.join()
             return chosen
         }
@@ -102,11 +112,11 @@ abstract class AppOnServer {
         /** The picture the person chooses. */
         var picture: File? = null
 
-        override suspend fun askForPicture() = picture
+        override suspend fun askForPicture() = picture.also { check() }
 
         override suspend fun open(file: File) = hasApp.also { opened += file }
 
-        override suspend fun askWhereToSave(name: String): File? = place.also { asked += name }
+        override suspend fun askWhereToSave(name: String): File? = place.also { asked += name }.also { check() }
     }
 
     /** Stands for the system's web view: what it was given to show. */

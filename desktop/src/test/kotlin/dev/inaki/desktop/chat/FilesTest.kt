@@ -181,6 +181,18 @@ class FilesTest : AppOnServer() {
     }
 
     @Test
+    fun `a dialog that breaks is told, to save and to attach`() {
+        server.write("s1", "assistant", "Look at this", attached(Triple("f1", "report.pdf", "application/pdf")))
+        openChat()
+        system.broken = true
+        click("Save as…")
+        waitFor("report.pdf could not be saved.")
+
+        press("Attach files")
+        waitFor("That could not be read.")
+    }
+
+    @Test
     fun `a file that is gone from the server is told`() {
         server.write("s1", "assistant", "Look at this", attached(Triple("f1", "report.pdf", "application/pdf")))
         openChat()

@@ -35,6 +35,7 @@ import dev.inaki.app.ui.agents.AvatarError
 import dev.inaki.desktop.Page
 import dev.inaki.desktop.files.LocalSystemFiles
 import dev.inaki.desktop.resources.*
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -81,6 +82,8 @@ private fun Look(agent: AgentViewModel, name: String, operator: Boolean) {
                         try {
                             val file = system.askForPicture() ?: return@launch
                             agent.photo.set(withContext(Dispatchers.IO) { avatarPhoto(file) })
+                        } catch (_: IOException) {
+                            agent.photo.set(null)
                         } finally {
                             choosing = false
                         }

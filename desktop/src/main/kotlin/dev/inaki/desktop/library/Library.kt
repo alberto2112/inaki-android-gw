@@ -71,6 +71,7 @@ import dev.inaki.desktop.chat.SoundActions
 import dev.inaki.desktop.chat.isPicture
 import dev.inaki.desktop.files.LocalSystemFiles
 import dev.inaki.desktop.resources.*
+import java.io.IOException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -111,7 +112,15 @@ internal fun Library(
         image = viewModel::original,
         onLook = { looking = it.fileId },
         onOpen = { file -> if (file.isArtifact) artifact = byId[file.fileId] else viewModel.openAttachment(file) },
-        onSave = { file -> scope.launch { system.askWhereToSave(file.name)?.let { viewModel.saveAttachment(file, it.path) } } },
+        onSave = { file ->
+            scope.launch {
+                try {
+                    system.askWhereToSave(file.name)?.let { viewModel.saveAttachment(file, it.path) }
+                } catch (_: IOException) {
+                    viewModel.notSaved(file)
+                }
+            }
+        },
         sound = SoundActions(
             state.playing,
             onToggle = { file -> byId[file.fileId]?.let(viewModel::toggleAudio) },

@@ -1242,6 +1242,9 @@ class ChatViewModel(
         }
     }
 
+    /** The person could not be asked where to save [file]. */
+    fun notSaved(file: Attachment) = mutable.update { it.copy(problem = ChatProblem.SaveFailed(file.name)) }
+
     fun retryQueued(id: Long) {
         // Cleared and scheduled together, even if the person leaves the chat right away.
         viewModelScope.launch { withContext(NonCancellable) { source.retryQueued(id) } }

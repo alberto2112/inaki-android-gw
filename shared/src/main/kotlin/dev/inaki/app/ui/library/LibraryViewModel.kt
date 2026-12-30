@@ -546,6 +546,9 @@ class LibraryViewModel(
         }
     }
 
+    /** The person could not be asked where to save [file]. */
+    fun notSaved(file: Attachment) = mutable.update { it.copy(problem = LibraryProblem.SaveFailed(file.name)) }
+
     override fun onCleared() {
         mutable.value.openRequest?.pin?.close()
     }

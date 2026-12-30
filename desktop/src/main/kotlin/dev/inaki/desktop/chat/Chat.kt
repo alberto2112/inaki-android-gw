@@ -36,6 +36,7 @@ import dev.inaki.desktop.sessions.Hint
 import dev.inaki.desktop.voice.MicrophoneTrouble
 import dev.inaki.desktop.voice.VoiceNote
 import dev.inaki.desktop.voice.VoicePhase
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -78,7 +79,15 @@ internal fun Chat(
         onLook = { looking = it },
         onOpen = { if (it.isArtifact) artifact = it else chat.openAttachment(it) },
         versions = versions,
-        onSave = { file -> scope.launch { system.askWhereToSave(file.name)?.let { chat.saveAttachment(file, it.path) } } },
+        onSave = { file ->
+            scope.launch {
+                try {
+                    system.askWhereToSave(file.name)?.let { chat.saveAttachment(file, it.path) }
+                } catch (_: IOException) {
+                    chat.notSaved(file)
+                }
+            }
+        },
         sound = SoundActions(state.voice, onToggle = { chat.toggleAudio(it, agent) }, onToggleVoice = { chat.toggleVoice(it, agent) }, chat::playbackProgress, chat::seekPlayback),
     )
     LaunchedEffect(state.openRequest) {

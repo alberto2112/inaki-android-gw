@@ -81,6 +81,21 @@ class AgentsTest : AppOnServer() {
     }
 
     @Test
+    fun `a dialog that breaks is said, and it can be tried again`() {
+        openAgent()
+        system.broken = true
+        waitFor("Choose a photo")
+        click("Choose a photo")
+        waitFor("read that image.")
+
+        system.broken = false
+        system.picture = picture("face.png")
+        click("Choose a photo")
+        waitFor("Remove photo")
+        assertEquals(1, uploads.size)
+    }
+
+    @Test
     fun `the others only choose its color, which is kept`() {
         openAgent(role = "usuario")
         waitFor("Color")

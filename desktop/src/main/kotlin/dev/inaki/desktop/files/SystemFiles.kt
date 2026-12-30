@@ -7,12 +7,13 @@ import io.github.vinceglb.filekit.dialogs.FileKitMode
 import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.openFilePicker
 import io.github.vinceglb.filekit.dialogs.openFileSaver
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 
-/** What the screens ask the system to do with files. */
+/** What the screens ask the system to do with files. A dialog that cannot be shown is an [IOException]. */
 interface SystemFiles {
     /** Opens [file] with the app the person has for it; false when there is none. */
     suspend fun open(file: File): Boolean
@@ -46,11 +47,20 @@ private object ThisSystemFiles : SystemFiles {
         }
     }
 
-    override suspend fun askWhereToSave(name: String): File? = FileKit.openFileSaver(suggestedName = name, defaultExtension = null)?.file
+    override suspend fun askWhereToSave(name: String): File? = dialog { FileKit.openFileSaver(suggestedName = name, defaultExtension = null)?.file }
 
-    override suspend fun askWhatToSend(): List<File> = FileKit.openFilePicker(mode = FileKitMode.Multiple()).orEmpty().map { it.file }
+    override suspend fun askWhatToSend(): List<File> = dialog { FileKit.openFilePicker(mode = FileKitMode.Multiple()).orEmpty().map { it.file } }
 
-    override suspend fun askForPicture(): File? = FileKit.openFilePicker(type = FileKitType.File(PICTURES))?.file
+    override suspend fun askForPicture(): File? = dialog { FileKit.openFilePicker(type = FileKitType.File(PICTURES))?.file }
 
     override fun copied() = copiedFiles()
+
+    /** Whatever the system fails with, the screens tell it: it would close the window otherwise. */
+    private suspend fun <T> dialog(ask: suspend () -> T): T = try {
+        ask()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        throw IOException("The dialog could not be shown", failure)
+    }
 }

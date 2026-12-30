@@ -173,6 +173,12 @@ class LibraryTest : AppOnServer() {
         compose.onAllNodes(hasText("Save as…"))[2].performClick()
         waitFor("Saved plan.pdf.")
         assertEquals("%PDF", place.readText())
+
+        system.broken = true
+        compose.onNodeWithText("plan.pdf").performMouseInput { rightClick() }
+        waitUntil("no menu") { compose.onAllNodes(hasText("Save as…")).fetchSemanticsNodes().size == 3 }
+        compose.onAllNodes(hasText("Save as…"))[2].performClick()
+        waitFor("plan.pdf could not be saved.")
     }
 
     @Test
