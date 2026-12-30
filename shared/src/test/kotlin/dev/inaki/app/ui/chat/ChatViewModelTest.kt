@@ -787,6 +787,10 @@ class ChatViewModelTest {
         assertEquals(emptyList(), vm.state.value.messages)
         assertEquals(emptyList(), vm.state.value.queued)
         assertIs<ChatProblem.SendFailed>(vm.state.value.problem)
+        // What was said is not lost: the screen may put it back.
+        assertEquals(note, vm.state.value.returnedVoice)
+        vm.voiceReturned()
+        assertNull(vm.state.value.returnedVoice)
     }
 
     /** S16: a voice note recorded without network waits on the device, like text. */
