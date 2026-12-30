@@ -63,6 +63,7 @@ nucleus.application {
         modules("jdk.httpserver")
         macOS {
             bundleID = macBundleId
+            iconFile.set(layout.projectDirectory.file("macos/Inaki.icns"))
             infoPlist {
                 extraKeysRawXml = "<key>NSLocalNetworkUsageDescription</key>" +
                     "<string>Inaki connects to the servers you add on your own network.</string>" +
