@@ -159,12 +159,12 @@ class MessageActionsTest : AppOnServer() {
         assertEquals(listOf("first", "first"), sentTexts())
     }
 
-    private fun history() {
+    private fun history(vararg more: Pair<String, String>) {
         server.write("s1", "user", "one")
         server.write("s1", "assistant", "answer one")
         server.write("s1", "user", "two")
         server.write("s1", "assistant", "answer two")
-        openChat()
+        openChat(*more)
         waitFor("answer two")
     }
 
@@ -198,7 +198,27 @@ class MessageActionsTest : AppOnServer() {
         assertTrue(shown("answer one"))
         assertTrue("\"rebobinar_desde\":3" in server.sent.single().body!!.utf8())
         gone("will be erased")
-        box.assertTextContains("")
+        writes("half a thought")
+    }
+
+    /** It would be sent as a new message. */
+    @Test
+    fun `leaving a rewind open keeps what was half written, not the old message`() {
+        history("s2" to server.session("s2", "Trip"))
+        box.performTextInput("half a thought")
+        rewindTo("two")
+
+        click("Trip")
+        gone("answer two")
+        click("Garden")
+        waitFor("answer two")
+        writes("half a thought")
+
+        rewindTo("two")
+        restart()
+        waitFor("Garden")
+        click("Garden")
+        writes("half a thought")
     }
 
     @Test

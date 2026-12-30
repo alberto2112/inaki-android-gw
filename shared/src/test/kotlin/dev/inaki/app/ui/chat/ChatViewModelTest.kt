@@ -1199,7 +1199,7 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `a text that comes back during an edit is kept apart from the draft that waits`() {
+    fun `a text that comes back during an edit goes before the draft that waits`() {
         val vm = twoQueued()
         source.sendAnswer = CompletableDeferred()
         vm.setDraft("rechazado")
@@ -1211,13 +1211,12 @@ class ChatViewModelTest {
         source.sendAnswer!!.complete(ApiResult.HttpError(400, "invalido", ""))
 
         assertEquals("", vm.state.value.draft)
-        assertEquals(listOf("rechazado"), vm.state.value.returnedTexts)
         vm.cancelEdit()
-        assertEquals("a medias", vm.state.value.draft)
+        assertEquals("rechazado\n\na medias", vm.state.value.draft)
     }
 
     @Test
-    fun `a text that comes back during a rewind is kept apart`() {
+    fun `a text that comes back during a rewind waits for it to end`() {
         conversation()
         val vm = vm()
         source.sharedAnswer = ApiResult.HttpError(413, "fichero_demasiado_grande", "")
@@ -1227,7 +1226,21 @@ class ChatViewModelTest {
         vm.sendShared("rechazado", listOf(photo))
 
         assertEquals("", vm.state.value.draft)
-        assertEquals(listOf("rechazado"), vm.state.value.returnedTexts)
+        vm.cancelRewind()
+        assertEquals("rechazado", vm.state.value.draft)
+    }
+
+    @Test
+    fun `a rewind that is sent gives the draft back`() {
+        conversation()
+        val vm = vm()
+        vm.setDraft("a medias")
+        vm.startRewind("m3")
+
+        vm.send()
+
+        assertEquals(listOf("c" to 3L), source.rewinds)
+        assertEquals("a medias", vm.state.value.draft)
     }
 
     @Test
