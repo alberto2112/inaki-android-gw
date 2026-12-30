@@ -67,7 +67,7 @@ internal fun VoiceBar(note: VoiceNote, onSend: () -> Unit, modifier: Modifier = 
             when {
                 note.phase == VoicePhase.OPENING && note.millis == 0L -> Said(stringResource(Res.string.voice_opening))
                 note.full -> Said(stringResource(Res.string.voice_full))
-                else -> Waveform(note.levels, if (listening) colors.error else colors.outline, Modifier.fillMaxWidth())
+                else -> Waveform(note.levels.toList(), if (listening) colors.error else colors.outline, Modifier.fillMaxWidth())
             }
         }
         if (listening) {
