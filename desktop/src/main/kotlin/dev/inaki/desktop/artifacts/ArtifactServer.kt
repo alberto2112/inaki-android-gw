@@ -30,17 +30,20 @@ import java.util.concurrent.ConcurrentHashMap
  * one answers by itself to what it does not understand, and a page can open such an answer in a
  * frame, which has no policy, and go out from there. Here every answer goes through [send].
  */
-internal class ArtifactServer(root: File, port: Int = 0) : AutoCloseable {
+internal class ArtifactServer(root: File, port: Int = 0, door: (Int) -> ServerSocket = { listen(it) }) : AutoCloseable {
     private val base = root.canonicalFile
     private val door = try {
-        listen(port)
+        door(port)
     } catch (_: BindException) {
-        listen(0)
+        door(0)
     }
+
+    /** False when another program has the port asked for: what the page saved there is out of its reach. */
+    val atItsAddress = port == 0 || this.door.localPort == port
     private val open = ConcurrentHashMap.newKeySet<Socket>()
-    private val host = "127.0.0.1:${door.localPort}"
+    private val host = "127.0.0.1:${this.door.localPort}"
     private val key = ByteArray(24).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
-    private val cookie = "inaki_artifact_${door.localPort}=$key"
+    private val cookie = "inaki_artifact_${this.door.localPort}=$key"
 
     val origin = "http://$host"
 
@@ -50,13 +53,14 @@ internal class ArtifactServer(root: File, port: Int = 0) : AutoCloseable {
     init {
         // One thread for each request, of the light ones: a film that nobody reads holds only its own.
         Thread.ofVirtual().name("artifact").start {
-            try {
-                while (true) {
-                    val socket = door.accept()
+            while (!this.door.isClosed) {
+                try {
+                    val socket = this.door.accept()
                     Thread.ofVirtual().name("artifact").start { attend(socket) }
+                } catch (_: IOException) {
+                    // Closed, or one that could not come in: the next one may, once there is room.
+                    Thread.sleep(PAUSE)
                 }
-            } catch (_: IOException) {
-                // Closed.
             }
         }
     }
@@ -200,6 +204,9 @@ internal class ArtifactServer(root: File, port: Int = 0) : AutoCloseable {
         /** How long it waits for the next bytes of who is asking. */
         const val PATIENCE = 10_000
         const val LINGER = 1_000
+
+        /** Between one that could not come in and the next. */
+        const val PAUSE = 20L
 
         fun listen(port: Int) = ServerSocket(port, 50, InetAddress.getByName("127.0.0.1"))
 

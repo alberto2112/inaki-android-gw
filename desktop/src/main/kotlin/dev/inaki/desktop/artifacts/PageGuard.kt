@@ -19,19 +19,25 @@ internal object PageGuard {
     private val installed: Unit by lazy {
         if (!onMac) return@lazy
         val guard = delegate
+        // Whoever sets another one later sets the guard: there is no page without it.
+        replace("setUIDelegate:") { before, view, selector, _ -> before.invokeVoid(arrayOf(view, selector, guard)) }
         // Every web view is given this delegate before it loads anything: the other one goes along with it.
+        replace("setNavigationDelegate:") { before, view, selector, given ->
+            ObjectiveC.send(view, "setUIDelegate:", guard)
+            before.invokeVoid(arrayOf(view, selector, given))
+        }
+    }
+
+    /** Puts [other] in the place of the method [name] of every web view, with what was there before. */
+    private fun replace(name: String, other: (before: Function, view: Pointer, selector: Pointer, given: Pointer?) -> Unit) {
         val method = checkNotNull(
-            ObjectiveC.function("class_getInstanceMethod")
-                .invokePointer(arrayOf(ObjectiveC.type("WebKit", "WKWebView"), selector("setNavigationDelegate:"))),
+            ObjectiveC.function("class_getInstanceMethod").invokePointer(arrayOf(ObjectiveC.type("WebKit", "WKWebView"), selector(name))),
         ) { "The web view changed" }
         val before = Function.getFunction(ObjectiveC.function("method_getImplementation").invokePointer(arrayOf(method)))
-        val both = object : SetDelegate {
-            override fun invoke(view: Pointer, selector: Pointer, given: Pointer?) {
-                ObjectiveC.send(view, "setUIDelegate:", guard)
-                before.invokeVoid(arrayOf(view, selector, given))
-            }
+        val code = object : SetDelegate {
+            override fun invoke(view: Pointer, selector: Pointer, given: Pointer?) = other(before, view, selector, given)
         }
-        ObjectiveC.function("method_setImplementation").invokePointer(arrayOf(method, ObjectiveC.pointerTo(both)))
+        ObjectiveC.function("method_setImplementation").invokePointer(arrayOf(method, ObjectiveC.pointerTo(code)))
     }
 
     /** Answers what the pages ask for. */

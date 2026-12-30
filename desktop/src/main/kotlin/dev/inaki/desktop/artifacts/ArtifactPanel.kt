@@ -17,7 +17,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +35,7 @@ import dev.inaki.core.api.Attachment
 import dev.inaki.core.artifacts.ArtifactResult
 import dev.inaki.desktop.chat.CloseIcon
 import dev.inaki.desktop.chat.ReloadIcon
+import dev.inaki.desktop.chat.RetryAfterCut
 import dev.inaki.desktop.resources.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -90,7 +90,7 @@ internal fun ArtifactPanel(
             server?.close()
         }
     }
-    LaunchedEffect(online) { if (online && shown == Shown.Missing) attempt += 1 }
+    RetryAfterCut(online, missing = shown == Shown.Missing, file.fileId to attempt) { attempt += 1 }
 
     Surface(Modifier.fillMaxSize()) {
         Column {
@@ -126,7 +126,10 @@ internal fun ArtifactPanel(
                     TextButton(onClick = { attempt += 1 }) { Text(stringResource(Res.string.chat_retry)) }
                 }
                 Shown.Invalid -> Middle { Trouble(stringResource(Res.string.artifact_invalid)) }
-                is Shown.Ready -> key(now.server, reloads) { Page(now.server) }
+                is Shown.Ready -> {
+                    if (!now.server.atItsAddress) Aside(stringResource(Res.string.artifact_address_taken))
+                    key(now.server, reloads) { Page(now.server) }
+                }
             }
         }
     }
@@ -188,6 +191,16 @@ internal fun artifactTitle(file: Attachment, version: ArtifactVersion?): String 
 internal fun replacedBy(version: ArtifactVersion): String =
     version.latestNumber?.let { stringResource(Res.string.artifact_replaced_by, it) } ?: stringResource(Res.string.artifact_replaced)
 
+/** Something to know about the page, over it. */
+@Composable
+private fun Aside(text: String) {
+    Text(
+        text,
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 16.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
 @Composable
 private fun Middle(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -196,6 +209,6 @@ private fun Middle(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Trouble(text: String) {
+internal fun Trouble(text: String) {
     Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
 }

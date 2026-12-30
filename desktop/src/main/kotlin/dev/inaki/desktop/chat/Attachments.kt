@@ -144,13 +144,22 @@ private sealed interface Drawing {
     data object Unreadable : Drawing
 }
 
+/**
+ * Asks [again] for what is [missing] once the connection is back, also when it was still on its way
+ * at the cut and gave up later. Once for each [attempt]: what fails with the server there is left alone.
+ */
+@Composable
+internal fun RetryAfterCut(online: Boolean, missing: Boolean, attempt: Any, again: () -> Unit) {
+    var cut by remember(attempt) { mutableStateOf(false) }
+    LaunchedEffect(online, missing, attempt) { if (!online) cut = true else if (cut && missing) again() }
+}
+
 @Composable
 private fun Picture(file: Attachment, files: FileActions, tile: Boolean) {
     var attempt by remember(file.fileId) { mutableStateOf(0) }
     var drawing by remember(file.fileId, attempt) { mutableStateOf<Drawing>(Drawing.Loading) }
     var aspect by remember(file.fileId) { mutableStateOf(file.aspectRatio) }
-    // The connection is back: only what is missing is asked for again.
-    LaunchedEffect(files.online) { if (files.online && drawing == Drawing.Missing) attempt += 1 }
+    RetryAfterCut(files.online, missing = drawing == Drawing.Missing, file.fileId to attempt) { attempt += 1 }
     when (drawing) {
         Drawing.Unreadable -> return FileCard(file, files)
         Drawing.Missing -> return Row(verticalAlignment = Alignment.CenterVertically) {
@@ -223,7 +232,7 @@ private fun FileCard(file: Attachment, files: FileActions) = FileMenu(file, file
                 val version = files.versions[file.fileId]
                 Text(artifactTitle(file, version), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 val kind = if (file.isArtifact) stringResource(Res.string.artifact_kind) else typeLabel(file)
-                val facts = listOfNotNull(kind, file.durationMs?.let(::clock), file.size.takeIf { it > 0 }?.let(::readableSize), version?.let { replacedBy(it) })
+                val facts = listOfNotNull(kind, file.durationMs?.takeIf { it > 0 }?.let(::clock), file.size.takeIf { it > 0 }?.let(::readableSize), version?.let { replacedBy(it) })
                 Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (file.isAudio) SoundLine(file, files.sound)
                 Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
@@ -245,7 +254,7 @@ internal fun VoiceCard(message: String, file: Attachment, files: FileActions) = 
         Column(Modifier.weight(1f)) {
             Text(stringResource(Res.string.chat_voice_note), style = MaterialTheme.typography.labelLarge)
             if (files.sound.isLoaded(file)) SoundLine(file, files.sound)
-            else file.durationMs?.let { Text(clock(it), style = MaterialTheme.typography.bodySmall) }
+            else file.durationMs?.takeIf { it > 0 }?.let { Text(clock(it), style = MaterialTheme.typography.bodySmall) }
         }
     }
 }

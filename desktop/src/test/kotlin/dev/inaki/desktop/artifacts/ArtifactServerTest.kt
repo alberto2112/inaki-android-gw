@@ -50,6 +50,22 @@ class ArtifactServerTest {
     @After
     fun close() = server.close()
 
+    @Test
+    fun `one that cannot come in does not close the door to the rest`() {
+        var refused = false
+        val door = object : ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")) {
+            override fun accept(): Socket {
+                if (refused) return super.accept()
+                refused = true
+                throw IOException("Too many open files")
+            }
+        }
+        ArtifactServer(folder.root.resolve("page"), door = { door }).use { other ->
+            assertEquals("<h1>Hello</h1>", page.get(other.start).use { it.body.string() })
+        }
+        assertTrue(refused)
+    }
+
     private fun OkHttpClient.get(url: String, vararg headers: Pair<String, String>) =
         newCall(Request.Builder().url(url).apply { headers.forEach { header(it.first, it.second) } }.build()).execute()
 
