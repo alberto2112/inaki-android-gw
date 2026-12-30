@@ -10,7 +10,9 @@ import dev.inaki.desktop.audio.QueuePlayer
 import dev.inaki.desktop.audio.SoundState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -147,6 +149,48 @@ class VoiceNoteTest {
         until("still waiting") { note.trouble == MicrophoneTrouble.UNAVAILABLE }
         assertEquals(VoicePhase.PAUSED to 600L, note.phase to note.millis)
         until("still listening") { !microphone.inUse }
+    }
+
+    @Test
+    fun `whatever goes wrong with the microphone is told and frees what sounded`() = recording {
+        player.play(track("a"))
+        microphone.broken = SecurityException("no")
+        note.record()
+        until("silent") { note.trouble == MicrophoneTrouble.UNAVAILABLE }
+        assertEquals(VoicePhase.IDLE, note.phase)
+        assertEquals(SoundState.PLAYING, sounds.last.state.value)
+        microphone.broken = null
+        record()
+        hear(6)
+        microphone.last.fall()
+        until("silent halfway") { note.trouble == MicrophoneTrouble.UNAVAILABLE }
+        assertEquals(VoicePhase.PAUSED to 600L, note.phase to note.millis)
+        until("still listening") { !microphone.inUse }
+    }
+
+    @Test
+    fun `the end of a note is not cut to the tenth`() = recording {
+        record()
+        hear(6)
+        microphone.last.hearMillis(80)
+        // Nothing on screen says it came: the wave goes by tenths.
+        delay(200)
+        assertEquals(600, note.millis)
+        assertEquals(44 + 680 * 32, note.take()!!.bytes().size)
+    }
+
+    @Test
+    fun `macOS is asked once however many wait for the answer`() = runBlocking {
+        val asked = mutableListOf<(Boolean) -> Unit>()
+        val question = Question { asked += it }
+        val first = async { question.answer() }
+        val second = async { question.answer() }
+        delay(50)
+        // Who gives up stops waiting at once.
+        first.cancelAndJoin()
+        asked.single()(true)
+        assertTrue(second.await())
+        assertEquals(1, asked.size)
     }
 
     @Test

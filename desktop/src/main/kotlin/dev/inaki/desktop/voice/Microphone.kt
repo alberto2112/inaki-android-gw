@@ -5,16 +5,16 @@ import com.sun.jna.Pointer
 import com.sun.jna.platform.mac.CoreFoundation.CFStringRef
 import dev.inaki.desktop.mac.ObjectiveC
 import dev.inaki.desktop.mac.onMac
-import java.util.concurrent.CompletableFuture
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
-import javax.sound.sampled.LineUnavailableException
+import javax.sound.sampled.TargetDataLine
 
 /** Where a voice note is heard from, as 16-bit samples of one channel, [SAMPLE_RATE] a second. */
 fun interface Microphone {
-    /** Starts listening. It blocks, for as long as the person takes when the system asks them. */
-    @Throws(MicrophoneException::class)
-    fun open(): Listening
+    /** Starts listening, once the person answers when the system asks them. It throws a [MicrophoneException] when it cannot. */
+    suspend fun open(): Listening
 }
 
 interface Listening {
@@ -42,22 +42,46 @@ const val SAMPLE_RATE = 16_000
 object SystemMicrophone : Microphone {
     private val format = AudioFormat(SAMPLE_RATE.toFloat(), 16, 1, true, false)
 
-    override fun open(): Listening {
+    override suspend fun open(): Listening = try {
         // Without it a Mac hands over silence instead of failing.
         if (!MicrophonePermission.ask()) throw MicrophoneException(MicrophoneTrouble.NOT_ALLOWED)
-        val line = try {
+        LineListening(openLine())
+    } catch (told: MicrophoneException) {
+        throw told
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        throw MicrophoneException(MicrophoneTrouble.UNAVAILABLE, failure)
+    } catch (failure: LinkageError) {
+        // The frameworks of macOS are called without anyone checking that they are as expected.
+        throw MicrophoneException(MicrophoneTrouble.UNAVAILABLE, failure)
+    }
+
+    private fun openLine(): TargetDataLine {
+        val line = AudioSystem.getTargetDataLine(format)
+        try {
             // Room for two seconds: the app may be busy.
-            AudioSystem.getTargetDataLine(format).apply { open(this@SystemMicrophone.format, SAMPLE_RATE * 2 * 2) }
-        } catch (none: LineUnavailableException) {
-            throw MicrophoneException(MicrophoneTrouble.UNAVAILABLE, none)
-        } catch (none: IllegalArgumentException) {
-            throw MicrophoneException(MicrophoneTrouble.UNAVAILABLE, none)
+            line.open(format, SAMPLE_RATE * 2 * 2)
+            line.start()
+            return line
+        } catch (failure: Throwable) {
+            line.close()
+            throw failure
         }
-        line.start()
-        return object : Listening {
-            override fun read(into: ByteArray) = line.read(into, 0, into.size)
-            override fun close() = line.close()
-        }
+    }
+}
+
+private class LineListening(private val line: TargetDataLine) : Listening {
+    override fun read(into: ByteArray): Int {
+        // Its own wait is a quarter of the room it has, half a second: what was said last would be lost.
+        while (line.isOpen && line.available() < into.size) Thread.sleep(POLL_MS)
+        return line.read(into, 0, into.size)
+    }
+
+    override fun close() = line.close()
+
+    private companion object {
+        const val POLL_MS = 5L
     }
 }
 
@@ -86,16 +110,17 @@ internal enum class MicrophonePermission {
          * to be asked this way: when it is opening the microphone that makes macOS ask, [now] never
          * hears the answer.
          */
-        fun ask(): Boolean {
-            if (now() != NOT_ASKED) return now() == ALLOWED
-            val answer = CompletableFuture<Boolean>()
+        suspend fun ask(): Boolean = when (now()) {
+            NOT_ASKED -> question.answer()
+            DENIED -> false
+            ALLOWED -> true
+        }
+
+        private val question = Question { answered ->
             val block = ObjectiveC.blockOf(object : Answered {
-                override fun invoke(block: Pointer, granted: Byte) {
-                    answer.complete(granted != 0.toByte())
-                }
+                override fun invoke(block: Pointer, granted: Byte) = answered(granted != 0.toByte())
             })
             withAudio { audio -> ObjectiveC.send(captureDevice, "requestAccessForMediaType:completionHandler:", audio, block) }
-            return answer.get()
         }
 
         private val captureDevice by lazy { ObjectiveC.type("AVFoundation", "AVCaptureDevice") }
@@ -113,5 +138,18 @@ internal enum class MicrophonePermission {
 
     private interface Answered : Callback {
         fun invoke(block: Pointer, granted: Byte)
+    }
+}
+
+/** Something asked to the person, once at a time however many wait for the answer. [put] asks it. */
+internal class Question(private val put: (answered: (Boolean) -> Unit) -> Unit) {
+    private var asked: CompletableDeferred<Boolean>? = null
+
+    suspend fun answer(): Boolean = asked().await()
+
+    @Synchronized
+    private fun asked() = asked?.takeIf { it.isActive } ?: CompletableDeferred<Boolean>().also { answer ->
+        put { answer.complete(it) }
+        asked = answer
     }
 }

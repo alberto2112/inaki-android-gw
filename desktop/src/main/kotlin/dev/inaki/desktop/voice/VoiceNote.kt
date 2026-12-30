@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.inaki.core.api.Upload
 import dev.inaki.desktop.audio.Quiet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -75,6 +76,9 @@ class VoiceNote(
     val ready get() = phase != VoicePhase.IDLE && millis >= SHORTEST_MS
 
     private var samples = ByteArrayOutputStream()
+
+    /** The loudest since the last whole tenth of a second. */
+    private var loudest = 0f
     private var recording: Job? = null
     private val listening = AtomicReference<Listening?>()
 
@@ -97,8 +101,10 @@ class VoiceNote(
                 }
                 watch?.cancel()
                 fail(MicrophoneTrouble.UNAVAILABLE)
-            } catch (refused: MicrophoneException) {
-                fail(refused.trouble)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                fail((failure as? MicrophoneException)?.trouble ?: MicrophoneTrouble.UNAVAILABLE)
             }
         }
     }
@@ -111,7 +117,7 @@ class VoiceNote(
             listening.set(open)
             emit(null)
             while (true) {
-                val moment = ByteArray(MOMENT_BYTES)
+                val moment = ByteArray(READ_BYTES)
                 val got = open.read(moment)
                 currentCoroutineContext().ensureActive()
                 if (got <= 0) break
@@ -125,11 +131,18 @@ class VoiceNote(
 
     private fun hear(moment: ByteArray) {
         samples.write(moment)
-        millis = samples.size() / BYTES_PER_MS
-        levels += loudness(moment)
+        loudest = maxOf(loudest, loudness(moment))
+        // By tenths: the screen has enough with that.
+        if (length() == millis) return
+        millis = length()
+        levels += loudest
+        loudest = 0f
         if (levels.size > LEVELS_KEPT) levels.removeAt(0)
         if (full) pause()
     }
+
+    /** Whole tenths of a second. */
+    private fun length() = samples.size() / MOMENT_BYTES * 100L
 
     /** One that was unplugged says nothing: neither sound nor failure. */
     private suspend fun failWhenStalled() {
@@ -142,7 +155,7 @@ class VoiceNote(
 
     private fun fail(why: MicrophoneTrouble) {
         trouble = why
-        if (samples.size() == 0) discard() else pause()
+        if (millis == 0L) discard() else pause()
     }
 
     fun troubleShown() {
@@ -154,7 +167,7 @@ class VoiceNote(
         if (phase == VoicePhase.IDLE) return
         close()
         quiet.loosen()
-        if (samples.size() == 0) discard() else phase = VoicePhase.PAUSED
+        if (millis == 0L) discard() else phase = VoicePhase.PAUSED
     }
 
     /** The conversation is no longer on screen: what was said waits there, and nobody listens. */
@@ -166,6 +179,7 @@ class VoiceNote(
     fun discard() {
         close()
         samples = ByteArrayOutputStream()
+        loudest = 0f
         millis = 0
         levels.clear()
         phase = VoicePhase.IDLE
@@ -187,7 +201,7 @@ class VoiceNote(
         val note = returned.removeFirstOrNull() ?: return
         val file = Buffer().also(note.body::writeTo).apply { skip(HEADER_BYTES.toLong()) }
         samples.write(file.readByteArray())
-        millis = samples.size() / BYTES_PER_MS
+        millis = length()
         phase = VoicePhase.PAUSED
     }
 
@@ -207,10 +221,11 @@ class VoiceNote(
         private const val FILE_NAME = "voice.wav"
         private const val MIME = "audio/wav"
         private const val LEVELS_KEPT = 200
-        internal const val BYTES_PER_MS = SAMPLE_RATE * 2 / 1000L
-
         /** A tenth of a second. */
         internal const val MOMENT_BYTES = SAMPLE_RATE * 2 / 10
+
+        /** What is asked of the microphone each time, 20 ms: the most that can be lost at the end. */
+        internal const val READ_BYTES = MOMENT_BYTES / 5
     }
 }
 
