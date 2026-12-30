@@ -81,7 +81,7 @@ class AudioTest : AppOnServer() {
         // Another conversation, and the servers: it is still there.
         compose.onNodeWithText("Work").performClick()
         waitUntil("still in the message") { shown("Play") == 1 }
-        click("Servers")
+        press("Servers")
         waitFor("a1.mp3  Trip")
         compose.onNodeWithContentDescription("Play").performClick()
         assertEquals(SoundState.PLAYING, sounds.last.state.value)
@@ -140,7 +140,7 @@ class AudioTest : AppOnServer() {
         openChat()
         compose.onNodeWithContentDescription("Play").performClick()
         waitForSound(1, "a1")
-        click("Servers")
+        press("Servers")
         sounds.last.state.value = SoundState.FAILED
         waitFor("The audio could not be played.")
     }

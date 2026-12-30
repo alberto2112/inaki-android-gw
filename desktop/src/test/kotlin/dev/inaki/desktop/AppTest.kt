@@ -147,7 +147,7 @@ class AppTest : AppOnServer() {
         openPaired("s1" to server.session("s1", "Garden"))
         waitFor("Garden")
 
-        click("Servers")
+        press("Servers")
         waitFor("Add server")
         click("See sessions")
 

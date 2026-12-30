@@ -31,7 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +70,7 @@ import dev.inaki.desktop.ActionButton
 import dev.inaki.desktop.Unsent
 import dev.inaki.desktop.agents.Avatar
 import dev.inaki.desktop.chat.MaskIcon
+import dev.inaki.desktop.chat.ServersIcon
 import dev.inaki.desktop.chat.SettingsIcon
 import dev.inaki.desktop.library.LibraryIcon
 import dev.inaki.desktop.notices.label
@@ -208,10 +208,10 @@ internal fun SessionList(
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(8.dp).background(state.overall.color(), CircleShape))
-                Text(stringResource(state.overall.label()), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(state.overall.label()), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 ActionButton(LibraryIcon, stringResource(Res.string.library_title), enabled = state.libraryServer != null, onLibrary)
                 ActionButton(SettingsIcon, stringResource(Res.string.settings_title), onClick = onSettings)
-                TextButton(onClick = onServers) { Text(stringResource(Res.string.servers_title)) }
+                ActionButton(ServersIcon, stringResource(Res.string.servers_title), onClick = onServers)
             }
             // With some server connected the light is green: the ones that are not have to be told.
             val away = servers.filter { it.status == ServerStatus.OFFLINE }.map { it.server.alias }

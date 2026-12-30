@@ -91,7 +91,7 @@ class AgentsTest : AppOnServer() {
         waitFor("Garden")
 
         restart()
-        click("Servers")
+        press("Servers")
         waitFor("Nova")
         click("Atlas")
         waitUntil("the color was not kept") { compose.onAllNodes(isSelected() and hasContentDescription("Color 7")).fetchSemanticsNodes().size == 1 }

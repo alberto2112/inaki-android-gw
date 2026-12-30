@@ -69,7 +69,7 @@ class NoticesTest : AppOnServer() {
         server.arrive("trip", "assistant", "Found three")
         until("a notice") { notices.shown.size == 1 }
 
-        click("Servers")
+        press("Servers")
         waitFor("Edit server")
         click("Edit server")
         waitFor("Remove server")
@@ -104,7 +104,7 @@ class NoticesTest : AppOnServer() {
         inSight.value = false
         server.arrive("trip", "assistant", "And one more")
         until("a notice") { notices.shown.size == 1 }
-        compose.onNodeWithText("Servers").performClick()
+        press("Servers")
         waitFor("Add server")
 
         mainWindow.show(notices.shown.first().let { it.serverId to it.sessionId })
