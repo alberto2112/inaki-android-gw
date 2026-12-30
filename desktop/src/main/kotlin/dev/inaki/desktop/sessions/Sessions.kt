@@ -46,6 +46,8 @@ import dev.inaki.desktop.chat.Chat
 import dev.inaki.desktop.chat.Connection
 import dev.inaki.desktop.chat.DeleteIcon
 import dev.inaki.desktop.chat.Picking
+import dev.inaki.desktop.library.LibraryCommands
+import dev.inaki.desktop.library.LibraryIcon
 import dev.inaki.desktop.rememberViewModel
 import dev.inaki.desktop.resources.*
 import dev.inaki.desktop.voice.VoiceNote
@@ -75,6 +77,7 @@ internal fun Sessions(
     onServers: () -> Unit,
     onReconnect: () -> Unit,
     commands: SessionCommands,
+    library: LibraryCommands,
 ) {
     val state by viewModel.state.collectAsState()
     // A search would hide it.
@@ -108,6 +111,7 @@ internal fun Sessions(
                     deleting = it.key
                 },
                 onServers = onServers,
+                onLibrary = library.open,
                 commands = commands,
                 modifier = Modifier.width(LIST_WIDTH),
             )
@@ -138,7 +142,7 @@ internal fun Sessions(
                     }
                     val scope = rememberCoroutineScope()
                     val inbox = state.isInbox(shown)
-                    ChosenSession(shown, inbox, viewModel, audio, commands::toggleUnread, onMove = { viewModel.askFolder(shown, state) }, onDelete = conversation::askDelete) {
+                    ChosenSession(shown, inbox, viewModel, audio, commands::toggleUnread, onFiles = { library.openOf(shown.key) }, onMove = { viewModel.askFolder(shown, state) }, onDelete = conversation::askDelete) {
                         // Another session starts from nothing: its own draft, its own place in the list.
                         key(shown.key) {
                             val connection = servers.firstOrNull { it.server.id == shown.serverId }?.let { Connection(it.server.alias, it.status) }
@@ -176,6 +180,7 @@ private fun ChosenSession(
     viewModel: SessionsViewModel,
     audio: Audio,
     onToggleUnread: (SessionRow) -> Unit,
+    onFiles: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
     conversation: @Composable () -> Unit,
@@ -199,6 +204,7 @@ private fun ChosenSession(
                 )
             }
             AudioMenu(audio, row.key, listening = minutes != null)
+            IconButton(onClick = onFiles) { Icon(LibraryIcon, contentDescription = stringResource(Res.string.library_chat_title)) }
             TextButton(onClick = { onToggleUnread(row) }, enabled = !row.sending) { Text(stringResource(row.toggleLabel())) }
             if (!inbox) {
                 TextButton(onClick = { viewModel.askRename(row) }) { Text(stringResource(Res.string.session_rename)) }

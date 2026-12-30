@@ -2,6 +2,7 @@ package dev.inaki.desktop.menu
 
 import dev.inaki.desktop.MainWindow
 import dev.inaki.desktop.resources.*
+import dev.inaki.desktop.sessions.key
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 
@@ -52,7 +53,7 @@ internal suspend fun appMenu(window: MainWindow): AppMenu {
         Res.string.new_session, Res.string.servers_title, Res.string.sessions_search, Res.string.session_rename,
         Res.string.session_mark_read, Res.string.session_mark_unread, Res.string.folder_move, Res.string.chat_delete,
         Res.string.audio_play, Res.string.audio_pause, Res.string.audio_stop, Res.string.audio_back, Res.string.audio_forward,
-        Res.string.audio_previous, Res.string.audio_next,
+        Res.string.audio_previous, Res.string.audio_next, Res.string.library_title, Res.string.library_chat_title, Res.string.library_search,
     )
     fun name(of: StringResource) = names.getValue(of)
 
@@ -92,8 +93,14 @@ internal suspend fun appMenu(window: MainWindow): AppMenu {
                 listOf(
                     does(Res.string.menu_sessions, Keys("1"), can = { sessions.canShow }, go = { sessions.show() }),
                     does(Res.string.servers_title, Keys("2"), can = { mayShowServers }, go = { onServers() }),
+                    does(Res.string.library_title, Keys("3"), can = { library.canOpen }, go = { library.open() }),
                     Line.Apart,
-                    does(Res.string.sessions_search, Keys("f"), can = { sessions.canShow }, go = { sessions.search() }),
+                    does(
+                        { name(if (window.commands?.library?.isOnScreen == true) Res.string.library_search else Res.string.sessions_search) },
+                        Keys("f"),
+                        can = { sessions.canShow },
+                        go = { search() },
+                    ),
                     Line.Apart,
                     Line.System(name(Res.string.menu_full_screen), Keys("f", control = true), "toggleFullScreen:"),
                 ),
@@ -112,6 +119,7 @@ internal suspend fun appMenu(window: MainWindow): AppMenu {
                     ),
                     does(Res.string.session_rename, Keys("r", shift = true), asks = true, can = { sessions.named != null }, go = { sessions.named?.let(sessions::rename) }),
                     does(Res.string.folder_move, Keys("m", shift = true), asks = true, can = { sessions.named != null }, go = { sessions.named?.let(sessions::move) }),
+                    does(Res.string.library_chat_title, can = { sessions.open != null }, go = { sessions.open?.let { library.openOf(it.key) } }),
                     Line.Apart,
                     // Without keys: Command and Backspace erase a line of what is being written.
                     does(Res.string.chat_delete, asks = true, can = { sessions.open != null }, go = { sessions.delete() }),

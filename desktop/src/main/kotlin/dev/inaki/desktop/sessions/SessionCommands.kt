@@ -27,7 +27,7 @@ internal class SessionCommands(
 
     var onScreen: Open? = null
 
-    /** A picture is over everything. */
+    /** A picture, or a question of the library, is over everything. */
     var covered = false
 
     /** The one last gone to from here, for the list to show it, until it does. */

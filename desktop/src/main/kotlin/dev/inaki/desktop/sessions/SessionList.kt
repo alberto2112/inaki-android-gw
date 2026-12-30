@@ -24,6 +24,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -55,6 +57,7 @@ import dev.inaki.app.ui.sessions.shortTime
 import dev.inaki.core.servers.ServerStatus
 import dev.inaki.app.ui.servers.ServerView
 import dev.inaki.desktop.Unsent
+import dev.inaki.desktop.library.LibraryIcon
 import dev.inaki.desktop.resources.*
 import dev.inaki.desktop.servers.color
 import kotlinx.coroutines.flow.first
@@ -116,6 +119,7 @@ internal fun SessionList(
     onToggleUnread: (SessionRow) -> Unit,
     onDelete: (SessionRow) -> Unit,
     onServers: () -> Unit,
+    onLibrary: () -> Unit,
     commands: SessionCommands,
     modifier: Modifier = Modifier,
 ) {
@@ -130,6 +134,7 @@ internal fun SessionList(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(8.dp).background(state.overall.color(), CircleShape))
                 Text(stringResource(state.overall.label()), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                IconButton(onClick = onLibrary, enabled = state.libraryServer != null) { Icon(LibraryIcon, contentDescription = stringResource(Res.string.library_title)) }
                 TextButton(onClick = onServers) { Text(stringResource(Res.string.servers_title)) }
             }
             // With some server connected the light is green: the ones that are not have to be told.

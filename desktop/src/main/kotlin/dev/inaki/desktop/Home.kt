@@ -11,12 +11,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.inaki.app.ui.sessions.SessionsViewModel
+import dev.inaki.core.servers.ServerStatus
 import dev.inaki.desktop.artifacts.PanelWidth
 import dev.inaki.desktop.audio.MiniPlayer
 import dev.inaki.desktop.chat.Picking
+import dev.inaki.desktop.library.Library
+import dev.inaki.desktop.library.LibraryCommands
+import dev.inaki.desktop.library.OpenLibrary
+import dev.inaki.desktop.library.Shelf
 import dev.inaki.desktop.menu.AppCommands
 import dev.inaki.desktop.servers.Servers
 import dev.inaki.desktop.sessions.GoTo
@@ -28,9 +34,9 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 
-private enum class Place { SESSIONS, SERVERS }
+private enum class Place { SESSIONS, SERVERS, LIBRARY }
 
-/** The sessions of every server, or the servers themselves; with none paired it starts on these. */
+/** The sessions of every server, their files, or the servers themselves; with none paired it starts on these. */
 @Composable
 fun Home(graph: DesktopGraph, window: MainWindow) {
     val servers by graph.hub.servers.collectAsState()
@@ -55,8 +61,30 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
             onShow = { place = Place.SESSIONS },
         )
     }
+    // Kept once left, to come back to it from a message.
+    var shelf by remember { mutableStateOf<Shelf?>(null) }
+    val library = shelf?.let { on -> rememberViewModel(on) { graph.libraries.open(on) }.let { remember(it) { OpenLibrary(on, it) } } }
+    LaunchedEffect(library) { library?.let { graph.libraries.follow(it.viewModel) } }
+    val currentLibrary by rememberUpdatedState(library)
+    val libraryCommands = remember(graph) {
+        LibraryCommands(
+            mayOpen = { commands.canShow && !(place == Place.LIBRARY && shelf?.session == null) },
+            open = {
+                val left = currentLibrary?.takeIf { it.shelf.session == null }?.viewModel?.state?.value?.serverId
+                // Its server may have been removed since.
+                val there = left != null && graph.hub.servers.value.orEmpty().any { it.server.id == left && it.server.pairing != null }
+                if (!there) shelf = sessions.state.value.libraryServer?.let { Shelf(it, null) }
+                if (shelf != null) place = Place.LIBRARY
+            },
+            openOf = { (server, session) ->
+                if (shelf?.server != server || shelf?.session != session) shelf = Shelf(server, session)
+                place = Place.LIBRARY
+            },
+            onScreen = { place == Place.LIBRARY },
+        )
+    }
     DisposableEffect(commands) {
-        window.commands = AppCommands(commands, graph.audio, canShowServers = { place == Place.SESSIONS && commands.canShow }, onServers = { place = Place.SERVERS })
+        window.commands = AppCommands(commands, libraryCommands, graph.audio, canShowServers = { place != Place.SERVERS && commands.canShow }, onServers = { place = Place.SERVERS })
         onDispose { window.commands = null }
     }
     LaunchedEffect(graph) {
@@ -105,7 +133,25 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
                     onServers = { place = Place.SERVERS },
                     onReconnect = graph::reconnect,
                     commands,
+                    libraryCommands,
                 )
+                Place.LIBRARY -> library?.let { open ->
+                    Library(
+                        open,
+                        online = { server -> servers.orEmpty().none { it.server.id == server && it.status == ServerStatus.OFFLINE } },
+                        panel,
+                        graph.libraries::unpack,
+                        libraryCommands,
+                        onCovered = { commands.covered = it },
+                        onBack = { place = Place.SESSIONS },
+                        onGoTo = { server, file ->
+                            val session = server to file.sessionId
+                            place = Place.SESSIONS
+                            chosen = session
+                            goTo = GoTo(session, file.messageId)
+                        },
+                    )
+                }
                 Place.SERVERS -> Servers(
                     graph,
                     onSessions = { place = Place.SESSIONS }.takeIf { servers.orEmpty().any { it.server.pairing != null } },
@@ -130,6 +176,7 @@ private fun sessionsViewModel(graph: DesktopGraph): SessionsViewModel = remember
         renameSession = graph.sessions::rename,
         setUnread = graph.sessions::setUnread,
         pendingUnreads = graph.sessions.observePendingUnreads(),
+        libraryServer = graph.libraries.lastServer,
         folders = graph.folders,
     )
 }

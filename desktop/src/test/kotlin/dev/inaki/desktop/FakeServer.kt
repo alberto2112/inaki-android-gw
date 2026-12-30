@@ -11,6 +11,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockResponseBody
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import okhttp3.HttpUrl
 import okhttp3.MultipartReader
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
@@ -111,11 +112,11 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
     val sent get() = requests.filter { it.method == "POST" && it.url.encodedPath.endsWith("/messages") }
 
     /** Adds a message to a session, with the [more] fields a tool call or its result has. */
-    fun write(session: String, role: String, text: String, more: String = ""): Long {
+    fun write(session: String, role: String, text: String, more: String = "", at: String = "2026-01-02T10:00:00Z"): Long {
         val id = nextId.incrementAndGet()
         val content = JsonPrimitive(text)
         said.getOrPut(session, ::CopyOnWriteArrayList) +=
-            id to """{"id":$id,"role":"$role","content":$content,"timestamp":"2026-01-02T10:00:00Z"$more}"""
+            id to """{"id":$id,"role":"$role","content":$content,"timestamp":"$at"$more}"""
         return id
     }
 
@@ -125,15 +126,39 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
         say("message.created", """{"session_id":"$session","message":${said.getValue(session).first { it.first == id }.second}}""", seq = id)
     }
 
-    /** The audios of a session after one of them, oldest first: the part of `GET /v1/files` a cascade asks for. */
-    private fun audiosAfter(session: String, file: String?): String {
-        val all = said[session].orEmpty().flatMap { (id, message) ->
-            Json.parseToJsonElement(message).jsonObject["adjuntos"]?.jsonArray.orEmpty().map { it.jsonObject }
-                .filter { it.getValue("mime").jsonPrimitive.content.startsWith("audio/") }
-                .map { JsonObject(it + mapOf("session_id" to JsonPrimitive(session), "mensaje_id" to JsonPrimitive(id), "creado" to JsonPrimitive("2026-01-02T10:00:00Z"))) }
+    /** The most files in one page of the library. */
+    @Volatile
+    var filesPageSize = 50
+
+    /** What `GET /v1/files` answers instead of the files: a status and an error. */
+    @Volatile
+    var filesRefusal: Pair<Int, String>? = null
+
+    /** `GET /v1/files`: the files of the messages, with the filters and the order it is asked for. */
+    private fun library(asked: HttpUrl): String {
+        val all = said.flatMap { (session, messages) ->
+            messages.flatMap { (id, message) ->
+                val whole = Json.parseToJsonElement(message).jsonObject
+                val origin = if (whole.getValue("role").jsonPrimitive.content == "user") "usuario" else "agente"
+                whole["adjuntos"]?.jsonArray.orEmpty().map {
+                    JsonObject(mapOf("origen" to JsonPrimitive(origin)) + it.jsonObject + mapOf("session_id" to JsonPrimitive(session), "mensaje_id" to JsonPrimitive(id), "creado" to whole.getValue("timestamp")))
+                }
+            }
         }
-        val after = all.drop(all.indexOfFirst { it.getValue("file_id").jsonPrimitive.content == file } + 1)
-        return """{"ficheros":[${after.take(1).joinToString()}],"siguiente":null}"""
+        fun JsonObject.text(name: String) = getValue(name).jsonPrimitive.content
+        fun kind(mime: String) = mime.substringBefore('/').takeIf { it in setOf("image", "video", "audio") } ?: "document"
+        val origin = mapOf("user" to "usuario", "agent" to "agente")[asked.queryParameter("origin")]
+        val found = all
+            .filter { file -> asked.queryParameter("session_id")?.let { it == file.text("session_id") } ?: true }
+            .filter { file -> asked.queryParameter("kind")?.let { it == kind(file.text("mime")) } ?: true }
+            .filter { file -> origin == null || origin == file.text("origen") }
+            .filter { file -> file.text("nombre").contains(asked.queryParameter("q").orEmpty(), ignoreCase = true) }
+            .sortedWith(compareBy({ it.text("creado") }, { it.text("mensaje_id").toLong() }))
+            .let { if (asked.queryParameter("order") == "oldest") it else it.reversed() }
+        val from = (asked.queryParameter("after_file") ?: asked.queryParameter("before"))?.let { last -> found.indexOfFirst { it.text("file_id") == last } + 1 } ?: 0
+        val page = found.drop(from).take(asked.queryParameter("limit")?.toInt() ?: filesPageSize)
+        val next = page.lastOrNull()?.text("file_id")?.takeIf { from + page.size < found.size }
+        return """{"ficheros":[${page.joinToString()}],"siguiente":${next?.let { "\"$it\"" }}}"""
     }
 
     /** A page as the server cuts it, the newest message first. */
@@ -147,7 +172,7 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
         return """{"mensajes":[${page.reversed().joinToString { it.second }}],"siguiente":$older,"recientes":$newer}"""
     }
 
-    /** What `GET /v1/files` gives, by file id. */
+    /** What `GET /v1/files/{id}` gives, by file id, which is also the thumbnail of a picture. */
     val files = ConcurrentHashMap<String, ByteArray>()
 
     private val nextId = AtomicLong()
@@ -270,7 +295,7 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
             say("session.deleted", """{"session_id":"$id"}""")
             json(200, """{"consolidado":${asked == "si"}}""")
         }
-        request.url.encodedPath == "/v1/files" -> json(200, audiosAfter(request.url.queryParameter("session_id")!!, request.url.queryParameter("after_file")))
+        request.url.encodedPath == "/v1/files" -> filesRefusal?.let { (status, error) -> json(status, """{"error":"$error","detalle":"no"}""") } ?: json(200, library(request.url))
         request.url.encodedPath.startsWith("/v1/files/") -> files[request.url.pathSegments[2]]
             ?.let { MockResponse.Builder().code(200).addHeader("Content-Type", "application/octet-stream").body(Buffer().write(it)).build() }
             ?: json(404, """{"error":"fichero_no_encontrado","detalle":"no"}""")

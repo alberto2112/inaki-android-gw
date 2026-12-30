@@ -314,4 +314,37 @@
     <string name="menu_zoom">Zoom</string>
     <string name="menu_show">Show Iñaki</string>
     <string name="menu_front">Bring All to Front</string>
+    <string name="library_back">Back</string>
+    <string name="library_title">Library</string>
+    <string name="library_chat_title">Chat files</string>
+    <string name="library_sort_newest">Newest first</string>
+    <string name="library_sort_oldest">Oldest first</string>
+    <string name="library_search">Search by name</string>
+    <string name="library_switch_server">Change server</string>
+    <string name="library_chip_all">All</string>
+    <string name="library_chip_photos">Photos</string>
+    <string name="library_chip_videos">Videos</string>
+    <string name="library_chip_audio">Audio</string>
+    <string name="library_chip_documents">Documents</string>
+    <string name="library_chip_mine">Mine</string>
+    <string name="library_chip_agent">From the agent</string>
+    <string name="library_chip_chat">Chat</string>
+    <string name="library_pick_chat">Filter by chat</string>
+    <string name="library_all_chats">All chats</string>
+    <string name="library_today">Today</string>
+    <string name="library_yesterday">Yesterday</string>
+    <string name="library_this_week">This week</string>
+    <plurals name="library_files_count">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <string name="library_empty">No files match these filters</string>
+    <string name="library_no_files">There are no files yet.</string>
+    <string name="library_clear_filters">Remove filters</string>
+    <string name="library_load_failed">The library could not be loaded.</string>
+    <string name="library_photo">Photo: %1$s</string>
+    <string name="library_video">Video: %1$s</string>
+    <string name="library_you">You</string>
+    <string name="library_sent_by_you">Sent by you</string>
+    <string name="library_sent_by">Sent by %1$s</string>
 </resources>
