@@ -20,6 +20,7 @@ import dev.inaki.app.data.media.MediaCache
 import dev.inaki.app.data.media.MediaCacheLimit
 import dev.inaki.app.data.outbox.AttachmentVault
 import dev.inaki.app.data.outbox.outboxSender
+import dev.inaki.app.notifications.MessageNotifications
 import dev.inaki.app.playback.AutoPlayer
 import dev.inaki.app.playback.CascadePlayer
 import dev.inaki.app.playback.LiveAutoPlaySource
@@ -50,6 +51,10 @@ import dev.inaki.desktop.files.DesktopFileSaver
 import dev.inaki.desktop.files.DesktopPickedFiles
 import dev.inaki.desktop.net.WaitForTurn
 import dev.inaki.desktop.net.interruptions
+import dev.inaki.desktop.notices.NoNotices
+import dev.inaki.desktop.notices.Notices
+import dev.inaki.desktop.notices.kindNames
+import dev.inaki.desktop.notices.label
 import dev.inaki.desktop.secrets.MasterKey
 import dev.inaki.desktop.secrets.SecretStore
 import dev.inaki.desktop.servers.UncutPairing
@@ -67,11 +72,14 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
@@ -154,6 +162,8 @@ class DesktopGraph private constructor(
          * Opens what is kept in [directory]; what can be downloaded again goes to [cache]. The key comes first: when [secrets] refuses it, this
          * throws `SecretStoreException` with nothing opened. It also throws when the database cannot
          * be read. Either way it can be tried again.
+         *
+         * What arrives while the app is not [inSight] stays unread, and goes to the [notices].
          */
         fun create(
             directory: File,
@@ -164,6 +174,8 @@ class DesktopGraph private constructor(
             interrupted: Flow<Unit> = interruptions(),
             sounds: (File) -> Sound = ::SystemSound,
             microphone: Microphone = SystemMicrophone,
+            inSight: StateFlow<Boolean> = MutableStateFlow(true),
+            notices: Notices = NoNotices,
         ): DesktopGraph {
             val key = MasterKey(secrets).apply { get() }
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -273,8 +285,26 @@ class DesktopGraph private constructor(
                     focus = message,
                     readMark = FinishedReadMark(readMarks.session(serverId, sessionId), unfinished),
                     artifacts = artifacts,
+                    inSight = inSight,
                 )
             }
+            scope.launch {
+                val kinds = kindNames()
+                MessageNotifications(
+                    live.updates,
+                    inSight,
+                    sessionOf = { serverId, sessionId ->
+                        sessions.observe().first().find { it.serverId == serverId && it.session.id == sessionId }?.label()
+                    },
+                    surface = notices,
+                    kindLabel = kinds::getValue,
+                ).run()
+            }
+            scope.launch {
+                hub.servers.first { servers -> servers.orEmpty().any { it.server.pairing != null } }
+                notices.begin()
+            }
+            main.launch { sessions.observe().map { all -> all.sumOf { it.session.unread } }.distinctUntilChanged().collect(notices::unread) }
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope, deviceName), scope)
             val unsent = unsent(kept, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())
             return DesktopGraph(hub, sessions, RoomSessionFolders(database), unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), microphone, chat, sender, unfinished, scope, main, database)

@@ -84,7 +84,7 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
     /** Adds a message and tells the ones that are listening. */
     fun arrive(session: String, role: String, text: String, more: String = "") {
         val id = write(session, role, text, more)
-        say("message.created", """{"session_id":"$session","message":${said.getValue(session).first { it.first == id }.second}}""")
+        say("message.created", """{"session_id":"$session","message":${said.getValue(session).first { it.first == id }.second}}""", seq = id)
     }
 
     /** The audios of a session after one of them, oldest first: the part of `GET /v1/files` a cascade asks for. */
@@ -167,9 +167,9 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
     fun session(id: String, title: String?, unread: Int = 0, kind: String = "persistente", updated: String = "2026-01-02T10:00:00Z") =
         """{"session_id":"$id","agent_id":"atlas","tipo":"$kind","titulo":${title?.let { "\"$it\"" }},"creada":"2026-01-01T10:00:00Z","actualizada":"$updated","no_leidos":$unread}"""
 
-    /** Sends an event by the open stream. */
-    fun say(type: String, data: String) {
-        events += "event: $type\ndata: $data\n\n"
+    /** Sends an event by the open stream, with its [seq] if it is one the server keeps. */
+    fun say(type: String, data: String, seq: Long? = null) {
+        events += "${seq?.let { "id: $it\n" }.orEmpty()}event: $type\ndata: $data\n\n"
     }
 
     /** The event stream: open until the server closes, with what [say] gives it. */
