@@ -28,12 +28,6 @@ import androidx.compose.ui.unit.dp
 import dev.inaki.app.R
 import dev.inaki.core.servers.SessionDirectory
 
-/** Whether [draft] can be saved as the new title of a session now called [current]. */
-internal fun canRename(draft: String, current: String?): Boolean {
-    val trimmed = draft.trim()
-    return trimmed.isNotEmpty() && trimmed.length <= SessionDirectory.MAX_TITLE && trimmed != current?.trim()
-}
-
 /**
  * Asks for a session's new title, from the chat's menu or a long press on its title. The
  * field starts with the current title selected, so typing replaces it.

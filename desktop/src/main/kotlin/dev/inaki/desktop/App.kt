@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,16 +23,20 @@ import dev.inaki.desktop.resources.Res
 import dev.inaki.desktop.resources.key_body
 import dev.inaki.desktop.resources.key_retry
 import dev.inaki.desktop.resources.key_title
+import dev.inaki.desktop.resources.start_failed_body
+import dev.inaki.desktop.resources.start_failed_title
 import dev.inaki.desktop.secrets.SecretStoreException
-import dev.inaki.desktop.servers.Servers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 private sealed interface Start {
     data object Opening : Start
     data class Ready(val graph: DesktopGraph) : Start
     data class NoKey(val reason: String?) : Start
+    data class Failed(val reason: String) : Start
 }
 
 /** Opens the app's data with [open], off the main thread, and shows it; or says why it cannot. */
@@ -44,29 +49,42 @@ fun App(open: () -> DesktopGraph) {
             Start.Ready(withContext(Dispatchers.IO) { open() })
         } catch (error: SecretStoreException) {
             Start.NoKey(error.message)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Start.Failed(error.toString())
+        } catch (error: LinkageError) {
+            // A native library that does not load.
+            Start.Failed(error.toString())
         }
+    }
+    val retry: () -> Unit = {
+        start = Start.Opening
+        attempt += 1
     }
     when (val now = start) {
         // Usually an instant; it waits as long as a Keychain prompt is open.
         Start.Opening -> Unit
-        is Start.Ready -> Servers(now.graph)
-        is Start.NoKey -> KeyNeeded(now.reason) {
-            start = Start.Opening
-            attempt++
-        }
+        is Start.Ready -> Home(now.graph)
+        is Start.NoKey -> StartProblem(Res.string.key_title, Res.string.key_body, now.reason, retry)
+        is Start.Failed -> StartProblem(Res.string.start_failed_title, Res.string.start_failed_body, now.reason, retry)
     }
 }
 
 @Composable
-private fun KeyNeeded(reason: String?, onRetry: () -> Unit) {
+private fun StartProblem(title: StringResource, body: StringResource, reason: String?, onRetry: () -> Unit) {
     Column(
         Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(stringResource(Res.string.key_title), style = MaterialTheme.typography.titleLarge)
-        Text(stringResource(Res.string.key_body), Modifier.widthIn(max = 440.dp), textAlign = TextAlign.Center)
+        Text(stringResource(title), style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(body), Modifier.widthIn(max = 440.dp), textAlign = TextAlign.Center)
         Button(onClick = onRetry) { Text(stringResource(Res.string.key_retry)) }
-        reason?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        reason?.let {
+            SelectionContainer(Modifier.widthIn(max = 600.dp)) {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }

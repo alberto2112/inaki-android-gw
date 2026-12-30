@@ -53,6 +53,8 @@ nucleus.application {
         targetFormats(TargetFormat.Dmg)
         packageName = "Inaki"
         packageVersion = "1.0.0"
+        // Dates in the person's language: without it the packaged Java only knows English.
+        modules("jdk.localedata")
         macOS {
             bundleID = macBundleId
             infoPlist {

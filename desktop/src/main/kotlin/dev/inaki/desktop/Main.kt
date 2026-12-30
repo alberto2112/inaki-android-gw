@@ -9,6 +9,9 @@ import androidx.compose.ui.window.rememberWindowState
 import dev.nucleusframework.application.nucleusApplication
 import dev.nucleusframework.window.material.MaterialDecoratedWindow
 import dev.nucleusframework.window.material.MaterialTitleBar
+import kotlinx.coroutines.runBlocking
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.system.exitProcess
 
 private const val APP_NAME = "Iñaki"
 
@@ -17,8 +20,9 @@ fun main(args: Array<String>) {
     // "development" an app that did not come out of an installer.
     val packaged = System.getProperty("jpackage.app-version") != null
     val computer = ThisComputer(development = !packaged)
+    val opened = AtomicReference<DesktopGraph>()
     // A second copy ends in here, showing the window of the first: only one opens the data.
-    nucleusApplication(args = args, enableSingleInstance = packaged) {
+    nucleusApplication(args = args, enableSingleInstance = packaged, exitProcessOnExit = false) {
         InakiTheme {
             MaterialDecoratedWindow(
                 onCloseRequest = ::exitApplication,
@@ -27,9 +31,12 @@ fun main(args: Array<String>) {
             ) {
                 MaterialTitleBar { Text(APP_NAME) }
                 Surface(Modifier.fillMaxSize()) {
-                    App { DesktopGraph.create(computer.dataDirectory, computer.secrets, computer.name()) }
+                    App { DesktopGraph.create(computer.dataDirectory, computer.secrets, computer.name()).also(opened::set) }
                 }
             }
         }
     }
+    // The window is gone: what was being written ends, and then the process, whatever threads are left.
+    runBlocking { opened.get()?.close() }
+    exitProcess(0)
 }

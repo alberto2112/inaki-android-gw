@@ -58,4 +58,25 @@
     <string name="key_title">Iñaki needs its key</string>
     <string name="key_body">The key that protects your servers is in the system keychain, and it could not be read. If macOS asks for permission, choose Always Allow.</string>
     <string name="key_retry">Try again</string>
+    <string name="status_attention">Needs attention</string>
+    <string name="servers_to_sessions">See sessions</string>
+    <string name="sessions_search">Search sessions</string>
+    <string name="inbox_title">Inbox</string>
+    <string name="session_untitled">New session</string>
+    <string name="session_working">Working…</string>
+    <string name="sessions_empty">No sessions yet.</string>
+    <string name="sessions_empty_search">No session matches the search.</string>
+    <string name="new_session">New session</string>
+    <string name="new_session_failed">The session could not be created. Check the connection and try again.</string>
+    <string name="session_choose">Choose a session.</string>
+    <string name="session_rename">Rename</string>
+    <string name="session_mark_read">Mark as read</string>
+    <string name="session_mark_unread">Mark as unread</string>
+    <string name="rename_title">Rename session</string>
+    <string name="rename_label">Title</string>
+    <string name="rename_failed">The session could not be renamed.</string>
+    <string name="unread_failed">The server did not accept the change.</string>
+    <string name="chat_not_yet">The conversation is not in this version yet.</string>
+    <string name="start_failed_title">Iñaki could not open its data</string>
+    <string name="start_failed_body">Nothing was deleted. Try again; if it keeps failing, this is what happened:</string>
 </resources>

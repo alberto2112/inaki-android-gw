@@ -1,0 +1,120 @@
+package dev.inaki.desktop.sessions
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.inaki.app.ui.sessions.SessionRow
+import dev.inaki.app.ui.sessions.SessionsViewModel
+import dev.inaki.app.ui.sessions.rowDetail
+import dev.inaki.desktop.resources.*
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+/** The sessions of every server on the left, the [chosen] one (its server and its id) on the right. */
+@Composable
+fun Sessions(viewModel: SessionsViewModel, chosen: Pair<String, String>?, onChoose: (Pair<String, String>) -> Unit, onServers: () -> Unit) {
+    val state by viewModel.state.collectAsState()
+    val notices = remember { SnackbarHostState() }
+
+    LaunchedEffect(state.opened) {
+        state.opened?.let {
+            onChoose(it.serverId to it.session.id)
+            viewModel.openedHandled()
+        }
+    }
+    Notice(state.createFailed, Res.string.new_session_failed, notices)
+    Notice(state.renameFailed, Res.string.rename_failed, notices)
+    Notice(state.unreadFailed, Res.string.unread_failed, notices)
+
+    Box(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxSize()) {
+            SessionList(
+                state = state,
+                chosen = chosen,
+                actions = viewModel,
+                onChoose = { onChoose(it.key) },
+                onServers = onServers,
+                modifier = Modifier.width(LIST_WIDTH),
+            )
+            VerticalDivider()
+            // The search narrows the list, not what is open on the right.
+            var last by remember { mutableStateOf<SessionRow?>(null) }
+            val shown = state.row(chosen) ?: last?.takeIf { it.key == chosen && state.query.isNotBlank() }
+            LaunchedEffect(shown) { last = shown }
+            Box(Modifier.weight(1f)) {
+                if (shown == null) Hint(Res.string.session_choose) else {
+                    ChosenSession(shown, inbox = state.isInbox(shown), viewModel)
+                }
+            }
+        }
+        SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
+    }
+    state.renaming?.let { row ->
+        RenameDialog(row.title, state.renameBusy, onConfirm = viewModel::confirmRename, onDismiss = viewModel::dismissRename)
+    }
+}
+
+/** Its name, who answers it, and what can be done with it. The conversation goes under it. */
+@Composable
+private fun ChosenSession(row: SessionRow, inbox: Boolean, viewModel: SessionsViewModel) {
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(row.name(inbox), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    rowDetail(row.agentName, row.serverAlias, working = null, showAgent = true),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            TextButton(onClick = { viewModel.toggleUnread(row) }, enabled = !row.sending) { Text(stringResource(row.toggleLabel())) }
+            if (!inbox) TextButton(onClick = { viewModel.askRename(row) }) { Text(stringResource(Res.string.session_rename)) }
+        }
+        HorizontalDivider()
+        Hint(Res.string.chat_not_yet)
+    }
+}
+
+@Composable
+internal fun Hint(text: StringResource) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Text(stringResource(text), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun Notice(failed: Boolean, text: StringResource, notices: SnackbarHostState) {
+    val message = stringResource(text)
+    LaunchedEffect(failed) { if (failed) notices.showSnackbar(message) }
+}
+
+private val LIST_WIDTH = 340.dp
