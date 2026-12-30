@@ -1,5 +1,6 @@
 package dev.inaki.desktop.audio
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -15,7 +16,6 @@ import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioInputStream
 import javax.sound.sampled.AudioSystem
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 /** The player of the system, with silence. */
 class SystemSoundTest {
@@ -35,19 +35,22 @@ class SystemSoundTest {
 
     private fun Sound.reaches(wanted: SoundState) = runBlocking { withTimeout(10_000) { state.first { it == wanted } } }
 
+    private fun until(condition: () -> Boolean) = runBlocking { withTimeout(10_000) { while (!condition()) delay(20) } }
+
     @Test
     fun `a file plays, pauses, moves and ends`() {
         val sound = SystemSound(silence(seconds = 20))
         sound.reaches(SoundState.PLAYING)
         assertEquals(20_000, sound.progress().durationMs)
-        Thread.sleep(600)
-        assertTrue(sound.progress().positionMs > 0)
+        until { sound.progress().positionMs > 0 }
         sound.pause()
         assertEquals(SoundState.PAUSED, sound.state.value)
-        Thread.sleep(500)
-        val still = sound.progress().positionMs
-        Thread.sleep(300)
-        assertEquals(still, sound.progress().positionMs)
+        // It takes a moment to stop, and then it does not move.
+        until {
+            val still = sound.progress().positionMs
+            Thread.sleep(300)
+            still == sound.progress().positionMs
+        }
         assertEquals(SoundState.PAUSED, sound.state.value)
         sound.seekTo(19_000)
         sound.play()
@@ -83,7 +86,9 @@ class SystemSoundTest {
         sound.reaches(SoundState.PLAYING)
         sound.pause()
         sound.seekTo(5_000)
-        Thread.sleep(500)
+        until { sound.progress().positionMs >= 4_900 }
+        // Time for it to end by mistake.
+        Thread.sleep(200)
         assertEquals(SoundState.PAUSED, sound.state.value)
         sound.play()
         sound.reaches(SoundState.ENDED)

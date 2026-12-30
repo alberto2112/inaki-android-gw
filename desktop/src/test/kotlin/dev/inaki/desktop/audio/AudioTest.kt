@@ -3,6 +3,7 @@ package dev.inaki.desktop.audio
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasContentDescription
@@ -130,6 +131,24 @@ class AudioTest : AppOnServer() {
         assertEquals(0, shown("Stop"))
         click("Open")
         waitUntil("not opened") { system.opened.isNotEmpty() }
+    }
+
+    @Test
+    fun `one that breaks while it plays is told in every screen`() {
+        keep("a1")
+        server.write("s1", "assistant", "Listen", audio("a1"))
+        openChat()
+        compose.onNodeWithContentDescription("Play").performClick()
+        waitForSound(1, "a1")
+        click("Servers")
+        sounds.last.state.value = SoundState.FAILED
+        waitFor("The audio could not be played.")
+    }
+
+    @Test
+    fun `without a length from the server it cannot be moved until the player knows it`() {
+        compose.setContent { ProgressLine("a1", read = { null }, onSeek = {}, known = 0) }
+        compose.onNodeWithContentDescription("Playback position").assertIsNotEnabled()
     }
 
     @Test

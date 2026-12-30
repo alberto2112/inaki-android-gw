@@ -37,7 +37,7 @@ internal fun ProgressLine(track: String, read: () -> AudioProgress?, onSeek: (Lo
             delay(TICK_MS)
         }
     }
-    val length = progress?.durationMs ?: known
+    val length = progress?.durationMs ?: known?.takeIf { it > 0 }
     val position = held?.toLong() ?: progress?.positionMs ?: 0
     val label = stringResource(Res.string.audio_position)
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {

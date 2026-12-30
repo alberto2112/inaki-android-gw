@@ -156,6 +156,32 @@ class QueuePlayerTest {
         assertEquals("b", player.loaded)
     }
 
+    @Test
+    fun `one that breaks, or does not open in its turn, is told`() = test { player ->
+        sounds.start = { SoundState.FAILED }
+        player.play(track("a"))
+        assertFalse(player.broken.value, "whoever asked for it knows")
+
+        sounds.start = { SoundState.PLAYING }
+        player.play(track("b"))
+        sounds.last.state.value = SoundState.FAILED
+        assertTrue(player.broken.value)
+        assertNull(player.current.value)
+
+        player.play(track("c", cascade = true))
+        assertFalse(player.broken.value)
+        player.append(track("d", cascade = true))
+        sounds.start = { SoundState.OPENING }
+        sounds.last.end()
+        assertEquals("d", player.loaded)
+        testScheduler.advanceTimeBy(11_000)
+        assertTrue(player.broken.value)
+        assertTrue(sounds.last.closed)
+        assertNull(player.current.value)
+        player.brokenShown()
+        assertFalse(player.broken.value)
+    }
+
     private companion object {
         val CHAT = ChatTarget("server", "session", "Trip")
     }
