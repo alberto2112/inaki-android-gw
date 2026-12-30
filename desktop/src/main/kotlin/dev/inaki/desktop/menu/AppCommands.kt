@@ -13,6 +13,8 @@ internal class AppCommands(
     private val audio: Audio,
     private val canShowServers: () -> Boolean,
     val onServers: () -> Unit,
+    /** Opens the instructions of a session. */
+    val onInstructions: (Pair<String, String>) -> Unit,
 ) {
     val mayShowServers get() = canShowServers()
 

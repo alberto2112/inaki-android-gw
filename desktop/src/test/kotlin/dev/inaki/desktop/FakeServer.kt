@@ -236,6 +236,40 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
         events += "${seq?.let { "id: $it\n" }.orEmpty()}event: $type\ndata: $data\n\n"
     }
 
+    /** The photo of each agent, by its id. */
+    val avatars = ConcurrentHashMap<String, ByteArray>()
+
+    /** What a photo is answered instead of being kept: a status and an error. */
+    @Volatile
+    var avatarRefusal: Pair<Int, String>? = null
+
+    /** The instructions of each session. */
+    val instructions = ConcurrentHashMap<String, String>()
+
+    /** Whether it knows `/backup`: an older one gives it to the agent. */
+    @Volatile
+    var knowsBackup = true
+
+    private fun version(photo: ByteArray) = "%012x".format(photo.contentHashCode().toLong() and 0xffffffffL)
+
+    /** The [agents], each with the version of its photo. */
+    private fun agents() = Json.parseToJsonElement(agents).jsonArray.joinToString(",", "[", "]") { agent ->
+        val photo = avatars[agent.jsonObject.getValue("id").jsonPrimitive.content]
+        JsonObject(agent.jsonObject + ("avatar" to JsonPrimitive(photo?.let(::version)))).toString()
+    }
+
+    private fun avatar(request: RecordedRequest): MockResponse {
+        val id = request.url.pathSegments[2]
+        return when (request.method) {
+            "GET" -> avatars[id]?.let { MockResponse.Builder().code(200).addHeader("ETag", "\"${version(it)}\"").body(Buffer().write(it)).build() } ?: json(404, """{"error":"sin_avatar","detalle":"no"}""")
+            "PUT" -> avatarRefusal?.let { (status, error) -> json(status, """{"error":"$error","detalle":"no"}""") } ?: request.body!!.toByteArray().let {
+                avatars[id] = it
+                json(200, """{"avatar":"${version(it)}"}""")
+            }
+            else -> json(204, "").also { avatars -= id }
+        }
+    }
+
     /** What was sent to ephemeral conversations, as it came. */
     val turns = CopyOnWriteArrayList<String>()
 
@@ -307,10 +341,10 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
     private fun answer(request: RecordedRequest): MockResponse = when {
         request.method == "HEAD" -> json(401, "{}")
         request.url.encodedPath == "/v1/pair" ->
-            pairingHeld?.await().let { if (token in request.body!!.utf8()) json(200, """{"token_dispositivo":"device-tok","device_id":"dev1","usuario":$USER,"agentes":$agents}""")
+            pairingHeld?.await().let { if (token in request.body!!.utf8()) json(200, """{"token_dispositivo":"device-tok","device_id":"dev1","usuario":$USER,"agentes":${agents()}}""")
             else json(401, """{"error":"token_invalido","detalle":"no"}""") }
         request.headers["Authorization"] != "Bearer device-tok" -> json(401, """{"error":"token_invalido","detalle":"no"}""")
-        request.url.encodedPath == "/v1/me" -> json(200, """{"usuario":${USER.replace("usuario", role)},"agentes":$agents,"capacidades":["client_message_id","message_queue"]}""")
+        request.url.encodedPath == "/v1/me" -> json(200, """{"usuario":${USER.replace("usuario", role)},"agentes":${agents()},"capacidades":["client_message_id","message_queue"]}""")
         request.url.encodedPath == "/v1/events" -> stream()
         request.url.encodedPath == "/v1/sessions" && request.method == "POST" -> {
             sessions["created"] = session("created", null, updated = "2026-01-03T10:00:00Z")
@@ -336,7 +370,13 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
             }
             val mine = Regex("\"client_message_id\":\"[^\"]+\"").find(request.body!!.utf8())?.value?.let { ",$it" }.orEmpty()
             val waits = if (busy) QUEUED else ""
+            if (knowsBackup && text.startsWith("/backup")) return json(200, """{"estado":"comando","mensaje_id":${write(session, "user", text)}}""")
             json(202, """{"estado":"${if (busy) "encolado" else "iniciado"}"$waits,"mensaje_id":${write(session, "user", text, attached + mine + waits)}${voiceWarning?.let { ""","aviso":"$it"""" }.orEmpty()}}""")
+        }
+        request.url.encodedPath.endsWith("/avatar") -> avatar(request)
+        request.url.encodedPath.endsWith("/instructions") -> request.url.pathSegments[2].let { id ->
+            if (request.method == "PUT") instructions[id] = Json.parseToJsonElement(request.body!!.utf8()).jsonObject.getValue("instrucciones").jsonPrimitive.content
+            json(200, """{"instrucciones":${JsonPrimitive(instructions[id].orEmpty())}}""")
         }
         request.url.encodedPath == "/v1/ephemeral/turn" -> ephemeralTurn(request)
         request.method == "DELETE" && request.url.encodedPath.startsWith("/v1/ephemeral/") -> json(200, "{}").also { closedTurns += request.url.pathSegments[2] }

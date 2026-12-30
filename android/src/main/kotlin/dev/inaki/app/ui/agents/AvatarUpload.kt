@@ -16,23 +16,6 @@ import kotlin.math.max
  * bodies over 2 MiB and a phone photo is 5-15 MB, so the image is scaled and re-encoded here first.
  */
 object AvatarUpload {
-    /** Longest side sent: the server crops to a 512 px square, so this leaves room for the crop. */
-    const val MAX_SIDE = 1024
-
-    /** The server's body cap is 2 MiB; stay under it with room for the envelope. */
-    const val MAX_BYTES = 2 * 1024 * 1024 - 64 * 1024
-
-    /** JPEG qualities tried in order until the result fits [MAX_BYTES]. */
-    private val QUALITIES = intArrayOf(90, 80, 65, 50)
-
-    /** The size [width]×[height] shrinks to so its long side is at most [maxSide]; never enlarges. */
-    fun fit(width: Int, height: Int, maxSide: Int = MAX_SIDE): Pair<Int, Int> {
-        val longSide = max(width, height)
-        if (longSide <= maxSide || width <= 0 || height <= 0) return width to height
-        val scale = maxSide.toDouble() / longSide
-        return max(1, Math.round(width * scale).toInt()) to max(1, Math.round(height * scale).toInt())
-    }
-
     /** The largest power-of-two `inSampleSize` that keeps the long side at or above [target] pixels. */
     fun sampleSize(width: Int, height: Int, target: Int): Int {
         var sample = 1
@@ -41,16 +24,9 @@ object AvatarUpload {
         return sample
     }
 
-    /** [bitmap] as JPEG, at the best quality that fits [MAX_BYTES]; null when even the lowest does not. */
-    fun encode(bitmap: Bitmap): ByteArray? {
-        for (quality in QUALITIES) {
-            val bytes = ByteArrayOutputStream().use { out ->
-                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)) return null
-                out.toByteArray()
-            }
-            if (bytes.size <= MAX_BYTES) return bytes
-        }
-        return null
+    /** [bitmap] as JPEG, at the best quality that fits; null when even the lowest does not. */
+    fun encode(bitmap: Bitmap): ByteArray? = AvatarLimits.best { quality ->
+        ByteArrayOutputStream().use { out -> if (bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)) out.toByteArray() else null }
     }
 
     /**
@@ -62,11 +38,11 @@ object AvatarUpload {
         val source = ImageDecoder.createSource(context.contentResolver, uri)
         val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            val (w, h) = fit(info.size.width, info.size.height)
+            val (w, h) = AvatarLimits.fit(info.size.width, info.size.height)
             decoder.setTargetSize(w, h)
         }
-        // Safety net: whatever the decoder gave, the long side sent is at most MAX_SIDE.
-        val (w, h) = fit(decoded.width, decoded.height)
+        // Safety net: whatever the decoder gave, the long side sent is at most the limit.
+        val (w, h) = AvatarLimits.fit(decoded.width, decoded.height)
         val bitmap = if (w == decoded.width && h == decoded.height) decoded else decoded.scale(w, h)
         encode(if (bitmap.hasAlpha()) onWhite(bitmap) else bitmap)
     }.getOrNull()

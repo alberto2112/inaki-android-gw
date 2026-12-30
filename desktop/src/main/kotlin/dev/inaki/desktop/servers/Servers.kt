@@ -11,6 +11,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import dev.inaki.app.ui.servers.ServerActions
 import dev.inaki.app.ui.servers.ServerFormViewModel
+import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.desktop.DesktopGraph
 import dev.inaki.desktop.rememberViewModel
 import kotlinx.coroutines.launch
@@ -20,7 +21,7 @@ private data class OpenForm(val id: String?, val pair: Boolean = false)
 
 /** The servers, and the form to add, edit and pair them; [onSessions] once there are sessions to go to. [onWriting] tells whether one is being written. */
 @Composable
-fun Servers(graph: DesktopGraph, onSessions: (() -> Unit)?, onWriting: (Boolean) -> Unit) {
+fun Servers(graph: DesktopGraph, onSessions: (() -> Unit)?, onWriting: (Boolean) -> Unit, onAgent: (AgentKey) -> Unit) {
     val servers by graph.hub.servers.collectAsState()
     val scope = rememberCoroutineScope()
     var form by remember { mutableStateOf<OpenForm?>(null) }
@@ -45,6 +46,7 @@ fun Servers(graph: DesktopGraph, onSessions: (() -> Unit)?, onWriting: (Boolean)
                 onEdit = { form = OpenForm(it) },
                 onPair = { form = OpenForm(it, pair = true) },
                 onCheck = { id -> scope.launch { graph.hub.recheck(id) } },
+                onAgent = onAgent,
             )
         }
     }

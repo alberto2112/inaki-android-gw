@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -15,11 +16,18 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.inaki.app.ui.chat.EphemeralChatViewModel
+import dev.inaki.app.ui.instructions.SessionInstructionsViewModel
 import dev.inaki.app.ui.sessions.SessionsViewModel
+import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.core.servers.ServerStatus
+import dev.inaki.desktop.agents.AgentPage
+import dev.inaki.desktop.agents.Avatars
+import dev.inaki.desktop.agents.ExportPage
+import dev.inaki.desktop.agents.LocalAvatars
 import dev.inaki.desktop.artifacts.PanelWidth
 import dev.inaki.desktop.audio.MiniPlayer
 import dev.inaki.desktop.chat.Picking
+import dev.inaki.desktop.instructions.InstructionsPage
 import dev.inaki.desktop.library.Library
 import dev.inaki.desktop.library.LibraryCommands
 import dev.inaki.desktop.library.OpenLibrary
@@ -29,12 +37,14 @@ import dev.inaki.desktop.servers.Servers
 import dev.inaki.desktop.sessions.GoTo
 import dev.inaki.desktop.sessions.SessionCommands
 import dev.inaki.desktop.sessions.Sessions
+import dev.inaki.desktop.sessions.entry
+import dev.inaki.desktop.sessions.name
 import dev.inaki.desktop.voice.VoiceNote
 import dev.inaki.desktop.voice.VoicePhase
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 
-private enum class Place { SESSIONS, SERVERS, LIBRARY }
+private enum class Place { SESSIONS, SERVERS, LIBRARY, AGENT, EXPORT, INSTRUCTIONS }
 
 /** The sessions of every server, their files, or the servers themselves; with none paired it starts on these. */
 @Composable
@@ -49,11 +59,19 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
     // The turn of an ephemeral runs in its conversation: it goes on while another one is on screen.
     val ephemerals = remember(graph) { Kept(EphemeralChatViewModel::class) { (server, id): Pair<String, String> -> graph.ephemeralChat(server, id) } }
     DisposableEffect(ephemerals) { onDispose(ephemerals::clear) }
+    val avatars by graph.agents.avatars.collectAsState(remember { Avatars() })
+    // The agent that is open, and where it was opened from.
+    var agent by remember { mutableStateOf<AgentKey?>(null) }
+    var before by remember { mutableStateOf(Place.SESSIONS) }
+    // What is written in them is not lost when a message is gone to: only leaving them does.
+    var instructed by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val instructions = remember(graph) { Kept(SessionInstructionsViewModel::class) { (server, id): Pair<String, String> -> graph.instructions(server, id) } }
+    DisposableEffect(instructions) { onDispose(instructions::clear) }
     val panel = remember { PanelWidth() }
     var chosen by remember { mutableStateOf<Pair<String, String>?>(null) }
     var place by remember { mutableStateOf<Place?>(null) }
     var goTo by remember { mutableStateOf<GoTo?>(null) }
-    // A server being written is not to be lost for a key.
+    // A server, or instructions, being written are not to be lost for a key.
     var writing by remember { mutableStateOf(false) }
     val commands = remember(graph) {
         SessionCommands(
@@ -86,8 +104,22 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
             onScreen = { place == Place.LIBRARY },
         )
     }
+    val openInstructions = { session: Pair<String, String> ->
+        instructed = session
+        place = Place.INSTRUCTIONS
+    }
+    val openAgent = { key: AgentKey ->
+        before = place ?: Place.SESSIONS
+        agent = key
+        place = Place.AGENT
+    }
     DisposableEffect(commands) {
-        window.commands = AppCommands(commands, libraryCommands, graph.audio, canShowServers = { place != Place.SERVERS && commands.canShow }, onServers = { place = Place.SERVERS })
+        window.commands = AppCommands(
+            commands, libraryCommands, graph.audio,
+            canShowServers = { place != Place.SERVERS && commands.canShow },
+            onServers = { place = Place.SERVERS },
+            onInstructions = openInstructions,
+        )
         onDispose { window.commands = null }
     }
     LaunchedEffect(graph) {
@@ -110,7 +142,7 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
         onDispose { window.onHide = {} }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalAvatars provides avatars) { Column(Modifier.fillMaxSize()) {
         MiniPlayer(graph.audio, onOpen = {
             val session = it.chat.serverId to it.chat.sessionId
             place = Place.SESSIONS
@@ -138,6 +170,8 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
                     onReconnect = graph::reconnect,
                     commands,
                     libraryCommands,
+                    onAgent = openAgent,
+                    onInstructions = openInstructions,
                 )
                 Place.LIBRARY -> library?.let { open ->
                     Library(
@@ -160,10 +194,41 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
                     graph,
                     onSessions = { place = Place.SESSIONS }.takeIf { servers.orEmpty().any { it.server.pairing != null } },
                     onWriting = { writing = it },
+                    onAgent = openAgent,
                 )
+                Place.AGENT, Place.EXPORT -> agent?.let { key ->
+                    val open = rememberViewModel(key) { graph.agents.open(key) }
+                    if (place == Place.AGENT) {
+                        AgentPage(open, onBack = { place = before }, onExport = { place = Place.EXPORT })
+                    } else {
+                        ExportPage(
+                            rememberViewModel(key) { graph.agents.export(key) },
+                            open.state.collectAsState().value?.info?.name.orEmpty(),
+                            onBack = { place = Place.AGENT },
+                            onSent = { inbox ->
+                                val session = key.serverId to inbox
+                                place = Place.SESSIONS
+                                chosen = session
+                                goTo = GoTo(session, message = null)
+                            },
+                        )
+                    }
+                }
+                Place.INSTRUCTIONS -> instructed?.let { session ->
+                    val shown = sessions.state.collectAsState().value.entry(session)
+                    InstructionsPage(
+                        instructions[session],
+                        shown?.name().orEmpty(),
+                        onChanged = { writing = it },
+                        onLeave = {
+                            instructions.letGo(session)
+                            place = Place.SESSIONS
+                        },
+                    )
+                }
             }
         }
-    }
+    } }
 }
 
 /** Lives as long as the window, so going to the servers and back keeps the search. */

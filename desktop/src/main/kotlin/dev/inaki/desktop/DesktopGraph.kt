@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import dev.inaki.app.data.audio.DataStoreAudioSettingsStore
 import dev.inaki.app.data.crypto.AesGcmCipher
 import dev.inaki.app.data.crypto.DataStoreTokenVault
+import dev.inaki.app.data.db.RoomAgentAvatars
 import dev.inaki.app.data.db.RoomAutoPlay
 import dev.inaki.app.data.db.RoomDraftStore
 import dev.inaki.app.data.db.RoomEphemeralStore
@@ -31,6 +32,7 @@ import dev.inaki.app.ui.chat.ChatViewModel
 import dev.inaki.app.ui.chat.EphemeralChatViewModel
 import dev.inaki.app.ui.chat.LiveChatSource
 import dev.inaki.app.ui.chat.LiveEphemeralSource
+import dev.inaki.app.ui.instructions.SessionInstructionsViewModel
 import dev.inaki.app.ui.servers.ManagerActions
 import dev.inaki.app.ui.servers.ServerActions
 import dev.inaki.app.ui.servers.ServerHub
@@ -48,6 +50,7 @@ import dev.inaki.core.servers.ServerManager
 import dev.inaki.core.servers.ServerStatus
 import dev.inaki.core.servers.SessionDirectory
 import dev.inaki.core.servers.SessionSync
+import dev.inaki.desktop.agents.Agents
 import dev.inaki.desktop.audio.Audio
 import dev.inaki.desktop.audio.MediaCenter
 import dev.inaki.desktop.audio.MediaKeys
@@ -124,6 +127,7 @@ class DesktopGraph private constructor(
     private val pairing: UncutPairing,
     val audio: Audio,
     val libraries: Libraries,
+    val agents: Agents,
     private val microphone: Microphone,
     private val newChat: (serverId: String, sessionId: String, title: String?, message: Long?) -> ChatViewModel,
     private val newEphemeralChat: (serverId: String, ephId: String) -> EphemeralChatViewModel,
@@ -164,6 +168,12 @@ class DesktopGraph private constructor(
 
     /** The conversation of an ephemeral. Whoever asks for it clears it, and with it the turn it runs. */
     fun ephemeralChat(serverId: String, ephId: String): EphemeralChatViewModel = newEphemeralChat(serverId, ephId)
+
+    /** The instructions of a session, kept though the app closes as they are saved. Whoever asks for it clears it. */
+    fun instructions(serverId: String, sessionId: String) = SessionInstructionsViewModel(
+        read = { sessions.instructions(serverId, sessionId) },
+        save = { text -> unfinished.run { sessions.setInstructions(serverId, sessionId, text) } },
+    )
 
     /** What a conversation records. It is kept by whoever asks for it. */
     fun voiceNote() = VoiceNote(microphone, audio.quiet, main)
@@ -349,9 +359,10 @@ class DesktopGraph private constructor(
             main.launch { sessions.observe().map { all -> all.sumOf { it.session.unread } }.distinctUntilChanged().collect(notices::unread) }
             val viewSettings = DataStoreViewSettingsStore(PreferenceDataStoreFactory.create(scope = scope + Dispatchers.IO) { directory.resolve("view.preferences_pb") })
             val libraries = Libraries(servers, manager, live.updates, hub, sessions, media, player, artifacts, viewSettings)
+            val agents = Agents(servers, manager, hub, sessions, RoomAgentAvatars(database), avatars, unfinished)
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope, deviceName), scope)
             val unsent = unsent(kept, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())
-            return DesktopGraph(hub, sessions, RoomSessionFolders(database), ephemerals, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), libraries, microphone, chat, ephemeralChat, sender, unfinished, scope, main, database)
+            return DesktopGraph(hub, sessions, RoomSessionFolders(database), ephemerals, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), libraries, agents, microphone, chat, ephemeralChat, sender, unfinished, scope, main, database)
         }
 
         /** How long closing waits for a message on its way. */

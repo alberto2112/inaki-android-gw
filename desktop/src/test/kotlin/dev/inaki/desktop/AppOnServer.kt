@@ -74,6 +74,9 @@ abstract class AppOnServer {
     private var graph: DesktopGraph? = null
     private var window by mutableStateOf(true)
 
+    /** The id the app gave to its only server. */
+    protected val serverId get() = graph!!.hub.servers.value!!.single().server.id
+
     /** Answers for the system: what it was asked to open, and where the person saves. */
     protected class Desk : SystemFiles {
         val opened = CopyOnWriteArrayList<File>()
@@ -94,6 +97,11 @@ abstract class AppOnServer {
         }
 
         override fun copied() = copied
+
+        /** The picture the person chooses. */
+        var picture: File? = null
+
+        override suspend fun askForPicture() = picture
 
         override suspend fun open(file: File) = hasApp.also { opened += file }
 

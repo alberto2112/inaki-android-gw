@@ -50,7 +50,7 @@ internal suspend fun appMenu(window: MainWindow): AppMenu {
         Res.string.menu_about, Res.string.menu_hide_others, Res.string.menu_file, Res.string.menu_close, Res.string.menu_view,
         Res.string.menu_sessions, Res.string.menu_full_screen, Res.string.menu_session, Res.string.menu_previous, Res.string.menu_next,
         Res.string.menu_playback, Res.string.menu_window, Res.string.menu_minimize, Res.string.menu_zoom, Res.string.menu_show, Res.string.menu_front,
-        Res.string.new_session, Res.string.new_ephemeral, Res.string.menu_close_ephemeral, Res.string.servers_title, Res.string.sessions_search, Res.string.session_rename,
+        Res.string.new_session, Res.string.new_ephemeral, Res.string.instructions_title, Res.string.menu_close_ephemeral, Res.string.servers_title, Res.string.sessions_search, Res.string.session_rename,
         Res.string.session_mark_read, Res.string.session_mark_unread, Res.string.folder_move, Res.string.chat_delete,
         Res.string.audio_play, Res.string.audio_pause, Res.string.audio_stop, Res.string.audio_back, Res.string.audio_forward,
         Res.string.audio_previous, Res.string.audio_next, Res.string.library_title, Res.string.library_chat_title, Res.string.library_search,
@@ -121,6 +121,7 @@ internal suspend fun appMenu(window: MainWindow): AppMenu {
                     does(Res.string.session_rename, Keys("r", shift = true), asks = true, can = { sessions.named != null }, go = { sessions.named?.let(sessions::rename) }),
                     does(Res.string.folder_move, Keys("m", shift = true), asks = true, can = { sessions.movable != null }, go = { sessions.movable?.let(sessions::move) }),
                     does(Res.string.library_chat_title, can = { sessions.open != null }, go = { sessions.open?.let { library.openOf(it.key) } }),
+                    does(Res.string.instructions_title, can = { sessions.open != null }, go = { sessions.open?.let { onInstructions(it.key) } }),
                     Line.Apart,
                     // Without keys: Command and Backspace erase a line of what is being written.
                     does(

@@ -1,8 +1,10 @@
 package dev.inaki.desktop.files
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import dev.inaki.desktop.agents.PICTURES
 import io.github.vinceglb.filekit.FileKit
 import io.github.vinceglb.filekit.dialogs.FileKitMode
+import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.openFilePicker
 import io.github.vinceglb.filekit.dialogs.openFileSaver
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +22,9 @@ interface SystemFiles {
 
     /** The system's dialog to choose the files to send: none when it is cancelled. */
     suspend fun askWhatToSend(): List<File>
+
+    /** The system's dialog to choose one picture, or null. */
+    suspend fun askForPicture(): File?
 
     /** What gives the files, or the picture, copied in another app; null when it is text or nothing. */
     fun copied(): (() -> List<File>)?
@@ -44,6 +49,8 @@ private object ThisSystemFiles : SystemFiles {
     override suspend fun askWhereToSave(name: String): File? = FileKit.openFileSaver(suggestedName = name, defaultExtension = null)?.file
 
     override suspend fun askWhatToSend(): List<File> = FileKit.openFilePicker(mode = FileKitMode.Multiple()).orEmpty().map { it.file }
+
+    override suspend fun askForPicture(): File? = FileKit.openFilePicker(type = FileKitType.File(PICTURES))?.file
 
     override fun copied() = copiedFiles()
 }

@@ -8,8 +8,6 @@ import dev.inaki.app.data.devicetools.AgentToolGrantStore
 import dev.inaki.app.ui.settings.DeviceToolPermissions
 import dev.inaki.app.ui.settings.DeviceToolSwitch
 import dev.inaki.app.ui.settings.PermissionState
-import dev.inaki.core.api.ApiResult
-import dev.inaki.core.api.AvatarProblem
 import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.core.devicetools.AgentToolGrant
 import dev.inaki.core.devicetools.DeviceTool
@@ -20,17 +18,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import dev.inaki.core.servers.ServerError
-import dev.inaki.core.servers.ServerResult
 import kotlinx.coroutines.launch
 import java.io.File
 import dev.inaki.core.devicetools.ListenedSession
 import dev.inaki.core.devicetools.SmsSubscription
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-
-/** What the server says about an agent, and where it lives. */
-data class AgentInfo(val name: String, val description: String?, val serverAlias: String)
 
 /** The agent screen (per-agent-device-tools S13). */
 data class AgentScreenState(
@@ -46,34 +39,6 @@ data class AgentScreenState(
     /** The server is too old for per-agent grants: nothing turned on here reaches it yet (S11). */
     val outdated: Boolean = false,
 )
-
-/** Why a photo change did not go through; the screen shows a message for each. */
-enum class AvatarError {
-    NOT_OPERATOR, INVALID_IMAGE, TOO_LARGE,
-
-    /** The picked image could not be read or shrunk to fit on this device. */
-    UNREADABLE,
-
-    /** Any other failure: no network, a server error. */
-    FAILED,
-    ;
-
-    companion object {
-        /** The error [result] stands for, or null when it succeeded. */
-        fun of(result: ServerResult<*>): AvatarError? = when (result) {
-            is ServerResult.Ok -> null
-            is ServerResult.Err -> {
-                val cause = (result.error as? ServerError.Api)?.cause
-                when (val problem = (cause as? ApiResult.HttpError)?.let(AvatarProblem::of)) {
-                    AvatarProblem.NOT_OPERATOR -> NOT_OPERATOR
-                    AvatarProblem.INVALID_IMAGE -> INVALID_IMAGE
-                    AvatarProblem.TOO_LARGE -> TOO_LARGE
-                    null -> FAILED
-                }
-            }
-        }
-    }
-}
 
 /**
  * One agent of one server: its avatar color on this phone, its photo (the server's, which only
@@ -91,7 +56,7 @@ class AgentViewModel(
     photo: Flow<File?>,
     operator: Flow<Boolean>,
     /** Uploads the (already shrunk) JPEG, or removes the photo when null, and re-syncs; the error, or null. */
-    private val changePhoto: suspend (ByteArray?) -> AvatarError?,
+    changePhoto: suspend (ByteArray?) -> AvatarError?,
     private val permissions: DeviceToolPermissions = DeviceToolPermissions(Build.VERSION.SDK_INT),
     /** The SMS subscriptions of every agent (listen-sms S7). */
     subscriptions: Flow<List<ListenedSession>> = flowOf(emptyList()),
@@ -180,45 +145,21 @@ class AgentViewModel(
     /** The device lock was passed, or the device has none. */
     fun shareConfirmed() = update { it.copy(sharedWithOperators = true) }
 
-    private val _avatarError = MutableStateFlow<AvatarError?>(null)
+    private val change = PhotoChange(viewModelScope, isOperator = { state.value.operator }, changePhoto)
 
     /** Why the last photo change failed; cleared by the next one or [dismissAvatarError]. */
-    val avatarError: StateFlow<AvatarError?> = _avatarError
-
-    private val _avatarBusy = MutableStateFlow(false)
+    val avatarError: StateFlow<AvatarError?> = change.error
 
     /** A photo change is on its way to the server. */
-    val avatarBusy: StateFlow<Boolean> = _avatarBusy
+    val avatarBusy: StateFlow<Boolean> = change.busy
 
-    /**
-     * Sets the photo from [jpeg], an image already shrunk to fit the server's cap (see [AvatarUpload]);
-     * null means the picked image could not be prepared. Operators only: for anyone else this does nothing.
-     */
-    fun setAvatarPhoto(jpeg: ByteArray?) = submitPhoto(jpeg, unreadable = jpeg == null)
+    /** Sets the photo from what [AvatarUpload] prepared, or says that it could not. Operators only: for anyone else this does nothing. */
+    fun setAvatarPhoto(jpeg: ByteArray?) = change.set(jpeg)
 
     /** Removes the photo from the server. Operators only. */
-    fun removeAvatarPhoto() = submitPhoto(null, unreadable = false)
+    fun removeAvatarPhoto() = change.remove()
 
-    fun dismissAvatarError() {
-        _avatarError.value = null
-    }
-
-    private fun submitPhoto(jpeg: ByteArray?, unreadable: Boolean) {
-        if (!state.value.operator || _avatarBusy.value) return
-        _avatarError.value = null
-        if (unreadable) {
-            _avatarError.value = AvatarError.UNREADABLE
-            return
-        }
-        _avatarBusy.value = true
-        viewModelScope.launch {
-            try {
-                _avatarError.value = changePhoto(jpeg)
-            } finally {
-                _avatarBusy.value = false
-            }
-        }
-    }
+    fun dismissAvatarError() = change.dismissError()
 
     fun setAvatarColor(color: Int) = avatar { AgentAvatar(key, color) }
 

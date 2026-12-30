@@ -62,9 +62,11 @@ import dev.inaki.app.ui.sessions.folderItem
 import dev.inaki.app.ui.sessions.listKey
 import dev.inaki.app.ui.sessions.rowDetail
 import dev.inaki.app.ui.sessions.shortTime
+import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.core.servers.ServerStatus
 import dev.inaki.app.ui.servers.ServerView
 import dev.inaki.desktop.Unsent
+import dev.inaki.desktop.agents.Avatar
 import dev.inaki.desktop.chat.MaskIcon
 import dev.inaki.desktop.library.LibraryIcon
 import dev.inaki.desktop.resources.*
@@ -81,6 +83,18 @@ internal val ListEntry.key
     get() = when (this) {
         is ListEntry.Persistent -> row.key
         is ListEntry.Temporary -> row.key
+    }
+
+internal val ListEntry.agent
+    get() = when (this) {
+        is ListEntry.Persistent -> AgentKey(row.serverId, row.agentId)
+        is ListEntry.Temporary -> AgentKey(row.serverId, row.agentId)
+    }
+
+internal val ListEntry.agentName
+    get() = when (this) {
+        is ListEntry.Persistent -> row.agentName
+        is ListEntry.Temporary -> row.agentName
     }
 
 internal val ListEntry.title
@@ -233,7 +247,7 @@ internal fun SessionList(
                 val folder = if (state.searching) state.book.folderOf(entry.folderItem)?.name else null
                 ContextMenuArea(items = entry.menu(state, actions, onToggleUnread, onDelete)) {
                     Box(if (inThread) Modifier.inThread() else Modifier) {
-                        SessionItem(entry, folder, unsent[entry.key], chosen = entry.key == chosen, onClick = { onChoose(entry.key) })
+                        SessionItem(entry, avatar = state.serverAvatars, folder, unsent[entry.key], chosen = entry.key == chosen, onClick = { onChoose(entry.key) })
                     }
                 }
             }
@@ -287,6 +301,8 @@ private fun Kinds(state: SessionsUiState, onSelect: (SessionKind) -> Unit) = Row
 @Composable
 private fun SessionItem(
     entry: ListEntry,
+    /** Whether its agent is to be seen: not where all of them are of the same one. */
+    avatar: Boolean,
     /** The folder it is in, when it has to be said. */
     folder: String?,
     unsent: Unsent?,
@@ -296,35 +312,38 @@ private fun SessionItem(
     val row = (entry as? ListEntry.Persistent)?.row
     val weight = if (row?.shownUnread == true) FontWeight.Bold else FontWeight.Normal
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(
+    Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(if (chosen) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
             .selectable(chosen, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (row == null) Icon(MaskIcon, contentDescription = stringResource(Res.string.filter_ephemeral), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(entry.name(), Modifier.weight(1f), fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(entry.time(), style = MaterialTheme.typography.labelSmall, color = muted)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                listOfNotNull(folder?.let { stringResource(Res.string.folder_in, it) }, entry.detail()).joinToString(" · "),
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.bodySmall,
-                color = muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            when {
-                row == null -> Unit
-                row.confirming -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                row.unread > 0 -> Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(if (row.unread > 99) "99+" else "${row.unread}") }
+        if (avatar) Avatar(entry.agent, entry.agentName, 36.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (row == null) Icon(MaskIcon, contentDescription = stringResource(Res.string.filter_ephemeral), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(entry.name(), Modifier.weight(1f), fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(entry.time(), style = MaterialTheme.typography.labelSmall, color = muted)
             }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    listOfNotNull(folder?.let { stringResource(Res.string.folder_in, it) }, entry.detail()).joinToString(" · "),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                when {
+                    row == null -> Unit
+                    row.confirming -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                    row.unread > 0 -> Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(if (row.unread > 99) "99+" else "${row.unread}") }
+                }
+            }
+            unsent?.Notice()
         }
-        unsent?.Notice()
     }
 }
 
