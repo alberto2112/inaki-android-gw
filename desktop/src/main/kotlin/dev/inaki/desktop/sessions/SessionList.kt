@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -27,6 +29,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +75,27 @@ internal fun SessionRow.name(inbox: Boolean): String =
 internal fun SessionRow.toggleLabel(): StringResource =
     if (shownUnread) Res.string.session_mark_read else Res.string.session_mark_unread
 
+/** Which line of the list [key] is, counting the ones that are not sessions; null when it shows none. */
+private fun SessionsUiState.placeOf(key: Pair<String, String>?): Int? {
+    val lines = buildList {
+        addAll(sections.inbox.map { it.key })
+        folders.forEach { group ->
+            add(null)
+            if (!group.folded) addAll(group.rows.map { it.key })
+        }
+        if (folders.isNotEmpty() && sections.persistent.isNotEmpty()) add(null)
+        addAll(sections.persistent.map { it.key })
+    }
+    return if (key == null) null else lines.indexOf(key).takeIf { it >= 0 }
+}
+
+private suspend fun LazyListState.bringIntoView(index: Int) {
+    val seen = layoutInfo.visibleItemsInfo.filter { it.offset >= layoutInfo.viewportStartOffset && it.offset + it.size <= layoutInfo.viewportEndOffset }
+    if (seen.isEmpty() || seen.any { it.index == index }) return
+    // Just inside, with the one before it in sight.
+    if (index < seen.first().index) animateScrollToItem((index - 1).coerceAtLeast(0)) else animateScrollToItem((index - seen.size + 2).coerceAtLeast(0))
+}
+
 /** The inbox first, then the folders, then the other sessions by their last change, whatever their server. */
 @Composable
 internal fun SessionList(
@@ -82,8 +108,15 @@ internal fun SessionList(
     onToggleUnread: (SessionRow) -> Unit,
     onDelete: (SessionRow) -> Unit,
     onServers: () -> Unit,
+    commands: SessionCommands,
     modifier: Modifier = Modifier,
 ) {
+    val search = remember { FocusRequester() }
+    LaunchedEffect(commands.asked) {
+        if (commands.asked != SessionCommands.Ask.SEARCH) return@LaunchedEffect
+        search.requestFocus()
+        commands.asked = null
+    }
     Column(modifier.fillMaxHeight()) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -97,7 +130,7 @@ internal fun SessionList(
                 Told(stringResource(Res.string.sessions_offline, away.joinToString()))
             }
             unsent.values.fold(Unsent(), Unsent::plus).text()?.let { Told(it) }
-            NewSession(state, onCreate = actions::create)
+            NewSession(state, commands, onCreate = actions::create)
             OutlinedTextField(
                 value = state.query,
                 onValueChange = {
@@ -107,7 +140,7 @@ internal fun SessionList(
                         actions.setQuery(it)
                     }
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusRequester(search),
                 label = { Text(stringResource(Res.string.sessions_search)) },
                 singleLine = true,
             )
@@ -117,7 +150,10 @@ internal fun SessionList(
             if (state.query.isNotBlank()) Hint(Res.string.sessions_empty_search)
             else if (state.overall != OverallStatus.CHECKING) Hint(Res.string.sessions_empty)
         }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+        val list = rememberLazyListState()
+        // Chosen with a key it may be further than what is seen.
+        LaunchedEffect(chosen) { state.placeOf(chosen)?.let { list.bringIntoView(it) } }
+        LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
             fun sessions(rows: List<SessionRow>, inThread: Boolean = false) = items(rows, key = { "${it.serverId}/${it.sessionId}" }) { row ->
                 val inbox = state.isInbox(row)
                 val toggle = stringResource(row.toggleLabel())
@@ -216,9 +252,14 @@ private fun Told(text: String, color: Color = MaterialTheme.colorScheme.onSurfac
 
 /** Starts a session: at once with the only agent there is, or with the one chosen from a menu. */
 @Composable
-private fun NewSession(state: SessionsUiState, onCreate: (serverId: String, agentId: String) -> Unit) {
+private fun NewSession(state: SessionsUiState, commands: SessionCommands, onCreate: (serverId: String, agentId: String) -> Unit) {
     val choices = state.newSession.choices
     var choosing by remember { mutableStateOf(false) }
+    LaunchedEffect(commands.asked) {
+        if (commands.asked != SessionCommands.Ask.NEW) return@LaunchedEffect
+        choosing = true
+        commands.asked = null
+    }
     Box {
         Button(
             onClick = { choices.singleOrNull()?.let { onCreate(it.key.serverId, it.key.agentId) } ?: run { choosing = true } },

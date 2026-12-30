@@ -296,4 +296,22 @@
     <string name="slash_reload">Restart the server</string>
     <string name="slash_help">List the commands</string>
     <string name="slash_backup">Export agents and receive the copy here</string>
+
+    <!-- The menu bar of the Mac. -->
+    <string name="menu_about">About Iñaki</string>
+    <string name="menu_hide_others">Hide Others</string>
+    <string name="menu_file">File</string>
+    <string name="menu_close">Close Window</string>
+    <string name="menu_view">View</string>
+    <string name="menu_sessions">Sessions</string>
+    <string name="menu_full_screen">Enter Full Screen</string>
+    <string name="menu_session">Session</string>
+    <string name="menu_previous">Previous Session</string>
+    <string name="menu_next">Next Session</string>
+    <string name="menu_playback">Playback</string>
+    <string name="menu_window">Window</string>
+    <string name="menu_minimize">Minimize</string>
+    <string name="menu_zoom">Zoom</string>
+    <string name="menu_show">Show Iñaki</string>
+    <string name="menu_front">Bring All to Front</string>
 </resources>

@@ -72,6 +72,7 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
     /** A turn runs: what is sent waits for the agent to read it, and can be taken back until [read]. */
     @Volatile
     var busy = false
+    var agents = AGENTS
 
     /** What the user may do: with `operator`, all the commands. */
     @Volatile
@@ -228,10 +229,10 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
     private fun answer(request: RecordedRequest): MockResponse = when {
         request.method == "HEAD" -> json(401, "{}")
         request.url.encodedPath == "/v1/pair" ->
-            pairingHeld?.await().let { if (token in request.body!!.utf8()) json(200, """{"token_dispositivo":"device-tok","device_id":"dev1","usuario":$USER,"agentes":$AGENTS}""")
+            pairingHeld?.await().let { if (token in request.body!!.utf8()) json(200, """{"token_dispositivo":"device-tok","device_id":"dev1","usuario":$USER,"agentes":$agents}""")
             else json(401, """{"error":"token_invalido","detalle":"no"}""") }
         request.headers["Authorization"] != "Bearer device-tok" -> json(401, """{"error":"token_invalido","detalle":"no"}""")
-        request.url.encodedPath == "/v1/me" -> json(200, """{"usuario":${USER.replace("usuario", role)},"agentes":$AGENTS,"capacidades":["client_message_id","message_queue"]}""")
+        request.url.encodedPath == "/v1/me" -> json(200, """{"usuario":${USER.replace("usuario", role)},"agentes":$agents,"capacidades":["client_message_id","message_queue"]}""")
         request.url.encodedPath == "/v1/events" -> stream()
         request.url.encodedPath == "/v1/sessions" && request.method == "POST" -> {
             sessions["created"] = session("created", null, updated = "2026-01-03T10:00:00Z")

@@ -7,8 +7,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import dev.inaki.desktop.mac.Dock
+import dev.inaki.desktop.mac.MenuBar
 import dev.inaki.desktop.mac.Presence
 import dev.inaki.desktop.mac.onMac
+import dev.inaki.desktop.menu.appMenu
 import dev.inaki.desktop.notices.MacNotices
 import dev.inaki.desktop.notices.NoNotices
 import dev.nucleusframework.application.LocalNucleusWindow
@@ -62,9 +64,10 @@ fun main(args: Array<String>) {
     exitProcess(0)
 }
 
-/** What an app without a window in sight needs of macOS. */
-private fun stayOnTheMac(window: MainWindow) {
+/** What macOS has to know of the app: how to go on without a window in sight, and its menu. */
+private suspend fun stayOnTheMac(window: MainWindow) {
     Dock.onClick(open = window::show)
     Presence.watch(window::away, window::fullScreenLeft)
     Presence.stayAwake()
+    MenuBar.install(appMenu(window))
 }

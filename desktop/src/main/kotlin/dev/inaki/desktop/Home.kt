@@ -17,8 +17,10 @@ import dev.inaki.app.ui.sessions.SessionsViewModel
 import dev.inaki.desktop.artifacts.PanelWidth
 import dev.inaki.desktop.audio.MiniPlayer
 import dev.inaki.desktop.chat.Picking
+import dev.inaki.desktop.menu.AppCommands
 import dev.inaki.desktop.servers.Servers
 import dev.inaki.desktop.sessions.GoTo
+import dev.inaki.desktop.sessions.SessionCommands
 import dev.inaki.desktop.sessions.Sessions
 import dev.inaki.desktop.voice.VoiceNote
 import dev.inaki.desktop.voice.VoicePhase
@@ -42,6 +44,21 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
     var chosen by remember { mutableStateOf<Pair<String, String>?>(null) }
     var place by remember { mutableStateOf<Place?>(null) }
     var goTo by remember { mutableStateOf<GoTo?>(null) }
+    // A server being written is not to be lost for a key.
+    var writing by remember { mutableStateOf(false) }
+    val commands = remember(graph) {
+        SessionCommands(
+            sessions,
+            chosen = { chosen },
+            onChoose = { chosen = it },
+            mayShow = { !writing && graph.hub.servers.value.orEmpty().any { it.server.pairing != null } },
+            onShow = { place = Place.SESSIONS },
+        )
+    }
+    DisposableEffect(commands) {
+        window.commands = AppCommands(commands, graph.audio, canShowServers = { place == Place.SESSIONS && commands.canShow }, onServers = { place = Place.SERVERS })
+        onDispose { window.commands = null }
+    }
     LaunchedEffect(graph) {
         val loaded = graph.hub.servers.first { it != null }.orEmpty()
         place = if (loaded.any { it.server.pairing != null }) Place.SESSIONS else Place.SERVERS
@@ -87,10 +104,12 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
                     onGone = { goTo = null },
                     onServers = { place = Place.SERVERS },
                     onReconnect = graph::reconnect,
+                    commands,
                 )
                 Place.SERVERS -> Servers(
                     graph,
                     onSessions = { place = Place.SESSIONS }.takeIf { servers.orEmpty().any { it.server.pairing != null } },
+                    onWriting = { writing = it },
                 )
             }
         }
