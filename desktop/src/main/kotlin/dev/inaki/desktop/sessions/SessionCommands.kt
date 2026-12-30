@@ -22,13 +22,21 @@ internal class SessionCommands(
     /** What the list has to open for the person to go on, until it does. */
     var asked by mutableStateOf<Ask?>(null)
 
-    /** The one on screen. */
-    var conversation: ChatViewModel? = null
+    /** The session on the right, which a search may leave out of the list. */
+    class Open(val row: SessionRow, val conversation: ChatViewModel)
+
+    var onScreen: Open? = null
+
+    /** A picture is over everything. */
+    var covered = false
+
+    /** The one last gone to from here, for the list to show it, until it does. */
+    var reached by mutableStateOf<Pair<String, String>?>(null)
 
     private val state get() = viewModel.state.value
 
     /** Nothing waits for an answer over them: what is behind a dialog is not to be changed. */
-    private val free get() = mayShow() && state.menu == null && state.renaming == null && conversation?.state?.value?.delete == null
+    private val free get() = mayShow() && !covered && state.menu == null && state.renaming == null && onScreen?.conversation?.state?.value?.delete == null
 
     val canShow get() = free
 
@@ -49,7 +57,7 @@ internal class SessionCommands(
     }
 
     /** The session on screen, when something can be done with it. */
-    val open: SessionRow? get() = if (conversation != null && free) state.row(chosen()) else null
+    val open: SessionRow? get() = onScreen?.row?.takeIf { free && it.key == chosen() }?.let { state.row(it.key) ?: it }
 
     /** The same, when it can have a name and a folder: the inbox has neither. */
     val named: SessionRow? get() = open?.takeUnless(state::isInbox)
@@ -66,7 +74,7 @@ internal class SessionCommands(
 
     /** It asks before. */
     fun delete() {
-        conversation?.askDelete()
+        onScreen?.conversation?.askDelete()
     }
 
     fun canStep(by: Int) = free && state.beside(chosen(), by) != null
@@ -76,6 +84,7 @@ internal class SessionCommands(
         val next = state.beside(chosen(), by) ?: return
         show()
         onChoose(next.key)
+        reached = next.key
     }
 }
 

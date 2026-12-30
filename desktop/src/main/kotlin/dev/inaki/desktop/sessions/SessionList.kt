@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +57,7 @@ import dev.inaki.app.ui.servers.ServerView
 import dev.inaki.desktop.Unsent
 import dev.inaki.desktop.resources.*
 import dev.inaki.desktop.servers.color
+import kotlinx.coroutines.flow.first
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -89,11 +91,17 @@ private fun SessionsUiState.placeOf(key: Pair<String, String>?): Int? {
     return if (key == null) null else lines.indexOf(key).takeIf { it >= 0 }
 }
 
+/** Scrolls what is needed for a line to be whole, at the edge it comes from. */
 private suspend fun LazyListState.bringIntoView(index: Int) {
-    val seen = layoutInfo.visibleItemsInfo.filter { it.offset >= layoutInfo.viewportStartOffset && it.offset + it.size <= layoutInfo.viewportEndOffset }
-    if (seen.isEmpty() || seen.any { it.index == index }) return
-    // Just inside, with the one before it in sight.
-    if (index < seen.first().index) animateScrollToItem((index - 1).coerceAtLeast(0)) else animateScrollToItem((index - seen.size + 2).coerceAtLeast(0))
+    // A list just made has nothing laid out yet.
+    val lines = snapshotFlow { layoutInfo.visibleItemsInfo }.first { it.isNotEmpty() }
+    val here = lines.firstOrNull { it.index == index }
+    // Lines on the way may not be as tall as the last one seen: it is about right, and never past it.
+    val room = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding - (here ?: lines.last()).size
+    when {
+        index < lines.first().index || here != null && here.offset < 0 -> animateScrollToItem(index)
+        here == null || here.offset > room -> animateScrollToItem(index, -room.coerceAtLeast(0))
+    }
 }
 
 /** The inbox first, then the folders, then the other sessions by their last change, whatever their server. */
@@ -151,8 +159,11 @@ internal fun SessionList(
             else if (state.overall != OverallStatus.CHECKING) Hint(Res.string.sessions_empty)
         }
         val list = rememberLazyListState()
-        // Chosen with a key it may be further than what is seen.
-        LaunchedEffect(chosen) { state.placeOf(chosen)?.let { list.bringIntoView(it) } }
+        // Chosen with a key it may be further than what is seen; with the mouse it is under it.
+        LaunchedEffect(commands.reached) {
+            state.placeOf(commands.reached ?: return@LaunchedEffect)?.let { list.bringIntoView(it) }
+            commands.reached = null
+        }
         LazyColumn(Modifier.weight(1f), list, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
             fun sessions(rows: List<SessionRow>, inThread: Boolean = false) = items(rows, key = { "${it.serverId}/${it.sessionId}" }) { row ->
                 val inbox = state.isInbox(row)

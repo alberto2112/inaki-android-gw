@@ -122,9 +122,10 @@ internal fun Sessions(
                     // The one a new conversation opened on needs nothing else.
                     val first = remember(shown.key) { asked }
                     val conversation = rememberViewModel(shown.key) { chat(shown.serverId, shown.sessionId, shown.title, first?.message) }
-                    DisposableEffect(conversation) {
-                        commands.conversation = conversation
-                        onDispose { if (commands.conversation === conversation) commands.conversation = null }
+                    DisposableEffect(shown, conversation) {
+                        val open = SessionCommands.Open(shown, conversation)
+                        commands.onScreen = open
+                        onDispose { if (commands.onScreen === open) commands.onScreen = null }
                     }
                     LaunchedEffect(asked) {
                         if (asked == null) return@LaunchedEffect
@@ -144,7 +145,7 @@ internal fun Sessions(
                             Chat(
                                 conversation, shown.name(inbox), shown.agentName, connection, picking(shown.key), voice(shown.key), shown.key, panel,
                                 onSent = { scope.launch { audio.listening.reopen(shown.serverId, shown.sessionId, at = System.currentTimeMillis()) } },
-                                onDeleted = { onChoose(null) }, onServers, onReconnect,
+                                onDeleted = { onChoose(null) }, onServers, onReconnect, onCovered = { commands.covered = it },
                             )
                         }
                     }

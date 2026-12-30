@@ -3,11 +3,14 @@ package dev.inaki.desktop.menu
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
@@ -15,6 +18,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.rightClick
 import dev.inaki.desktop.AppOnServer
 import dev.inaki.desktop.audio.SoundState
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import javax.imageio.ImageIO
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,6 +47,13 @@ class AppMenuTest : AppOnServer() {
         .getOrElse { throw AssertionError(what, it) }
 
     private fun chosen(name: String) = compose.onAllNodes(isSelected() and hasText(name, substring = true)).fetchSemanticsNodes().isNotEmpty()
+
+    /** The chosen line is whole in the list: with its height, which is the one of any other. */
+    private fun assertWhole() {
+        compose.waitForIdle()
+        val line = compose.onNode(isSelected()).assertIsDisplayed().fetchSemanticsNode()
+        assertEquals(line.size.height.toFloat(), line.boundsInRoot.height, 1f)
+    }
 
     private fun openTwo() {
         openPaired(
@@ -155,6 +168,55 @@ class AppMenuTest : AppOnServer() {
         waitUntil("not searched") { compose.onAllNodes(hasText("Garden")).fetchSemanticsNodes().isEmpty() }
         choose("Search sessions")
         compose.onNode(hasSetTextAction() and hasText("Search sessions")).assertIsFocused()
+    }
+
+    @Test
+    fun `what a search leaves out of the list can still be done to the open session`() {
+        openTwo()
+        click("Garden")
+        choose("Search sessions")
+        compose.onNode(hasSetTextAction() and hasText("Search sessions")).performTextInput("Tri")
+        waitUntil("not searched") { compose.onAllNodes(isSelected()).fetchSemanticsNodes().isEmpty() }
+        assertTrue(can("Mark as unread"))
+        choose("Rename…")
+        waitFor("Save")
+        waitUntil("not its name") { compose.onAllNodes(hasSetTextAction() and hasText("Garden")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun `a session chosen out of sight comes into it, also from the servers`() {
+        val names = (10..60).map { "Session $it" }
+        openPaired(*names.mapIndexed { i, name -> "s$i" to server.session("s$i", name, updated = "2026-01-02T10:00:${59 - i}Z") }.toTypedArray())
+        waitFor(names.first())
+        click(names.first())
+        repeat(20) { choose("Next Session") }
+        waitUntil("not in sight") { chosen(names[20]) }
+        assertWhole()
+
+        choose("Servers")
+        waitUntil("still in the sessions") { !can("Servers") }
+        choose("Next Session")
+        waitUntil("not in sight from the servers") { chosen(names[21]) }
+        assertWhole()
+        repeat(21) { choose("Previous Session") }
+        waitUntil("not back in sight") { chosen(names[0]) }
+        assertWhole()
+    }
+
+    @Test
+    fun `a picture looked at is not left behind`() {
+        server.files["f1"] = ByteArrayOutputStream().also { ImageIO.write(BufferedImage(80, 40, BufferedImage.TYPE_INT_RGB), "png", it) }.toByteArray()
+        server.write("b", "assistant", "Look", ""","adjuntos":[{"file_id":"f1","nombre":"sea.png","mime":"image/png","tamano":250}]""")
+        openTwo()
+        click("Trip")
+        waitFor("Look")
+        waitUntil("no picture") { compose.onAllNodes(hasContentDescription("sea.png") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(can("Next Session"))
+        compose.onNodeWithContentDescription("sea.png").performClick()
+        waitUntil("not large") { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty() }
+        for (line in listOf("Next Session", "New session", "Mark as unread", "Delete session…", "Search sessions", "Servers")) assertFalse(can(line), line)
+        compose.onNodeWithContentDescription("Close").performClick()
+        waitUntil("still covered") { can("Next Session") }
     }
 
     @Test
