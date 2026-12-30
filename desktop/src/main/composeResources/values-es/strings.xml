@@ -303,4 +303,22 @@
     <string name="slash_reload">Reiniciar el servidor</string>
     <string name="slash_help">Listar los comandos</string>
     <string name="slash_backup">Exportar agentes y recibir la copia aquí</string>
+
+    <!-- The menu bar of the Mac. -->
+    <string name="menu_about">Acerca de Iñaki</string>
+    <string name="menu_hide_others">Ocultar otros</string>
+    <string name="menu_file">Archivo</string>
+    <string name="menu_close">Cerrar ventana</string>
+    <string name="menu_view">Visualización</string>
+    <string name="menu_sessions">Sesiones</string>
+    <string name="menu_full_screen">Usar pantalla completa</string>
+    <string name="menu_session">Sesión</string>
+    <string name="menu_previous">Sesión anterior</string>
+    <string name="menu_next">Sesión siguiente</string>
+    <string name="menu_playback">Reproducción</string>
+    <string name="menu_window">Ventana</string>
+    <string name="menu_minimize">Minimizar</string>
+    <string name="menu_zoom">Zoom</string>
+    <string name="menu_show">Mostrar Iñaki</string>
+    <string name="menu_front">Traer todo al frente</string>
 </resources>

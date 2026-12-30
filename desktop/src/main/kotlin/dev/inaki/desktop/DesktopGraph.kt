@@ -42,6 +42,9 @@ import dev.inaki.core.servers.ServerStatus
 import dev.inaki.core.servers.SessionDirectory
 import dev.inaki.core.servers.SessionSync
 import dev.inaki.desktop.audio.Audio
+import dev.inaki.desktop.audio.MediaCenter
+import dev.inaki.desktop.audio.MediaKeys
+import dev.inaki.desktop.audio.NoMediaCenter
 import dev.inaki.desktop.audio.QueuePlayer
 import dev.inaki.desktop.audio.Quiet
 import dev.inaki.desktop.audio.Sound
@@ -55,6 +58,8 @@ import dev.inaki.desktop.notices.NoNotices
 import dev.inaki.desktop.notices.Notices
 import dev.inaki.desktop.notices.kindNames
 import dev.inaki.desktop.notices.label
+import dev.inaki.desktop.resources.Res
+import dev.inaki.desktop.resources.chat_voice_note
 import dev.inaki.desktop.secrets.MasterKey
 import dev.inaki.desktop.secrets.SecretStore
 import dev.inaki.desktop.servers.UncutPairing
@@ -92,6 +97,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
+import org.jetbrains.compose.resources.getString
 
 /** Everything the screens use, built once per process off the main thread. */
 class DesktopGraph private constructor(
@@ -177,6 +183,7 @@ class DesktopGraph private constructor(
             microphone: Microphone = SystemMicrophone,
             inSight: StateFlow<Boolean> = MutableStateFlow(true),
             notices: Notices = NoNotices,
+            mediaCenter: MediaCenter = NoMediaCenter,
         ): DesktopGraph {
             val key = MasterKey(secrets).apply { get() }
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -244,6 +251,7 @@ class DesktopGraph private constructor(
             // What sounds lives on the main thread, for as long as the app is open.
             val main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
             val queue = QueuePlayer(sounds, main)
+            main.launch { MediaKeys(queue, mediaCenter).run(getString(Res.string.chat_voice_note)) }
             val player = CascadePlayer(
                 queue,
                 LiveCascadeSource(servers, manager, media, live.updates),

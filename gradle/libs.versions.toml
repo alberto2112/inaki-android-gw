@@ -96,6 +96,7 @@ jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
 compose-desktop-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "composeDesktop" }
 compose-desktop-ui-test = { module = "org.jetbrains.compose.ui:ui-test-junit4", version.ref = "composeDesktop" }
 nucleus-audio-player = { module = "dev.nucleusframework:nucleus.audio-player", version.ref = "nucleus" }
+nucleus-media-control = { module = "dev.nucleusframework:nucleus.media-control", version.ref = "nucleus" }
 nucleus-notification-macos = { module = "dev.nucleusframework:nucleus.notification-macos", version.ref = "nucleus" }
 nucleus-application = { module = "dev.nucleusframework:nucleus.nucleus-application", version.ref = "nucleus" }
 nucleus-webview = { module = "dev.nucleusframework:nucleus.webview", version.ref = "nucleus" }

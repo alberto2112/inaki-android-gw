@@ -1,6 +1,7 @@
 package dev.inaki.desktop.servers
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -17,12 +18,17 @@ import kotlinx.coroutines.launch
 /** The form that is open: a new server when [id] is null. */
 private data class OpenForm(val id: String?, val pair: Boolean = false)
 
-/** The servers, and the form to add, edit and pair them; [onSessions] once there are sessions to go to. */
+/** The servers, and the form to add, edit and pair them; [onSessions] once there are sessions to go to. [onWriting] tells whether one is being written. */
 @Composable
-fun Servers(graph: DesktopGraph, onSessions: (() -> Unit)?) {
+fun Servers(graph: DesktopGraph, onSessions: (() -> Unit)?, onWriting: (Boolean) -> Unit) {
     val servers by graph.hub.servers.collectAsState()
     val scope = rememberCoroutineScope()
     var form by remember { mutableStateOf<OpenForm?>(null) }
+
+    DisposableEffect(form != null) {
+        onWriting(form != null)
+        onDispose { onWriting(false) }
+    }
 
     val open = form
     if (open != null) {

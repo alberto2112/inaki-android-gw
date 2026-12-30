@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import dev.inaki.app.playback.AudioPlayer
 import dev.inaki.app.playback.TrackInfo
 import dev.inaki.desktop.chat.CloseIcon
 import dev.inaki.desktop.resources.*
@@ -67,11 +68,10 @@ internal fun MiniPlayer(audio: Audio, onOpen: (TrackInfo) -> Unit) {
         val info = shown.info ?: return@AnimatedVisibility
         Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                fun skip(by: Long) = player.progress()?.let { player.seekTo((it.positionMs + by).coerceIn(0, it.durationMs ?: Long.MAX_VALUE)) }
                 if (neighbours.previous) Control(PreviousTrackIcon, Res.string.audio_previous, onClick = audio.queue::previous)
-                Control(Back5Icon, Res.string.audio_back) { skip(-SKIP_MS) }
+                Control(Back5Icon, Res.string.audio_back) { player.skip(-SKIP_MS) }
                 if (shown.playing) Control(PauseIcon, Res.string.audio_pause, onClick = player::pause) else Control(PlayIcon, Res.string.audio_play, onClick = player::resume)
-                Control(Forward5Icon, Res.string.audio_forward) { skip(SKIP_MS) }
+                Control(Forward5Icon, Res.string.audio_forward) { player.skip(SKIP_MS) }
                 if (neighbours.previous) Control(NextTrackIcon, Res.string.audio_next, enabled = neighbours.next, onClick = audio.queue::next)
                 TrackName(info, onClick = { onOpen(info) }, Modifier.weight(1f))
                 ProgressLine(shown.trackId, player::progress, player::seekTo, Modifier.weight(1f))
@@ -82,7 +82,12 @@ internal fun MiniPlayer(audio: Audio, onOpen: (TrackInfo) -> Unit) {
     }
 }
 
-private const val SKIP_MS = 5_000L
+/** Moves what sounds [by] that much, without leaving it. */
+internal fun AudioPlayer.skip(by: Long) {
+    progress()?.let { seekTo((it.positionMs + by).coerceIn(0, it.durationMs ?: Long.MAX_VALUE)) }
+}
+
+internal const val SKIP_MS = 5_000L
 private const val BROKEN_MS = 6_000L
 
 @Composable

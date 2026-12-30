@@ -58,6 +58,8 @@ internal fun Chat(
     onDeleted: () -> Unit,
     onServers: () -> Unit,
     onReconnect: () -> Unit,
+    /** Whether a picture is over everything. */
+    onCovered: (Boolean) -> Unit,
 ) {
     val state by chat.state.collectAsState()
     val offline = connection?.status == ServerStatus.OFFLINE
@@ -166,6 +168,10 @@ internal fun Chat(
         }
     }
     state.delete?.let { DeleteSession(title, agent, it, working = state.turn != null, onConfirm = chat::confirmDelete, onDismiss = chat::dismissDelete) }
+    DisposableEffect(looking != null) {
+        onCovered(looking != null)
+        onDispose { onCovered(false) }
+    }
     looking?.let { shown ->
         val all = remember(state.messages) { state.messages.flatMap { it.attachments }.filter { it.isPicture }.distinctBy { it.fileId } }
         PictureViewer(shown, all, files, notices, onShow = { looking = it }, onClose = { looking = null })

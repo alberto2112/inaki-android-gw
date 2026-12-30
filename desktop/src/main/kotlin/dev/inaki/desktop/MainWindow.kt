@@ -1,5 +1,6 @@
 package dev.inaki.desktop
 
+import dev.inaki.desktop.menu.AppCommands
 import dev.nucleusframework.application.NucleusWindow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -26,6 +27,12 @@ class MainWindow {
 
     /** The session (its server and its id) somebody asked for from outside, until [sessionShown]. */
     val wanted: StateFlow<Pair<String, String>?> = session.asStateFlow()
+
+    /** What the system says of it now. On the main thread. */
+    val isFullScreen: Boolean get() = window?.isFullscreen == true
+
+    /** What the menu does on the screen it shows; null while the app opens. On the main thread. */
+    internal var commands: AppCommands? = null
 
     /** Told on the main thread when it goes out of sight for being closed. */
     var onHide: () -> Unit = {}

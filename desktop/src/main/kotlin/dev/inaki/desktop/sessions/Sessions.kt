@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -73,6 +74,7 @@ internal fun Sessions(
     onGone: () -> Unit,
     onServers: () -> Unit,
     onReconnect: () -> Unit,
+    commands: SessionCommands,
 ) {
     val state by viewModel.state.collectAsState()
     // A search would hide it.
@@ -89,11 +91,6 @@ internal fun Sessions(
     Notice(state.renameFailed, Res.string.rename_failed, notices)
     Notice(state.unreadFailed, Res.string.unread_failed, notices)
 
-    // Left open, what comes next would mark it read again.
-    val toggleUnread = { row: SessionRow ->
-        if (row.key == chosen && !row.shownUnread) onChoose(null)
-        viewModel.toggleUnread(row)
-    }
     // Asked from the list: it opens, so what is about to be deleted is in sight.
     var deleting by remember { mutableStateOf<Pair<String, String>?>(null) }
     Box(Modifier.fillMaxSize()) {
@@ -105,12 +102,13 @@ internal fun Sessions(
                 chosen = chosen,
                 actions = viewModel,
                 onChoose = { onChoose(it.key) },
-                onToggleUnread = toggleUnread,
+                onToggleUnread = commands::toggleUnread,
                 onDelete = {
                     onChoose(it.key)
                     deleting = it.key
                 },
                 onServers = onServers,
+                commands = commands,
                 modifier = Modifier.width(LIST_WIDTH),
             )
             VerticalDivider()
@@ -124,6 +122,11 @@ internal fun Sessions(
                     // The one a new conversation opened on needs nothing else.
                     val first = remember(shown.key) { asked }
                     val conversation = rememberViewModel(shown.key) { chat(shown.serverId, shown.sessionId, shown.title, first?.message) }
+                    DisposableEffect(shown, conversation) {
+                        val open = SessionCommands.Open(shown, conversation)
+                        commands.onScreen = open
+                        onDispose { if (commands.onScreen === open) commands.onScreen = null }
+                    }
                     LaunchedEffect(asked) {
                         if (asked == null) return@LaunchedEffect
                         if (asked !== first) asked.message?.let(conversation::focusOn)
@@ -135,14 +138,14 @@ internal fun Sessions(
                     }
                     val scope = rememberCoroutineScope()
                     val inbox = state.isInbox(shown)
-                    ChosenSession(shown, inbox, viewModel, audio, toggleUnread, onMove = { viewModel.askFolder(shown, state) }, onDelete = conversation::askDelete) {
+                    ChosenSession(shown, inbox, viewModel, audio, commands::toggleUnread, onMove = { viewModel.askFolder(shown, state) }, onDelete = conversation::askDelete) {
                         // Another session starts from nothing: its own draft, its own place in the list.
                         key(shown.key) {
                             val connection = servers.firstOrNull { it.server.id == shown.serverId }?.let { Connection(it.server.alias, it.status) }
                             Chat(
                                 conversation, shown.name(inbox), shown.agentName, connection, picking(shown.key), voice(shown.key), shown.key, panel,
                                 onSent = { scope.launch { audio.listening.reopen(shown.serverId, shown.sessionId, at = System.currentTimeMillis()) } },
-                                onDeleted = { onChoose(null) }, onServers, onReconnect,
+                                onDeleted = { onChoose(null) }, onServers, onReconnect, onCovered = { commands.covered = it },
                             )
                         }
                     }
