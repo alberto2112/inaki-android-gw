@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -435,6 +436,8 @@ class ChatViewModel(
     private val readMark: ReadMark? = null,
     /** Where artifacts are unpacked to show (artifacts-iart); without it they show as file cards. */
     private val artifacts: ArtifactStore? = null,
+    /** Whether the person is looking: what arrives meanwhile stays unread until they are. By default, always. */
+    private val inSight: StateFlow<Boolean> = MutableStateFlow(true),
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatState(title))
     val state: StateFlow<ChatState> = mutable.asStateFlow()
@@ -453,7 +456,7 @@ class ChatViewModel(
     /** The last rewind the server told about: our own may be told before its answer arrives. */
     private var truncatedFrom: Long? = null
 
-    /** The newest event not marked read yet: newer history is still to be paged in. */
+    /** The newest event not marked read yet: newer history is still to be paged in, or nobody is looking. */
     private var unreadSeq: Long? = null
 
     /** Times the copy was shown because it changed: a reading that began before one may be older than it. */
@@ -504,8 +507,10 @@ class ChatViewModel(
             }
             // Kept from now on: markOpened may wait on the network.
             readMark?.let(::keepReadMark)
+            inSight.first { it }
             source.markOpened()
         }
+        viewModelScope.launch { inSight.collect { markSeen() } }
     }
 
     private suspend fun askTellsRead() {
@@ -534,10 +539,15 @@ class ChatViewModel(
             // An open rewind whose message went is over. Our own on its way is not: its answer closes it.
             if (state.rewind?.let { !it.sending && content.lost(it.fromId) } == true) next.endRewind() else next
         }
-        if (content.newer == null) unreadSeq?.let { seq ->
-            unreadSeq = null
-            viewModelScope.launch { source.markRead(seq) }
-        }
+        markSeen()
+    }
+
+    /** Marks read what arrived before, once it is on screen and somebody looks at it. */
+    private fun markSeen() {
+        if (content.newer != null || !inSight.value) return
+        val seq = unreadSeq ?: return
+        unreadSeq = null
+        viewModelScope.launch { source.markRead(seq) }
     }
 
     /** Shows the copy as it is now, without waiting to be told that it changed. */
@@ -630,7 +640,9 @@ class ChatViewModel(
      */
     private fun keepReadMark(mark: ReadMark) {
         viewModelScope.launch {
-            state.map { if (it.newerCursor == null) it.messages.mapNotNull { bubble -> bubble.id }.maxOrNull() else null }
+            combine(state, inSight) { state, seen ->
+                if (seen && state.newerCursor == null) state.messages.mapNotNull { bubble -> bubble.id }.maxOrNull() else null
+            }
                 .filterNotNull()
                 .distinctUntilChanged()
                 .collect { withContext(NonCancellable) { mark.write(it) } }
@@ -1378,8 +1390,8 @@ class ChatViewModel(
                 // The copy holds it already. Without an id (an older server) it does not: ask for it.
                 if (event.message.id == null) viewModelScope.launch { catchUp() }
                 val seq = event.seq ?: return
-                // Not read while newer history is still to be paged in: this one is not on screen.
-                if (content.newer != null) unreadSeq = maxOf(seq, unreadSeq ?: seq) else source.markRead(seq)
+                // Not read while newer history is still to be paged in, as this one is not on screen, nor while nobody looks.
+                if (content.newer != null || !inSight.value) unreadSeq = maxOf(seq, unreadSeq ?: seq) else source.markRead(seq)
             }
             // A turn running ends the chance to rewind (S1): an open rewind is cancelled, but not our own sending.
             is ServerEvent.TurnStarted -> {

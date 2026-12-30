@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -20,6 +21,8 @@ import dev.inaki.desktop.servers.Servers
 import dev.inaki.desktop.sessions.GoTo
 import dev.inaki.desktop.sessions.Sessions
 import dev.inaki.desktop.voice.VoiceNote
+import dev.inaki.desktop.voice.VoicePhase
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 
@@ -27,7 +30,7 @@ private enum class Place { SESSIONS, SERVERS }
 
 /** The sessions of every server, or the servers themselves; with none paired it starts on these. */
 @Composable
-fun Home(graph: DesktopGraph) {
+fun Home(graph: DesktopGraph, window: MainWindow) {
     val servers by graph.hub.servers.collectAsState()
     val unsent by graph.unsent.collectAsState()
     val sessions = sessionsViewModel(graph)
@@ -45,6 +48,19 @@ fun Home(graph: DesktopGraph) {
     }
     LaunchedEffect(graph) { graph.hub.refreshAll() }
     LaunchedEffect(graph) { graph.follow() }
+    LaunchedEffect(graph) {
+        window.wanted.filterNotNull().collect {
+            place = Place.SESSIONS
+            chosen = it
+            goTo = GoTo(it, message = null)
+            window.sessionShown(it)
+        }
+    }
+    // Nobody goes on recording with the window closed.
+    DisposableEffect(window) {
+        window.onHide = { voices.values.filter { it.phase != VoicePhase.IDLE }.forEach(VoiceNote::leave) }
+        onDispose { window.onHide = {} }
+    }
 
     Column(Modifier.fillMaxSize()) {
         MiniPlayer(graph.audio, onOpen = {

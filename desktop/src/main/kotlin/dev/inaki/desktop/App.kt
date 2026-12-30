@@ -39,9 +39,9 @@ private sealed interface Start {
     data class Failed(val reason: String) : Start
 }
 
-/** Opens the app's data with [open], off the main thread, and shows it; or says why it cannot. */
+/** Opens the app's data with [open], off the main thread, and shows it in [window]; or says why it cannot. */
 @Composable
-fun App(open: () -> DesktopGraph) {
+fun App(window: MainWindow = remember { MainWindow() }, open: () -> DesktopGraph) {
     var attempt by remember { mutableIntStateOf(0) }
     var start by remember { mutableStateOf<Start>(Start.Opening) }
     LaunchedEffect(attempt) {
@@ -65,7 +65,7 @@ fun App(open: () -> DesktopGraph) {
     when (val now = start) {
         // Usually an instant; it waits as long as a Keychain prompt is open.
         Start.Opening -> Unit
-        is Start.Ready -> Home(now.graph)
+        is Start.Ready -> Home(now.graph, window)
         is Start.NoKey -> StartProblem(Res.string.key_title, Res.string.key_body, now.reason, retry)
         is Start.Failed -> StartProblem(Res.string.start_failed_title, Res.string.start_failed_body, now.reason, retry)
     }

@@ -3,9 +3,16 @@ package dev.inaki.desktop
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.rememberWindowState
+import dev.inaki.desktop.mac.Dock
+import dev.inaki.desktop.mac.Presence
+import dev.inaki.desktop.mac.onMac
+import dev.inaki.desktop.notices.MacNotices
+import dev.inaki.desktop.notices.NoNotices
+import dev.nucleusframework.application.LocalNucleusWindow
 import dev.nucleusframework.application.nucleusApplication
 import dev.nucleusframework.window.material.MaterialDecoratedWindow
 import dev.nucleusframework.window.material.MaterialTitleBar
@@ -21,22 +28,40 @@ fun main(args: Array<String>) {
     val packaged = System.getProperty("jpackage.app-version") != null
     val computer = ThisComputer(development = !packaged)
     val opened = AtomicReference<DesktopGraph>()
+    val window = MainWindow()
+    val notices = if (onMac && packaged) MacNotices(onOpen = window::show) else NoNotices
     // A second copy ends in here, showing the window of the first: only one opens the data.
     nucleusApplication(args = args, enableSingleInstance = packaged, exitProcessOnExit = false) {
         InakiTheme {
             MaterialDecoratedWindow(
-                onCloseRequest = ::exitApplication,
+                // On the Mac an app outlives its window: it stays on the Dock, and tells what arrives.
+                onCloseRequest = { if (onMac && opened.get() != null && !isQuitting) window.hide() else exitApplication() },
                 title = APP_NAME,
                 state = rememberWindowState(width = 1100.dp, height = 760.dp),
             ) {
+                val here = LocalNucleusWindow.current
+                LaunchedEffect(here) { window.follow(here) }
+                LaunchedEffect(Unit) { if (onMac) stayOnTheMac(window) }
                 MaterialTitleBar { Text(APP_NAME) }
                 Surface(Modifier.fillMaxSize()) {
-                    App { DesktopGraph.create(computer.dataDirectory, computer.cacheDirectory, computer.secrets, computer.name()).also(opened::set) }
+                    App(window) {
+                        DesktopGraph.create(
+                            computer.dataDirectory, computer.cacheDirectory, computer.secrets, computer.name(),
+                            inSight = window.inSight, notices = notices,
+                        ).also(opened::set)
+                    }
                 }
             }
         }
     }
-    // The window is gone: what was being written ends, and then the process, whatever threads are left.
+    // The app was quit: what was being written ends, and then the process, whatever threads are left.
     runBlocking { opened.get()?.close() }
     exitProcess(0)
+}
+
+/** What an app without a window in sight needs of macOS. */
+private fun stayOnTheMac(window: MainWindow) {
+    Dock.onClick(open = window::show)
+    Presence.watch(window::away, window::fullScreenLeft)
+    Presence.stayAwake()
 }
