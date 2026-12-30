@@ -31,6 +31,7 @@ dependencies {
     implementation(libs.compose.desktop.resources)
     implementation(libs.nucleus.application)
     implementation(libs.nucleus.window.material3)
+    implementation(libs.nucleus.webview)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.sqlite.bundled)
     implementation(libs.jna.platform)

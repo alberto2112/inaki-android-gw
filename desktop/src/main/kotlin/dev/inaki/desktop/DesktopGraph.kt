@@ -22,6 +22,7 @@ import dev.inaki.app.ui.servers.ManagerActions
 import dev.inaki.app.ui.servers.ServerActions
 import dev.inaki.app.ui.servers.ServerHub
 import dev.inaki.core.api.HttpErrors
+import dev.inaki.core.artifacts.ArtifactStore
 import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.outbox.OutboxSender
 import dev.inaki.core.outbox.QueueEditor
@@ -186,6 +187,7 @@ class DesktopGraph private constructor(
             }
             // In the clear, like the messages: a cache of what the server already sent.
             val media = MediaCache(cache.resolve("media"), scope + Dispatchers.IO, limitBytes = flowOf(MediaCacheLimit.DEFAULT.bytes))
+            val artifacts = ArtifactStore(cache.resolve("artifacts"))
             val drafts = RoomDraftStore(database)
             val readMarks = RoomReadMarks(database)
             val chat = { serverId: String, sessionId: String, title: String? ->
@@ -211,6 +213,7 @@ class DesktopGraph private constructor(
                     draft = drafts.session(serverId, sessionId),
                     media = media,
                     readMark = readMarks.session(serverId, sessionId),
+                    artifacts = artifacts,
                 )
             }
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope, deviceName), scope)

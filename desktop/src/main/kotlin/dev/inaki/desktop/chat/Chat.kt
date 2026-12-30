@@ -17,12 +17,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import dev.inaki.app.ui.artifact.artifactVersions
 import dev.inaki.app.ui.chat.ChatProblem
 import dev.inaki.app.ui.chat.ChatViewModel
 import dev.inaki.app.ui.share.SharedFile
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Attachment
+import dev.inaki.core.artifacts.isArtifact
 import dev.inaki.core.servers.ServerStatus
+import dev.inaki.desktop.artifacts.ArtifactPanel
+import dev.inaki.desktop.artifacts.BesideChat
+import dev.inaki.desktop.artifacts.PanelWidth
+import dev.inaki.desktop.artifacts.artifactPort
 import dev.inaki.desktop.files.LocalSystemFiles
 import dev.inaki.desktop.resources.*
 import dev.inaki.desktop.sessions.Hint
@@ -40,6 +46,9 @@ internal fun Chat(
     agent: String,
     connection: Connection?,
     picking: Picking,
+    /** The server and the session. */
+    place: Pair<String, String>,
+    panel: PanelWidth,
     onDeleted: () -> Unit,
     onServers: () -> Unit,
     onReconnect: () -> Unit,
@@ -50,13 +59,16 @@ internal fun Chat(
     val system = LocalSystemFiles.current
     val scope = rememberCoroutineScope()
     var looking by remember { mutableStateOf<Attachment?>(null) }
+    var artifact by remember { mutableStateOf<Attachment?>(null) }
+    val versions = remember(state.messages, state.olderCursor == null) { artifactVersions(state.messages, complete = state.olderCursor == null) }
 
     val files = FileActions(
         online = !offline,
         opening = state.opening,
         image = chat::mediaImage,
         onLook = { looking = it },
-        onOpen = chat::openAttachment,
+        onOpen = { if (it.isArtifact) artifact = it else chat.openAttachment(it) },
+        versions = versions,
         onSave = { file -> scope.launch { system.askWhereToSave(file.name)?.let { chat.saveAttachment(file, it.path) } } },
     )
     LaunchedEffect(state.openRequest) {
@@ -101,24 +113,42 @@ internal fun Chat(
         if (answer == SnackbarResult.ActionPerformed) chat.retry() else chat.problemShown()
     }
 
-    DropArea(onDrop = { files -> attach { files } }) {
-        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.weight(1f)) {
-                val empty = state.messages.isEmpty() && state.turn == null && state.queued.isEmpty()
-                when {
-                    empty && state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                    empty && offline -> Hint(Res.string.chat_not_here)
-                    empty && problem == null -> Hint(Res.string.chat_empty)
-                    else -> Conversation(state, chat, files)
-                }
-                SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
+    BesideChat(
+        panel,
+        beside = artifact?.let { shown ->
+            {
+                ArtifactPanel(
+                    shown,
+                    versions[shown.fileId],
+                    // The versions of one artifact share the address, and with it what they save.
+                    port = artifactPort("${place.first}/${place.second}/${shown.name}"),
+                    open = chat::artifact,
+                    online = !offline,
+                    onLatest = { artifact = state.messages.flatMap { it.attachments }.lastOrNull { it.isArtifact && it.fileId.isNotEmpty() && it.name == shown.name } ?: shown },
+                    onClose = { artifact = null },
+                )
             }
-            connection?.let { ConnectionNotice(it, onServers, onReconnect) }
-            Composer(
-                state, chat, picking,
-                onAttach = { attach { system.askWhatToSend() } },
-                onPaste = { system.copied()?.let { read -> attach { withContext(Dispatchers.IO) { read() } } } != null },
-            )
+        },
+    ) {
+        DropArea(onDrop = { files -> attach { files } }) {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.weight(1f)) {
+                    val empty = state.messages.isEmpty() && state.turn == null && state.queued.isEmpty()
+                    when {
+                        empty && state.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                        empty && offline -> Hint(Res.string.chat_not_here)
+                        empty && problem == null -> Hint(Res.string.chat_empty)
+                        else -> Conversation(state, chat, files)
+                    }
+                    SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
+                }
+                connection?.let { ConnectionNotice(it, onServers, onReconnect) }
+                Composer(
+                    state, chat, picking,
+                    onAttach = { attach { system.askWhatToSend() } },
+                    onPaste = { system.copied()?.let { read -> attach { withContext(Dispatchers.IO) { read() } } } != null },
+                )
+            }
         }
     }
     looking?.let { shown ->

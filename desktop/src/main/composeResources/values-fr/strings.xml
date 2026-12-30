@@ -183,4 +183,16 @@
     <string name="attach_unreadable">La lecture a échoué.</string>
     <string name="chat_send_too_large">Le serveur n’accepte pas de fichiers aussi volumineux. Le message est revenu dans la zone de saisie.</string>
     <string name="chat_send_unreadable">Le message n’a pas été envoyé : un de ses fichiers n’a pas pu être lu. Il est revenu dans la zone de saisie.</string>
+    <string name="artifact_kind">Artifact</string>
+    <string name="artifact_version_title">%1$s · v%2$d</string>
+    <string name="artifact_replaced_by">Remplacé par la v%1$d</string>
+    <string name="artifact_replaced">Remplacé par une version plus récente</string>
+    <string name="artifact_go_to">Aller à la v%1$d</string>
+    <string name="artifact_go_to_latest">Aller à la dernière</string>
+    <string name="artifact_reload">Recharger</string>
+    <string name="artifact_close">Fermer</string>
+    <string name="artifact_invalid">Impossible d’afficher cet artifact : le paquet est endommagé ou n’est pas un artifact d’Iñaki.</string>
+    <string name="artifact_link_ask">La page veut ouvrir cette adresse dans votre navigateur :</string>
+    <string name="artifact_link_open">Ouvrir</string>
+    <string name="artifact_link_not_now">Pas maintenant</string>
 </resources>

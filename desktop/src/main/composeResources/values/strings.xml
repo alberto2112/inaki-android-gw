@@ -181,4 +181,16 @@
     <string name="attach_unreadable">That could not be read.</string>
     <string name="chat_send_too_large">The server does not take files this large. The message is back in the box.</string>
     <string name="chat_send_unreadable">The message was not sent: one of its files could not be read. It is back in the box.</string>
+    <string name="artifact_kind">Artifact</string>
+    <string name="artifact_version_title">%1$s · v%2$d</string>
+    <string name="artifact_replaced_by">Replaced by v%1$d</string>
+    <string name="artifact_replaced">Replaced by a newer version</string>
+    <string name="artifact_go_to">Go to v%1$d</string>
+    <string name="artifact_go_to_latest">Go to latest</string>
+    <string name="artifact_reload">Reload</string>
+    <string name="artifact_close">Close</string>
+    <string name="artifact_invalid">This artifact cannot be shown: the package is damaged or is not an Iñaki artifact.</string>
+    <string name="artifact_link_ask">The page wants to open this address in your browser:</string>
+    <string name="artifact_link_open">Open</string>
+    <string name="artifact_link_not_now">Not now</string>
 </resources>

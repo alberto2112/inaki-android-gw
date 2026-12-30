@@ -183,4 +183,16 @@
     <string name="attach_unreadable">No se pudo leer.</string>
     <string name="chat_send_too_large">El servidor no admite archivos tan grandes. El mensaje quedó de nuevo en la caja.</string>
     <string name="chat_send_unreadable">El mensaje no se envió: no se pudo leer uno de sus archivos. Quedó de nuevo en la caja.</string>
+    <string name="artifact_kind">Artifact</string>
+    <string name="artifact_version_title">%1$s · v%2$d</string>
+    <string name="artifact_replaced_by">Reemplazado por la v%1$d</string>
+    <string name="artifact_replaced">Reemplazado por una versión más reciente</string>
+    <string name="artifact_go_to">Ir a la v%1$d</string>
+    <string name="artifact_go_to_latest">Ir a la última</string>
+    <string name="artifact_reload">Recargar</string>
+    <string name="artifact_close">Cerrar</string>
+    <string name="artifact_invalid">No se puede mostrar este artifact: el paquete está dañado o no es un artifact de Iñaki.</string>
+    <string name="artifact_link_ask">La página quiere abrir esta dirección en tu navegador:</string>
+    <string name="artifact_link_open">Abrir</string>
+    <string name="artifact_link_not_now">Ahora no</string>
 </resources>
