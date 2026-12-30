@@ -67,6 +67,24 @@ class NoticesTest : AppOnServer() {
     }
 
     @Test
+    fun `removing a server takes away what it said`() {
+        openTrip()
+        inSight.value = false
+        server.arrive("trip", "assistant", "Found three")
+        until("a notice") { notices.shown.size == 1 }
+
+        click("Servers")
+        waitFor("Edit server")
+        click("Edit server")
+        waitFor("Remove server")
+        click("Remove server")
+        waitFor("Remove")
+        click("Remove")
+
+        until("no notices") { notices.shown.isEmpty() }
+    }
+
+    @Test
     fun `an open conversation is not read while nobody looks`() {
         openTrip()
         click("Trip")

@@ -62,6 +62,6 @@ fun main(args: Array<String>) {
 /** What an app without a window in sight needs of macOS. */
 private fun stayOnTheMac(window: MainWindow) {
     Dock.onClick(open = window::show)
-    Presence.watch(window::away)
+    Presence.watch(window::away, window::fullScreenLeft)
     Presence.stayAwake()
 }

@@ -56,7 +56,7 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
             window.sessionShown(it)
         }
     }
-    // Nobody records without seeing it.
+    // Nobody goes on recording with the window closed.
     DisposableEffect(window) {
         window.onHide = { voices.values.filter { it.phase != VoicePhase.IDLE }.forEach(VoiceNote::leave) }
         onDispose { window.onHide = {} }

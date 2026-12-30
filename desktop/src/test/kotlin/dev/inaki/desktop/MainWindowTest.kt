@@ -16,9 +16,14 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainWindowTest {
     private val focus = MutableStateFlow(true)
+    private var fullScreen = false
     private val asked = mutableListOf<String>()
     private val system = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(NucleusWindow::class.java)) { _, method, _ ->
-        if (method.name == "getFocusFlow") focus else null.also { asked += method.name }
+        when (method.name) {
+            "getFocusFlow" -> focus
+            "isFullscreen" -> fullScreen
+            else -> null.also { asked += method.name }
+        }
     } as NucleusWindow
     private val window = MainWindow()
 
@@ -54,5 +59,24 @@ class MainWindowTest {
         assertEquals("srv" to "trip", window.wanted.value)
         window.sessionShown("srv" to "trip")
         assertNull(window.wanted.value)
+    }
+
+    @Test
+    fun `in full screen it comes back from it before closing`() = runTest(UnconfinedTestDispatcher()) {
+        backgroundScope.launch { window.follow(system) }
+        fullScreen = true
+
+        window.hide()
+        assertEquals(listOf("setFullscreen"), asked)
+        window.fullScreenLeft()
+        assertEquals(listOf("setFullscreen", "hide"), asked)
+
+        // Out of it by itself, or asked for again meanwhile, it stays.
+        window.fullScreenLeft()
+        window.hide()
+        window.show()
+        asked.clear()
+        window.fullScreenLeft()
+        assertEquals(emptyList(), asked)
     }
 }

@@ -17,10 +17,11 @@ class MainWindow {
     private val asked = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val seen = MutableStateFlow(false)
     private val session = MutableStateFlow<Pair<String, String>?>(null)
+    private var closing = false
     private var front = false
     private var away = false
 
-    /** Whether somebody may be reading it: it is the one in use, and the screen is neither off nor locked. */
+    /** Whether somebody may be reading it: it is the one in use, and nobody said they are [away]. */
     val inSight: StateFlow<Boolean> = seen.asStateFlow()
 
     /** The session (its server and its id) somebody asked for from outside, until [sessionShown]. */
@@ -34,6 +35,7 @@ class MainWindow {
         this@MainWindow.window = window
         launch { window.focusFlow.collect { look(front = it) } }
         asked.collect {
+            closing = false
             window.show()
             window.setMinimized(false)
             window.toFront()
@@ -41,9 +43,24 @@ class MainWindow {
         }
     }
 
+    /**
+     * Closes it. In full screen it has to come back first: hidden there, macOS leaves an empty black
+     * screen in its place. [fullScreenLeft] ends it.
+     */
     fun hide() {
         onHide()
-        window?.hide()
+        val window = window ?: return
+        if (window.isFullscreen) {
+            closing = true
+            window.setFullscreen(false)
+        } else {
+            window.hide()
+        }
+    }
+
+    fun fullScreenLeft() {
+        if (closing) window?.hide()
+        closing = false
     }
 
     /** Brings it back from wherever it is, on [session] if there is one. From any thread. */
@@ -56,13 +73,13 @@ class MainWindow {
         this.session.compareAndSet(session, null)
     }
 
-    /** The screen went off or was locked, or somebody is back. From any thread. */
+    /** Whoever was looking went away (the screen is off or locked, another app is in front), or is back. From any thread. */
     fun away(away: Boolean) = look(away = away)
 
     @Synchronized
-    private fun look(front: Boolean = this.front, away: Boolean = this.away) {
-        this.front = front
-        this.away = away
-        seen.value = front && !away
+    private fun look(front: Boolean? = null, away: Boolean? = null) {
+        front?.let { this.front = it }
+        away?.let { this.away = it }
+        seen.value = this.front && !this.away
     }
 }

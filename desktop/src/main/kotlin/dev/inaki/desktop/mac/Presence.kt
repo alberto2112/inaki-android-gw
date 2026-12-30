@@ -5,10 +5,14 @@ import com.sun.jna.Pointer
 import com.sun.jna.platform.mac.CoreFoundation.CFStringRef
 import dev.inaki.desktop.mac.ObjectiveC.selector
 
-/** Whether anybody is at the Mac, and the app awake while nobody looks at it. */
+/** Whether anybody is at the Mac and with the app, and the app awake while nobody looks at it. */
 internal object Presence {
-    /** Tells [onChange] when the screen goes off or is locked, and when neither is so any more. Once, on the main thread. */
-    fun watch(onChange: (away: Boolean) -> Unit) {
+    /**
+     * Tells [onChange] when the screen goes off or is locked or another app comes to the front, and
+     * when none is so any more; and [onFullScreenLeft] when a window is back from full screen. Once,
+     * on the main thread.
+     */
+    fun watch(onChange: (away: Boolean) -> Unit, onFullScreenLeft: () -> Unit, inFront: Boolean = inFront()) {
         val off = mutableSetOf<String>()
         fun change(what: String, now: Boolean) {
             if (now) off += what else off -= what
@@ -19,6 +23,9 @@ internal object Presence {
             UNLOCKED to { change("locked", false) },
             SCREENS_OFF to { change("dark", true) },
             SCREENS_ON to { change("dark", false) },
+            BEHIND to { change("behind", true) },
+            IN_FRONT to { change("behind", false) },
+            FULL_SCREEN_LEFT to onFullScreenLeft,
         )
         val observer = observer { told[it]?.invoke() }
         val everyone = checkNotNull(ObjectiveC.send(ObjectiveC.type("Foundation", "NSDistributedNotificationCenter"), "defaultCenter"))
@@ -28,6 +35,15 @@ internal object Presence {
         }
         val workspace = checkNotNull(ObjectiveC.send(workspace(), "notificationCenter"))
         for (name in listOf(SCREENS_OFF, SCREENS_ON)) ObjectiveC.send(workspace, "addObserver:selector:name:object:", observer, selector(TOLD), text(name), null)
+        for (name in listOf(BEHIND, IN_FRONT, FULL_SCREEN_LEFT)) ObjectiveC.send(center(), "addObserver:selector:name:object:", observer, selector(TOLD), text(name), null)
+        // Opened behind another app, its window says it is in use until it is for the first time.
+        if (!inFront) change("behind", true)
+    }
+
+    private fun inFront(): Boolean {
+        val app = checkNotNull(ObjectiveC.send(ObjectiveC.type("AppKit", "NSRunningApplication"), "currentApplication"))
+        // A BOOL is one byte: what comes with it means nothing.
+        return ObjectiveC.function("objc_msgSend").invokeInt(ObjectiveC.message(app, "isActive")) and 0xFF != 0
     }
 
     /**
@@ -39,6 +55,8 @@ internal object Presence {
         val activity = ObjectiveC.send(process, "beginActivityWithOptions:reason:", AWAKE_BUT_MAY_SLEEP, text("Waiting for messages"))
         activity?.let { ObjectiveC.send(it, "retain") }
     }
+
+    internal fun center(): Pointer = checkNotNull(ObjectiveC.send(ObjectiveC.type("Foundation", "NSNotificationCenter"), "defaultCenter"))
 
     internal fun workspace(): Pointer = checkNotNull(ObjectiveC.send(ObjectiveC.type("AppKit", "NSWorkspace"), "sharedWorkspace"))
 
@@ -70,6 +88,10 @@ internal object Presence {
     private const val UNLOCKED = "com.apple.screenIsUnlocked"
     internal const val SCREENS_OFF = "NSWorkspaceScreensDidSleepNotification"
     internal const val SCREENS_ON = "NSWorkspaceScreensDidWakeNotification"
+
+    internal const val BEHIND = "NSApplicationDidResignActiveNotification"
+    internal const val IN_FRONT = "NSApplicationDidBecomeActiveNotification"
+    internal const val FULL_SCREEN_LEFT = "NSWindowDidExitFullScreenNotification"
 
     /** `NSNotificationSuspensionBehaviorDeliverImmediately`. */
     private const val DELIVER_IMMEDIATELY = 4L

@@ -77,6 +77,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -304,6 +305,7 @@ class DesktopGraph private constructor(
                 hub.servers.first { servers -> servers.orEmpty().any { it.server.pairing != null } }
                 notices.begin()
             }
+            scope.launch { hub.servers.filterNotNull().map { all -> all.map { it.server.id }.toSet() }.distinctUntilChanged().collect(notices::keepOnly) }
             main.launch { sessions.observe().map { all -> all.sumOf { it.session.unread } }.distinctUntilChanged().collect(notices::unread) }
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope, deviceName), scope)
             val unsent = unsent(kept, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())

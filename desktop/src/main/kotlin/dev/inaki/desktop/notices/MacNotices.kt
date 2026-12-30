@@ -69,6 +69,10 @@ internal class MacNotices(
         shown.remove(threadOf(serverId, sessionId))?.let { NotificationCenter.removeDeliveredNotifications(it.toList()) }
     }
 
+    override fun keepOnly(serverIds: Set<String>) {
+        shown.keys.mapNotNull(::sessionOf).filter { it.first !in serverIds }.forEach { clear(it.first, it.second) }
+    }
+
     override fun unread(count: Int) = Dock.badge(count)
 
     internal companion object {

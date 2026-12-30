@@ -22,6 +22,10 @@ internal class FakeNotices : Notices {
         this.count = count
     }
 
+    override fun keepOnly(serverIds: Set<String>) {
+        shown.removeIf { it.serverId !in serverIds }
+    }
+
     override fun show(message: IncomingMessage) {
         shown += message
     }

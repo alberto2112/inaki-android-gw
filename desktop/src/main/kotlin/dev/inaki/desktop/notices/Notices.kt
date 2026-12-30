@@ -22,12 +22,16 @@ interface Notices : MessageNotificationSurface {
 
     /** How many messages nobody has read, in every session. On the main thread. */
     fun unread(count: Int)
+
+    /** These are the servers there are: what any other said is taken away. */
+    fun keepOnly(serverIds: Set<String>)
 }
 
 /** For where there is nowhere to show them. */
 object NoNotices : Notices {
     override fun begin() = Unit
     override fun unread(count: Int) = Unit
+    override fun keepOnly(serverIds: Set<String>) = Unit
     override fun show(message: IncomingMessage) = Unit
     override fun clear(serverId: String, sessionId: String) = Unit
 }
