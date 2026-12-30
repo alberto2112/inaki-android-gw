@@ -1,5 +1,6 @@
 package dev.inaki.desktop.artifacts
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +33,9 @@ internal val LocalWebPage = staticCompositionLocalOf<WebPage> { SystemWebPage }
 private object SystemWebPage : WebPage {
     @Composable
     override fun Show(url: String, mayGo: (String) -> Boolean, modifier: Modifier) {
+        // Rather an empty panel than a page that can listen to the person.
+        val guarded = remember { runCatching(PageGuard::install).onFailure { it.printStackTrace() }.isSuccess }
+        if (!guarded) return Box(modifier)
         val ask by rememberUpdatedState(mayGo)
         val interceptor = remember {
             object : RequestInterceptor {
