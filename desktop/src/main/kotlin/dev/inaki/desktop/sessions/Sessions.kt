@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -121,7 +123,7 @@ internal fun Sessions(
                         onGone()
                     }
                     val scope = rememberCoroutineScope()
-                    ChosenSession(shown, inbox = state.isInbox(shown), viewModel, audio, toggleUnread) {
+                    ChosenSession(shown, inbox = state.isInbox(shown), viewModel, audio, toggleUnread, onMove = { viewModel.askFolder(shown, state) }) {
                         // Another session starts from nothing: its own draft, its own place in the list.
                         key(shown.key) {
                             val connection = servers.firstOrNull { it.server.id == shown.serverId }?.let { Connection(it.server.alias, it.status) }
@@ -138,8 +140,17 @@ internal fun Sessions(
         SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
     }
     state.renaming?.let { row ->
-        RenameDialog(row.title, state.renameBusy, onConfirm = viewModel::confirmRename, onDismiss = viewModel::dismissRename)
+        NameDialog(
+            title = stringResource(Res.string.rename_title),
+            label = stringResource(Res.string.rename_label),
+            confirm = stringResource(Res.string.form_save),
+            current = row.title,
+            onConfirm = viewModel::confirmRename,
+            onDismiss = viewModel::dismissRename,
+            busy = state.renameBusy,
+        )
     }
+    FolderDialogs(state, viewModel)
 }
 
 /** Its name, who answers it, and what can be done with it, over its [conversation]. */
@@ -150,6 +161,7 @@ private fun ChosenSession(
     viewModel: SessionsViewModel,
     audio: Audio,
     onToggleUnread: (SessionRow) -> Unit,
+    onMove: () -> Unit,
     conversation: @Composable () -> Unit,
 ) {
     val minutes by listeningMinutes(audio.listening, row.key)
@@ -172,7 +184,10 @@ private fun ChosenSession(
             }
             AudioMenu(audio, row.key, listening = minutes != null)
             TextButton(onClick = { onToggleUnread(row) }, enabled = !row.sending) { Text(stringResource(row.toggleLabel())) }
-            if (!inbox) TextButton(onClick = { viewModel.askRename(row) }) { Text(stringResource(Res.string.session_rename)) }
+            if (!inbox) {
+                TextButton(onClick = { viewModel.askRename(row) }) { Text(stringResource(Res.string.session_rename)) }
+                IconButton(onClick = onMove) { Icon(FolderIcon, contentDescription = stringResource(Res.string.folder_move)) }
+            }
         }
         HorizontalDivider()
         minutes?.let { ListeningStrip(it, onTurnOff = { scope.launch { audio.listening.turnOff(row.serverId, row.sessionId) } }) }

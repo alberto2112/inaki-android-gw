@@ -12,8 +12,10 @@ import dev.inaki.app.data.db.RoomPendingRenames
 import dev.inaki.app.data.db.RoomPendingUnreads
 import dev.inaki.app.data.db.RoomReadMarks
 import dev.inaki.app.data.db.RoomServerRepository
+import dev.inaki.app.data.db.RoomSessionFolders
 import dev.inaki.app.data.db.RoomSessionInstructions
 import dev.inaki.app.data.db.RoomSessionStore
+import dev.inaki.app.data.folders.SessionFolderStore
 import dev.inaki.app.data.media.MediaCache
 import dev.inaki.app.data.media.MediaCacheLimit
 import dev.inaki.app.data.outbox.AttachmentVault
@@ -86,6 +88,8 @@ import okhttp3.OkHttpClient
 class DesktopGraph private constructor(
     val hub: ServerHub,
     val sessions: SessionDirectory,
+    /** The folders of the sessions list, on this computer only. */
+    val folders: SessionFolderStore,
     /** What each session has that its server does not. */
     val unsent: StateFlow<Map<Pair<String, String>, Unsent>>,
     private val live: LiveEvents,
@@ -273,7 +277,7 @@ class DesktopGraph private constructor(
             }
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope, deviceName), scope)
             val unsent = unsent(kept, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())
-            return DesktopGraph(hub, sessions, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), microphone, chat, sender, unfinished, scope, main, database)
+            return DesktopGraph(hub, sessions, RoomSessionFolders(database), unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), microphone, chat, sender, unfinished, scope, main, database)
         }
 
         /** How long closing waits for a message on its way. */
