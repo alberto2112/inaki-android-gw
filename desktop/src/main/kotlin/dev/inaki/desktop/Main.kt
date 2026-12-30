@@ -6,6 +6,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import dev.inaki.desktop.audio.SystemMediaCenter
 import dev.inaki.desktop.mac.Dock
 import dev.inaki.desktop.mac.MenuBar
 import dev.inaki.desktop.mac.Presence
@@ -52,7 +53,7 @@ fun main(args: Array<String>) {
                     App(window) {
                         DesktopGraph.create(
                             computer.dataDirectory, computer.cacheDirectory, computer.secrets, computer.name(),
-                            inSight = window.inSight, notices = notices,
+                            inSight = window.inSight, notices = notices, mediaCenter = SystemMediaCenter,
                         ).also(opened::set)
                     }
                 }

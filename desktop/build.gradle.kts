@@ -33,6 +33,7 @@ dependencies {
     implementation(libs.nucleus.window.material3)
     implementation(libs.nucleus.webview)
     implementation(libs.nucleus.audio.player)
+    implementation(libs.nucleus.media.control)
     implementation(libs.nucleus.notification.macos)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.sqlite.bundled)
