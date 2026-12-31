@@ -4,6 +4,12 @@ Release notes of the desktop app.
 
 ## Unreleased
 
+- **On Linux too.** Everything below, with the ways of a Linux desktop:
+  - The key that protects your credentials is in the keyring of your desktop (GNOME Keyring, KWallet…). If it is locked it asks for its password, and without it the app opens nothing instead of starting over.
+  - The shortcuts of the Mac menu, with Ctrl in the place of Cmd and Alt alone in the place of Opt+Cmd: Ctrl+N, Ctrl+F, Alt+Up, Alt+Down… Ctrl+W closes the window, Ctrl+Q quits and F11 takes the whole screen.
+  - Closing the window leaves the app in the tray, receiving messages. Where there is no tray, as in GNOME without extensions, closing it quits.
+  - Notices are the ones of your desktop, and the number of unread messages goes on the icon where the dock shows it. Media keys and the player of your desktop move the audio of the app.
+  - A received file that Linux could run, such as a launcher or a script, is not opened from the app: save it if you trust it.
 - **Connect to your servers.** Add one or several, pair this Mac with a registration token or the text of the QR, test the connection and remove them.
 - **Your credentials are sealed.** The key that protects them is in the macOS Keychain.
 - **The sessions of every server in one list.** The inbox first, unread counts that change as things happen, search, new sessions, renaming, and marking as read or unread.

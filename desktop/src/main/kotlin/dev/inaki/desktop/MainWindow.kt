@@ -65,6 +65,11 @@ class MainWindow {
         }
     }
 
+    /** Takes the whole screen, or gives it back. */
+    fun switchFullScreen() {
+        window?.let { it.setFullscreen(!it.isFullscreen) }
+    }
+
     fun fullScreenLeft() {
         if (closing) window?.hide()
         closing = false

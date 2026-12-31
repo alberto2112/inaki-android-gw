@@ -57,6 +57,7 @@
     <string name="servers_agents">Agentes</string>
     <string name="key_title">Iñaki necesita su clave</string>
     <string name="key_body">La clave que protege tus servidores está en el llavero del sistema y no se pudo leer. Si macOS pide permiso, elige Permitir siempre.</string>
+    <string name="key_body_linux">La clave que protege tus servidores está en el llavero de tu escritorio y no se pudo leer. Si pide una contraseña, es la del llavero, que suele ser la misma con la que inicias sesión. Si no tienes llavero, instala GNOME Keyring o KWallet.</string>
     <string name="key_retry">Reintentar</string>
     <string name="status_attention">Requiere atención</string>
     <string name="servers_to_sessions">Ver sesiones</string>
@@ -321,6 +322,8 @@
     <string name="menu_zoom">Zoom</string>
     <string name="menu_show">Mostrar Iñaki</string>
     <string name="menu_front">Traer todo al frente</string>
+    <!-- In the tray of Linux. -->
+    <string name="menu_quit">Salir de Iñaki</string>
     <string name="library_back">Volver</string>
     <string name="library_title">Biblioteca</string>
     <string name="library_chat_title">Archivos del chat</string>

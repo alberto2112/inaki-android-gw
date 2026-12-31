@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /** What the screens ask the system to do with files. A dialog that cannot be shown is an [IOException]. */
 interface SystemFiles {
@@ -41,7 +42,8 @@ private object ThisSystemFiles : SystemFiles {
             ProcessBuilder(opener, file.absolutePath)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
-                .start().waitFor() == 0
+                // Some desktops only answer when the other app ends: by then it was opened.
+                .start().run { !waitFor(10, TimeUnit.SECONDS) || exitValue() == 0 }
         } catch (_: IOException) {
             false
         }
@@ -62,5 +64,8 @@ private object ThisSystemFiles : SystemFiles {
         throw cancelled
     } catch (failure: Exception) {
         throw IOException("The dialog could not be shown", failure)
+    } catch (missing: LinkageError) {
+        // A library that this Linux does not have.
+        throw IOException("The dialog could not be shown", missing)
     }
 }

@@ -2,6 +2,7 @@ package dev.inaki.desktop.files
 
 import com.sun.jna.platform.mac.XAttrUtil
 import dev.inaki.app.ui.chat.FileSaver
+import dev.inaki.desktop.linux.onLinux
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -20,9 +21,11 @@ internal fun markDownloaded(file: File): Boolean {
 
 /**
  * Leaves the cache's copy as another app should find it: marked, and read only, since what were
- * written in it would be lost. False when it could not be marked, and then it must not be opened.
+ * written in it would be lost. False when it must not be opened: it could not be marked, or it is
+ * something Linux may run, which has no mark to ask the person first.
  */
-internal fun readyToOpen(file: File): Boolean {
+internal fun readyToOpen(file: File, linux: Boolean = onLinux): Boolean {
+    if (linux && file.extension.lowercase() in RUNS_ON_LINUX) return false
     // Opened before, it is read only already, and the mark cannot be written in one that is.
     file.setWritable(true)
     return markDownloaded(file).also { file.setReadOnly() }
@@ -60,3 +63,8 @@ private fun folderBeside(target: File): File {
     val chosen = target.absoluteFile.parentFile
     return if (Files.getFileStore(temporary.toPath()) == Files.getFileStore(chosen.toPath())) temporary else chosen
 }
+
+/** What a desktop may run, by itself or with what the person has installed, instead of showing it. */
+private val RUNS_ON_LINUX = setOf(
+    "desktop", "appimage", "run", "bin", "sh", "bash", "zsh", "csh", "fish", "py", "pyw", "pl", "rb", "jar", "jnlp", "exe", "msi", "bat", "cmd", "com", "lnk",
+)

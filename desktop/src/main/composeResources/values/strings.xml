@@ -57,6 +57,7 @@
     <string name="servers_agents">Agents</string>
     <string name="key_title">Iñaki needs its key</string>
     <string name="key_body">The key that protects your servers is in the system keychain, and it could not be read. If macOS asks for permission, choose Always Allow.</string>
+    <string name="key_body_linux">The key that protects your servers is in the keyring of your desktop, and it could not be read. If it asks for a password, it is the one of the keyring, usually the same you log in with. If you have no keyring, install GNOME Keyring or KWallet.</string>
     <string name="key_retry">Try again</string>
     <string name="status_attention">Needs attention</string>
     <string name="servers_to_sessions">See sessions</string>
@@ -314,6 +315,8 @@
     <string name="menu_zoom">Zoom</string>
     <string name="menu_show">Show Iñaki</string>
     <string name="menu_front">Bring All to Front</string>
+    <!-- In the tray of Linux. -->
+    <string name="menu_quit">Quit Iñaki</string>
     <string name="library_back">Back</string>
     <string name="library_title">Library</string>
     <string name="library_chat_title">Chat files</string>

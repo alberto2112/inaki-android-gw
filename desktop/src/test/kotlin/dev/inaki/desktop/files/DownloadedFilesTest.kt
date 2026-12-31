@@ -38,6 +38,14 @@ class DownloadedFilesTest {
     }
 
     @Test
+    fun `what Linux may run is not opened`() {
+        for (name in listOf("photos.desktop", "app.AppImage", "do.sh", "tool.jar", "setup.exe")) {
+            assertFalse(readyToOpen(folder.newFile(name), linux = true), name)
+        }
+        assertTrue(readyToOpen(folder.newFile("report.pdf"), linux = true))
+    }
+
+    @Test
     fun `a save that fails half way leaves what was there`() {
         val kept = folder.newFile("report.pdf").apply { writeText("mine") }
         assertFailsWith<IOException> {

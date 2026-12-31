@@ -24,6 +24,11 @@ interface MediaCenter {
 }
 
 object SystemMediaCenter : MediaCenter {
+    init {
+        // The name it has on Linux, where without one it is not listed. The Mac knows whose it is.
+        MediaControlService.configure(dbusName = "org.mpris.MediaPlayer2.inaki", displayName = "Iñaki")
+    }
+
     override fun take(on: (MediaControlEvent) -> Unit) = MediaControlService.attach(on)
     override fun show(what: MediaMetadata) = MediaControlService.setMetadata(what)
     override fun show(state: MediaPlaybackState) = MediaControlService.setPlaybackState(state)
