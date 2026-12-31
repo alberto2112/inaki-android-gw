@@ -861,4 +861,20 @@ class LibraryViewModelTest {
             source.gate = null
         }
     }
+
+    @Test
+    fun `a page asked for while it is asked again waits for the new first page`() {
+        source.answers += page(file("b"), next = "old")
+        val vm = vm()
+        source.gate = CompletableDeferred()
+        source.answers += page(file("a"), next = "new")
+        vm.refresh()
+        vm.loadMore()
+
+        source.answers += page(file("b"), next = null)
+        source.gate!!.complete(Unit)
+
+        assertEquals(listOf("a", "b"), ids(vm))
+        assertEquals(listOf(null, null, "new"), source.queries.map { it.second.before })
+    }
 }
