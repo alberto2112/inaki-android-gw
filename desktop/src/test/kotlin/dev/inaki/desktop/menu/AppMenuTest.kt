@@ -47,7 +47,8 @@ class AppMenuTest : AppOnServer() {
 
     /** As the bar does: only what can be done. */
     private fun choose(name: String) {
-        waitUntil("\"$name\" cannot be chosen") { can(name) }
+        // The line itself may change with what it does, as Play and Pause.
+        waitUntil("\"$name\" cannot be chosen") { runCatching { can(name) }.getOrDefault(false) }
         compose.runOnIdle { line(name).go() }
     }
 
