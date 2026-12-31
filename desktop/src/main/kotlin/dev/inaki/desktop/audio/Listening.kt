@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import dev.inaki.app.playback.AutoPlayStore
 import dev.inaki.app.playback.listeningMinutesLeft
 import dev.inaki.app.playback.untilNextListeningMinute
+import dev.inaki.desktop.artifacts.MenuOverPage
 import dev.inaki.desktop.resources.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -79,17 +80,19 @@ internal fun AudioMenu(audio: Audio, session: Pair<String, String>, listening: B
                 tint = if (listening || cascade) MaterialTheme.colorScheme.primary else LocalContentColor.current,
             )
         }
-        DropdownMenu(open, onDismissRequest = { open = false }) {
-            Choice(Res.string.auto_play, Res.string.auto_play_detail, listening) {
-                scope.launch {
-                    val (server, id) = session
-                    if (listening) audio.listening.turnOff(server, id) else audio.listening.turnOn(server, id, at = System.currentTimeMillis())
+        MenuOverPage {
+            DropdownMenu(open, onDismissRequest = { open = false }) {
+                Choice(Res.string.auto_play, Res.string.auto_play_detail, listening) {
+                    scope.launch {
+                        val (server, id) = session
+                        if (listening) audio.listening.turnOff(server, id) else audio.listening.turnOn(server, id, at = System.currentTimeMillis())
+                    }
+                    open = false
                 }
-                open = false
-            }
-            Choice(Res.string.cascade, Res.string.cascade_detail, cascade) {
-                scope.launch { audio.settings.setCascade(!cascade) }
-                open = false
+                Choice(Res.string.cascade, Res.string.cascade_detail, cascade) {
+                    scope.launch { audio.settings.setCascade(!cascade) }
+                    open = false
+                }
             }
         }
     }

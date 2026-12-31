@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -14,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.inaki.app.ui.chat.DeleteDialog
+import dev.inaki.desktop.Question
 import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
@@ -25,7 +25,7 @@ import org.jetbrains.compose.resources.stringResource
  */
 @Composable
 internal fun DeleteSession(title: String, agent: String, dialog: DeleteDialog, working: Boolean, onConfirm: (consolidate: Boolean?) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    Question(
         onDismissRequest = { if (!dialog.busy) onDismiss() },
         title = { Text(stringResource(Res.string.delete_title)) },
         text = {

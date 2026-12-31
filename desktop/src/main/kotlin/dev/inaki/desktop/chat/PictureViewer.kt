@@ -56,6 +56,7 @@ import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
 import coil3.size.Size as DrawnSize
 import dev.inaki.core.api.Attachment
+import dev.inaki.desktop.artifacts.PageStepsAside
 import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.exp
@@ -80,6 +81,7 @@ internal fun PictureViewer(
     val here = all.indexOfFirst { it.fileId == shown.fileId }
     val previous = all.getOrNull(here - 1)
     val next = if (here < 0) null else all.getOrNull(here + 1)
+    PageStepsAside()
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { focus.requestFocus() }

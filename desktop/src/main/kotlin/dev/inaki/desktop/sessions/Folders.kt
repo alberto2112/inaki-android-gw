@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,6 +41,7 @@ import dev.inaki.app.ui.sessions.ListMenu
 import dev.inaki.app.ui.sessions.SessionsUiState
 import dev.inaki.app.ui.sessions.SessionsViewModel
 import dev.inaki.app.ui.sessions.folderAbove
+import dev.inaki.desktop.Question
 import dev.inaki.desktop.Unsent
 import dev.inaki.desktop.chat.CloseIcon
 import dev.inaki.desktop.chat.DownIcon
@@ -197,7 +197,7 @@ internal fun FolderDialogs(state: SessionsUiState, actions: SessionsViewModel) {
             )
         }
         is ListMenu.DeleteFolder -> folder(menu.folderId)?.let { folder ->
-            AlertDialog(
+            Question(
                 onDismissRequest = close,
                 title = { Text(stringResource(Res.string.folder_delete_title, folder.name)) },
                 text = { Text(stringResource(Res.string.folder_delete_detail)) },
@@ -217,7 +217,7 @@ internal fun FolderDialogs(state: SessionsUiState, actions: SessionsViewModel) {
 @Composable
 private fun MoveDialog(menu: ListMenu.Move, state: SessionsUiState, actions: SessionsViewModel) {
     val current = state.book.folderOf(menu.item)?.id
-    AlertDialog(
+    Question(
         onDismissRequest = actions::closeMenu,
         title = { Text(stringResource(Res.string.folder_move)) },
         text = {

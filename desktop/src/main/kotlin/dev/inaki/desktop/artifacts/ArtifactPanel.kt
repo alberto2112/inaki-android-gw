@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
@@ -17,6 +18,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.inaki.app.ui.artifact.ArtifactVersion
 import dev.inaki.core.api.Attachment
@@ -135,18 +138,26 @@ internal fun ArtifactPanel(
     }
 }
 
+/** Pixels to one side, more than any window has. */
+private const val ASIDE = 20_000
+
 /** The page, and under it the address outside it wants to go to, if the person agrees. */
 @Composable
 private fun Page(server: ArtifactServer) {
     var wanted by remember { mutableStateOf<WebAddress?>(null) }
     val browser = LocalUriHandler.current
+    val layer = LocalPageLayer.current
+    val aside = LocalDialogs.current.any && layer.isOver
+    // Someone may have clicked on it since the dialog was asked for: it is the dialog that is written in.
+    LaunchedEffect(aside) { if (aside) layer.takeKeyboard() }
     Column(Modifier.fillMaxSize()) {
         LocalWebPage.current.Show(
             server.start,
             mayGo = { url ->
                 staysIn(server.origin, url).also { stays -> if (!stays) webAddress(url)?.let { wanted = it } }
             },
-            Modifier.weight(1f).fillMaxWidth().background(Color.White),
+            // Out of the window, and not out of the screen: it goes on as it was, and with its size.
+            Modifier.weight(1f).fillMaxWidth().background(Color.White).offset { if (aside) IntOffset(ASIDE, 0) else IntOffset.Zero },
         )
         wanted?.let { web ->
             HorizontalDivider()

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -34,6 +33,7 @@ import dev.inaki.app.ui.share.SharedFile
 import dev.inaki.core.api.ApiResult
 import dev.inaki.core.api.Upload
 import dev.inaki.core.outbox.QueuedMessage
+import dev.inaki.desktop.Question
 import dev.inaki.desktop.files.LocalSystemFiles
 import dev.inaki.desktop.resources.*
 import dev.inaki.desktop.voice.VoiceNote
@@ -142,7 +142,7 @@ internal fun EphemeralChat(
         }
     }
     if (state.confirmClose) {
-        AlertDialog(
+        Question(
             onDismissRequest = chat::dismissClose,
             title = { Text(stringResource(Res.string.ephemeral_close_title)) },
             text = {

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,9 +14,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.inaki.desktop.artifacts.LocalPageLayer
+import dev.inaki.desktop.artifacts.MenuOverPage
+import dev.inaki.desktop.artifacts.PageLayer
+import dev.inaki.desktop.artifacts.takesKeyboard
 import dev.inaki.desktop.audio.SystemMediaCenter
 import dev.inaki.desktop.linux.InTray
 import dev.inaki.desktop.linux.WayBack
+import dev.inaki.desktop.linux.X11Page
 import dev.inaki.desktop.linux.onLinux
 import dev.inaki.desktop.mac.Dock
 import dev.inaki.desktop.mac.MenuBar
@@ -36,7 +42,7 @@ import dev.nucleusframework.application.LocalNucleusWindow
 import dev.nucleusframework.application.nucleusApplication
 import dev.nucleusframework.window.material.MaterialDecoratedWindow
 import dev.nucleusframework.window.material.MaterialTitleBar
-import dev.nucleusframework.window.tao.NativePopupLayers
+import dev.nucleusframework.window.tao.LocalTaoWindow
 import dev.nucleusframework.window.tao.TaoMonitors
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -102,21 +108,24 @@ fun main(args: Array<String>) {
                     if (onMac) stayOnTheMac(window, menu) else menus = OpenMenu(windowMenus(menu, onClose = close, onQuit = ::exitApplication, onFullScreen = window::switchFullScreen))
                 }
                 LaunchedEffect(menus) { window.inSight.collect { if (!it) menus?.close() } }
-                MaterialTitleBar {
+                val system = LocalTaoWindow.current
+                val pageLayer = remember(system) { if (onLinux) X11Page { system?.x11WindowId } else PageLayer.Under }
+                MaterialTitleBar(Modifier.takesKeyboard(from = pageLayer)) {
                     menus?.let { open ->
-                        // On X11 the page of an artifact is over whatever the window draws, but not over another window.
-                        NativePopupLayers { WindowMenu(open, Modifier.align(Alignment.Start).padding(start = 4.dp), takes = { titleBarClickable(it) }) }
+                        MenuOverPage { WindowMenu(open, Modifier.align(Alignment.Start).padding(start = 4.dp), takes = { titleBarClickable(it) }) }
                     }
                     Text(APP_NAME)
                 }
-                Surface(Modifier.fillMaxSize()) {
-                    App(window) {
-                        keepPrivate(computer.dataDirectory)
-                        keepPrivate(computer.cacheDirectory)
-                        DesktopGraph.create(
-                            computer.dataDirectory, computer.cacheDirectory, computer.secrets, computer.name(),
-                            inSight = window.inSight, notices = notices, mediaCenter = SystemMediaCenter,
-                        ).also(opened::set)
+                Surface(Modifier.fillMaxSize().takesKeyboard(from = pageLayer)) {
+                    CompositionLocalProvider(LocalPageLayer provides pageLayer) {
+                        App(window) {
+                            keepPrivate(computer.dataDirectory)
+                            keepPrivate(computer.cacheDirectory)
+                            DesktopGraph.create(
+                                computer.dataDirectory, computer.cacheDirectory, computer.secrets, computer.name(),
+                                inSight = window.inSight, notices = notices, mediaCenter = SystemMediaCenter,
+                            ).also(opened::set)
+                        }
                     }
                 }
             }

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -58,6 +57,7 @@ import dev.inaki.core.api.FilesOrder
 import dev.inaki.core.api.LibraryFile
 import dev.inaki.core.artifacts.ArtifactResult
 import dev.inaki.core.artifacts.isArtifact
+import dev.inaki.desktop.Question
 import dev.inaki.desktop.artifacts.ArtifactPanel
 import dev.inaki.desktop.artifacts.BesideChat
 import dev.inaki.desktop.artifacts.PanelWidth
@@ -326,7 +326,7 @@ private fun Chip(name: String, on: Boolean, more: Boolean = false, onClick: () -
 /** Every session of the server, the last one used first, or all of them at once. */
 @Composable
 private fun ChatPicker(chats: List<LibraryChat>, chosen: String?, onPick: (String?) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    Question(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(Res.string.library_pick_chat)) },
         text = {

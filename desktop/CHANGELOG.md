@@ -6,6 +6,7 @@ Release notes of the desktop app.
 
 - **A command of its own on Linux.** The app is opened from the terminal with `inaki-desktop`, and no longer with `Inaki`; `inaki` alone is still the server's. It answers to `--help` and `--version`. The package has the same new name: quit the app and remove the one before with `sudo apt remove inaki`. Your servers, your conversations and what your artifacts saved stay.
 - **A menu on Linux.** File, View, Session and Playback are in the title bar, with what the Mac has in its menu bar and the keys of each thing beside it. What cannot be done now is dimmed. F10 opens it from the keyboard, the arrows and Enter choose, and Escape closes it.
+- **Artifacts no longer get in the way on Linux.** Where the desktop uses X11, the page of an artifact hid the dialogs behind it and kept the keyboard after a click: now it steps aside while a dialog is open, and clicking on the app is enough to write in it again. The audio menu is no longer hidden either.
 
 ## 1.0.0
 
