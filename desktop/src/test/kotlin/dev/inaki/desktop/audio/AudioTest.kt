@@ -50,7 +50,7 @@ class AudioTest : AppOnServer() {
     }
 
     private fun choose(option: String) {
-        compose.onNodeWithContentDescription("Audio").performClick()
+        press("Audio")
         waitFor(option)
         click(option)
         waitUntil("the menu stays") { compose.onAllNodes(isToggleable()).fetchSemanticsNodes().isEmpty() }
@@ -63,7 +63,7 @@ class AudioTest : AppOnServer() {
         openChat()
         waitFor("1:05")
         assertEquals(0, shown("Stop"))
-        compose.onNodeWithContentDescription("Play").performClick()
+        press("Play")
         waitForSound(1, "a1")
         waitUntil("not in both places") { shown("Pause") == 2 && shown("Playback position") == 2 }
 
@@ -72,23 +72,23 @@ class AudioTest : AppOnServer() {
         assertEquals(30_000, sounds.last.position)
         waitFor("0:30 / 1:05")
         // From the player.
-        compose.onNodeWithContentDescription("Forward 5 seconds").performClick()
+        press("Forward 5 seconds")
         assertEquals(35_000, sounds.last.position)
         compose.onAllNodes(hasContentDescription("Pause")).onFirst().performClick()
         waitUntil("not paused in both") { shown("Play") == 2 }
         assertEquals(SoundState.PAUSED, sounds.last.state.value)
 
         // Another conversation, and the servers: it is still there.
-        compose.onNodeWithText("Work").performClick()
+        click("Work")
         waitUntil("still in the message") { shown("Play") == 1 }
         press("Servers")
         waitFor("a1.mp3  Trip")
-        compose.onNodeWithContentDescription("Play").performClick()
+        press("Play")
         assertEquals(SoundState.PLAYING, sounds.last.state.value)
         click("a1.mp3  Trip")
         waitFor("Listen")
 
-        compose.onNodeWithContentDescription("Stop").performClick()
+        press("Stop")
         waitUntil("the player stays") { shown("Stop") == 0 && shown("Play") == 1 }
         assertTrue(sounds.last.closed)
     }
@@ -98,12 +98,12 @@ class AudioTest : AppOnServer() {
         keep("a1")
         server.write("s1", "assistant", "Listen", audio("a1"))
         openChat()
-        compose.onNodeWithContentDescription("Play").performClick()
+        press("Play")
         waitForSound(1, "a1")
         repeat(60) { server.arrive("s1", "assistant", "Later $it") }
         waitUntil("nothing new") { shown("Go to latest messages") == 1 }
         waitUntil("not at the end") {
-            if (shown("Go to latest messages") == 1) compose.onNodeWithContentDescription("Go to latest messages").performClick()
+            if (shown("Go to latest messages") == 1) press("Go to latest messages")
             compose.onAllNodes(hasText("Later 59")).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Listen").assertDoesNotExist()
@@ -126,7 +126,7 @@ class AudioTest : AppOnServer() {
         server.write("s1", "assistant", "Listen", audio("a1"))
         openChat()
         sounds.start = { SoundState.FAILED }
-        compose.onNodeWithContentDescription("Play").performClick()
+        press("Play")
         waitFor("The audio could not be played.")
         assertEquals(0, shown("Stop"))
         click("Open")
@@ -138,7 +138,7 @@ class AudioTest : AppOnServer() {
         keep("a1")
         server.write("s1", "assistant", "Listen", audio("a1"))
         openChat()
-        compose.onNodeWithContentDescription("Play").performClick()
+        press("Play")
         waitForSound(1, "a1")
         press("Servers")
         sounds.last.state.value = SoundState.FAILED
@@ -156,7 +156,7 @@ class AudioTest : AppOnServer() {
         keep("a1")
         server.write("s1", "user", "@audio received at file:a1\n@transcription: Listen", audio("a1"))
         openChat()
-        compose.onNodeWithContentDescription("Play").performClick()
+        press("Play")
         waitForSound(1, "a1")
         waitFor("Voice note  Trip")
     }
@@ -171,9 +171,9 @@ class AudioTest : AppOnServer() {
         compose.onAllNodes(hasContentDescription("Play")).onLast().performClick()
         waitForSound(1, "a1")
         waitUntil("the next one is not ready") { "/v1/files/a2" in server.answered }
-        compose.onNodeWithContentDescription("Next audio").performClick()
+        press("Next audio")
         waitForSound(2, "a2")
-        compose.onNodeWithContentDescription("Previous audio").performClick()
+        press("Previous audio")
         waitForSound(3, "a1")
         sounds.last.end()
         waitForSound(4, "a2")
@@ -205,7 +205,7 @@ class AudioTest : AppOnServer() {
         restart()
         click("Trip")
         waitFor("Listen")
-        compose.onNodeWithContentDescription("Audio").performClick()
+        press("Audio")
         waitFor("Play in cascade")
         compose.onNode(isToggleable() and hasText("Play in cascade")).assertIsOn()
         compose.onNode(isToggleable() and hasText("Play audio replies when they arrive")).assertIsOff()
@@ -246,7 +246,7 @@ class AudioTest : AppOnServer() {
         keep("a1")
         server.write("s1", "assistant", "Listen", audio("a1"))
         openChat()
-        compose.onNodeWithContentDescription("Play").performClick()
+        press("Play")
         waitForSound(1, "a1")
         restart()
         assertTrue(sounds.last.closed)

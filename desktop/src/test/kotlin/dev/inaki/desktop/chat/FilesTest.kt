@@ -59,9 +59,9 @@ class FilesTest : AppOnServer() {
         compose.onNode(isDialog()).performKeyInput { pressKey(Key.DirectionRight) }
         waitFor("2 / 2")
         compose.onNode(isDialog()).performKeyInput { pressKey(Key.DirectionRight) }
-        compose.onNodeWithContentDescription("Previous picture").performClick()
+        press("Previous picture")
         waitFor("1 / 2")
-        compose.onNodeWithContentDescription("Close").performClick()
+        press("Close")
         compose.waitUntil { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
         picture("hill.png").performClick()
         waitFor("2 / 2")
@@ -139,9 +139,9 @@ class FilesTest : AppOnServer() {
         loaded()
         picture("hill.png").performClick()
         waitFor("2 / 2")
-        compose.onNodeWithContentDescription("Previous picture").performClick()
+        press("Previous picture")
         waitFor("1 / 2")
-        compose.onNodeWithContentDescription("Next picture").performClick()
+        press("Next picture")
         waitFor("2 / 2")
     }
 

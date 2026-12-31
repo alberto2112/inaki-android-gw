@@ -2,9 +2,7 @@ package dev.inaki.desktop.notices
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import dev.inaki.desktop.AppOnServer
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -141,7 +139,7 @@ class NoticesTest : AppOnServer() {
         openTrip()
         click("Trip")
         waitForButton("Record a voice note")
-        compose.onNodeWithContentDescription("Record a voice note").performClick()
+        press("Record a voice note")
         until("it listens") { microphone.inUse }
 
         compose.runOnIdle { mainWindow.hide() }

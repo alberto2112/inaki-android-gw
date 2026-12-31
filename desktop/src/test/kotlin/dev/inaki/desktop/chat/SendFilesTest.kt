@@ -6,9 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
@@ -40,7 +38,7 @@ class SendFilesTest : AppOnServer() {
 
     private fun attach(vararg files: File) {
         system.chosen = files.toList()
-        compose.onNodeWithContentDescription("Attach files").performClick()
+        press("Attach files")
     }
 
     private fun gone(name: String) = compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Remove $name")).fetchSemanticsNodes().isEmpty() }
@@ -73,7 +71,7 @@ class SendFilesTest : AppOnServer() {
         compose.onNodeWithText("Send").assertIsNotEnabled()
         attach(file("a.txt"), file("b.txt"))
         isAttached("a.txt")
-        compose.onNodeWithContentDescription("Remove a.txt").performClick()
+        press("Remove a.txt")
         gone("a.txt")
         writing().performKeyInput { pressKey(Key.Enter) }
         compose.waitUntil(10_000) { server.files.isNotEmpty() }
@@ -155,8 +153,8 @@ class SendFilesTest : AppOnServer() {
         click("Send")
         waitFor("A message takes up to 10 files.")
         assertEquals(1, server.sent.size)
-        compose.onNodeWithContentDescription("Remove 0.txt").performClick()
-        compose.onNodeWithContentDescription("Remove 1.txt").performClick()
+        press("Remove 0.txt")
+        press("Remove 1.txt")
         click("Send")
         compose.waitUntil(10_000) { server.files.size == 10 }
     }
@@ -260,7 +258,7 @@ class SendFilesTest : AppOnServer() {
         system.copied = { listOf(picture) }
         paste()
         isAttached(picture.name)
-        compose.onNodeWithContentDescription("Remove ${picture.name}").performClick()
+        press("Remove ${picture.name}")
         gone(picture.name)
         assertFalse(picture.parentFile.exists())
     }

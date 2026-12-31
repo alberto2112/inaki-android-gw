@@ -6,7 +6,6 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -85,7 +84,7 @@ class ArtifactsTest : AppOnServer() {
         compose.onNode(hasSetTextAction() and hasText("Message")).performTextInput("Thanks")
         compose.onNodeWithText("Send").assertIsEnabled()
 
-        compose.onNodeWithContentDescription("Close").performClick()
+        press("Close")
         compose.onNodeWithTag("page").assertDoesNotExist()
         assertFailsWith<java.io.IOException> { read(url) }
     }
@@ -97,7 +96,7 @@ class ArtifactsTest : AppOnServer() {
         openChat()
         click("Open")
         val first = page()
-        compose.onNodeWithContentDescription("Reload").performClick()
+        press("Reload")
         assertEquals(first, page(2))
         assertEquals("x", read(first))
     }
@@ -197,7 +196,7 @@ class ArtifactsTest : AppOnServer() {
         openChat()
         click("Open")
         val port = URI(page()).port
-        compose.onNodeWithContentDescription("Close").performClick()
+        press("Close")
         compose.waitForIdle()
         compose.onNodeWithText("Another program has", substring = true).assertDoesNotExist()
         ServerSocket(port, 1, InetAddress.getByName("127.0.0.1")).use {

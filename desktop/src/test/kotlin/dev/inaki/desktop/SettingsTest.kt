@@ -11,7 +11,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -43,10 +42,10 @@ class SettingsTest : AppOnServer() {
         compose.onAllNodes(isSelected() and hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
     }
 
-    private fun back() = compose.onNodeWithContentDescription("Back").performClick()
+    private fun back() = press("Back")
 
     private fun openSettings() {
-        compose.onNodeWithContentDescription("Settings").performClick()
+        press("Settings")
         waitFor("By agent")
     }
 
@@ -160,7 +159,7 @@ class SettingsTest : AppOnServer() {
         server.write("a", "assistant", "Here it is", ""","adjuntos":[{"file_id":"f1","nombre":"sea.png","mime":"image/png","tamano":2048}]""")
         openPaired("a" to server.session("a", "Garden"))
         waitFor("Garden")
-        compose.onNodeWithContentDescription("Library").performClick()
+        press("Library")
         waitUntil("no picture") { compose.onAllNodes(hasContentDescription("Photo: sea.png")).fetchSemanticsNodes().isNotEmpty() }
         fun kept() = folder.root.resolve("cache/media").walk().count { it.isFile }
         waitUntil("it was not kept") { kept() == 1 }

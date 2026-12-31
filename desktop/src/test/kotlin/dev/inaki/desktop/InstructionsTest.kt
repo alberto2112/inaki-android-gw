@@ -4,9 +4,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import dev.inaki.desktop.menu.Line
 import dev.inaki.desktop.menu.appMenu
@@ -33,7 +31,7 @@ class InstructionsTest : AppOnServer() {
         openPaired("a" to server.session("a", "Garden"), "b" to server.session("b", "Trip"))
         waitFor("Garden")
         click("Garden")
-        compose.onNodeWithContentDescription("Session instructions").performClick()
+        press("Session instructions")
         waitFor("Be **brief**.")
     }
 
@@ -50,7 +48,7 @@ class InstructionsTest : AppOnServer() {
         click("Save")
         waitFor("Instructions saved.")
         assertEquals("Be long.", server.instructions["a"])
-        compose.onNodeWithContentDescription("Back").performClick()
+        press("Back")
         waitFor("Trip")
     }
 
@@ -68,16 +66,16 @@ class InstructionsTest : AppOnServer() {
         compose.runOnIdle { line("Session instructions").go() }
         waitFor("Half written")
 
-        compose.onNodeWithContentDescription("Back").performClick()
+        press("Back")
         waitFor("Discard changes?")
         click("Keep editing")
         waitFor("Half written")
-        compose.onNodeWithContentDescription("Back").performClick()
+        press("Back")
         waitFor("Discard changes?")
         click("Discard")
         waitFor("Trip")
         assertEquals("Be **brief**.", server.instructions["a"])
-        compose.onNodeWithContentDescription("Session instructions").performClick()
+        press("Session instructions")
         waitFor("Be **brief**.")
     }
 
@@ -98,7 +96,7 @@ class InstructionsTest : AppOnServer() {
         waitFor("Message")
         // As the phone does.
         server.instructions["a"] = "Be kind."
-        compose.onNodeWithContentDescription("Session instructions").performClick()
+        press("Session instructions")
         waitFor("Be kind.")
     }
 }
