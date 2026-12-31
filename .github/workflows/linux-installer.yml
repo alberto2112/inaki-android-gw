@@ -1,0 +1,109 @@
+name: Linux installer
+
+# Makes the package for Intel and AMD computers and tries it on newly installed systems. It publishes no release:
+# the package is kept with the run for a while.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/linux-installer.yml
+      - desktop/build.gradle.kts
+
+concurrency:
+  group: linux-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Without the Android SDK the build leaves :android out.
+      ANDROID_HOME: ''
+      ANDROID_SDK_ROOT: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      # Only the Java above: the one of the system would leave in the package libraries that Debian does not have.
+      - run: >
+          ./gradlew :desktop:packageDeb
+          -Porg.gradle.java.installations.auto-detect=false
+          -Porg.gradle.java.installations.paths="$JAVA_HOME"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: inaki-linux-x64
+          path: desktop/build/compose/binaries/main/deb/*.deb
+          if-no-files-found: error
+          retention-days: 14
+
+  try:
+    name: Try on ${{ matrix.system }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ['ubuntu:22.04', 'ubuntu:24.04', 'debian:12', 'debian:13']
+    runs-on: ubuntu-latest
+    container: ${{ matrix.system }}
+    timeout-minutes: 20
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: inaki-linux-x64
+      - name: Install it with only what it declares
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ./*.deb > install.log 2>&1 || { tail -40 install.log; exit 1; }
+          dpkg -s inaki | grep -E '^(Status|Version|Architecture)'
+      - name: Look for libraries the system does not have
+        run: |
+          find /opt/Inaki -name '*.so*' -printf '%f\n' | sort -u > own
+          find /opt/Inaki -type f \( -name '*.so*' -o -perm -u+x \) -exec ldd {} + 2>&1 |
+            grep -E 'not found' | sed 's/^[[:space:]]*//' | sort -u | { grep -vFf own || true; } > missing
+          cat missing
+          test ! -s missing
+      - name: Open it
+        run: |
+          apt-get install -y -qq --no-install-recommends xvfb xdotool imagemagick dbus-daemon > tools.log 2>&1 || { tail -40 tools.log; exit 1; }
+          export DISPLAY=:9
+          Xvfb :9 -screen 0 1280x800x24 > /dev/null 2>&1 &
+          sleep 2
+          dbus-run-session -- Inaki > app.log 2>&1 &
+          found=1
+          timeout 60 xdotool search --sync --onlyvisible --name 'aki$' > /dev/null || found=0
+          sleep 10
+          import -window root screen.png || true
+          cat app.log
+          test $found = 1
+          pgrep -x Inaki
+      - name: Keep how it looked
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screen-${{ strategy.job-index }}
+          path: screen.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Remove it
+        run: |
+          pkill -x Inaki || true
+          apt-get remove -y -qq inaki > /dev/null
+          test ! -e /opt/Inaki && test ! -e /usr/share/applications/Inaki.desktop
