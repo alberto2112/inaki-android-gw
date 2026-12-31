@@ -24,6 +24,7 @@ import dev.inaki.desktop.menu.appMenu
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.time.OffsetDateTime
+import java.util.concurrent.CountDownLatch
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -218,20 +219,27 @@ class LibraryTest : AppOnServer() {
     @Test
     fun `the older ones come as the end gets near`() {
         server.filesPageSize = 20
+        // Heard once the library is open, as it happens by itself on a fast computer: the first page is asked for again.
+        server.listeningHeld = CountDownLatch(1)
         (10..69).forEach { file("s1", "p$it", "note $it.txt", "text/plain", at = "2026-01-02T10:00:${it - 10}Z".replace(Regex(":(\\d)Z"), ":0$1Z")) }
         openPaired("s1" to server.session("s1", "Trip"))
         waitFor("Trip")
         described("Library").performClick()
         waitFor("note 69.txt")
-        fun pages() = server.requests.count { it.url.encodedPath == "/v1/files" }
+        fun asked() = server.requests.filter { it.url.encodedPath == "/v1/files" }.map { it.url.queryParameter("before") }
+        fun older() = asked().filterNotNull().distinct()
         compose.waitForIdle()
-        val first = pages()
-        assertTrue(first < 3, "$first pages without moving")
+        assertTrue(older().size < 2, "Without moving: ${asked()}")
+
+        server.listeningHeld!!.countDown()
+        waitUntil("the first page was not asked for again") { asked().count { it == null } == 2 }
+        compose.waitForIdle()
+        assertTrue(older().size < 2, "Without moving, once heard: ${asked()}")
         listOf(20, 40, 60).forEach { row ->
             waitUntil("row $row did not come") { runCatching { compose.onNodeWithTag("library").performScrollToIndex(row) }.isSuccess }
         }
         waitFor("note 10.txt")
-        assertEquals(3, pages())
+        assertEquals(listOf("p50", "p30"), older())
     }
 
     @Test
