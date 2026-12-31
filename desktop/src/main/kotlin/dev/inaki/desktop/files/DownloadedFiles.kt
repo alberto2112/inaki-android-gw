@@ -66,5 +66,6 @@ private fun folderBeside(target: File): File {
 
 /** What a desktop may run, by itself or with what the person has installed, instead of showing it. */
 private val RUNS_ON_LINUX = setOf(
-    "desktop", "appimage", "run", "bin", "sh", "bash", "zsh", "csh", "fish", "py", "pyw", "pl", "rb", "jar", "jnlp", "exe", "msi", "bat", "cmd", "com", "lnk",
+    "desktop", "appimage", "run", "bin", "sh", "bash", "zsh", "csh", "ksh", "fish", "py", "pyw", "pyc", "pyz", "pl", "rb", "lua", "jar", "war", "jnlp",
+    "exe", "msi", "bat", "cmd", "com", "lnk", "vbs",
 )
