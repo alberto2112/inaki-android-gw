@@ -85,6 +85,7 @@ class SettingsTest : AppOnServer() {
         click("Move left")
         waitUntil("it did not move") { left("Nova") < left("Atlas") }
 
+        waitForKeptOrder("nova", "atlas")
         restart()
         waitFor("Trip")
         assertTrue(left("Nova") < left("Atlas"))

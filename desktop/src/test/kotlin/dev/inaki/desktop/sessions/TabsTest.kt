@@ -68,6 +68,7 @@ class TabsTest : AppOnServer() {
         // It was only moved.
         assertTrue(isChosen("Atlas"))
 
+        waitForKeptOrder("Vera", "Nova", "Atlas")
         restart()
         waitFor("Vera")
         assertEquals(listOf("Vera", "Nova", "Atlas"), orderOf(names))

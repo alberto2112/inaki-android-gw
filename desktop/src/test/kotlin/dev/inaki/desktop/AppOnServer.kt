@@ -164,6 +164,20 @@ abstract class AppOnServer {
         graph = null
     }
 
+    /**
+     * Waits until the tabs of the agents are kept in this order: the screen shows it at once, and
+     * nobody quits as fast as a test.
+     */
+    protected fun waitForKeptOrder(vararg agents: String) = try {
+        compose.waitUntil(10_000) {
+            val kept = folder.root.resolve("view.preferences_pb").takeIf(File::exists)?.readText(Charsets.ISO_8859_1).orEmpty()
+            val places = agents.map(kept::indexOf)
+            -1 !in places && places == places.sorted()
+        }
+    } catch (late: ComposeTimeoutException) {
+        throw AssertionError("The order of the tabs was not kept", late)
+    }
+
     /** Quits and opens the app again. */
     protected fun restart() {
         quit()
@@ -175,10 +189,12 @@ abstract class AppOnServer {
         if (window) CompositionLocalProvider(LocalSystemFiles provides system, LocalWebPage provides pages, LocalUriHandler provides browser) { InakiTheme { App(mainWindow) { DesktopGraph.create(folder.root, folder.root.resolve("cache"), secrets, "Mac", interrupted = interrupted, sounds = sounds, microphone = microphone, inSight = inSight, notices = notices).also { graph = it } } } }
     }
 
+    private fun screen() = compose.onAllNodes(isRoot()).printToString(maxDepth = Int.MAX_VALUE)
+
     protected fun waitFor(text: String) = try {
         compose.waitUntil(10_000) { compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
     } catch (late: ComposeTimeoutException) {
-        throw AssertionError("\"$text\" is not in:\n" + compose.onAllNodes(isRoot()).printToString(), late)
+        throw AssertionError("\"$text\" is not in:\n" + screen(), late)
     }
 
     protected fun click(text: String) = clickOn(text, hasText(text))
@@ -188,7 +204,7 @@ abstract class AppOnServer {
         try {
             compose.waitUntil(10_000) { compose.onAllNodes(what and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         } catch (late: ComposeTimeoutException) {
-            throw AssertionError("\"$name\" cannot be clicked in:\n" + compose.onAllNodes(isRoot()).printToString(), late)
+            throw AssertionError("\"$name\" cannot be clicked in:\n" + screen(), late)
         }
         compose.onNode(what).performClick()
     }
@@ -197,7 +213,7 @@ abstract class AppOnServer {
     protected fun waitForButton(name: String) = try {
         compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription(name)).fetchSemanticsNodes().isNotEmpty() }
     } catch (late: ComposeTimeoutException) {
-        throw AssertionError("The button \"$name\" is not in:\n" + compose.onAllNodes(isRoot()).printToString(), late)
+        throw AssertionError("The button \"$name\" is not in:\n" + screen(), late)
     }
 
     protected fun press(button: String) = clickOn(button, hasContentDescription(button))
