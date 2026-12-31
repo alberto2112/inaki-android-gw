@@ -163,6 +163,12 @@ class LibraryViewModel(
     /** Bumped by every new query: an answer for an older one is dropped. */
     private var generation = 0
 
+    /** The first page is being asked for again: the older ones wait, as theirs come after it. */
+    private var refetching = false
+
+    /** [refetch] took the place of a page: nobody near the end asks for it a second time. */
+    private var pageCut = false
+
     /** `server/file` of the photos the server has no thumbnail for: not asked again. */
     private val noThumbnail = ConcurrentHashMap.newKeySet<String>()
 
@@ -227,10 +233,13 @@ class LibraryViewModel(
 
     /**
      * The first page again, after a rewind erased messages (and their files): what is shown stays
-     * until the answer replaces it, and stays if the answer fails.
+     * until the answer replaces it, and stays if the answer fails. A page that was on its way is
+     * asked for after it.
      */
     private fun refetch() {
         loadJob?.cancel()
+        pageCut = pageCut || mutable.value.loadingMore
+        refetching = true
         val id = ++generation
         val state = mutable.value
         val query = state.list.query
@@ -242,6 +251,8 @@ class LibraryViewModel(
                 mutable.update { it.copy(list = LibraryList.empty(query).append(result.value), loading = false, loaded = true) }
                 result.value.files.forEach { probeDuration(state.serverId, it.fileId, it.kind) }
             }
+            refetching = false
+            if (pageCut) loadMore()
         }
     }
 
@@ -333,12 +344,16 @@ class LibraryViewModel(
         val id = ++generation
         val state = mutable.value
         val query = queryOf(state)
+        refetching = false
+        pageCut = false
         mutable.update { it.copy(list = LibraryList.empty(query), loading = true, loadingMore = false, loaded = false, problem = null) }
         loadJob = viewModelScope.launch { fetch(id, state.serverId, query) }
     }
 
     /** The next page, when the list is not at its end and nothing is on its way. */
     fun loadMore() {
+        pageCut = refetching
+        if (refetching) return
         val state = mutable.value
         val cursor = state.list.nextCursor
         if (!state.loaded || state.loading || state.loadingMore || state.list.endReached || cursor == null) return

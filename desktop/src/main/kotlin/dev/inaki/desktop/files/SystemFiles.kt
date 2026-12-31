@@ -2,6 +2,7 @@ package dev.inaki.desktop.files
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.inaki.desktop.agents.PICTURES
+import dev.inaki.desktop.linux.onLinux
 import io.github.vinceglb.filekit.FileKit
 import io.github.vinceglb.filekit.dialogs.FileKitMode
 import io.github.vinceglb.filekit.dialogs.FileKitType
@@ -34,16 +35,26 @@ interface SystemFiles {
 
 val LocalSystemFiles = staticCompositionLocalOf<SystemFiles> { ThisSystemFiles }
 
+/**
+ * Whether what was asked to open a file did. One that is still there after [waitMs] is stuck and is
+ * ended, unless it [staysWithTheApp]: on some Linux desktops it ends when the app that shows the
+ * file does, and it would take it along.
+ */
+internal fun Process.hasOpened(staysWithTheApp: Boolean, waitMs: Long = 10_000): Boolean {
+    if (waitFor(waitMs, TimeUnit.MILLISECONDS)) return exitValue() == 0
+    if (!staysWithTheApp) destroy()
+    return staysWithTheApp
+}
+
 private object ThisSystemFiles : SystemFiles {
     override suspend fun open(file: File): Boolean = withContext(Dispatchers.IO) {
-        if (!readyToOpen(file)) return@withContext false
         val opener = if (System.getProperty("os.name").startsWith("Mac")) "/usr/bin/open" else "xdg-open"
         try {
+            if (!readyToOpen(file)) return@withContext false
             ProcessBuilder(opener, file.absolutePath)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
-                // Some desktops only answer when the other app ends: by then it was opened.
-                .start().run { !waitFor(10, TimeUnit.SECONDS) || exitValue() == 0 }
+                .start().hasOpened(staysWithTheApp = onLinux)
         } catch (_: IOException) {
             false
         }
