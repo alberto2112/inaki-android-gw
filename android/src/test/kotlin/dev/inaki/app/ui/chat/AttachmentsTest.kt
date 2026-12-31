@@ -96,6 +96,8 @@ class AttachmentsTest {
         compose.setContent { Attachments(listOf(photo), actions()) }
 
         shown("plato.jpg")
+        // It has its name since it starts to load, which another thread asks for.
+        compose.waitUntil(5_000) { fetched.isNotEmpty() }
         assertEquals(listOf("p1"), fetched)
     }
 
