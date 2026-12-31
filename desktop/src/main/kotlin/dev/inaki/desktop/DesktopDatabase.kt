@@ -3,6 +3,7 @@ package dev.inaki.desktop
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import dev.inaki.app.data.db.AgentAvatarDao
 import dev.inaki.app.data.db.AgentAvatarEntity
@@ -95,10 +96,10 @@ abstract class DesktopDatabase : RoomDatabase(), InakiDaos {
 
     companion object {
         /** Opens the database at [file], creating it the first time. Not encrypted by the app: it relies on the disk being so (FileVault). */
-        fun open(file: File): DesktopDatabase {
+        fun open(file: File, driver: SQLiteDriver = BundledSQLiteDriver()): DesktopDatabase {
             file.absoluteFile.parentFile.mkdirs()
             return Room.databaseBuilder<DesktopDatabase>(file.absolutePath)
-                .setDriver(BundledSQLiteDriver())
+                .setDriver(SteadyDriver(driver))
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
         }
