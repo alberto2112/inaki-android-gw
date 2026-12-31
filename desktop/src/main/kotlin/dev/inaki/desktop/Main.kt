@@ -7,11 +7,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.inaki.desktop.audio.SystemMediaCenter
 import dev.inaki.desktop.linux.InTray
-import dev.inaki.desktop.linux.LinuxDesktop
+import dev.inaki.desktop.linux.WayBack
 import dev.inaki.desktop.linux.onLinux
 import dev.inaki.desktop.mac.Dock
 import dev.inaki.desktop.mac.MenuBar
@@ -30,6 +31,7 @@ import dev.nucleusframework.application.nucleusApplication
 import dev.nucleusframework.window.material.MaterialDecoratedWindow
 import dev.nucleusframework.window.material.MaterialTitleBar
 import dev.nucleusframework.window.tao.TaoMonitors
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.compose.resources.painterResource
 import java.util.concurrent.atomic.AtomicReference
@@ -55,7 +57,19 @@ fun main(args: Array<String>) {
         val state = remember { place.restore(TaoMonitors.all().map { it.workAreaDp() }) }
         LaunchedEffect(state) { place.follow(state, fullScreen = { window.isFullScreen }) }
         // An app outlives its window where there is a way back to it: the Dock, or the tray if there is one.
-        val close = { if (opened.get() != null && !isQuitting && (onMac || onLinux && LinuxDesktop.hasTray())) window.hide() else exitApplication() }
+        val closing = rememberCoroutineScope()
+        val wayBack = remember { WayBack() }
+        // Known before it is needed, in case the desktop does not answer then.
+        if (onLinux) LaunchedEffect(Unit) { wayBack.isThere() }
+        val close = {
+            when {
+                opened.get() == null || isQuitting -> exitApplication()
+                onMac -> window.hide()
+                onLinux -> closing.launch { if (wayBack.isThere()) window.hide() else exitApplication() }
+                else -> exitApplication()
+            }
+            Unit
+        }
         var shortcuts by remember { mutableStateOf<Shortcuts?>(null) }
         if (onLinux) InTray(APP_NAME, onShow = window::show, onQuit = ::exitApplication)
         InakiTheme {

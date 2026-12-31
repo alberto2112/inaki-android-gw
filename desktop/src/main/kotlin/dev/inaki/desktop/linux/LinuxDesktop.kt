@@ -3,6 +3,7 @@ package dev.inaki.desktop.linux
 import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
+import com.sun.jna.ptr.PointerByReference
 import dev.nucleusframework.core.runtime.NucleusApp
 import dev.nucleusframework.launcher.linux.LinuxLauncherEntry
 
@@ -19,25 +20,27 @@ internal object LinuxDesktop {
     }
 
     /**
-     * Whether the desktop has a tray to show icons in: GNOME alone does not. Asked each time, as one
-     * may be added or taken away.
+     * Whether the desktop has a tray to show icons in: GNOME alone does not. Null when it did not
+     * answer. It may take [WAIT_MS]: not to be asked from the thread that draws.
      */
-    fun hasTray(): Boolean = try {
-        val bus = Gio.INSTANCE.g_bus_get_sync(SESSION, null, null)
-        val answer = bus?.let {
-            Gio.INSTANCE.g_dbus_connection_call_sync(
-                it, WATCHER, "/StatusNotifierWatcher", "org.freedesktop.DBus.Properties", "Get",
-                Gio.INSTANCE.g_variant_new_parsed("('$WATCHER', 'IsStatusNotifierHostRegistered')"),
-                null, 0, WAIT_MS, null, null,
-            )
-        }
-        bus?.let(GLib::release)
-        answer?.let { answered ->
+    fun hasTray(): Boolean? = try {
+        val error = PointerByReference()
+        val bus = Gio.INSTANCE.g_bus_get_sync(SESSION, null, null) ?: return false
+        val answer = Gio.INSTANCE.g_dbus_connection_call_sync(
+            bus, WATCHER, "/StatusNotifierWatcher", "org.freedesktop.DBus.Properties", "Get",
+            Gio.INSTANCE.g_variant_new_parsed("('$WATCHER', 'IsStatusNotifierHostRegistered')"),
+            null, 0, WAIT_MS, null, error,
+        )
+        GLib.release(bus)
+        if (answer != null) {
             // It says (<true>,).
-            val inside = Gio.INSTANCE.g_variant_get_child_value(answered, 0)
+            val inside = Gio.INSTANCE.g_variant_get_child_value(answer, 0)
             val value = Gio.INSTANCE.g_variant_get_variant(inside)
-            (Gio.INSTANCE.g_variant_get_boolean(value) != 0).also { listOf(value, inside, answered).forEach(Gio.INSTANCE::g_variant_unref) }
-        } == true
+            (Gio.INSTANCE.g_variant_get_boolean(value) != 0).also { listOf(value, inside, answer).forEach(Gio.INSTANCE::g_variant_unref) }
+        } else {
+            // Nobody has that name: there is no tray.
+            if ("ServiceUnknown" in GLib.failure(error).orEmpty()) false else null
+        }
     } catch (_: LinkageError) {
         false
     }
@@ -47,7 +50,7 @@ internal object LinuxDesktop {
         fun g_bus_get_sync(type: Int, cancellable: Pointer?, error: Pointer?): Pointer?
         fun g_dbus_connection_call_sync(
             connection: Pointer, name: String, path: String, type: String, method: String, parameters: Pointer?,
-            answerType: Pointer?, flags: Int, waitMs: Int, cancellable: Pointer?, error: Pointer?,
+            answerType: Pointer?, flags: Int, waitMs: Int, cancellable: Pointer?, error: PointerByReference,
         ): Pointer?
         fun g_variant_new_parsed(text: String): Pointer
         fun g_variant_get_child_value(variant: Pointer, index: Long): Pointer
