@@ -76,8 +76,12 @@ jobs:
       - name: Look for libraries the system does not have
         run: |
           find /opt/Inaki -name '*.so*' -printf '%f\n' | sort -u > own
-          find /opt/Inaki -type f \( -name '*.so*' -o -perm -u+x \) -exec ldd {} + 2>&1 |
-            grep -E 'not found' | sed 's/^[[:space:]]*//' | sort -u | { grep -vFf own || true; } > missing
+          # It also fails for what is not a program, and says so.
+          find /opt/Inaki -type f \( -name '*.so*' -o -perm -u+x \) -exec ldd {} + > linked 2>&1 || true
+          echo "$(grep -c '=> /' linked) found"
+          awk '/=> not found/ { print $1 }' linked | sort -u | { grep -vxFf own || true; } > missing
+          # The system has the library, but an older one.
+          { grep 'version .* not found' linked || true; } | sort -u >> missing
           cat missing
           test ! -s missing
       - name: Open it
