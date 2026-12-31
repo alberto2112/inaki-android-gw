@@ -49,7 +49,7 @@ class DownloadedFilesTest {
 
     @Test
     fun `what would install something is not opened`() {
-        for (name in listOf("app.deb", "app.RPM", "app.flatpakref", "app.flatpak", "app.snap", "do.ps1", "page.php")) {
+        for (name in listOf("app.deb", "app.RPM", "app.flatpakref", "app.flatpak", "app.snap", "do.ps1", "page.php", "app.apk", "tool-1.0.pkg.tar.zst", "tool.PKG.TAR.xz", "keys.reg")) {
             assertFalse(readyToOpen(folder.newFile(name), linux = true), name)
         }
     }
@@ -68,7 +68,7 @@ class DownloadedFilesTest {
             assertFalse(readyToOpen(file, linux = true), name)
             assertTrue(readyToOpen(file, linux = false), "$name is the Mac's to ask about")
         }
-        for ((name, text) in mapOf("README" to "Read me", "notes.txt" to "MZ is a mark", "empty" to "")) {
+        for ((name, text) in mapOf("README" to "Read me", "notes.txt" to "MZ is a mark", "lib.rs" to "#![allow(dead_code)]", "notes.tar.zst" to "", "empty" to "")) {
             assertTrue(readyToOpen(folder.newFile(name).apply { writeText(text) }, linux = true), name)
         }
     }

@@ -25,7 +25,7 @@ internal fun markDownloaded(file: File): Boolean {
  * something Linux may run, which has no mark to ask the person first.
  */
 internal fun readyToOpen(file: File, linux: Boolean = onLinux): Boolean {
-    if (linux && (file.extension.lowercase() in RUNS_ON_LINUX || file.isToRun())) return false
+    if (linux && (file.extension.lowercase() in RUNS_ON_LINUX || ARCH_PACKAGE in file.name.lowercase() || file.isToRun())) return false
     // Opened before, it is read only already, and the mark cannot be written in one that is.
     file.setWritable(true)
     return markDownloaded(file).also { file.setReadOnly() }
@@ -71,6 +71,8 @@ private fun folderBeside(target: File): File {
 private fun File.isToRun(): Boolean {
     val start = inputStream().use { it.readNBytes(LOOKED_AT) }.toString(Charsets.ISO_8859_1)
     if (TO_RUN.any(start::startsWith)) return true
+    // Not the first line of a source of Rust, which is no script.
+    if (start.startsWith("#!") && !start.startsWith("#![")) return true
     // A text may begin with these two letters: a program of Windows is no text.
     if (start.startsWith("MZ") && '\u0000' in start) return true
     val first = start.lineSequence().map(String::trim).firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
@@ -79,12 +81,15 @@ private fun File.isToRun(): Boolean {
 
 private const val LOOKED_AT = 4_096
 
-/** How a script, a program, and the packages of Debian, Red Hat and Snap begin. */
-private val TO_RUN = listOf("#!", "\u007fELF", "!<arch>", "\u00ed\u00ab\u00ee\u00db", "hsqs")
+/** How a program, and the packages of Debian, Red Hat and Snap begin. */
+private val TO_RUN = listOf("\u007fELF", "!<arch>", "\u00ed\u00ab\u00ee\u00db", "hsqs")
 
 /** What a desktop may run or install, by itself or with what the person has, instead of showing it. */
 private val RUNS_ON_LINUX = setOf(
     "desktop", "appimage", "run", "bin", "sh", "bash", "zsh", "csh", "ksh", "fish", "py", "pyw", "pyc", "pyz", "pl", "rb", "lua", "jar", "war", "jnlp",
-    "exe", "msi", "bat", "cmd", "com", "lnk", "vbs", "ps1", "php",
-    "deb", "rpm", "snap", "flatpak", "flatpakref", "flatpakrepo",
+    "exe", "msi", "bat", "cmd", "com", "lnk", "vbs", "ps1", "wsf", "jse", "reg", "php",
+    "deb", "rpm", "snap", "flatpak", "flatpakref", "flatpakrepo", "apk", "ymp", "eopkg",
 )
+
+/** What the name of a package of Arch has before how it is compressed, which is all that its extension says. */
+private const val ARCH_PACKAGE = ".pkg.tar"
