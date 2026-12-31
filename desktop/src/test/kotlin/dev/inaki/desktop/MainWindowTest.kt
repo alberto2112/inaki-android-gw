@@ -25,7 +25,7 @@ class MainWindowTest {
             else -> null.also { asked += method.name }
         }
     } as NucleusWindow
-    private val window = MainWindow()
+    private val window = MainWindow(leavesFullScreenFirst = true)
 
     @Test
     fun `it is in sight while it is the one in use and somebody is there`() = runTest(UnconfinedTestDispatcher()) {
@@ -59,6 +59,16 @@ class MainWindowTest {
         assertEquals("srv" to "trip", window.wanted.value)
         window.sessionShown("srv" to "trip")
         assertNull(window.wanted.value)
+    }
+
+    @Test
+    fun `where nobody tells that full screen was left it closes at once`() = runTest(UnconfinedTestDispatcher()) {
+        val window = MainWindow(leavesFullScreenFirst = false)
+        backgroundScope.launch { window.follow(system) }
+        fullScreen = true
+
+        window.hide()
+        assertEquals(listOf("setFullscreen", "hide"), asked)
     }
 
     @Test

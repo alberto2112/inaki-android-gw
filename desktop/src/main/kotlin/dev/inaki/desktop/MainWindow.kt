@@ -1,5 +1,6 @@
 package dev.inaki.desktop
 
+import dev.inaki.desktop.mac.onMac
 import dev.inaki.desktop.menu.AppCommands
 import dev.nucleusframework.application.NucleusWindow
 import kotlinx.coroutines.coroutineScope
@@ -12,8 +13,10 @@ import kotlinx.coroutines.launch
 /**
  * The window, for who needs it from outside. Closed, it is only out of sight: the app goes on behind
  * it, and everything is where it was when it comes back.
+ *
+ * With [leavesFullScreenFirst] it is only hidden once [fullScreenLeft] says that it left it.
  */
-class MainWindow {
+class MainWindow(private val leavesFullScreenFirst: Boolean = onMac) {
     private var window: NucleusWindow? = null
     private val asked = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val seen = MutableStateFlow(false)
@@ -52,17 +55,14 @@ class MainWindow {
 
     /**
      * Closes it. In full screen it has to come back first: hidden there, macOS leaves an empty black
-     * screen in its place. [fullScreenLeft] ends it.
+     * screen in its place. [fullScreenLeft] ends it, where something tells.
      */
     fun hide() {
         onHide()
         val window = window ?: return
-        if (window.isFullscreen) {
-            closing = true
-            window.setFullscreen(false)
-        } else {
-            window.hide()
-        }
+        val fullScreen = window.isFullscreen
+        if (fullScreen) window.setFullscreen(false)
+        if (fullScreen && leavesFullScreenFirst) closing = true else window.hide()
     }
 
     /** Takes the whole screen, or gives it back. */
