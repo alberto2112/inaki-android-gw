@@ -1,8 +1,11 @@
 package dev.inaki.desktop
 
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import org.junit.Assume.assumeFalse
 
 class DataDirectoryTest {
     private val home = File("/home/me")
@@ -37,5 +40,14 @@ class DataDirectoryTest {
     @Test
     fun `a relative XDG_DATA_HOME is ignored`() {
         assertEquals(File(home, ".local/share/inaki"), on("Linux", "XDG_DATA_HOME" to "data"))
+    }
+
+    @Test
+    fun `only its owner can look into it`() {
+        assumeFalse(System.getProperty("os.name").startsWith("Windows"))
+        val folder = File(Files.createTempDirectory("inaki").toFile(), "data/inaki")
+        keepPrivate(folder)
+        assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(folder.toPath())))
+        folder.parentFile.parentFile.deleteRecursively()
     }
 }
