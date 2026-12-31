@@ -93,6 +93,8 @@ It writes `desktop/build/compose/binaries/main/deb/inaki-<version>-linux-<proces
 - Node.js 22 in the `PATH`.
 - A JDK from [Adoptium](https://adoptium.net). The one of Ubuntu leans on libraries that Debian does not have.
 
+GitHub makes the x64 one, and tries it on Ubuntu and Debian, each time the packaging, the icon or a dependency changes. It stays for 14 days in the run of the [Linux installer](.github/workflows/linux-installer.yml) workflow, which can also be started by hand.
+
 Run the tests:
 
 ```bash
