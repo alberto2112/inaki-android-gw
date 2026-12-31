@@ -317,6 +317,8 @@
     <string name="menu_front">Bring All to Front</string>
     <!-- In the tray of Linux. -->
     <string name="menu_quit">Quit Iñaki</string>
+    <string name="menu_view_window">View</string>
+    <string name="menu_key_shift">Shift</string>
     <string name="library_back">Back</string>
     <string name="library_title">Library</string>
     <string name="library_chat_title">Chat files</string>

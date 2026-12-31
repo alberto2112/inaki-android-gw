@@ -19,6 +19,10 @@ internal data class Keys(val key: String, val shift: Boolean = false, val option
     }
 }
 
+/** Orders of [Line.System] that a window does by itself where there is no macOS to give them. */
+internal const val CLOSE = "performClose:"
+internal const val FULL_SCREEN = "toggleFullScreen:"
+
 /** A line of a menu. */
 internal sealed interface Line {
     /** Something the app does. Its name and whether it [can] be done are asked each time the menu needs them. */
@@ -87,7 +91,7 @@ internal suspend fun appMenu(window: MainWindow): AppMenu {
                 does(Res.string.new_session, Keys("n"), can = { sessions.canCreate }, go = { sessions.create() }),
                 does(Res.string.new_ephemeral, Keys("n", shift = true), can = { sessions.canCreate }, go = { sessions.create(ephemeral = true) }),
                 Line.Apart,
-                Line.System(name(Res.string.menu_close), Keys("w"), "performClose:"),
+                Line.System(name(Res.string.menu_close), Keys("w"), CLOSE),
             ),
         ),
         rest = listOf(
@@ -105,7 +109,7 @@ internal suspend fun appMenu(window: MainWindow): AppMenu {
                         go = { search() },
                     ),
                     Line.Apart,
-                    Line.System(name(Res.string.menu_full_screen), Keys("f", control = true), "toggleFullScreen:"),
+                    Line.System(name(Res.string.menu_full_screen), Keys("f", control = true), FULL_SCREEN),
                 ),
             ),
             Menu(
