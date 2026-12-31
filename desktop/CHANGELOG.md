@@ -2,7 +2,7 @@
 
 Release notes of the desktop app.
 
-## Unreleased
+## 1.0.0
 
 - **On Linux too.** Everything below, with the ways of a Linux desktop:
   - The key that protects your credentials is in the keyring of your desktop (GNOME Keyring, KWallet…). If it is locked it asks for its password, and without it the app opens nothing instead of starting over.
