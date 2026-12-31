@@ -40,6 +40,18 @@ jobs:
           java-version: 21
           cache: gradle
       - run: ./gradlew :core:test :shared:test :desktop:test --continue
+      # The runner has none, and no other test touches one: a person's own is never tried with.
+      - name: Test with a real keyring
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
+        env:
+          INAKI_TEST_KEYRING: '1'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends dbus-daemon gnome-keyring libsecret-1-0
+          dbus-run-session -- bash -ec '
+            echo -n test | gnome-keyring-daemon --unlock --components=secrets
+            ./gradlew :desktop:test --rerun --tests "*LinuxKeyringTest"
+          '
       - name: Keep the reports of what failed
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

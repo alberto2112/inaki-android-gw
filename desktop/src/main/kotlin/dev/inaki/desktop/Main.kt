@@ -51,6 +51,8 @@ fun main(args: Array<String>) {
                 MaterialTitleBar { Text(APP_NAME) }
                 Surface(Modifier.fillMaxSize()) {
                     App(window) {
+                        keepPrivate(computer.dataDirectory)
+                        keepPrivate(computer.cacheDirectory)
                         DesktopGraph.create(
                             computer.dataDirectory, computer.cacheDirectory, computer.secrets, computer.name(),
                             inSight = window.inSight, notices = notices, mediaCenter = SystemMediaCenter,
