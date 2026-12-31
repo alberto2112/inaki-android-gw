@@ -59,9 +59,13 @@ val macBundleId = "es.albertohernandez.inaki.desktop"
 nucleus.application {
     mainClass = "dev.inaki.desktop.MainKt"
     nativeDistributions {
-        targetFormats(TargetFormat.Dmg)
+        // The one of the Mac is made by macInstaller, from the signed app.
+        targetFormats(TargetFormat.Deb)
         packageName = "Inaki"
+        // Raised with each version that is installed, with its notes in CHANGELOG.md. A Mac takes none under 1.
         packageVersion = "1.0.0"
+        description = "Client of the Inaki gateway"
+        homepage = "https://github.com/alberto2112/inaki-clients"
         // Dates in the person's language: without it the packaged Java only knows English.
         modules("jdk.localedata")
         // The audio player loads this one even for local files, and never opens them without it.
@@ -70,6 +74,16 @@ nucleus.application {
         modules("jdk.security.auth")
         linux {
             iconFile.set(rootProject.layout.projectDirectory.file("art/app-icon/inaki_android_512x512.png"))
+            debMaintainer = "alberto2112 <alberto2112@users.noreply.github.com>"
+            menuGroup = "Network;InstantMessaging;"
+            debDepends = listOf(
+                // The keyring, the pages of the artifacts, and opening files and links.
+                "libsecret-1-0", "libwebkit2gtk-4.1-0", "xdg-utils",
+                // Audio. The voice notes recorded on a phone are AAC, which needs libav.
+                "gstreamer1.0-plugins-good", "gstreamer1.0-libav", "libasound2t64 | libasound2",
+                // The windows of Java, which the others do not bring.
+                "libgl1", "libegl1", "libxtst6",
+            )
         }
         macOS {
             bundleID = macBundleId
@@ -120,5 +134,23 @@ tasks.register<Exec>("signedApp") {
         // Every jpackage launcher has the LC_UUID of the JDK's template, and macOS tells apps apart by it
         // for the local network permission: with a shared one, it blocks this app as if it were another.
         UUID.nameUUIDFromBytes(macBundleId.toByteArray()).toString().replace("-", ""),
+    )
+}
+
+/** The installer for this Mac: the signed app, to be dragged to Applications. */
+tasks.register<Exec>("macInstaller") {
+    dependsOn("signedApp")
+    val signed = layout.buildDirectory.dir("signed/Inaki.app")
+    val contents = layout.buildDirectory.dir("installer")
+    val installer = layout.buildDirectory.file("Inaki-${nucleus.application.nativeDistributions.packageVersion}-arm64.dmg")
+    commandLine(
+        "/bin/sh", "-ec",
+        """
+        rm -rf "$2" && mkdir -p "$2" && cp -R "$1" "$2/" && ln -s /Applications "$2/Applications"
+        hdiutil create -quiet -ov -volname Inaki -srcfolder "$2" -format UDZO "$3"
+        rm -rf "$2"
+        hdiutil verify -quiet "$3"
+        """.trimIndent(),
+        "installer", signed.get().asFile.path, contents.get().asFile.path, installer.get().asFile.path,
     )
 }

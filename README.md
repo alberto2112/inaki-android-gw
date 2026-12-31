@@ -68,15 +68,30 @@ It keeps its data apart from the packaged app's. To build that one, signed with 
 ./gradlew :desktop:signedApp
 ```
 
-The app is written to `desktop/build/signed/`.
+The app is written to `desktop/build/signed/`. Quit it before building it again.
 
-On Linux, build it with:
+### Installers
+
+Each system makes its own, for its own kind of processor. The version is `packageVersion`, in `desktop/build.gradle.kts`.
+
+On a Mac with Apple silicon:
 
 ```bash
-./gradlew :desktop:createDistributable
+./gradlew :desktop:macInstaller
 ```
 
-The app is written to `desktop/build/compose/binaries/main/app/`. It needs a keyring (GNOME Keyring, KWallet…), libsecret, WebKitGTK 4.1, GStreamer with its good plugins, and `xdg-utils`. There are no installers yet.
+It writes `desktop/build/Inaki-<version>-arm64.dmg`, with the signed app to drag to Applications. It builds the signed app again: quit it before, if it is open from there. It is not notarized by Apple: a Mac that downloads it blocks it until its owner allows it in System Settings, Privacy & Security.
+
+On Debian, Ubuntu and the like, x64 or arm64:
+
+```bash
+./gradlew :desktop:packageDeb
+```
+
+It writes `desktop/build/compose/binaries/main/deb/inaki-<version>-linux-<processor>.deb`. Install it with `sudo apt install ./<file>`, which also brings what it needs, but for a keyring (GNOME Keyring, KWallet…), which most desktops have. To build it you need:
+
+- Node.js 22 in the `PATH`.
+- A JDK from [Adoptium](https://adoptium.net). The one of Ubuntu leans on libraries that Debian does not have.
 
 Run the tests:
 
