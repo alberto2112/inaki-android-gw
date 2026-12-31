@@ -10,8 +10,8 @@ import kotlin.concurrent.withLock
  * The SQLite of [real], whose connections wait for the answer they are giving before they close.
  *
  * Room closes them without looking whether a query is using them. What SQLite had in use is freed
- * then, and touching it ends the whole process instead of failing. Whoever asks after the close
- * gets an exception.
+ * then, and touching it ends the whole process instead of failing. What is asked after the close
+ * fails, or is still answered: SQLite keeps a closed connection for the statements left in it.
  */
 internal class SteadyDriver(private val real: SQLiteDriver) : SQLiteDriver {
     override val hasConnectionPool get() = real.hasConnectionPool

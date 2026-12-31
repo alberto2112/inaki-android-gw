@@ -114,7 +114,8 @@ class DesktopDatabaseTest {
 
         val closer = thread { database.close() }
         // Either it waits, or it already took away what is in use.
-        while (closer.state != Thread.State.WAITING && closer.isAlive && !driver.closedWhileAnswering) Thread.sleep(5)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (closer.state != Thread.State.WAITING && closer.isAlive && !driver.closedWhileAnswering && System.nanoTime() < deadline) Thread.sleep(5)
         driver.answer.countDown()
         listOf(reader, closer).forEach { it.join(10_000) }
 
