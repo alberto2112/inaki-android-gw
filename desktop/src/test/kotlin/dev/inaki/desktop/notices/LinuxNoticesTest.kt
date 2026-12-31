@@ -1,8 +1,11 @@
 package dev.inaki.desktop.notices
 
 import dev.inaki.app.notifications.IncomingMessage
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class LinuxNoticesTest {
     private class Board(override val readsMarks: Boolean) : NoticeBoard {
@@ -25,7 +28,7 @@ class LinuxNoticesTest {
     private val opened = mutableListOf<Pair<String, String>>()
     private val counts = mutableListOf<Int>()
 
-    private fun on(board: Board) = LinuxNotices(board, badge = { counts += it }, onOpen = { opened += it }).apply { begin() }
+    private fun on(board: Board) = LinuxNotices(board, badge = { counts += it }, turns = Runnable::run, onOpen = { opened += it }).apply { begin() }
 
     private fun message(server: String, session: String, text: String = "Hi") = IncomingMessage(server, session, 1, "Trip", null, text)
 
@@ -76,6 +79,50 @@ class LinuxNoticesTest {
         on(board).show(message("srv", "a"))
         board.click(0)
         assertEquals(emptyList(), opened)
+    }
+
+    @Test
+    fun `a desktop that shows them later reads their marks from then on`() {
+        val board = object : NoticeBoard {
+            var there = false
+            var last = ""
+            override val readsMarks get() = there
+            override fun show(title: String, text: String) = if (there) 1.also { last = text } else 0
+            override fun close(id: Int) = Unit
+            override fun listen(onClick: (Int) -> Unit) = Unit
+        }
+        val notices = LinuxNotices(board, badge = {}, onOpen = {})
+        notices.show(message("srv", "a", "<b>"))
+        board.there = true
+        notices.show(message("srv", "a", "<b>"))
+        val end = System.nanoTime() + 5_000_000_000
+        while (board.last.isEmpty() && System.nanoTime() < end) Thread.sleep(10)
+        assertEquals("&lt;b&gt;", board.last)
+    }
+
+    @Test
+    fun `a desktop that does not answer, or fails, holds nobody back`() {
+        val answer = CountDownLatch(1)
+        val shown = CountDownLatch(1)
+        val board = object : NoticeBoard {
+            override val readsMarks = false
+            override fun show(title: String, text: String): Int {
+                if (text == "fails") error("No desktop")
+                if (text == "slow") answer.await(5, TimeUnit.SECONDS)
+                if (text == "last") shown.countDown()
+                return 1
+            }
+            override fun close(id: Int) = Unit
+            override fun listen(onClick: (Int) -> Unit) = Unit
+        }
+        val notices = LinuxNotices(board, badge = {}, onOpen = {})
+        notices.show(message("srv", "a", "fails"))
+        notices.show(message("srv", "a", "slow"))
+        notices.clear("srv", "a")
+        notices.show(message("srv", "a", "last"))
+        assertEquals(1L, shown.count, "it waited for the desktop")
+        answer.countDown()
+        assertTrue(shown.await(5, TimeUnit.SECONDS), "the ones after were not shown")
     }
 
     @Test
