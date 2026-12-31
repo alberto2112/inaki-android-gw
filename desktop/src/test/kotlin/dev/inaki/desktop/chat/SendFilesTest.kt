@@ -118,17 +118,40 @@ class SendFilesTest : AppOnServer() {
     @Test
     fun `a message the server refuses comes back with its files`() {
         server.refusal = 413 to "adjunto_demasiado_grande"
+        // Until somebody looks: what it says goes away by itself.
+        server.sendingHeld = CountDownLatch(1)
         openChat()
         attach(file("a.txt"))
         isAttached("a.txt")
         writing().performTextInput("Here it is")
         click("Send")
+        server.sendingHeld!!.countDown()
         waitFor("The server does not take files this large.")
         isAttached("a.txt")
         waitFor("Here it is")
         server.refusal = null
         click("Send")
         compose.waitUntil(10_000) { server.files.isNotEmpty() }
+    }
+
+    @Test
+    fun `a message refused before the screen is drawn again comes back too`() {
+        server.refusal = 413 to "adjunto_demasiado_grande"
+        openChat()
+        attach(file("a.txt"))
+        isAttached("a.txt")
+        writing().performTextInput("Here it is")
+        compose.waitForIdle()
+
+        compose.mainClock.autoAdvance = false
+        click("Send")
+        compose.waitUntil(10_000) { server.answered.any { it.endsWith("/messages") } }
+        // For the app to hear of it, with the screen as it was.
+        Thread.sleep(300)
+        compose.mainClock.autoAdvance = true
+
+        isAttached("a.txt")
+        waitFor("Here it is")
     }
 
     @Test
