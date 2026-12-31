@@ -68,8 +68,8 @@ internal fun Composer(
     var typed by remember { mutableStateOf(state.draft.atEnd()) }
     val focus = remember { FocusRequester() }
     fun type(value: TextFieldValue) {
-        typed = value
         chat.setDraft(value.text)
+        typed = value
     }
     // The draft also changes on its own: the saved one is read, or a message the server refused comes back.
     fun follow() {
@@ -99,7 +99,9 @@ internal fun Composer(
         }
         follow()
     }
-    LaunchedEffect(state.draft) { follow() }
+    // With any change, not only of the draft: a message refused before this is drawn again leaves the
+    // draft as it was seen last, with the box already empty.
+    LaunchedEffect(state) { follow() }
     fun sendVoice() {
         val note = voice.take() ?: return
         onSent()

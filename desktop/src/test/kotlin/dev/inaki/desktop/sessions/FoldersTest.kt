@@ -4,7 +4,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -178,7 +177,7 @@ class FoldersTest : AppOnServer() {
 
         click("Recipes")
         compose.waitUntil(10_000) { count("Recipes") == 2 }
-        compose.onNodeWithContentDescription("Move to folder").performClick()
+        press("Move to folder")
         waitFor("Create and move")
         compose.onNodeWithText("Name").performTextInput("Kitchen")
         click("Create and move")
@@ -280,7 +279,7 @@ class FoldersTest : AppOnServer() {
         openPaired("a" to server.session("a", "Garden"))
         waitFor("Garden")
         listOf("News", "Weather").forEachIndexed { sent, title ->
-            compose.onNodeWithContentDescription("New ephemeral session").performClick()
+            press("New ephemeral session")
             waitFor("Ephemeral message")
             compose.onNodeWithText("Ephemeral message").performTextInput(title)
             click("Send")

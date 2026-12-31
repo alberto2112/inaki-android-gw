@@ -71,6 +71,10 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
     @Volatile
     var sendingHeld: CountDownLatch? = null
 
+    /** Holds the answer to who listens to the server until it is counted down: the rest is served. */
+    @Volatile
+    var listeningHeld: CountDownLatch? = null
+
     /** A turn runs: what is sent waits for the agent to read it, and can be taken back until [read]. */
     @Volatile
     var busy = false
@@ -345,7 +349,7 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
             else json(401, """{"error":"token_invalido","detalle":"no"}""") }
         request.headers["Authorization"] != "Bearer device-tok" -> json(401, """{"error":"token_invalido","detalle":"no"}""")
         request.url.encodedPath == "/v1/me" -> json(200, """{"usuario":${USER.replace("usuario", role)},"agentes":${agents()},"capacidades":["client_message_id","message_queue"]}""")
-        request.url.encodedPath == "/v1/events" -> stream()
+        request.url.encodedPath == "/v1/events" -> run { listeningHeld?.await(); stream() }
         request.url.encodedPath == "/v1/sessions" && request.method == "POST" -> {
             sessions["created"] = session("created", null, updated = "2026-01-03T10:00:00Z")
             say("session.created", """{"session":${sessions["created"]}}""")
@@ -438,6 +442,7 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
         closed = true
         pairingHeld?.countDown()
         sendingHeld?.countDown()
+        listeningHeld?.countDown()
         web.close()
     }
 

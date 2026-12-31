@@ -11,7 +11,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
@@ -260,10 +259,10 @@ class AppMenuTest : AppOnServer() {
         waitFor("Look")
         waitUntil("no picture") { compose.onAllNodes(hasContentDescription("sea.png") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(can("Next Session"))
-        compose.onNodeWithContentDescription("sea.png").performClick()
+        press("sea.png")
         waitUntil("not large") { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty() }
         for (line in listOf("Next Session", "New session", "Mark as unread", "Delete session…", "Search sessions", "Servers")) assertFalse(can(line), line)
-        compose.onNodeWithContentDescription("Close").performClick()
+        press("Close")
         waitUntil("still covered") { can("Next Session") }
     }
 

@@ -10,7 +10,6 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -120,7 +119,7 @@ class MessageActionsTest : AppOnServer() {
         offered("Edit")
         server.read("s1", told = false)
 
-        compose.onNodeWithContentDescription("Edit").performClick()
+        press("Edit")
 
         waitFor("The agent has already read that message.")
         box.assertTextContains("")
@@ -146,10 +145,10 @@ class MessageActionsTest : AppOnServer() {
         send("first")
         offered("Edit")
         system.chosen = listOf(File(folder.root, "notes.txt").apply { writeText("roses") })
-        compose.onNodeWithContentDescription("Attach files").performClick()
+        press("Attach files")
         waitFor("notes.txt")
 
-        compose.onNodeWithContentDescription("Edit").performClick()
+        press("Edit")
         writes("first")
         assertTrue(!shown("notes.txt"))
         press(Key.Enter)
@@ -250,7 +249,7 @@ class MessageActionsTest : AppOnServer() {
     @Test
     fun `a session is deleted from its conversation`() {
         openChat()
-        compose.onNodeWithContentDescription("Delete session").performClick()
+        press("Delete session")
         waitFor("“Garden” is deleted with all its history")
         assertEquals(0, deletions().size)
 
@@ -265,7 +264,7 @@ class MessageActionsTest : AppOnServer() {
     fun `what the agent has not learned is asked before deleting`() {
         server.unlearned = 3
         openChat()
-        compose.onNodeWithContentDescription("Delete session").performClick()
+        press("Delete session")
         waitFor("“Garden” is deleted")
         click("Delete")
         waitFor("There are 3 messages Atlas has not learned yet.")
@@ -294,7 +293,7 @@ class MessageActionsTest : AppOnServer() {
     fun `a session the server does not delete stays`() {
         server.deletionRefusal = 409 to "turno_en_curso"
         openChat()
-        compose.onNodeWithContentDescription("Delete session").performClick()
+        press("Delete session")
         waitFor("“Garden” is deleted")
 
         click("Delete")

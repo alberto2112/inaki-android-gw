@@ -5,7 +5,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -32,7 +31,7 @@ class AgentsTest : AppOnServer() {
         openPaired("a" to server.session("a", "Garden"), "in" to server.session("in", null, kind = "bandeja"))
         waitFor("Garden")
         click("Garden")
-        compose.onNodeWithContentDescription("Open Atlas").performClick()
+        press("Open Atlas")
         waitFor("Knows the maps")
     }
 
@@ -100,9 +99,9 @@ class AgentsTest : AppOnServer() {
         openAgent(role = "usuario")
         waitFor("Color")
         assertTrue(!shows("Choose a photo") && !shows("Export"))
-        compose.onNodeWithContentDescription("Color 7").performClick()
+        press("Color 7")
         waitUntil("not chosen") { compose.onAllNodes(isSelected() and hasContentDescription("Color 7")).fetchSemanticsNodes().size == 1 }
-        compose.onNodeWithContentDescription("Back").performClick()
+        press("Back")
         waitFor("Garden")
 
         restart()
@@ -111,7 +110,7 @@ class AgentsTest : AppOnServer() {
         click("Atlas")
         waitUntil("the color was not kept") { compose.onAllNodes(isSelected() and hasContentDescription("Color 7")).fetchSemanticsNodes().size == 1 }
         // Back is where it was opened from.
-        compose.onNodeWithContentDescription("Back").performClick()
+        press("Back")
         waitFor("Add server")
     }
 

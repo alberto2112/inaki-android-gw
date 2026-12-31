@@ -6,7 +6,6 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
@@ -43,13 +42,13 @@ class EphemeralsTest : AppOnServer() {
     private fun openOne() {
         openPaired("a" to server.session("a", "Garden"))
         waitFor("Garden")
-        compose.onNodeWithContentDescription("New ephemeral session").performClick()
+        press("New ephemeral session")
         waitFor("Ephemeral message")
     }
 
     private fun send(text: String) {
         box.performTextInput(text)
-        compose.onNodeWithText("Send").performClick()
+        click("Send")
     }
 
     private fun dialogButton(text: String) = compose.onNode(hasText(text) and hasAnyAncestor(isDialog()))
@@ -160,7 +159,7 @@ class EphemeralsTest : AppOnServer() {
         server.turn("cut")
         waitFor("The connection dropped before Atlas answered")
         compose.onNode(hasSetTextAction() and hasText("Half done")).assertExists()
-        compose.onNodeWithText("Send").performClick()
+        click("Send")
         waitUntil("the second was not sent") { server.turns.size == 2 }
 
         restart()
@@ -176,7 +175,7 @@ class EphemeralsTest : AppOnServer() {
         waitFor("Garden")
         choose("New ephemeral session")
         waitFor("Ephemeral message")
-        compose.onNodeWithContentDescription("Move to folder").performClick()
+        press("Move to folder")
         waitFor("Create and move")
         compose.onNodeWithText("Name").performTextInput("Doubts")
         click("Create and move")

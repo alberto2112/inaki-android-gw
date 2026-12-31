@@ -6,9 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
@@ -40,7 +38,7 @@ class SendFilesTest : AppOnServer() {
 
     private fun attach(vararg files: File) {
         system.chosen = files.toList()
-        compose.onNodeWithContentDescription("Attach files").performClick()
+        press("Attach files")
     }
 
     private fun gone(name: String) = compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Remove $name")).fetchSemanticsNodes().isEmpty() }
@@ -73,7 +71,7 @@ class SendFilesTest : AppOnServer() {
         compose.onNodeWithText("Send").assertIsNotEnabled()
         attach(file("a.txt"), file("b.txt"))
         isAttached("a.txt")
-        compose.onNodeWithContentDescription("Remove a.txt").performClick()
+        press("Remove a.txt")
         gone("a.txt")
         writing().performKeyInput { pressKey(Key.Enter) }
         compose.waitUntil(10_000) { server.files.isNotEmpty() }
@@ -120,17 +118,40 @@ class SendFilesTest : AppOnServer() {
     @Test
     fun `a message the server refuses comes back with its files`() {
         server.refusal = 413 to "adjunto_demasiado_grande"
+        // Until somebody looks: what it says goes away by itself.
+        server.sendingHeld = CountDownLatch(1)
         openChat()
         attach(file("a.txt"))
         isAttached("a.txt")
         writing().performTextInput("Here it is")
         click("Send")
+        server.sendingHeld!!.countDown()
         waitFor("The server does not take files this large.")
         isAttached("a.txt")
         waitFor("Here it is")
         server.refusal = null
         click("Send")
         compose.waitUntil(10_000) { server.files.isNotEmpty() }
+    }
+
+    @Test
+    fun `a message refused before the screen is drawn again comes back too`() {
+        server.refusal = 413 to "adjunto_demasiado_grande"
+        openChat()
+        attach(file("a.txt"))
+        isAttached("a.txt")
+        writing().performTextInput("Here it is")
+        compose.waitForIdle()
+
+        compose.mainClock.autoAdvance = false
+        click("Send")
+        compose.waitUntil(10_000) { server.answered.any { it.endsWith("/messages") } }
+        // For the app to hear of it, with the screen as it was.
+        Thread.sleep(300)
+        compose.mainClock.autoAdvance = true
+
+        isAttached("a.txt")
+        waitFor("Here it is")
     }
 
     @Test
@@ -155,8 +176,8 @@ class SendFilesTest : AppOnServer() {
         click("Send")
         waitFor("A message takes up to 10 files.")
         assertEquals(1, server.sent.size)
-        compose.onNodeWithContentDescription("Remove 0.txt").performClick()
-        compose.onNodeWithContentDescription("Remove 1.txt").performClick()
+        press("Remove 0.txt")
+        press("Remove 1.txt")
         click("Send")
         compose.waitUntil(10_000) { server.files.size == 10 }
     }
@@ -260,7 +281,7 @@ class SendFilesTest : AppOnServer() {
         system.copied = { listOf(picture) }
         paste()
         isAttached(picture.name)
-        compose.onNodeWithContentDescription("Remove ${picture.name}").performClick()
+        press("Remove ${picture.name}")
         gone(picture.name)
         assertFalse(picture.parentFile.exists())
     }
