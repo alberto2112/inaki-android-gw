@@ -31,7 +31,13 @@ internal object LinuxDesktop {
                 null, 0, WAIT_MS, null, null,
             )
         }
-        answer?.let { Gio.INSTANCE.g_variant_print(it, 0) } == "(<true>,)"
+        bus?.let(GLib::release)
+        answer?.let { answered ->
+            // It says (<true>,).
+            val inside = Gio.INSTANCE.g_variant_get_child_value(answered, 0)
+            val value = Gio.INSTANCE.g_variant_get_variant(inside)
+            (Gio.INSTANCE.g_variant_get_boolean(value) != 0).also { listOf(value, inside, answered).forEach(Gio.INSTANCE::g_variant_unref) }
+        } == true
     } catch (_: LinkageError) {
         false
     }
@@ -44,7 +50,10 @@ internal object LinuxDesktop {
             answerType: Pointer?, flags: Int, waitMs: Int, cancellable: Pointer?, error: Pointer?,
         ): Pointer?
         fun g_variant_new_parsed(text: String): Pointer
-        fun g_variant_print(variant: Pointer, types: Int): String
+        fun g_variant_get_child_value(variant: Pointer, index: Long): Pointer
+        fun g_variant_get_variant(variant: Pointer): Pointer
+        fun g_variant_get_boolean(variant: Pointer): Int
+        fun g_variant_unref(variant: Pointer)
 
         companion object {
             // It brings GLib with it.

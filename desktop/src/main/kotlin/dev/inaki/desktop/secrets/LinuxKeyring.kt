@@ -15,15 +15,20 @@ import java.util.Base64
  */
 class LinuxKeyring(private val service: String) : SecretStore {
     override fun read(name: String): ByteArray? = asked { secret ->
+        // Some keyrings say nothing of what they hold while they are locked: only an open one tells that there is none.
+        lookUp(secret, name) ?: if (open(secret)) lookUp(secret, name) else null
+    }
+
+    private fun lookUp(secret: Secret, name: String): ByteArray? {
         val error = PointerByReference()
         val found = GLib.withTable(SERVICE to service, NAME to name) { secret.secret_password_lookupv_sync(schema, it, null, error) }
         check(error)
         if (found == null) {
             // It says the same of one there is not and of one whose keyring the person did not open.
             if (isKept(secret, name)) throw SecretStoreException("The keyring is locked")
-            return@asked null
+            return null
         }
-        try {
+        return try {
             Base64.getDecoder().decode(found.getString(0, "UTF-8"))
         } catch (_: IllegalArgumentException) {
             throw SecretStoreException("The keyring has something else under $name")
@@ -33,14 +38,25 @@ class LinuxKeyring(private val service: String) : SecretStore {
     }
 
     override fun create(name: String, secret: ByteArray) = asked { library ->
-        // Kept as it is, it would take the place of the one there is.
+        open(library)
         if (isKept(library, name)) throw SecretStoreException("The keyring has $name already")
+        val text = Base64.getEncoder().encodeToString(secret)
         val error = PointerByReference()
-        val kept = GLib.withTable(SERVICE to service, NAME to name) {
-            library.secret_password_storev_sync(schema, it, DEFAULT, "Iñaki", Base64.getEncoder().encodeToString(secret), null, error)
+        val collection = default(library)
+        val kept = GLib.withTable(SERVICE to service, NAME to name) { attributes ->
+            if (collection == null) {
+                // There is no keyring yet: this makes it, and there is nothing it could take the place of.
+                return@withTable library.secret_password_storev_sync(schema, attributes, DEFAULT, LABEL, text, null, error) != 0
+            }
+            val value = library.secret_value_new(text, -1, "text/plain")
+            val item = library.secret_item_create_sync(collection, schema, attributes, LABEL, value, NEVER_REPLACE, null, error)
+            library.secret_value_unref(value)
+            GLib.release(collection)
+            item?.let(GLib::release)
+            item != null
         }
         check(error)
-        if (kept == 0) throw SecretStoreException("The keyring did not keep it")
+        if (!kept) throw SecretStoreException("The keyring did not keep it")
     }
 
     fun delete(name: String) = asked { secret ->
@@ -54,8 +70,42 @@ class LinuxKeyring(private val service: String) : SecretStore {
         val error = PointerByReference()
         val found = GLib.withTable(SERVICE to service, NAME to name) { secret.secret_password_searchv_sync(schema, it, SEARCH_ALL, null, error) }
         check(error)
-        found?.let(GLib::free)
+        found?.let(GLib::releaseAll)
         return found != null
+    }
+
+    /** Opens the keyring where new ones go, asking the person if it is locked. Whether it had to. */
+    private fun open(secret: Secret): Boolean {
+        if (!isLocked(secret)) return false
+        val collection = default(secret) ?: return false
+        try {
+            withService(secret) { service, error -> GLib.withList(collection) { secret.secret_service_unlock_sync(service, it, null, null, error) } }
+        } finally {
+            GLib.release(collection)
+        }
+        if (isLocked(secret)) throw SecretStoreException("The keyring is locked")
+        return true
+    }
+
+    private fun isLocked(secret: Secret): Boolean {
+        val collection = default(secret) ?: return false
+        return (secret.secret_collection_get_locked(collection) != 0).also { GLib.release(collection) }
+    }
+
+    /** The keyring where new ones go, as it is now, to be released; null when there is none yet. */
+    private fun default(secret: Secret): Pointer? = withService(secret) { service, error -> secret.secret_collection_for_alias_sync(service, DEFAULT, 0, null, error) }
+
+    /** The library says it finds the service by itself, but asked that way it says there is no keyring. */
+    private fun <T> withService(secret: Secret, block: (Pointer, PointerByReference) -> T): T {
+        val error = PointerByReference()
+        val service = secret.secret_service_get_sync(0, null, error)
+        check(error)
+        if (service == null) throw SecretStoreException("There is no keyring")
+        return try {
+            block(service, error).also { check(error) }
+        } finally {
+            GLib.release(service)
+        }
     }
 
     private fun check(error: PointerByReference) {
@@ -78,6 +128,15 @@ class LinuxKeyring(private val service: String) : SecretStore {
         ): Int
         fun secret_password_clearv_sync(schema: Pointer, attributes: Pointer, cancellable: Pointer?, error: PointerByReference): Int
         fun secret_password_free(password: Pointer)
+        fun secret_service_get_sync(flags: Int, cancellable: Pointer?, error: PointerByReference): Pointer?
+        fun secret_collection_for_alias_sync(service: Pointer, alias: String, flags: Int, cancellable: Pointer?, error: PointerByReference): Pointer?
+        fun secret_collection_get_locked(collection: Pointer): Int
+        fun secret_service_unlock_sync(service: Pointer, objects: Pointer, cancellable: Pointer?, unlocked: Pointer?, error: PointerByReference): Int
+        fun secret_value_new(secret: String, length: Long, type: String): Pointer
+        fun secret_value_unref(value: Pointer)
+        fun secret_item_create_sync(
+            collection: Pointer, schema: Pointer, attributes: Pointer, label: String, value: Pointer, flags: Int, cancellable: Pointer?, error: PointerByReference,
+        ): Pointer?
 
         companion object {
             val INSTANCE: Secret by lazy { Native.load("libsecret-1.so.0", Secret::class.java, mapOf(Library.OPTION_STRING_ENCODING to "UTF-8")) }
@@ -88,6 +147,10 @@ class LinuxKeyring(private val service: String) : SecretStore {
         const val SERVICE = "service"
         const val NAME = "name"
         const val DEFAULT = "default"
+        const val LABEL = "Iñaki"
+
+        /** `SECRET_ITEM_CREATE_NONE`: with the same name as another, it goes beside it. */
+        const val NEVER_REPLACE = 0
 
         /** `SECRET_SEARCH_ALL`: without it, one is enough; none of its flags opens anything. */
         const val SEARCH_ALL = 1 shl 1
