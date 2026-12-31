@@ -38,6 +38,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -166,14 +167,11 @@ abstract class AppOnServer {
 
     /**
      * Waits until the tabs of the agents are kept in this order: the screen shows it at once, and
-     * nobody quits as fast as a test.
+     * nobody quits as fast as a test. The app is asked, and tells what is already on disk: on
+     * Windows, looking at the file could get in the way of replacing it.
      */
     protected fun waitForKeptOrder(vararg agents: String) = try {
-        compose.waitUntil(10_000) {
-            val kept = folder.root.resolve("view.preferences_pb").takeIf(File::exists)?.readText(Charsets.ISO_8859_1).orEmpty()
-            val places = agents.map(kept::indexOf)
-            -1 !in places && places == places.sorted()
-        }
+        compose.waitUntil(10_000) { runBlocking { graph!!.settings.agentOrder.first() }.map { it.agentId } == agents.toList() }
     } catch (late: ComposeTimeoutException) {
         throw AssertionError("The order of the tabs was not kept", late)
     }
