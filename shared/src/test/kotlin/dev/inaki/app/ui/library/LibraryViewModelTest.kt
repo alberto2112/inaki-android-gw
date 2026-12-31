@@ -836,4 +836,29 @@ class LibraryViewModelTest {
         assertEquals(listOf("srv-1"), asked)
         assertEquals(listOf("srv-1/a"), source.thumbs)
     }
+
+    @Test
+    fun `a page on its way when it is asked again comes after all`() {
+        for (again in listOf(ApiResult.Ok(FilesPage(listOf(file("a")), "c1")), ApiResult.NetworkError(IOException("cut")))) {
+            source.queries.clear()
+            source.answers += ApiResult.Ok(FilesPage(listOf(file("a")), "c1"))
+            val vm = vm()
+            source.gate = CompletableDeferred()
+            source.answers += ApiResult.Ok(FilesPage(listOf(file("lost")), null))
+            vm.loadMore()
+
+            // Heard twice in a row, as when the connection comes and goes.
+            source.answers += again
+            vm.refresh()
+            source.answers += again
+            vm.refresh()
+            source.answers += ApiResult.Ok(FilesPage(listOf(file("b")), null))
+            source.gate!!.complete(Unit)
+
+            assertEquals(listOf("a", "b"), vm.state.value.files.map { it.fileId })
+            assertEquals(listOf(null, "c1", null, null, "c1"), source.queries.map { it.second.before })
+            assertFalse(vm.state.value.loadingMore)
+            source.gate = null
+        }
+    }
 }
