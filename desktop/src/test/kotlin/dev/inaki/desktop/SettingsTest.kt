@@ -120,6 +120,25 @@ class SettingsTest : AppOnServer() {
     }
 
     @Test
+    fun `a session asked for before the list has it is in sight when it comes`() {
+        server.agents = """[{"id":"atlas","nombre":"Atlas","descripcion":""},{"id":"nova","nombre":"Nova","descripcion":""}]"""
+        openPaired("a" to server.session("a", "Garden"))
+        openSettings()
+        click("By agent")
+        waitChosen("By agent")
+        back()
+        waitFor("Garden")
+
+        mainWindow.show(serverId to "b")
+        compose.waitForIdle()
+        server.sessions["b"] = server.session("b", "Trip").replace("\"agent_id\":\"atlas\"", "\"agent_id\":\"nova\"")
+        server.say("session.created", """{"session":${server.sessions["b"]}}""")
+
+        waitForGone("Garden")
+        assertTrue(shows("Trip"))
+    }
+
+    @Test
     fun `a session can show the last thing that was said in it`() {
         server.write("a", "user", "Water the plants")
         server.write("a", "assistant", "They are fine")
