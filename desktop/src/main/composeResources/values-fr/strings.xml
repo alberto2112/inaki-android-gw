@@ -57,6 +57,7 @@
     <string name="servers_agents">Agents</string>
     <string name="key_title">Iñaki a besoin de sa clé</string>
     <string name="key_body">La clé qui protège vos serveurs est dans le trousseau du système et n’a pas pu être lue. Si macOS demande l’autorisation, choisissez Toujours autoriser.</string>
+    <string name="key_body_linux">La clé qui protège vos serveurs est dans le trousseau de votre bureau et n’a pas pu être lue. S’il demande un mot de passe, c’est celui du trousseau, en général le même que pour ouvrir votre session. Si vous n’avez pas de trousseau, installez GNOME Keyring ou KWallet.</string>
     <string name="key_retry">Réessayer</string>
     <string name="status_attention">Requiert votre attention</string>
     <string name="servers_to_sessions">Voir les sessions</string>
@@ -321,6 +322,8 @@
     <string name="menu_zoom">Réduire/agrandir</string>
     <string name="menu_show">Afficher Iñaki</string>
     <string name="menu_front">Tout ramener au premier plan</string>
+    <!-- In the tray of Linux. -->
+    <string name="menu_quit">Quitter Iñaki</string>
     <string name="library_back">Retour</string>
     <string name="library_title">Bibliothèque</string>
     <string name="library_chat_title">Fichiers du chat</string>

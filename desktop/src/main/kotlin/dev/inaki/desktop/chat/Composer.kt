@@ -28,8 +28,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -40,7 +38,7 @@ import androidx.compose.ui.unit.dp
 import dev.inaki.app.ui.chat.ChatState
 import dev.inaki.app.ui.chat.SlashCommand
 import dev.inaki.app.ui.chat.SlashCommands
-import dev.inaki.desktop.mac.onMac
+import dev.inaki.desktop.isCommandPressed
 import dev.inaki.desktop.resources.*
 import dev.inaki.desktop.voice.MicIcon
 import dev.inaki.desktop.voice.VoiceBar
@@ -197,7 +195,7 @@ internal fun Composer(
 }
 
 /** Cmd+V on the Mac, Ctrl+V on the rest. */
-private val KeyEvent.pastes get() = key == Key.V && !isShiftPressed && !isAltPressed && if (onMac) isMetaPressed else isCtrlPressed
+private val KeyEvent.pastes get() = key == Key.V && !isShiftPressed && !isAltPressed && isCommandPressed
 
 private fun String.atEnd() = TextFieldValue(this, TextRange(length))
 

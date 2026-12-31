@@ -35,6 +35,9 @@ dependencies {
     implementation(libs.nucleus.audio.player)
     implementation(libs.nucleus.media.control)
     implementation(libs.nucleus.notification.macos)
+    implementation(libs.nucleus.notification.linux)
+    implementation(libs.nucleus.launcher.linux)
+    implementation(libs.nucleus.tray)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.sqlite.bundled)
     implementation(libs.jna.platform)
@@ -63,6 +66,11 @@ nucleus.application {
         modules("jdk.localedata")
         // The audio player loads this one even for local files, and never opens them without it.
         modules("jdk.httpserver")
+        // The file dialogs of Linux, which talk to the desktop over D-Bus, close the app without it.
+        modules("jdk.security.auth")
+        linux {
+            iconFile.set(rootProject.layout.projectDirectory.file("art/app-icon/inaki_android_512x512.png"))
+        }
         macOS {
             bundleID = macBundleId
             iconFile.set(layout.projectDirectory.file("macos/Inaki.icns"))

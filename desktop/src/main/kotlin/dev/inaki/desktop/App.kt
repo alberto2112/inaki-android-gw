@@ -19,8 +19,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.inaki.desktop.linux.onLinux
 import dev.inaki.desktop.resources.Res
 import dev.inaki.desktop.resources.key_body
+import dev.inaki.desktop.resources.key_body_linux
 import dev.inaki.desktop.resources.key_retry
 import dev.inaki.desktop.resources.key_title
 import dev.inaki.desktop.resources.start_failed_body
@@ -66,7 +68,7 @@ fun App(window: MainWindow = remember { MainWindow() }, open: () -> DesktopGraph
         // Usually an instant; it waits as long as a Keychain prompt is open.
         Start.Opening -> Unit
         is Start.Ready -> Home(now.graph, window)
-        is Start.NoKey -> StartProblem(Res.string.key_title, Res.string.key_body, now.reason, retry)
+        is Start.NoKey -> StartProblem(Res.string.key_title, if (onLinux) Res.string.key_body_linux else Res.string.key_body, now.reason, retry)
         is Start.Failed -> StartProblem(Res.string.start_failed_title, Res.string.start_failed_body, now.reason, retry)
     }
 }

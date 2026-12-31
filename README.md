@@ -40,7 +40,7 @@ The project has four modules:
 - `core`: the typed `/v1` client and the domain logic, with no Android UI.
 - `shared`: what the apps have in common: storage, stores and screen logic. Nothing of Android.
 - `android`: the Compose app for Android, with its own [release notes](android/CHANGELOG.md).
-- `desktop`: the Compose app for the desktop, with its own [release notes](desktop/CHANGELOG.md). For now, it connects to servers, lists their sessions and has text conversations, on macOS.
+- `desktop`: the Compose app for the desktop, with its own [release notes](desktop/CHANGELOG.md). It runs on macOS and on Linux; Windows only has its tests for now.
 
 ## Build
 
@@ -69,6 +69,14 @@ It keeps its data apart from the packaged app's. To build that one, signed with 
 ```
 
 The app is written to `desktop/build/signed/`.
+
+On Linux, build it with:
+
+```bash
+./gradlew :desktop:createDistributable
+```
+
+The app is written to `desktop/build/compose/binaries/main/app/`. It needs a keyring (GNOME Keyring, KWallet…), libsecret, WebKitGTK 4.1, GStreamer with its good plugins, and `xdg-utils`. There are no installers yet.
 
 Run the tests:
 

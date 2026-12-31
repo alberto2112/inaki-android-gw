@@ -35,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -45,6 +44,7 @@ import dev.inaki.app.ui.instructions.InstructionsMode
 import dev.inaki.app.ui.instructions.InstructionsNotice
 import dev.inaki.app.ui.instructions.SessionInstructionsViewModel
 import dev.inaki.core.servers.SessionDirectory
+import dev.inaki.desktop.isCommandPressed
 import dev.inaki.desktop.PageHeader
 import dev.inaki.desktop.chat.MarkdownText
 import dev.inaki.desktop.resources.*
@@ -70,7 +70,7 @@ internal fun InstructionsPage(instructions: SessionInstructionsViewModel, sessio
 
     Box(
         Modifier.fillMaxSize().onPreviewKeyEvent {
-            val saves = it.key == Key.S && it.isMetaPressed && it.type == KeyEventType.KeyDown
+            val saves = it.key == Key.S && it.isCommandPressed && it.type == KeyEventType.KeyDown
             if (saves) instructions.save()
             saves
         },

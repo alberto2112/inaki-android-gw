@@ -31,6 +31,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -85,15 +86,17 @@ import org.jetbrains.compose.resources.stringResource
 internal fun Timeline(state: LibraryState, viewModel: LibraryViewModel, place: LazyGridState, files: FileActions, onGoTo: (LibraryFile) -> Unit) {
     val zone = remember { ZoneId.systemDefault() }
     val days = remember(state.files) { groupByDay(state.files, Instant.now(), zone) }
+    val loaded by rememberUpdatedState(state.files.size)
     val nearEnd by remember(place) {
         derivedStateOf {
+            val laidOut = place.layoutInfo.totalItemsCount
             val last = place.layoutInfo.visibleItemsInfo.lastOrNull()?.index
-            last != null && last >= place.layoutInfo.totalItemsCount - NEAR_END
+            // Until the page that just came is laid out, the end of the one before is still in sight.
+            last != null && laidOut >= loaded && last >= laidOut - NEAR_END
         }
     }
     // Also once the server is back, when the last page asked for did not come.
     LaunchedEffect(place, state.list.nextCursor, files.online) {
-        // Until the page that just came is laid out, the end of the one before is still in sight.
         withFrameNanos {}
         snapshotFlow { nearEnd }.collect { if (it) viewModel.loadMore() }
     }

@@ -1,5 +1,6 @@
 package dev.inaki.desktop.menu
 
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -91,6 +92,44 @@ class AppMenuTest : AppOnServer() {
     fun `the keys for writing are left to the text fields`() {
         val writing = listOf("x", "c", "v", "a", "z", Keys.UP, Keys.DOWN, Keys.LEFT, Keys.RIGHT).flatMap { listOf(Keys(it), Keys(it, shift = true)) }
         assertEquals(emptyList(), keys.filter { it in writing })
+    }
+
+    private fun shortcuts(onClose: () -> Unit = {}, onQuit: () -> Unit = {}, onFullScreen: () -> Unit = {}) = Shortcuts(menu, onClose, onQuit, onFullScreen)
+
+    @Test
+    fun `without a menu bar the keys writing needs, and the ones of the desktop, are left alone`() {
+        val all = shortcuts().all
+        val writing = listOf(Key.X, Key.C, Key.V, Key.A, Key.Z, Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)
+        assertEquals(emptyList(), all.filter { it.control && it.key in writing })
+        assertEquals(emptyList(), all.filter { it.control && it.alt })
+        // A key alone writes, but for this one.
+        assertEquals(listOf(Pressed(Key.F11)), all.filter { !it.control && !it.alt })
+    }
+
+    @Test
+    fun `without a menu bar the same keys do the same, with Control and Alt`() {
+        openTwo()
+        click("Trip")
+        val shortcuts = shortcuts()
+
+        waitUntil("it cannot step") { can("Next Session") }
+        compose.runOnIdle { assertTrue(shortcuts.take(Pressed(Key.DirectionDown, alt = true))) }
+        waitUntil("Garden is not chosen") { chosen("Garden") }
+        compose.runOnIdle { assertTrue(shortcuts.take(Pressed(Key.Two, control = true))) }
+        waitFor("Servers")
+
+        compose.runOnIdle {
+            assertFalse(shortcuts.take(Pressed(Key.Two)))
+            assertFalse(shortcuts.take(Pressed(Key.DirectionDown, control = true, alt = true)))
+        }
+    }
+
+    @Test
+    fun `without a menu bar the window has its own keys`() {
+        val asked = mutableListOf<String>()
+        val shortcuts = shortcuts({ asked += "close" }, { asked += "quit" }, { asked += "full" })
+        listOf(Pressed(Key.W, control = true), Pressed(Key.Q, control = true), Pressed(Key.F11)).forEach { assertTrue(shortcuts.take(it)) }
+        assertEquals(listOf("close", "quit", "full"), asked)
     }
 
     @Test
