@@ -235,9 +235,9 @@ class LibraryTest : AppOnServer() {
         waitUntil("the first page was not asked for again") { asked().count { it == null } == 2 }
         compose.waitForIdle()
         assertTrue(older().size < 2, "Without moving, once heard: ${asked()}")
-        listOf(20, 40, 60).forEach { row ->
-            waitUntil("row $row did not come") { runCatching { compose.onNodeWithTag("library").performScrollToIndex(row) }.isSuccess }
-        }
+        fun scrollTo(row: Int) = runCatching { compose.onNodeWithTag("library").performScrollToIndex(row) }.isSuccess
+        // The first page may come again once further down, and leave only its rows: then the end is scrolled to again.
+        listOf(20, 40, 60).forEach { row -> waitUntil("row $row did not come") { scrollTo(row).also { if (!it) scrollTo(row - 20) } } }
         waitFor("note 10.txt")
         assertEquals(listOf("p50", "p30"), older())
     }
