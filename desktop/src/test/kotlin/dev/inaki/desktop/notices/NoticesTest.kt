@@ -110,6 +110,7 @@ class NoticesTest : AppOnServer() {
         mainWindow.show(notices.shown.first().let { it.serverId to it.sessionId })
 
         waitFor("And one more")
+        waitFor("Found three")
         compose.onNodeWithText("Found three").assertIsDisplayed()
     }
 

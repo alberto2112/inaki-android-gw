@@ -74,6 +74,7 @@ import dev.inaki.desktop.library.LibraryIcon
 import dev.inaki.desktop.rememberViewModel
 import dev.inaki.desktop.resources.*
 import dev.inaki.desktop.voice.VoiceNote
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -108,7 +109,14 @@ internal fun Sessions(
     onInstructions: (session: Pair<String, String>) -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
-    LaunchedEffect(goTo) { goTo?.let { viewModel.reveal(it.session) } }
+    // It may be asked for before the list has it, as with a notification clicked while the app starts:
+    // it is waited for, unless the person goes to another one.
+    var sought by remember { mutableStateOf<Pair<String, String>?>(null) }
+    LaunchedEffect(goTo) { goTo?.let { sought = it.session } }
+    LaunchedEffect(sought, chosen) {
+        sought?.takeIf { it == chosen }?.let { viewModel.reveal(it) }
+        sought = null
+    }
     val notices = remember { SnackbarHostState() }
 
     LaunchedEffect(state.opened) {
@@ -190,9 +198,9 @@ internal fun Sessions(
     FolderDialogs(state, viewModel)
 }
 
-/** Shows a session in the list, whatever it is narrowed to. */
-private fun SessionsViewModel.reveal(session: Pair<String, String>) {
-    val now = state.value
+/** Shows a session in the list as soon as it is there, whatever the list is narrowed to. */
+private suspend fun SessionsViewModel.reveal(session: Pair<String, String>) {
+    val now = state.first { it.entry(session) != null }
     if ((now.pinned + now.folders.flatMap { it.entries } + now.loose).any { it.key == session }) return
     closeSearch()
     now.entry(session)?.let {
