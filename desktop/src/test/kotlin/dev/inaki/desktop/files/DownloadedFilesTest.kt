@@ -1,11 +1,13 @@
 package dev.inaki.desktop.files
 
 import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeFalse
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -43,6 +45,52 @@ class DownloadedFilesTest {
             assertFalse(readyToOpen(folder.newFile(name), linux = true), name)
         }
         assertTrue(readyToOpen(folder.newFile("report.pdf"), linux = true))
+    }
+
+    @Test
+    fun `what would install something is not opened`() {
+        for (name in listOf("app.deb", "app.RPM", "app.flatpakref", "app.flatpak", "app.snap", "do.ps1", "page.php")) {
+            assertFalse(readyToOpen(folder.newFile(name), linux = true), name)
+        }
+    }
+
+    @Test
+    fun `what Linux may run is known by what is inside, whatever its name says`() {
+        val inside = mapOf(
+            "script" to "#!/bin/sh\necho".toByteArray(),
+            "program" to byteArrayOf(0x7F) + "ELF".toByteArray(),
+            "launcher.odd" to "\n# Mine\n[Desktop Entry]\nExec=sh".toByteArray(),
+            "windows" to "MZ".toByteArray() + byteArrayOf(0),
+            "package" to "!<arch>\ndebian-binary".toByteArray(),
+        )
+        for ((name, bytes) in inside) {
+            val file = folder.newFile(name).apply { writeBytes(bytes) }
+            assertFalse(readyToOpen(file, linux = true), name)
+            assertTrue(readyToOpen(file, linux = false), "$name is the Mac's to ask about")
+        }
+        for ((name, text) in mapOf("README" to "Read me", "notes.txt" to "MZ is a mark", "empty" to "")) {
+            assertTrue(readyToOpen(folder.newFile(name).apply { writeText(text) }, linux = true), name)
+        }
+    }
+
+    @Test
+    fun `whoever opens a file and is stuck did not open it, unless it stays with the app`() {
+        assumeFalse(System.getProperty("os.name").startsWith("Windows"))
+        fun run(vararg command: String) = ProcessBuilder(*command).start()
+        assertTrue(run("true").hasOpened(staysWithTheApp = false))
+        assertFalse(run("false").hasOpened(staysWithTheApp = true))
+
+        val stuck = run("sleep", "30")
+        assertFalse(stuck.hasOpened(staysWithTheApp = false, waitMs = 50))
+        assertTrue(stuck.waitFor(5, TimeUnit.SECONDS), "it was left there")
+
+        val stays = run("sleep", "30")
+        try {
+            assertTrue(stays.hasOpened(staysWithTheApp = true, waitMs = 50))
+            assertTrue(stays.isAlive, "the app that shows the file would go with it")
+        } finally {
+            stays.destroy()
+        }
     }
 
     @Test
