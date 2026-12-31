@@ -19,7 +19,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -106,9 +108,9 @@ class SessionsViewModel(
     pendingUnreads: Flow<List<PendingUnread>> = flowOf(emptyList()),
     grouping: Flow<SessionGrouping> = flowOf(SessionGrouping.NONE),
     serverOrder: Flow<List<String>> = flowOf(emptyList()),
-    private val saveServerOrder: suspend (List<String>) -> Unit = {},
+    saveServerOrder: suspend (List<String>) -> Unit = {},
     agentOrder: Flow<List<AgentKey>> = flowOf(emptyList()),
-    private val saveAgentOrder: suspend (List<AgentKey>) -> Unit = {},
+    saveAgentOrder: suspend (List<AgentKey>) -> Unit = {},
     lastMessagePreview: Flow<Boolean> = flowOf(false),
     lastMessages: Flow<Map<Pair<String, String>, Message>> = flowOf(emptyMap()),
     lastEphemeralMessages: Flow<Map<Pair<String, String>, Message>> = flowOf(emptyMap()),
@@ -248,25 +250,39 @@ class SessionsViewModel(
     fun selectServer(serverId: String) = controls.update { it.copy(selectedServer = serverId) }
 
     /** Drops a dragged tab at [toIndex] and saves the whole order, so new servers stay put too. */
-    fun moveServer(serverId: String, toIndex: Int) {
-        val ids = state.value.tabs.map { it.serverId }
-        val from = ids.indexOf(serverId)
-        if (from < 0) return
-        val moved = ids.toMutableList().apply { add(toIndex.coerceIn(0, lastIndex), removeAt(from)) }
-        if (moved == ids) return
-        viewModelScope.launch { saveServerOrder(moved) }
-    }
+    fun moveServer(serverId: String, toIndex: Int) = serverMoves.move(serverId, toIndex)
 
     fun selectAgent(agent: AgentKey) = controls.update { it.copy(selectedAgent = agent) }
 
     /** Drops a dragged agent tab at [toIndex] and saves the whole order, so new agents stay put too. */
-    fun moveAgent(agent: AgentKey, toIndex: Int) {
-        val keys = state.value.agentTabs.map { it.key }
-        val from = keys.indexOf(agent)
-        if (from < 0) return
-        val moved = keys.toMutableList().apply { add(toIndex.coerceIn(0, lastIndex), removeAt(from)) }
-        if (moved == keys) return
-        viewModelScope.launch { saveAgentOrder(moved) }
+    fun moveAgent(agent: AgentKey, toIndex: Int) = agentMoves.move(agent, toIndex)
+
+    private val serverMoves = Moves(saveServerOrder) { state -> state.tabs.map { it.serverId } }
+    private val agentMoves = Moves(saveAgentOrder) { state -> state.agentTabs.map { it.key } }
+
+    /** Moves the tabs [shown], and saves their order. */
+    private inner class Moves<K>(private val save: suspend (List<K>) -> Unit, private val shown: (SessionsUiState) -> List<K>) {
+        /** The last order given, until [state] has it: the person already sees it, and moves the next tab from it. */
+        private var saving: List<K>? = null
+
+        fun move(id: K, toIndex: Int) {
+            val kept = shown(state.value)
+            val order = saving?.takeIf { it.toSet() == kept.toSet() } ?: kept
+            val from = order.indexOf(id)
+            if (from < 0) return
+            val moved = order.toMutableList().apply { add(toIndex.coerceIn(0, lastIndex), removeAt(from)) }
+            if (moved == order) return
+            saving = moved
+            viewModelScope.launch {
+                try {
+                    save(moved)
+                    // Tabs that came or went meanwhile leave nothing to wait for.
+                    state.map(shown).first { it == moved || it.toSet() != moved.toSet() || saving !== moved }
+                } finally {
+                    if (saving === moved) saving = null
+                }
+            }
+        }
     }
 
     fun selectKind(kind: SessionKind) = controls.update { it.copy(kind = kind) }

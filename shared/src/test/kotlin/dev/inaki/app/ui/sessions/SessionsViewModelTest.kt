@@ -254,6 +254,9 @@ class SessionsViewModelTest {
 
     private val serverOrder = MutableStateFlow<List<String>>(emptyList())
 
+    /** While there is one, the orders wait for it to be saved. */
+    private var saving: CompletableDeferred<Unit>? = null
+
     private fun tabbed(inTabs: Boolean = true): SessionsViewModel {
         servers.value = listOf(casa, oficina)
         sessions.value = listOf(CachedSession("srv-1", session), CachedSession("srv-3", work))
@@ -262,7 +265,7 @@ class SessionsViewModelTest {
             { s, a -> Ephemeral(s, "aaaaaaaa", a, null, null, 1, 1) },
             { s, _, t -> ServerResult.Ok(CachedSession(s, session.copy(title = t))) },
             { _, _, _ -> ServerResult.Ok(Unit) }, pendingUnreads, MutableStateFlow(if (inTabs) SessionGrouping.SERVER else SessionGrouping.NONE),
-            serverOrder, { serverOrder.value = it },
+            serverOrder, { saving?.await(); serverOrder.value = it },
         )
     }
 
@@ -304,6 +307,20 @@ class SessionsViewModelTest {
 
         assertEquals(listOf("srv-5", "srv-3", "srv-1"), serverOrder.value)
         assertEquals(listOf("Playa", "Oficina", "Casa"), vm.state.value.tabs.map { it.alias })
+    }
+
+    /** Tab order: keeping it may take a moment, and the next tab is moved from what the person sees. */
+    @Test
+    fun `a tab moved while the last order is being saved starts from that one`() {
+        val vm = tabbed()
+        servers.value = listOf(casa, oficina, playa)
+        saving = CompletableDeferred()
+
+        vm.moveServer("srv-1", 2)
+        vm.moveServer("srv-5", 0)
+        saving!!.complete(Unit)
+
+        assertEquals(listOf("srv-5", "srv-3", "srv-1"), serverOrder.value)
     }
 
     /** Tab order: with the switch off the list does not depend on it, and nothing moves. */
@@ -462,7 +479,7 @@ class SessionsViewModelTest {
             { s, a -> Ephemeral(s, "aaaaaaaa", a, null, null, 1, 1) },
             { s, _, t -> ServerResult.Ok(CachedSession(s, session.copy(title = t))) },
             { _, _, _ -> ServerResult.Ok(Unit) }, pendingUnreads, MutableStateFlow(if (inTabs) SessionGrouping.SERVER else SessionGrouping.NONE),
-            serverOrder, { serverOrder.value = it },
+            serverOrder, { saving?.await(); serverOrder.value = it },
             libraryServer = lastLibraryServer,
         )
     }
@@ -517,8 +534,8 @@ class SessionsViewModelTest {
             { s, a -> Ephemeral(s, "aaaaaaaa", a, null, null, 1, 1) },
             { s, _, t -> ServerResult.Ok(CachedSession(s, session.copy(title = t))) },
             { _, _, _ -> ServerResult.Ok(Unit) }, pendingUnreads, MutableStateFlow(SessionGrouping.AGENT),
-            serverOrder, { serverOrder.value = it },
-            agentOrder, { agentOrder.value = it },
+            serverOrder, { saving?.await(); serverOrder.value = it },
+            agentOrder, { saving?.await(); agentOrder.value = it },
         )
     }
 
@@ -584,5 +601,25 @@ class SessionsViewModelTest {
 
         assertEquals(listOf(AgentKey("srv-1", "nora"), AgentKey("srv-3", "inaki"), AgentKey("srv-1", "inaki")), agentOrder.value)
         assertEquals(emptyList(), serverOrder.value)
+    }
+
+    /** By agent: the same as with the servers, while the last order is being saved. */
+    @Test
+    fun `an agent tab moved while the last order is being saved starts from that one`() {
+        val (home, nora, office) = listOf(AgentKey("srv-1", "inaki"), AgentKey("srv-1", "nora"), AgentKey("srv-3", "inaki"))
+        agentOrder.value = listOf(home, nora, office)
+        val vm = byAgent()
+        saving = CompletableDeferred()
+
+        vm.moveAgent(home, 2)
+        vm.moveAgent(office, 0)
+        saving!!.complete(Unit)
+
+        assertEquals(listOf(office, nora, home), agentOrder.value)
+
+        // Once saved, what counts is what is kept, also if it was changed somewhere else.
+        agentOrder.value = listOf(home, nora, office)
+        vm.moveAgent(office, 1)
+        assertEquals(listOf(home, office, nora), agentOrder.value)
     }
 }
