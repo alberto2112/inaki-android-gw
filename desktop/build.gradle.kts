@@ -63,7 +63,7 @@ nucleus.application {
         targetFormats(TargetFormat.Deb)
         packageName = "Inaki"
         // Raised with each version that is installed, with its notes in CHANGELOG.md. A Mac takes none under 1.
-        packageVersion = "1.0.0"
+        packageVersion = "1.0.1"
         description = "Client of the Inaki gateway"
         homepage = "https://github.com/alberto2112/inaki-clients"
         // Dates in the person's language: without it the packaged Java only knows English.
@@ -73,6 +73,10 @@ nucleus.application {
         // The file dialogs of Linux, which talk to the desktop over D-Bus, close the app without it.
         modules("jdk.security.auth")
         linux {
+            // The command it is opened with. "inaki" alone is the one of the gateway.
+            packageName = "inaki-desktop"
+            // The menu shows the name of the app, not the one of the command. It counts for every kind of package.
+            appImage { desktopEntries = mapOf("Name" to "Inaki") }
             iconFile.set(rootProject.layout.projectDirectory.file("art/app-icon/inaki_android_512x512.png"))
             debMaintainer = "alberto2112 <alberto2112@users.noreply.github.com>"
             menuGroup = "Network;InstantMessaging;"

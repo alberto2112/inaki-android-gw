@@ -74,12 +74,12 @@ jobs:
         run: |
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends ./*.deb > install.log 2>&1 || { tail -40 install.log; exit 1; }
-          dpkg -s inaki | grep -E '^(Status|Version|Architecture)'
+          dpkg -s inaki-desktop | grep -E '^(Status|Version|Architecture)'
       - name: Look for libraries the system does not have
         run: |
-          find /opt/Inaki -name '*.so*' -printf '%f\n' | sort -u > own
+          find /opt/inaki-desktop -name '*.so*' -printf '%f\n' | sort -u > own
           # It also fails for what is not a program, and says so.
-          find /opt/Inaki -type f \( -name '*.so*' -o -perm -u+x \) -exec ldd {} + > linked 2>&1 || true
+          find /opt/inaki-desktop -type f \( -name '*.so*' -o -perm -u+x \) -exec ldd {} + > linked 2>&1 || true
           found=$(grep -c '=> /' linked)
           echo "$found found"
           # Hundreds of them: with a few, it is this check that broke.
@@ -89,13 +89,17 @@ jobs:
           { grep 'version .* not found' linked || true; } | sort -u >> missing
           cat missing
           test ! -s missing
+      - name: Ask it from the terminal, without a screen
+        run: |
+          timeout 30 inaki-desktop --help | grep -q '^Usage: inaki-desktop'
+          timeout 30 inaki-desktop --version | grep -E "$(dpkg-query -W -f '${Version}' inaki-desktop)\$"
       - name: Open it
         run: |
           apt-get install -y -qq --no-install-recommends xvfb xdotool imagemagick dbus-daemon > tools.log 2>&1 || { tail -40 tools.log; exit 1; }
           export DISPLAY=:9
           Xvfb :9 -screen 0 1280x800x24 > /dev/null 2>&1 &
           sleep 2
-          dbus-run-session -- Inaki > app.log 2>&1 &
+          dbus-run-session -- inaki-desktop > app.log 2>&1 &
           found=1
           timeout 60 xdotool search --sync --onlyvisible --name 'aki$' > /dev/null || found=0
           sleep 10
@@ -103,6 +107,8 @@ jobs:
           cat app.log
           test $found = 1
           pgrep -x Inaki
+          # By this name a copy of any version knows that another one is open, and finds what the artifacts saved.
+          test -e /tmp/Inaki.lock
       - name: Keep how it looked
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -114,5 +120,5 @@ jobs:
       - name: Remove it
         run: |
           pkill -x Inaki || true
-          apt-get remove -y -qq inaki > /dev/null
-          test ! -e /opt/Inaki && test ! -e /usr/share/applications/Inaki.desktop
+          apt-get remove -y -qq inaki-desktop > /dev/null
+          test ! -e /opt/inaki-desktop && test ! -e /usr/share/applications/inaki-desktop.desktop && test ! -L /usr/bin/inaki-desktop

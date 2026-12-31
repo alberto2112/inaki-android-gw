@@ -2,6 +2,10 @@
 
 Release notes of the desktop app.
 
+## 1.0.1
+
+- **A command of its own on Linux.** The app is opened from the terminal with `inaki-desktop`, and no longer with `Inaki`; `inaki` alone is still the server's. It answers to `--help` and `--version`. The package has the same new name: quit the app and remove the one before with `sudo apt remove inaki`. Your servers, your conversations and what your artifacts saved stay.
+
 ## 1.0.0
 
 - **On Linux too.** Everything below, with the ways of a Linux desktop:

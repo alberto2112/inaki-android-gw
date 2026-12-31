@@ -42,7 +42,12 @@ private const val APP_NAME = "Iñaki"
 fun main(args: Array<String>) {
     // Set by the launcher of a packaged app. Nucleus' own `ExecutableRuntime.isDev()` also calls
     // "development" an app that did not come out of an installer.
-    val packaged = System.getProperty("jpackage.app-version") != null
+    val version: String? = System.getProperty("jpackage.app-version")
+    answerTo(args, version)?.let { return println(it) }
+    val packaged = version != null
+    // Under it Nucleus keeps what the pages of the artifacts save, and the lock that leaves a single copy of
+    // the app open. It would be the name of the package, which was this one in 1.0.0.
+    if (onLinux) System.setProperty("nucleus.app.id", "Inaki")
     val computer = ThisComputer(development = !packaged)
     val opened = AtomicReference<DesktopGraph>()
     val window = MainWindow()
