@@ -14,11 +14,14 @@ internal interface GLib : Library {
     fun g_hash_table_new(hash: Pointer, equal: Pointer): Pointer
     fun g_hash_table_insert(table: Pointer, key: Pointer, value: Pointer)
     fun g_hash_table_unref(table: Pointer)
+    fun g_list_append(list: Pointer?, what: Pointer): Pointer
     fun g_list_free(list: Pointer)
+    fun g_list_free_full(list: Pointer, free: Pointer)
     fun g_error_free(error: Pointer)
 
     companion object {
         private const val FILE = "libglib-2.0.so.0"
+        private val unref by lazy { NativeLibrary.getInstance("libgobject-2.0.so.0").getFunction("g_object_unref") }
         private val INSTANCE: GLib by lazy { Native.load(FILE, GLib::class.java) }
 
         /** Runs [block] with a table of these texts, which lives as long as it does. */
@@ -45,7 +48,21 @@ internal interface GLib : Library {
             return message ?: "It does not say why"
         }
 
-        fun free(list: Pointer) = INSTANCE.g_list_free(list)
+        /** Runs [block] with a list of only [what]. */
+        fun <T> withList(what: Pointer, block: (Pointer) -> T): T {
+            val list = INSTANCE.g_list_append(null, what)
+            return try {
+                block(list)
+            } finally {
+                INSTANCE.g_list_free(list)
+            }
+        }
+
+        /** Lets go of an object. */
+        fun release(what: Pointer) = unref.invokeVoid(arrayOf(what))
+
+        /** Lets go of a list and of the objects in it. */
+        fun releaseAll(list: Pointer) = INSTANCE.g_list_free_full(list, unref)
 
         fun text(of: String): Memory {
             val bytes = of.toByteArray()

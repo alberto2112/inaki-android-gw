@@ -41,17 +41,23 @@ jobs:
           cache: gradle
       - run: ./gradlew :core:test :shared:test :desktop:test --continue
       # The runner has none, and no other test touches one: a person's own is never tried with.
-      - name: Test with a real keyring
+      - name: Test with a real keyring, and with one that hides what it holds
         if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
-        env:
-          INAKI_TEST_KEYRING: '1'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends dbus-daemon gnome-keyring libsecret-1-0
-          dbus-run-session -- bash -ec '
+          sudo apt-get install -y -qq --no-install-recommends dbus-daemon gnome-keyring libsecret-1-0 python3-dbus python3-gi
+          results=desktop/build/test-results
+          # Each run takes the place of the results before it, which may be of something that failed.
+          if [ -d $results/test ]; then mv $results/test $results/all; fi
+          # A test that is skipped here did not try anything.
+          tried() { grep -q 'skipped="0" failures="0" errors="0"' $results/test/*."$1".xml && mv $results/test "$results/$1"; }
+          INAKI_TEST_KEYRING=1 dbus-run-session -- bash -ec '
             echo -n test | gnome-keyring-daemon --unlock --components=secrets
-            ./gradlew :desktop:test --rerun --tests "*LinuxKeyringTest"
+            ./gradlew :desktop:test --rerun --tests "*.LinuxKeyringTest"
           '
+          tried LinuxKeyringTest
+          INAKI_TEST_KEYRING=hides dbus-run-session -- ./gradlew :desktop:test --rerun --tests "*.HiddenKeyringTest"
+          tried HiddenKeyringTest
       - name: Keep the reports of what failed
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
