@@ -25,6 +25,11 @@ interface Notices : MessageNotificationSurface {
 
     /** These are the servers there are: what any other said is taken away. */
     fun keepOnly(serverIds: Set<String>)
+
+    /** An agent waits for an answer that is given in the window, until [withdraw]. Only where commands are run: the Mac. */
+    fun ask(id: Long, title: String, text: String) = Unit
+
+    fun withdraw(id: Long) = Unit
 }
 
 /** For where there is nowhere to show them. */

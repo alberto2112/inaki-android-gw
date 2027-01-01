@@ -453,4 +453,34 @@
     <string name="preview_you">Tú</string>
     <string name="tab_move_left">Mover a la izquierda</string>
     <string name="tab_move_right">Mover a la derecha</string>
+    <string name="computer_tools">Herramientas en este ordenador</string>
+    <string name="command_switch">Ejecutar comandos en este ordenador</string>
+    <string name="command_switch_detail">Como si usara tu terminal. Pregunta antes de cada uno.</string>
+    <string name="command_silent">Ejecutar sin preguntar</string>
+    <string name="command_silent_detail">Los comandos se ejecutan al momento, sin enseñártelos antes.</string>
+    <string name="command_server_outdated">%1$s necesita una actualización para que sus agentes puedan ejecutar comandos aquí.</string>
+    <string name="command_warning_title">¿Permitir que %1$s ejecute comandos aquí?</string>
+    <string name="command_warning_body">Un comando puede hacer todo lo que puedes hacer tú en este ordenador: leer y borrar tus archivos, instalar programas o enviar datos por internet. El agente puede equivocarse, o dejarse engañar por lo que lee.\n\nVerás cada comando, y nada se ejecuta hasta que lo aceptes.</string>
+    <string name="command_silent_warning_title">¿Permitir que %1$s ejecute comandos sin preguntar?</string>
+    <string name="command_silent_warning_body">No verás los comandos antes de que se ejecuten, y lo que hagan puede no tener vuelta atrás. Quedan en el registro.\n\nSi permites este agente en varios ordenadores, se ejecutan en el último que se conectó, que puede no ser el que tienes en mente.</string>
+    <string name="command_warning_allow">Permitir</string>
+    <string name="command_ask_title">%1$s quiere ejecutar un comando</string>
+    <string name="command_ask_notice">Abre la app para verlo y responder.</string>
+    <string name="command_ask_folder">En este ordenador, en %1$s</string>
+    <string name="command_ask_scroll">Hay más abajo: llega hasta el final para ejecutarlo.</string>
+    <string name="command_ask_run">Ejecutar</string>
+    <string name="command_ask_reject">Rechazar</string>
+    <string name="settings_tools_detail">Lo que puede hacer aquí cada agente está en su página.</string>
+    <string name="journal_open">Ver lo que se ejecutó</string>
+    <string name="journal_title">Registro</string>
+    <string name="journal_hint">Lo que los agentes pidieron a este ordenador en los últimos 21 días</string>
+    <string name="journal_empty">Nada en los últimos 21 días.</string>
+    <string name="journal_today">Hoy</string>
+    <string name="journal_done">Hecho</string>
+    <string name="journal_refused">Rechazado</string>
+    <string name="journal_failed">Con error</string>
+    <plurals name="journal_days_ago">
+        <item quantity="one">Hace %1$d día</item>
+        <item quantity="other">Hace %1$d días</item>
+    </plurals>
 </resources>

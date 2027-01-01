@@ -20,8 +20,8 @@ import java.util.concurrent.atomic.AtomicLong
  * apps apart by their bundle. Made before the app starts, or the click that opened it would be lost.
  */
 internal class MacNotices(
-    /** A notification of that session (its server and its id) was clicked. From any thread. */
-    private val onOpen: (session: Pair<String, String>) -> Unit,
+    /** A notification of that session (its server and its id) was clicked, or one of no session. From any thread. */
+    private val onOpen: (session: Pair<String, String>?) -> Unit,
 ) : Notices {
     /** The ones shown of each session, by the name the system knows them. */
     private val shown = ConcurrentHashMap<String, Set<String>>()
@@ -36,7 +36,8 @@ internal class MacNotices(
 
                 override fun didReceive(response: NotificationResponse) {
                     if (response.actionIdentifier != NotificationAction.DEFAULT_ACTION_IDENTIFIER) return
-                    sessionOf(response.notification.threadIdentifier)?.let(onOpen)
+                    val thread = response.notification.threadIdentifier
+                    if (thread == QUESTIONS) onOpen(null) else sessionOf(thread)?.let(onOpen)
                 }
             },
         )
@@ -75,7 +76,20 @@ internal class MacNotices(
 
     override fun unread(count: Int) = Dock.badge(count)
 
+    override fun ask(id: Long, title: String, text: String) = NotificationCenter.add(
+        NotificationRequest("$QUESTIONS-$id", NotificationContent(title = title, body = text, sound = NotificationSound.Default, threadIdentifier = QUESTIONS)),
+    )
+
+    override fun withdraw(id: Long) {
+        // One just asked for may not be shown yet.
+        NotificationCenter.removePendingNotifications(listOf("$QUESTIONS-$id"))
+        NotificationCenter.removeDeliveredNotifications(listOf("$QUESTIONS-$id"))
+    }
+
     internal companion object {
+        /** The thread of the questions: the one of a session has a slash. */
+        private const val QUESTIONS = "questions"
+
         /** The id of a server is ours and has no slash. */
         fun threadOf(serverId: String, sessionId: String) = "$serverId/$sessionId"
 

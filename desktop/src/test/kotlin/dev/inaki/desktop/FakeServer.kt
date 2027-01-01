@@ -229,6 +229,9 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
 
     private val events = LinkedBlockingQueue<String>()
 
+    /** How many times somebody started to listen. */
+    val listening = AtomicLong()
+
     @Volatile
     private var closed = false
 
@@ -253,6 +256,31 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
     /** Whether it knows `/backup`: an older one gives it to the agent. */
     @Volatile
     var knowsBackup = true
+
+    /** Whether it knows `run_on_user_computer`. */
+    @Volatile
+    var knowsCommands = true
+
+    /** The tools each agent was last given on the app's computer. */
+    @Volatile
+    var toolsGiven: Map<String, List<String>>? = null
+
+    /** What the app answered to each call, by its id. */
+    val toolAnswers = CopyOnWriteArrayList<Pair<String, JsonObject>>()
+
+    private fun agentTools(request: RecordedRequest): MockResponse {
+        val given = Json.parseToJsonElement(request.body!!.utf8()).jsonObject.getValue("agents").jsonObject
+            .mapValues { (_, grant) -> grant.jsonObject.getValue("tools").jsonArray.map { it.jsonPrimitive.content } }
+        toolsGiven = given
+        val taken = if (knowsCommands) given else emptyMap()
+        return json(200, """{"agents":{${taken.entries.joinToString { (id, tools) -> """"$id":{"tools":[${tools.joinToString { "\"$it\"" }}],"shared":false}""" }}},"ignored":{"agents":[]}}""")
+    }
+
+    /** An agent asks the app's computer to run [command]. */
+    fun askToRun(id: String, command: String, agent: String = "atlas", wait: Long = 250) = say(
+        "device.tool_call",
+        """{"call_id":"$id","tool":"run_on_user_computer","args":{"command":${JsonPrimitive(command)},"timeout":120},"agent":{"id":"$agent","name":"Atlas"},"expires_at":"${java.time.Instant.now().plusSeconds(wait)}"}""",
+    )
 
     private fun version(photo: ByteArray) = "%012x".format(photo.contentHashCode().toLong() and 0xffffffffL)
 
@@ -333,8 +361,10 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
 
             override fun writeTo(sink: BufferedSink) {
                 val opened = silenced.get()
+                val mine = listening.incrementAndGet()
                 try {
-                    while (!closed && !down) if (silenced.get() != opened) Thread.sleep(50) else sink.writeUtf8(events.poll(50, TimeUnit.MILLISECONDS) ?: ": \n\n").flush()
+                    // One left behind by an app that closed takes a while to know: it must not take what is for the next one.
+                    while (!closed && !down && listening.get() == mine) if (silenced.get() != opened) Thread.sleep(50) else sink.writeUtf8(events.poll(50, TimeUnit.MILLISECONDS) ?: ": \n\n").flush()
                 } catch (_: IOException) {
                     // The app went away.
                 }
@@ -398,6 +428,8 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
         request.url.encodedPath.startsWith("/v1/files/") -> files[request.url.pathSegments[2]]
             ?.let { MockResponse.Builder().code(200).addHeader("Content-Type", "application/octet-stream").body(Buffer().write(it)).build() }
             ?: json(404, """{"error":"fichero_no_encontrado","detalle":"no"}""")
+        request.url.encodedPath == "/v1/device/agent-tools" -> agentTools(request)
+        request.url.encodedPath.startsWith("/v1/device/tool-calls/") -> json(200, "{}").also { toolAnswers += request.url.pathSegments[3] to Json.parseToJsonElement(request.body!!.utf8()).jsonObject }
         request.url.encodedPath.endsWith("/cancel") -> json(200, """{"cancelado":true}""")
         request.url.encodedPath.endsWith("/read") -> json(200, """{"no_leidos":0}""")
         request.method == "PATCH" -> {

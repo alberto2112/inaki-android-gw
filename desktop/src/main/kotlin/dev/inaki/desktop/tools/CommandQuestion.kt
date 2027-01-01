@@ -1,0 +1,104 @@
+package dev.inaki.desktop.tools
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import dev.inaki.core.devicetools.CommandConfirmationRequest
+import dev.inaki.core.devicetools.Confirmation
+import dev.inaki.core.devicetools.visibleCommand
+import dev.inaki.desktop.resources.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import org.jetbrains.compose.resources.stringResource
+
+/** The oldest command that waits for the person, over whatever is on screen. */
+@Composable
+internal fun CommandQuestion(tools: ComputerTools) {
+    val asking by tools.asking.collectAsState()
+    val (id, request) = asking.firstOrNull() ?: return
+    if (request is CommandConfirmationRequest) key(id) { Ask(request) { tools.answer(id, it) } }
+}
+
+/**
+ * It can only be run once all of it was on screen, and not at once: whoever was clicking or typing
+ * when it came up has to see it first. The text has the keyboard, not a button, so Enter does nothing.
+ */
+@Composable
+private fun Ask(request: CommandConfirmationRequest, onAnswer: (Confirmation) -> Unit) {
+    val scroll = rememberScrollState()
+    var read by remember { mutableStateOf(false) }
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { scroll.canScrollForward }.first { !it }
+        read = true
+    }
+    val keyboard = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        keyboard.requestFocus()
+        delay(SETTLE_MS)
+        settled = true
+    }
+    AlertDialog(
+        // A click outside may not be about this.
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnClickOutside = false, dismissOnBackPress = false),
+        modifier = Modifier.onPreviewKeyEvent {
+            (it.key == Key.Escape && it.type == KeyEventType.KeyDown).also { escaped -> if (escaped) onAnswer(Confirmation.REJECTED) }
+        },
+        title = { Text(stringResource(Res.string.command_ask_title, request.agent?.name.orEmpty())) },
+        text = {
+            Column(Modifier.focusRequester(keyboard).focusable(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SelectionContainer(
+                    Modifier.fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.shapes.small)
+                        .heightIn(max = 280.dp)
+                        .verticalScroll(scroll)
+                        .testTag("command")
+                        .padding(12.dp),
+                ) {
+                    Text(visibleCommand(request.command), color = MaterialTheme.colorScheme.onSurface, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (!read) Text(stringResource(Res.string.command_ask_scroll), color = MaterialTheme.colorScheme.error)
+                Text(stringResource(Res.string.command_ask_folder, visibleCommand(request.folder)))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onAnswer(Confirmation.APPROVED) }, enabled = read && settled) { Text(stringResource(Res.string.command_ask_run)) }
+        },
+        dismissButton = { TextButton(onClick = { onAnswer(Confirmation.REJECTED) }) { Text(stringResource(Res.string.command_ask_reject)) } },
+    )
+}
+
+private const val SETTLE_MS = 700L

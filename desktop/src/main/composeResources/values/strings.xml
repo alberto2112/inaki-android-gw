@@ -445,4 +445,34 @@
     <string name="preview_you">You</string>
     <string name="tab_move_left">Move left</string>
     <string name="tab_move_right">Move right</string>
+    <string name="computer_tools">Tools on this computer</string>
+    <string name="command_switch">Run commands on this computer</string>
+    <string name="command_switch_detail">As if it used your terminal. It asks before each one.</string>
+    <string name="command_silent">Run without asking</string>
+    <string name="command_silent_detail">Commands run at once, without showing them to you first.</string>
+    <string name="command_server_outdated">%1$s needs an update before its agents can run commands here.</string>
+    <string name="command_warning_title">Let %1$s run commands here?</string>
+    <string name="command_warning_body">A command can do all you can do on this computer: read and delete your files, install programs or send data over the internet. The agent can make mistakes, or be misled by what it reads.\n\nYou will see each command, and nothing runs until you accept it.</string>
+    <string name="command_silent_warning_title">Let %1$s run commands without asking?</string>
+    <string name="command_silent_warning_body">You will not see the commands before they run, and what they do may have no way back. They stay in the journal.\n\nIf you allow this agent on several computers, they run on the one that connected last, which may not be the one you have in mind.</string>
+    <string name="command_warning_allow">Allow</string>
+    <string name="command_ask_title">%1$s wants to run a command</string>
+    <string name="command_ask_notice">Open the app to see it and answer.</string>
+    <string name="command_ask_folder">On this computer, in %1$s</string>
+    <string name="command_ask_scroll">There is more below: scroll to the end to run it.</string>
+    <string name="command_ask_run">Run</string>
+    <string name="command_ask_reject">Reject</string>
+    <string name="settings_tools_detail">What each agent may do here is in its page.</string>
+    <string name="journal_open">See what was run</string>
+    <string name="journal_title">Journal</string>
+    <string name="journal_hint">What the agents asked this computer to do in the last 21 days</string>
+    <string name="journal_empty">Nothing in the last 21 days.</string>
+    <string name="journal_today">Today</string>
+    <string name="journal_done">Done</string>
+    <string name="journal_refused">Refused</string>
+    <string name="journal_failed">Failed</string>
+    <plurals name="journal_days_ago">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
 </resources>
