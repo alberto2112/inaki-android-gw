@@ -128,17 +128,21 @@ interface FolderDao {
     @Transaction
     suspend fun take(serverId: String, remote: List<RemoteFolder>) {
         if (!knowsServer(serverId)) return
+        // Made by a try whose answer was lost: if it is not there the next time, somebody deleted it.
+        for (new in pendingFolders(serverId).filter { it.action == Action.CREATE }) {
+            remote.firstOrNull { it.id == new.remoteId }?.let { settle(new, it) }
+        }
         val waiting = pendingFolders(serverId).associateBy { it.remoteId }
         val (before, others) = copies().partition { it.serverId == serverId }
         val linked = before.associate { it.remoteId to it.folderId }
 
         val kept = remote.filter { waiting[it.id]?.action != Action.DELETE }
         val known = kept.map { folder ->
-            val change = waiting[folder.id]?.takeIf { it.action == Action.CHANGE || it.edited }
+            val change = waiting[folder.id]?.takeIf { it.action == Action.CHANGE }
             Stated(folder.id, change?.name ?: folder.name, change?.position ?: folder.position)
         }
         val unsent = before
-            .filter { waiting[it.remoteId]?.action == Action.CREATE && kept.none { folder -> folder.id == it.remoteId } }
+            .filter { waiting[it.remoteId]?.action == Action.CREATE }
             .map { Stated(it.remoteId, it.name, it.position) }
         val stated = known + unsent
 
@@ -158,6 +162,11 @@ interface FolderDao {
             }
             now[folder.id] = id
             upsert(FolderCopyEntity(serverId, folder.id, id, folder.name, folder.position))
+        }
+        // What waits to be filed goes where the folder it was for went.
+        val went = before.associate { it.folderId to now[it.remoteId] }
+        for (filing in pendingFilings(serverId)) {
+            went[filing.folderId]?.takeIf { it != filing.folderId }?.let { upsert(filing.copy(folderId = it)) }
         }
         before.groupBy { it.folderId }.forEach { (id, copies) -> leave(id, copies.firstNotNullOfOrNull { now[it.remoteId] }) }
 
@@ -208,11 +217,12 @@ interface FolderDao {
     @Query("SELECT * FROM pending_filings WHERE serverId = :serverId ORDER BY rowid")
     suspend fun pendingFilings(serverId: String): List<PendingFilingEntity>
 
-    /** What waits to be filed, with the id of each folder on that server. */
+    /** What waits to be filed, with the id of each folder on that server; not in one still to be made there. */
     @Query(
         "SELECT p.sessionId, p.folderId, MIN(c.remoteId) AS remoteId FROM pending_filings p " +
             "LEFT JOIN folder_copies c ON c.folderId = p.folderId AND c.serverId = p.serverId " +
-            "WHERE p.serverId = :serverId GROUP BY p.sessionId, p.folderId HAVING p.folderId IS NULL OR remoteId IS NOT NULL",
+            "WHERE p.serverId = :serverId AND NOT EXISTS (SELECT 1 FROM pending_folders f " +
+            "WHERE f.serverId = c.serverId AND f.remoteId = c.remoteId AND f.`action` = 'CREATE') GROUP BY p.sessionId, p.folderId HAVING p.folderId IS NULL OR remoteId IS NOT NULL",
     )
     suspend fun filingsToSend(serverId: String): List<FilingToSend>
 

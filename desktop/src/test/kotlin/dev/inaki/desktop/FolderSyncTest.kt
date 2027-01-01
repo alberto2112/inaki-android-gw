@@ -92,6 +92,7 @@ class FolderSyncTest {
     private val laptop by lazy { device("laptop") }
     private val h1 = FolderItem("home", "h1")
     private val h2 = FolderItem("home", "h2")
+    private val h3 = FolderItem("home", "h3")
     private val w1 = FolderItem("work", "w1")
     private val temporary = FolderItem("home", "e1", ephemeral = true)
 
@@ -302,6 +303,137 @@ class FolderSyncTest {
     }
 
     @Test
+    fun `a folder made while others are being sent keeps its session`() = runBlocking {
+        phone.create("A", h1)
+        var made = 0
+        home.meanwhile = {
+            if (it == "POST /v1/folders") {
+                made++
+                if (made == 1) runBlocking { phone.create("B", h2) }
+                if (made == 2) runBlocking { phone.create("C", h3) }
+            }
+        }
+        phone.sync()
+        home.meanwhile = {}
+        phone.sync()
+        laptop.sync()
+
+        assertEquals(listOf("C" to setOf("h3"), "B" to setOf("h2"), "A" to setOf("h1")), phone.shown())
+        assertEquals(phone.shown(), laptop.shown())
+    }
+
+    @Test
+    fun `names that go round are given, also between three folders`() = runBlocking {
+        phone.create("A", h1)
+        phone.create("B", h2)
+        phone.create("C", h3)
+        phone.sync()
+        laptop.sync()
+        phone.rename("A", "T")
+        phone.rename("B", "A")
+        phone.rename("T", "B")
+        phone.sync()
+        laptop.sync()
+        assertEquals(mapOf("B" to setOf("h1"), "A" to setOf("h2"), "C" to setOf("h3")), laptop.shown().toMap())
+
+        phone.rename("A", "T")
+        phone.rename("B", "A")
+        phone.rename("C", "B")
+        phone.rename("T", "C")
+        phone.sync()
+        laptop.sync()
+        assertEquals(mapOf("A" to setOf("h1"), "C" to setOf("h2"), "B" to setOf("h3")), laptop.shown().toMap())
+        assertEquals(phone.shown(), laptop.shown())
+        assertEquals(setOf("A", "B", "C"), home.all().map { it.name }.toSet())
+    }
+
+    @Test
+    fun `a name another device took first is not taken from it`() = runBlocking {
+        phone.create("A", h1)
+        phone.create("B", h2)
+        phone.sync()
+        laptop.create("C", h3)
+        laptop.sync()
+        phone.rename("A", "C")
+        phone.rename("B", "A")
+        phone.sync()
+        laptop.sync()
+
+        // Nor does the one that waited for a name that never got free.
+        assertEquals(mapOf("A" to setOf("h1"), "B" to setOf("h2"), "C" to setOf("h3")), phone.shown().toMap())
+        assertEquals(phone.shown(), laptop.shown())
+    }
+
+    @Test
+    fun `a folder made without an answer and deleted elsewhere does not come back`() = runBlocking {
+        phone.create("Trip", h1)
+        home.losesAnswer = true
+        phone.sync()
+        laptop.sync()
+        laptop.delete("Trip")
+        laptop.sync()
+        phone.sync()
+
+        assertEquals(emptyList(), home.all())
+        assertEquals(emptyList(), phone.shown())
+    }
+
+    /** The connection goes with the answer, so nothing tells the phone that the server has the folder. */
+    private suspend fun makeUnheard(name: String, item: FolderItem) {
+        phone.create(name, item)
+        home.losesAnswer = true
+        home.meanwhile = { if (it == "POST /v1/folders") home.down = true }
+        phone.sync()
+        assertEquals(name, home.all().last { it.name == name }.name)
+        home.down = false
+        home.meanwhile = {}
+    }
+
+    @Test
+    fun `a folder that takes the name of one made without an answer is another one`() = runBlocking {
+        makeUnheard("A", h1)
+        phone.create("B", h2)
+        phone.rename("A", "C")
+        phone.rename("B", "A")
+        phone.sync()
+        laptop.sync()
+
+        assertEquals(mapOf("C" to setOf("h1"), "A" to setOf("h2")), phone.shown().toMap())
+        assertEquals(phone.shown(), laptop.shown())
+    }
+
+    @Test
+    fun `a folder the server knows takes the name of one made without an answer`() = runBlocking {
+        phone.create("B", h2)
+        phone.sync()
+        makeUnheard("A", h1)
+        phone.rename("A", "C")
+        phone.rename("B", "A")
+        phone.sync()
+        laptop.sync()
+
+        assertEquals(mapOf("C" to setOf("h1"), "A" to setOf("h2")), phone.shown().toMap())
+        assertEquals(phone.shown(), laptop.shown())
+    }
+
+    @Test
+    fun `what is filed while its folder turns out to be renamed goes where the folder went`() = runBlocking {
+        phone.create("Trip", h1)
+        phone.file(w1, "Trip")
+        phone.sync()
+        laptop.sync()
+        work.down = true
+        laptop.rename("Trip", "Lisbon")
+        laptop.sync()
+        work.down = false
+        home.meanwhile = { if (it == "GET /v1/folders") runBlocking { phone.file(h2, "Trip") }.also { home.meanwhile = {} } }
+        phone.sync("home")
+        phone.sync("home")
+
+        assertEquals(mapOf("Lisbon" to setOf("h1", "h2"), "Trip" to setOf("w1")), phone.shown().toMap())
+    }
+
+    @Test
     fun `a server that is down gets its part later, and the folder is one again`() = runBlocking {
         laptop.keepsTemporary()
         phone.create("Trip", h1)
@@ -461,6 +593,8 @@ class FolderSyncTest {
             assertEquals(phone.shown(), laptop.shown(), told)
             val kept = (home.all() + work.all()).groupBy { it.name }.mapValues { (_, same) -> same.flatMap { it.sessions }.toSet() }
             assertEquals(kept, phone.shown().toMap(), told)
+            // No name given meanwhile to let others go round stays.
+            assertEquals(emptySet(), kept.keys - names.toSet(), told)
         }
     }
 }

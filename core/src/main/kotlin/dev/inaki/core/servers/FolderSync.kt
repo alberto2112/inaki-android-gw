@@ -148,13 +148,21 @@ class FolderSync(
     /**
      * Sends what waits; false if something has to wait more. It stops at the first change the
      * server cannot take now, because the next ones may depend on it. Deletions and renames go
-     * before new folders: they free names.
+     * before each new folder: they free names, and one just made may already have another.
      */
     private suspend fun send(serverId: String, api: InakiApi): Boolean {
-        if (!sendFolders(serverId, api)) return false
-        // A new folder may leave something more to say: it was renamed while it was being made.
-        if (!sendFolders(serverId, api)) return false
-        // Read now: a new folder may have got another id.
+        if (!findMade(serverId, api)) return false
+        while (true) {
+            for (gone in pending(serverId, PendingFolder.Action.DELETE)) {
+                if (waits(api.deleteFolder(gone.id))) return false
+                copies.settle(gone, null)
+            }
+            if (!sendChanges(serverId, api)) return false
+            val new = pending(serverId, PendingFolder.Action.CREATE).firstOrNull() ?: break
+            val result = api.createFolder(new.id, new.name.orEmpty(), new.position ?: 0)
+            if (waits(result)) return false
+            copies.settle(new, (result as? ApiResult.Ok)?.value)
+        }
         for (filing in copies.pendingFilings(serverId)) {
             if (waits(api.fileSession(filing.sessionId, filing.folderId))) return false
             copies.settle(filing)
@@ -162,13 +170,23 @@ class FolderSync(
         return true
     }
 
-    private suspend fun sendFolders(serverId: String, api: InakiApi): Boolean {
-        val folders = copies.pendingFolders(serverId).groupBy { it.action }
-        for (gone in folders[PendingFolder.Action.DELETE].orEmpty()) {
-            if (waits(api.deleteFolder(gone.id))) return false
-            copies.settle(gone, null)
-        }
-        var left = folders[PendingFolder.Action.CHANGE].orEmpty()
+    private suspend fun pending(serverId: String, action: PendingFolder.Action) =
+        copies.pendingFolders(serverId).filter { it.action == action }
+
+    /** An earlier try may have made a folder without its answer coming back: it is not new any more. */
+    private suspend fun findMade(serverId: String, api: InakiApi): Boolean {
+        val new = pending(serverId, PendingFolder.Action.CREATE)
+        if (new.isEmpty()) return true
+        val there = api.folders()
+        if (waits(there)) return false
+        val made = (there as? ApiResult.Ok)?.value.orEmpty().associateBy { it.id }
+        new.forEach { folder -> made[folder.id]?.let { copies.settle(folder, it) } }
+        return true
+    }
+
+    private suspend fun sendChanges(serverId: String, api: InakiApi): Boolean {
+        var left = pending(serverId, PendingFolder.Action.CHANGE)
+        val setAside = mutableSetOf<String>()
         while (left.isNotEmpty()) {
             // A name still in use may be freed by another of these renames.
             val blocked = left.filter { change ->
@@ -178,19 +196,34 @@ class FolderSync(
                 if (!taken) copies.settle(change, null)
                 taken
             }
-            if (blocked.size == left.size) {
-                blocked.forEach { copies.settle(it, null) }
-                break
+            if (blocked.size < left.size) {
+                left = blocked
+                continue
             }
-            left = blocked
-        }
-        for (new in folders[PendingFolder.Action.CREATE].orEmpty()) {
-            val result = api.createFolder(new.id, new.name.orEmpty(), new.position ?: 0)
-            if (waits(result)) return false
-            copies.settle(new, (result as? ApiResult.Ok)?.value)
+            val there = api.folders()
+            if (waits(there)) return false
+            val holders = (there as? ApiResult.Ok)?.value.orEmpty().associate { it.name to it.id }
+            val byId = blocked.associateBy { it.id }
+            // Of a folder that keeps its name: that name cannot be.
+            val refused = blocked.filter { holders[it.name] !in byId }.ifEmpty {
+                // They go round, each waiting for the next: one of them lets go of its name meanwhile.
+                val one = blocked.fold(blocked.first()) { change, _ -> byId.getValue(holders.getValue(change.name.orEmpty())) }
+                if (setAside.add(one.id)) {
+                    if (waits(api.changeFolder(one.id, aside(one), null))) return false
+                    emptyList()
+                } else {
+                    listOf(one)
+                }
+            }
+            refused.forEach { copies.settle(it, null) }
+            left = blocked - refused.toSet()
         }
         return true
     }
+
+    /** A name nobody has, which a person still knows: another device may see it for a moment. */
+    private fun aside(change: PendingFolder) =
+        "${change.name.orEmpty().take(SessionDirectory.MAX_TITLE - ASIDE - 3)} (${change.id.take(ASIDE)})"
 
     /** Only the server's own no to that change drops it; anything else waits. */
     private fun waits(result: ApiResult<*>): Boolean = when (result) {
@@ -204,6 +237,9 @@ class FolderSync(
     private companion object {
         const val RETRY_AFTER_MILLIS = 30_000L
         const val RETRIES = 5
+
+        /** How much of its id tells a folder set aside from the others. */
+        const val ASIDE = 4
 
         const val NAME_TAKEN = "carpeta_existente"
         val REFUSALS = setOf(

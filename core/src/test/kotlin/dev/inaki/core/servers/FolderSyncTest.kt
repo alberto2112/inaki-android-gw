@@ -106,6 +106,8 @@ class FolderSyncTest {
         // Deleting and renaming free the names that a new folder may want.
         assertEquals(
             listOf(
+                // A new folder may be there already, if the answer to an earlier try was lost.
+                "GET folders",
                 "DELETE folders/gone",
                 """PATCH folders/moved {"posicion":4}""",
                 """POST folders {"carpeta_id":"new","nombre":"Casa","posicion":0}""",
@@ -151,6 +153,27 @@ class FolderSyncTest {
         assertTrue(sync.sync("srv"))
 
         assertEquals(listOf("a", "b", "a"), asked.filter { it.startsWith("PATCH") }.map { it.substringAfter("folders/").first().toString() })
+        assertEquals(emptyList(), device.folders.toList())
+    }
+
+    @Test
+    fun `a new folder the server already has is not sent again`() = runBlocking {
+        device.folders += listOf(folder("f1", CREATE, "Casa", 0), folder("new", CREATE, "Otra", 0))
+
+        assertTrue(sync.sync("srv"))
+
+        assertEquals("f1", device.created["f1"]?.id)
+        assertEquals(listOf("new"), asked.filter { it.startsWith("POST") }.map { it.substringAfter("carpeta_id\":\"").substringBefore('"') })
+    }
+
+    @Test
+    fun `renames that go round for ever end`() = runBlocking {
+        // The server refuses whatever is done to free the name.
+        device.folders += folder("f1", CHANGE, name = "Casa")
+        refuse = { if (it.startsWith("PATCH")) 409 to "carpeta_existente" else null }
+
+        assertTrue(sync.sync("srv"))
+
         assertEquals(emptyList(), device.folders.toList())
     }
 
