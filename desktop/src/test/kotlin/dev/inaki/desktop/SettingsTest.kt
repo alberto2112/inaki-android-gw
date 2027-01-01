@@ -21,7 +21,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.rightClick
-import dev.inaki.desktop.mac.onMac
+import dev.inaki.desktop.tools.platformOf
 import dev.inaki.desktop.menu.appMenu
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -74,7 +74,7 @@ class SettingsTest : AppOnServer() {
         openPaired()
         waitSaid("Mac")
         // No commands here: it says what it is all the same.
-        assertEquals(if (onMac) "macos" else "linux", server.announced!!.getValue("platform").jsonPrimitive.content)
+        assertEquals(platformOf(System.getProperty("os.name")), server.announced!!.getValue("platform").jsonPrimitive.content)
         assertEquals(0, server.announced!!.getValue("tools").jsonArray.size)
         openSettings()
 

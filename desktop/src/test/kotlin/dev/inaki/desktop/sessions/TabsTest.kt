@@ -21,7 +21,11 @@ import kotlin.test.assertTrue
 class TabsTest : AppOnServer() {
     private fun waitUntil(what: String, condition: () -> Boolean) = runCatching { compose.waitUntil(10_000, condition) }.getOrElse { throw AssertionError(what, it) }
 
-    private fun tab(name: String) = compose.onNode(hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+    private fun named(name: String) = hasText(name) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)
+
+    private fun tab(name: String) = compose.onNode(named(name))
+
+    private fun areThere(names: List<String>) = names.all { compose.onAllNodes(named(it)).fetchSemanticsNodes().size == 1 }
 
     private fun orderOf(names: List<String>) = names.sortedBy { tab(it).fetchSemanticsNode().positionInRoot.x }
 
@@ -70,8 +74,8 @@ class TabsTest : AppOnServer() {
 
         waitForKeptOrder("Vera", "Nova", "Atlas")
         restart()
-        waitFor("Vera")
-        assertEquals(listOf("Vera", "Nova", "Atlas"), orderOf(names))
+        // Their talks have these names too, and may be there before the tabs.
+        waitUntil("the order was not kept") { areThere(names) && orderOf(names) == listOf("Vera", "Nova", "Atlas") }
     }
 
     @Test

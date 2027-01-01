@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.assertHeightIsEqualTo
@@ -113,7 +114,9 @@ class AttachmentsTest {
     fun `a photo that cannot be fetched says so`() {
         compose.setContent { Attachments(listOf(photo), actions(bytes = null)) }
 
-        compose.onNodeWithText(context.getString(R.string.chat_media_unavailable, "plato.jpg")).assertExists()
+        // The photo is asked for out of the thread of the test.
+        val said = hasText(context.getString(R.string.chat_media_unavailable, "plato.jpg"))
+        compose.waitUntil(10_000) { compose.onAllNodes(said).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test
