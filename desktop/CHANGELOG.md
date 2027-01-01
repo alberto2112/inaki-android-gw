@@ -2,6 +2,10 @@
 
 Release notes of the desktop app.
 
+## 1.0.4
+
+- **Let an agent run commands on your Linux computer.** Until now only the Mac had it. It works the same: off until you turn it on in the agent's page, only for you, and it asks before each command. They run in your shell, with what your profile sets, but nothing that asks for a password or an answer can go on.
+
 ## 1.0.3
 
 - **Hide the folders you have read.** The line under your folders leaves only those with something unread, each with its count, and says how many more there are: click it again and they come back. A folder returns by itself when something arrives. Each device keeps its own choice.

@@ -511,7 +511,7 @@
     <string name="command_warning_title">Let %1$s run commands here?</string>
     <string name="command_warning_body">A command can do all you can do on this computer: read and delete your files, install programs or send data over the internet. The agent can make mistakes, or be misled by what it reads.\n\nYou will see each command, and nothing runs until you accept it.</string>
     <string name="command_silent_warning_title">Let %1$s run commands without asking?</string>
-    <string name="command_silent_warning_body">You will not see the commands before they run, and what they do may have no way back. They stay in the journal.\n\nIf you allow this agent on several computers, they run on the one that connected last, which may not be the one you have in mind.</string>
+    <string name="command_silent_warning_body">You will not see the commands before they run, and what they do may have no way back. They stay in the journal.\n\nIf you allow this agent on several computers, it is the agent that chooses between those in use, and it may not choose the one you have in mind.</string>
     <string name="command_warning_allow">Allow</string>
     <string name="command_ask_title">%1$s wants to run a command</string>
     <string name="command_ask_notice">Open the app to see it and answer.</string>

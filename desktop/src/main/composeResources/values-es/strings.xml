@@ -521,7 +521,7 @@
     <string name="command_warning_title">¿Permitir que %1$s ejecute comandos aquí?</string>
     <string name="command_warning_body">Un comando puede hacer todo lo que puedes hacer tú en este ordenador: leer y borrar tus archivos, instalar programas o enviar datos por internet. El agente puede equivocarse, o dejarse engañar por lo que lee.\n\nVerás cada comando, y nada se ejecuta hasta que lo aceptes.</string>
     <string name="command_silent_warning_title">¿Permitir que %1$s ejecute comandos sin preguntar?</string>
-    <string name="command_silent_warning_body">No verás los comandos antes de que se ejecuten, y lo que hagan puede no tener vuelta atrás. Quedan en el registro.\n\nSi permites este agente en varios ordenadores, se ejecutan en el último que se conectó, que puede no ser el que tienes en mente.</string>
+    <string name="command_silent_warning_body">No verás los comandos antes de que se ejecuten, y lo que hagan puede no tener vuelta atrás. Quedan en el registro.\n\nSi permites este agente en varios ordenadores, es el agente quien elige entre los que están en uso, y puede no elegir el que tienes en mente.</string>
     <string name="command_warning_allow">Permitir</string>
     <string name="command_ask_title">%1$s quiere ejecutar un comando</string>
     <string name="command_ask_notice">Abre la app para verlo y responder.</string>

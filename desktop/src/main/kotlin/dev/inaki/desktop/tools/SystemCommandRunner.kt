@@ -20,6 +20,9 @@ import kotlinx.coroutines.future.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** What runs commands on this computer, whose system is [os]; null on Windows, which has no such shell. */
+internal fun commandRunner(os: String = System.getProperty("os.name")): CommandRunner? = if (platformOf(os) == "windows") null else SystemCommandRunner()
+
 /**
  * Runs commands in the shell of the person, as a terminal does when it opens: an app opened from the
  * Finder knows nothing of what their profile sets, such as where Homebrew is. There is no terminal
@@ -69,6 +72,8 @@ class SystemCommandRunner(
         .redirectErrorStream(true)
         .apply {
             environment()["HOME"] = home.path
+            val libraries = libraryPath(environment()[LIBRARIES], System.getProperty("jpackage.app-path"))
+            if (libraries == null) environment().remove(LIBRARIES) else environment()[LIBRARIES] = libraries
             // Perl complains about a language it does not know; it forgets this before the shell starts.
             if (IN_A_GROUP.isNotEmpty()) environment()["PERL_BADLANG"] = "0"
             // An app opened from the Finder has no language, and some commands then lose the accents.
@@ -177,6 +182,7 @@ class SystemCommandRunner(
         /** Room for the line that says how much is missing. */
         const val NOTE = 64
         const val LAST_OUTPUT_MS = 2_000L
+        const val LIBRARIES = "LD_LIBRARY_PATH"
         val LANGUAGE = listOf("LANG", "LC_ALL", "LC_CTYPE")
 
         const val NONE = 0
@@ -195,5 +201,15 @@ class SystemCommandRunner(
 
 /** [mine] when it takes `-l -c`, as tcsh does not. */
 internal fun usableShell(mine: String?): String = listOfNotNull(mine?.takeIf { File(it).name in SHELLS }, "/bin/zsh").firstOrNull { File(it).canExecute() } ?: "/bin/sh"
+
+/**
+ * Where a command looks for libraries on Linux: [inherited] without what the [launcher] of the package
+ * added for the app. It leaves an empty one too, which means the current folder: a command run in a
+ * downloaded folder would load whatever libraries came in it.
+ */
+internal fun libraryPath(inherited: String?, launcher: String?): String? {
+    val app = launcher?.let { File(it).parentFile?.parentFile?.resolve("lib/app")?.path }
+    return inherited?.split(':')?.filter { it.isNotEmpty() && it != app }?.joinToString(":")?.ifEmpty { null }
+}
 
 private val SHELLS = setOf("zsh", "bash", "fish", "sh", "ksh", "dash")

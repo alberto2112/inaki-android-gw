@@ -159,4 +159,20 @@ class SystemCommandRunnerTest {
         assertEquals("/bin/sh", usableShell("/bin/sh"))
         for (other in listOf(null, "", "/bin/tcsh", "/nowhere/zsh")) assertTrue(File(usableShell(other)).name in listOf("zsh", "sh"), other)
     }
+
+    @Test
+    fun `the Mac and Linux run commands, Windows does not`() {
+        assertEquals(listOf(true, true, false), listOf("Mac OS X", "Linux", "Windows 11").map { commandRunner(it) != null })
+    }
+
+    @Test
+    fun `the libraries of the app, and those of the folder of the command, are not for the command`() {
+        val launcher = "/opt/inaki-desktop/bin/inaki-desktop"
+
+        assertNull(libraryPath(null, launcher))
+        // What the launcher of the package leaves when there was nothing: an empty one is the current folder.
+        assertNull(libraryPath(":/opt/inaki-desktop/lib/app", launcher))
+        assertEquals("/mine:/other", libraryPath("/mine:/other:/opt/inaki-desktop/lib/app", launcher))
+        assertEquals("/mine", libraryPath("/mine", launcher = null))
+    }
 }

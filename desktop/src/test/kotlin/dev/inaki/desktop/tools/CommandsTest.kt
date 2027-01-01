@@ -88,7 +88,7 @@ class CommandsTest : AppOnServer() {
 
     private fun allowSilent() {
         click("Run without asking")
-        waitFor("on the one that connected last")
+        waitFor("it is the agent that chooses")
         click("Allow")
         waitUntil("not silent") { compose.onAllNodes(hasText("Run without asking") and isOn()).fetchSemanticsNodes().size == 1 }
     }
