@@ -24,7 +24,9 @@ import androidx.compose.ui.test.printToString
 import dev.inaki.core.devicetools.CommandRunner
 import dev.inaki.core.servers.ServerError
 import dev.inaki.core.servers.ServerResult
+import dev.inaki.desktop.artifacts.LocalPageLayer
 import dev.inaki.desktop.artifacts.LocalWebPage
+import dev.inaki.desktop.artifacts.PageLayer
 import dev.inaki.desktop.artifacts.WebPage
 import dev.inaki.desktop.audio.FakeSounds
 import dev.inaki.desktop.files.LocalSystemFiles
@@ -67,6 +69,7 @@ abstract class AppOnServer {
     protected val interrupted = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     protected val system = Desk()
     internal val pages = Pages()
+    internal val pageLayer = Layer()
     protected val sounds = FakeSounds()
     protected val microphone = FakeMicrophone()
     protected val browser = Browser()
@@ -143,6 +146,19 @@ abstract class AppOnServer {
         }
     }
 
+    /** The page lies as it does everywhere but on Linux with X11, unless a test says so. */
+    internal class Layer : PageLayer {
+        @Volatile
+        override var isOver = false
+
+        /** How many times the app took the keyboard from the page. */
+        var taken = 0
+
+        override fun takeKeyboard() {
+            taken += 1
+        }
+    }
+
     protected class Browser : UriHandler {
         val opened = CopyOnWriteArrayList<String>()
 
@@ -188,7 +204,7 @@ abstract class AppOnServer {
     }
 
     protected fun open() = compose.setContent {
-        if (window) CompositionLocalProvider(LocalSystemFiles provides system, LocalWebPage provides pages, LocalUriHandler provides browser) { InakiTheme { App(mainWindow) { DesktopGraph.create(folder.root, folder.root.resolve("cache"), secrets, "Mac", interrupted = interrupted, sounds = sounds, microphone = microphone, inSight = inSight, notices = notices, runner = runner).also { graph = it } } } }
+        if (window) CompositionLocalProvider(LocalSystemFiles provides system, LocalWebPage provides pages, LocalPageLayer provides pageLayer, LocalUriHandler provides browser) { InakiTheme { App(mainWindow) { DesktopGraph.create(folder.root, folder.root.resolve("cache"), secrets, "Mac", interrupted = interrupted, sounds = sounds, microphone = microphone, inSight = inSight, notices = notices, runner = runner).also { graph = it } } } }
     }
 
     private fun screen() = compose.onAllNodes(isRoot()).printToString(maxDepth = Int.MAX_VALUE)

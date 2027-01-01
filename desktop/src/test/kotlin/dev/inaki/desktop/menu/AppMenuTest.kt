@@ -93,7 +93,8 @@ class AppMenuTest : AppOnServer() {
         assertEquals(emptyList(), keys.filter { it in writing })
     }
 
-    private fun shortcuts(onClose: () -> Unit = {}, onQuit: () -> Unit = {}, onFullScreen: () -> Unit = {}) = Shortcuts(menu, onClose, onQuit, onFullScreen)
+    private fun shortcuts(onClose: () -> Unit = {}, onQuit: () -> Unit = {}, onFullScreen: () -> Unit = {}) =
+        Shortcuts(runBlocking { windowMenus(menu, onClose, onQuit, onFullScreen) })
 
     @Test
     fun `without a menu bar the keys writing needs, and the ones of the desktop, are left alone`() {

@@ -2,6 +2,13 @@
 
 Release notes of the desktop app.
 
+## 1.0.1
+
+- **Let an agent run commands on your Mac.** Off until you turn it on in the agent's page, and only for you: nobody else who uses that agent can ask for them. It asks before each one, showing the whole command and its folder, and with the window closed a notification calls you. They run as in your terminal, with what your profile sets, but nothing that asks for a password or an answer can go on. Stop, or the time limit, ends the command and what it started. "Run without asking" is another switch, also off: with it the agent can do all you can do. The journal keeps 21 days of what was asked and how it ended, never what the command printed. The server needs the version that has `run_on_user_computer`.
+- **A command of its own on Linux.** The app is opened from the terminal with `inaki-desktop`, and no longer with `Inaki`; `inaki` alone is still the server's. It answers to `--help` and `--version`. The package has the same new name: quit the app and remove the one before with `sudo apt remove inaki`. Your servers, your conversations and what your artifacts saved stay.
+- **A menu on Linux.** File, View, Session and Playback are in the title bar, with what the Mac has in its menu bar and the keys of each thing beside it. What cannot be done now is dimmed. F10 opens it from the keyboard, the arrows and Enter choose, and Escape closes it.
+- **Artifacts no longer get in the way on Linux.** Where the desktop uses X11, the page of an artifact hid the dialogs behind it and kept the keyboard after a click: now it steps aside while a dialog is open, and clicking on the app is enough to write in it again. The audio menu is no longer hidden either.
+
 ## 1.0.0
 
 - **On Linux too.** Everything below, with the ways of a Linux desktop:
@@ -21,7 +28,6 @@ Release notes of the desktop app.
 - **Ephemeral sessions.** The mask beside "New session" starts a conversation that is only on this Mac: the server keeps nothing of it, nor does the agent's memory. They have their own list beside the persistent ones, go in folders and are found by the search. The agent goes on answering while you look at another session, and closing one asks first and deletes it.
 - **Your agents, with their faces.** Each one shows its photo, or its initial on a color you choose, in the list, its conversations and its server. A click on it opens its page. Operators change or remove the photo there, also from an iPhone picture, and it changes for everybody.
 - **Copies of your agents.** Operators export one or several agents from an agent's page, choosing what goes in the copy. The server sends it to the Inbox, which opens by itself.
-- **Let an agent run commands on your Mac.** Off until you turn it on in the agent's page, and only for you: nobody else who uses that agent can ask for them. It asks before each one, showing the whole command and its folder, and with the window closed a notification calls you. They run as in your terminal, with what your profile sets, but nothing that asks for a password or an answer can go on. Stop, or the time limit, ends the command and what it started. "Run without asking" is another switch, also off: with it the agent can do all you can do. The journal keeps 21 days of what was asked and how it ended, never what the command printed. The server needs the version that has `run_on_user_computer`.
 - **Instructions for one session.** Written in Markdown, with a preview, from the button of its conversation or the Session menu. Without connection they are sent once it is back, and leaving asks first if something is not saved.
 - **Settings.** From the gear over the list or with Cmd+comma: sessions in one list or in a tab for each server or agent, in one line that scrolls sideways, where you drag them to the order you want; the last message of each session in the list; audios one after another; how much the downloaded files may take, and the way to delete them.
 - **The server's commands.** Write `/` to see the ones you may use; the arrows and Enter choose one, and Escape closes the list.

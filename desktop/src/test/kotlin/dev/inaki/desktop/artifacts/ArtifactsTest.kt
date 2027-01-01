@@ -3,6 +3,7 @@ package dev.inaki.desktop.artifacts
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -99,6 +100,42 @@ class ArtifactsTest : AppOnServer() {
         press("Reload")
         assertEquals(first, page(2))
         assertEquals("x", read(first))
+    }
+
+    private fun openArtifact() {
+        server.files["f1"] = packed("index.html" to "x")
+        artifact("f1")
+        openChat()
+        click("Open")
+        page()
+        compose.onNodeWithTag("page").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a page over the window steps aside for a dialog, as it was, and lets it have the keyboard`() {
+        pageLayer.isOver = true
+        openArtifact()
+        val size = compose.onNodeWithTag("page").fetchSemanticsNode().size
+
+        press("Rename")
+        waitFor("Cancel")
+        compose.onNodeWithTag("page").assertIsNotDisplayed()
+        // Neither smaller nor started again: the page does not notice.
+        assertEquals(size, compose.onNodeWithTag("page").fetchSemanticsNode().size)
+        assertEquals(1, pageLayer.taken)
+
+        click("Cancel")
+        compose.onNodeWithTag("page").assertIsDisplayed()
+        assertEquals(1, pages.shown.size)
+    }
+
+    @Test
+    fun `a page under what the app draws stays where it is`() {
+        openArtifact()
+        press("Rename")
+        waitFor("Cancel")
+        compose.onNodeWithTag("page").assertIsDisplayed()
+        assertEquals(0, pageLayer.taken)
     }
 
     @Test

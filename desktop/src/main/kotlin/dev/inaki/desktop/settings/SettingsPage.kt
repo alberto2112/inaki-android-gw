@@ -3,7 +3,6 @@ package dev.inaki.desktop.settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -22,6 +21,7 @@ import dev.inaki.app.ui.chat.readableSize
 import dev.inaki.desktop.Check
 import dev.inaki.desktop.Page
 import dev.inaki.desktop.Pick
+import dev.inaki.desktop.Question
 import dev.inaki.desktop.Title
 import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -75,7 +75,7 @@ private fun Storage(settings: Settings) {
     )
     OutlinedButton(onClick = { clearing = true }, enabled = usage > 0) { Text(stringResource(Res.string.settings_cache_clear)) }
     if (clearing) {
-        AlertDialog(
+        Question(
             onDismissRequest = { clearing = false },
             title = { Text(stringResource(Res.string.settings_cache_clear_title)) },
             text = { Text(stringResource(Res.string.settings_cache_clear_message)) },

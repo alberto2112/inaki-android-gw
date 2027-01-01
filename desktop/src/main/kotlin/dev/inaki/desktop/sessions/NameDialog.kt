@@ -3,7 +3,6 @@ package dev.inaki.desktop.sessions
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,6 +20,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import dev.inaki.app.ui.sessions.canRename
 import dev.inaki.core.servers.SessionDirectory
+import dev.inaki.desktop.Question
 import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -40,7 +40,7 @@ internal fun NameDialog(
     LaunchedEffect(Unit) { focus.requestFocus() }
     val valid = canRename(draft.text, current) && !busy
 
-    AlertDialog(
+    Question(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(title) },
         text = {

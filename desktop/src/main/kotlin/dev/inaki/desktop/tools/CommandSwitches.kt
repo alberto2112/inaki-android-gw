@@ -1,6 +1,5 @@
 package dev.inaki.desktop.tools
 
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -12,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.desktop.Check
+import dev.inaki.desktop.Question
 import dev.inaki.desktop.Title
 import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.StringResource
@@ -34,7 +34,7 @@ internal fun CommandSwitches(tools: ComputerTools, agent: AgentKey, name: String
     }
     TextButton(onClick = onJournal) { Text(stringResource(Res.string.journal_open)) }
     warning?.let { about ->
-        AlertDialog(
+        Question(
             onDismissRequest = { warning = null },
             title = { Text(stringResource(about.title, name)) },
             text = { Text(stringResource(about.body, name)) },

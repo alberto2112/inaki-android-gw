@@ -13,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -44,6 +43,7 @@ import dev.inaki.app.ui.instructions.InstructionsMode
 import dev.inaki.app.ui.instructions.InstructionsNotice
 import dev.inaki.app.ui.instructions.SessionInstructionsViewModel
 import dev.inaki.core.servers.SessionDirectory
+import dev.inaki.desktop.Question
 import dev.inaki.desktop.isCommandPressed
 import dev.inaki.desktop.PageHeader
 import dev.inaki.desktop.chat.MarkdownText
@@ -104,7 +104,7 @@ internal fun InstructionsPage(instructions: SessionInstructionsViewModel, sessio
         SnackbarHost(notices, Modifier.align(Alignment.BottomCenter))
     }
     if (state.confirmDiscard) {
-        AlertDialog(
+        Question(
             onDismissRequest = instructions::keepEditing,
             title = { Text(stringResource(Res.string.instructions_discard_title)) },
             text = { Text(stringResource(Res.string.instructions_discard_body)) },

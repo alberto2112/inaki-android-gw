@@ -39,6 +39,7 @@ import androidx.compose.ui.window.DialogProperties
 import dev.inaki.core.devicetools.CommandConfirmationRequest
 import dev.inaki.core.devicetools.Confirmation
 import dev.inaki.core.devicetools.visibleCommand
+import dev.inaki.desktop.artifacts.PageStepsAside
 import dev.inaki.desktop.resources.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -75,6 +76,7 @@ private fun Ask(request: CommandConfirmationRequest, onAnswer: (Confirmation) ->
         delay(SETTLE_MS)
         settled = true
     }
+    PageStepsAside()
     AlertDialog(
         // A click outside may not be about this.
         onDismissRequest = {},

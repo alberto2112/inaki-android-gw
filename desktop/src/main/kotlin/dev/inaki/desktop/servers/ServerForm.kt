@@ -14,7 +14,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -45,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import dev.inaki.app.ui.servers.ServerFormState
 import dev.inaki.app.ui.servers.ServerFormViewModel
 import dev.inaki.core.tls.PairingCode
+import dev.inaki.desktop.Question
 import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -151,7 +151,7 @@ fun ServerForm(viewModel: ServerFormViewModel, pairOnOpen: Boolean, onClose: () 
     }
 
     state.confirmFingerprint?.let { fingerprint ->
-        AlertDialog(
+        Question(
             onDismissRequest = viewModel::rejectFingerprint,
             title = { Text(stringResource(Res.string.fingerprint_title)) },
             text = {
@@ -166,7 +166,7 @@ fun ServerForm(viewModel: ServerFormViewModel, pairOnOpen: Boolean, onClose: () 
     }
 
     if (askRemove) {
-        AlertDialog(
+        Question(
             onDismissRequest = { askRemove = false },
             title = { Text(stringResource(Res.string.form_remove_title, state.alias)) },
             text = { Text(stringResource(Res.string.form_remove_body)) },

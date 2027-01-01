@@ -324,6 +324,8 @@
     <string name="menu_front">Tout ramener au premier plan</string>
     <!-- In the tray of Linux. -->
     <string name="menu_quit">Quitter Iñaki</string>
+    <string name="menu_view_window">Affichage</string>
+    <string name="menu_key_shift">Maj</string>
     <string name="library_back">Retour</string>
     <string name="library_title">Bibliothèque</string>
     <string name="library_chat_title">Fichiers du chat</string>
