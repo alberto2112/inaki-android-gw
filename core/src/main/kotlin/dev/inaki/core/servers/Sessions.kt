@@ -121,6 +121,8 @@ class SessionDirectory(
     private val renames: PendingRenames,
     private val unreads: PendingUnreads,
     private val instructions: SessionInstructionsStore,
+    /** The folders follow every refresh; null leaves them alone. */
+    private val folders: FolderSync? = null,
 ) {
     fun observe(): Flow<List<CachedSession>> = store.observe()
 
@@ -145,6 +147,8 @@ class SessionDirectory(
                 // mark does not touch the count: the count is only what the server confirmed.
                 val waiting = renames.of(serverId).associate { it.sessionId to it.title }
                 store.replace(serverId, sessions.value.map { s -> waiting[s.id]?.let { s.copy(title = it) } ?: s })
+                // Folders that could not be read do not spoil the refresh: the next one tries again.
+                folders?.sync(serverId)
                 ServerStatus.ONLINE
             }
             is ApiResult.HttpError -> statusOf(sessions)
@@ -336,7 +340,7 @@ class SessionDirectory(
 
     companion object {
         /** No network, rate limited or a server error: worth sending again later. */
-        private fun isTransient(result: ApiResult<*>): Boolean = when (result) {
+        internal fun isTransient(result: ApiResult<*>): Boolean = when (result) {
             is ApiResult.NetworkError -> !Tls.isKeyMismatch(result.cause)
             is ApiResult.HttpError -> result.status == TOO_MANY_REQUESTS || result.status >= SERVER_ERROR
             is ApiResult.Ok -> false

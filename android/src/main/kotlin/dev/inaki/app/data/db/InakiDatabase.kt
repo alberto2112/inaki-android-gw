@@ -30,11 +30,14 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         SessionSyncEntity::class,
         FolderEntity::class,
         FolderItemEntity::class,
+        FolderCopyEntity::class,
+        PendingFolderEntity::class,
+        PendingFilingEntity::class,
         SmsSubscriptionEntity::class,
         WaitingSmsEntity::class,
         SmsTurnEntity::class,
     ],
-    version = 21,
+    version = 22,
     exportSchema = true,
 )
 abstract class InakiDatabase : RoomDatabase(), InakiDaos {
@@ -327,8 +330,13 @@ abstract class InakiDatabase : RoomDatabase(), InakiDaos {
             }
         }
 
+        /** 21 → 22: the folders are the same on every device (folder-sync S6). Drops the ones of this phone alone. */
+        private val FOLDER_SYNC = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) = FOLDER_SYNC_MIGRATION.forEach(db::execSQL)
+        }
+
         /** Every schema step, oldest first: an installed database is migrated, never dropped. */
-        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS, ADD_AUTO_PLAY, ADD_JOURNAL_AGENT, AGENT_AVATARS, AGENT_AVATAR_COLOR_ONLY, ADD_SESSION_SYNC, ADD_CLIENT_MESSAGE_ID, ADD_FOLDERS, ADD_SMS_SUBSCRIPTIONS, ADD_OUTBOX_ON_SERVER)
+        val MIGRATIONS: Array<Migration> = arrayOf(ADD_EPHEMERALS, ADD_OUTBOX, ADD_OUTBOX_FILES, ADD_JOURNAL, ADD_SESSION_MESSAGES, ADD_DRAFTS, ADD_PENDING_RENAMES, ADD_PENDING_UNREADS, ADD_SESSION_INSTRUCTIONS, ADD_SERVER_AVATARS, ADD_READ_MARKS, ADD_AUTO_PLAY, ADD_JOURNAL_AGENT, AGENT_AVATARS, AGENT_AVATAR_COLOR_ONLY, ADD_SESSION_SYNC, ADD_CLIENT_MESSAGE_ID, ADD_FOLDERS, ADD_SMS_SUBSCRIPTIONS, ADD_OUTBOX_ON_SERVER, FOLDER_SYNC)
 
         /** The [DatabaseKey] for this database: a new passphrase drops the old file first. */
         fun key(context: Context, keyFile: java.io.File, cipher: AesGcmCipher): DatabaseKey =

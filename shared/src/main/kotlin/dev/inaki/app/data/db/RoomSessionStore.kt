@@ -26,7 +26,7 @@ class RoomSessionStore(db: InakiDaos) : SessionStore {
     override suspend fun remove(serverId: String, sessionId: String) {
         dao.remove(serverId, sessionId)
         instructions.remove(serverId, sessionId)
-        folders.takeOut(serverId, sessionId, ephemeral = false)
+        folders.forget(serverId, sessionId, ephemeral = false)
         subscriptions.remove(serverId, sessionId)
     }
 

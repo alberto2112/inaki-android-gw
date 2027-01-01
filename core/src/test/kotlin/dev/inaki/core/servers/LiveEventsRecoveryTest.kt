@@ -34,7 +34,7 @@ class LiveEventsRecoveryTest {
             }
         } else store,
         FakeMessageCache(),
-        resync = {}, outbox = FakeOutbox(), resend = {},
+        resync = {}, outbox = FakeOutbox(), resend = {}, folders = {},
     ) { server, last ->
         opened += server.id to last
         Channel<StreamUpdate>(Channel.UNLIMITED).also { streams[server.id] = it }.receiveAsFlow()
@@ -119,7 +119,7 @@ class LiveEventsRecoveryTest {
                 }
             },
             FakeMessageCache(),
-            resync = {}, outbox = FakeOutbox(), resend = {},
+            resync = {}, outbox = FakeOutbox(), resend = {}, folders = {},
         ) { server, last ->
             opened += server.id to last
             Channel<StreamUpdate>(Channel.UNLIMITED).also { streams[server.id] = it }.receiveAsFlow()

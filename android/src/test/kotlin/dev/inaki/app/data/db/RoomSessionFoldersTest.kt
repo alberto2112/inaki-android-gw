@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import dev.inaki.app.data.folders.FolderBook
 import dev.inaki.app.data.folders.FolderItem
 import dev.inaki.core.api.Session
 import dev.inaki.core.ephemeral.Ephemeral
@@ -21,7 +22,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 import kotlin.test.assertEquals
 
-/** The folders of the sessions list on this device (session-folders S1); version 18 migrates to hold them. */
+/** The folders of the sessions list on this device (folder-sync); versions 18 and 21 migrate to hold them. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class RoomSessionFoldersTest {
@@ -35,9 +36,9 @@ class RoomSessionFoldersTest {
         context.deleteDatabase(name)
     }
 
-    /** Version 18 exactly as Room exported it, with a server and a session. */
-    private fun createVersion18() {
-        val schema = Json.parseToJsonElement(File("schemas/dev.inaki.app.data.db.InakiDatabase/18.json").readText())
+    /** A version exactly as Room exported it, with a server, a session and what [more] puts. */
+    private fun createVersion(version: Int, more: (SQLiteDatabase) -> Unit = {}) {
+        val schema = Json.parseToJsonElement(File("schemas/dev.inaki.app.data.db.InakiDatabase/$version.json").readText())
             .jsonObject.getValue("database").jsonObject
         val file = context.getDatabasePath(name).also { it.parentFile?.mkdirs() }
         SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
@@ -54,18 +55,22 @@ class RoomSessionFoldersTest {
                 "INSERT INTO sessions (serverId, sessionId, agentId, kind, title, createdAt, updatedAt, unread, working) " +
                     "VALUES ('srv-1', 's1', 'inaki', 'persistente', 'Charla', 't0', 't1', 2, 0)",
             )
-            db.version = 18
+            more(db)
+            db.version = version
         }
     }
 
-    private fun withFolders(block: suspend (InakiDatabase, RoomSessionFolders) -> Unit) = runTest {
-        createVersion18()
+    private fun withFolders(
+        create: () -> Unit = { createVersion(18) },
+        block: suspend (InakiDatabase, RoomSessionFolders) -> Unit,
+    ) = runTest {
+        create()
         val db = Room.databaseBuilder(context, InakiDatabase::class.java, name)
             .addMigrations(*InakiDatabase.MIGRATIONS)
             .allowMainThreadQueries()
             .build()
         try {
-            block(db, RoomSessionFolders(db))
+            block(db, RoomSessionFolders(db) {})
         } finally {
             db.close()
         }
@@ -83,6 +88,25 @@ class RoomSessionFoldersTest {
         val book = folders.observe().first()
         assertEquals("Viaje", book.folderOf(s1)?.name)
         assertEquals(false, book.folders.single().folded)
+    }
+
+    /** folder-sync S6. */
+    @Test
+    fun `version 21 loses its folders and nothing else`() = withFolders(
+        create = {
+            createVersion(21) { db ->
+                db.execSQL("INSERT INTO ephemerals (serverId, ephId, agentId, title, createdAt, updatedAt) VALUES ('srv-1', 'e1', 'inaki', 'Suelta', 1, 1)")
+                db.execSQL("INSERT INTO folders VALUES (1, 'Viaje', 0, 1)")
+                db.execSQL("INSERT INTO folder_items VALUES ('srv-1', 's1', 0, 1), ('srv-1', 'e1', 1, 1)")
+            }
+        },
+    ) { db, folders ->
+        assertEquals(FolderBook(), folders.observe().first())
+        assertEquals(listOf("Charla" to 2), db.sessionDao().forServer("srv-1").map { it.title to it.unread })
+        assertEquals(listOf("Suelta"), RoomEphemeralStore(db).observe().first().map { it.title })
+
+        folders.create("Viaje", s1)
+        assertEquals("Viaje", folders.observe().first().folderOf(s1)?.name)
     }
 
     @Test

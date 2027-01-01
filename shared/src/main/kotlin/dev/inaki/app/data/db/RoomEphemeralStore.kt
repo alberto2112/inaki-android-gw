@@ -59,7 +59,7 @@ class RoomEphemeralStore(db: InakiDaos) : EphemeralStore {
     /** The ephemeral is gone, and so is its place in a folder. */
     override suspend fun delete(serverId: String, ephId: String) {
         dao.delete(serverId, ephId)
-        folders.takeOut(serverId, ephId, ephemeral = true)
+        folders.forget(serverId, ephId, ephemeral = true)
     }
 }
 

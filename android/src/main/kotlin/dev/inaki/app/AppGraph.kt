@@ -43,6 +43,7 @@ import dev.inaki.core.outbox.QueueEditor
 import dev.inaki.core.api.HttpErrors
 import dev.inaki.app.data.outbox.outboxSender
 import dev.inaki.core.events.StreamUpdate
+import dev.inaki.core.servers.FolderSync
 import dev.inaki.core.servers.LiveEvents
 import dev.inaki.core.servers.SessionSync
 import dev.inaki.core.servers.AgentAvatarStore
@@ -138,7 +139,7 @@ class AppGraph private constructor(
     val drafts: dev.inaki.app.data.db.RoomDraftStore,
     /** The newest message read in each session, on this device only (first-unread S1). */
     val readMarks: dev.inaki.app.data.db.RoomReadMarks,
-    /** The folders of the sessions list, on this device only (session-folders S1). */
+    /** The folders of the sessions list, the same on every device (folder-sync S1). */
     val folders: dev.inaki.app.data.db.RoomSessionFolders,
     /** How screens are laid out (server-tabs S1). */
     val viewSettings: dev.inaki.app.data.view.ViewSettingsStore,
@@ -206,12 +207,13 @@ class AppGraph private constructor(
             val outbox = RoomOutbox(database, AttachmentVault(File(context.noBackupFilesDir, "outbox")))
             val messages = RoomMessageCache(database, confirm = outbox::confirm, delivered = outbox::delivered)
             val sync = SessionSync(messages) { id -> servers.get(id)?.let(manager::api) }
+            val folderSync = FolderSync(servers, manager, dev.inaki.app.data.db.RoomFolderCopies(database), scope)
             val sessions = SessionDirectory(
                 servers, manager, store, sync,
-                RoomPendingRenames(database), RoomPendingUnreads(database), RoomSessionInstructions(database),
+                RoomPendingRenames(database), RoomPendingUnreads(database), RoomSessionInstructions(database), folderSync,
             )
             val hub = ServerHub(servers, sessions::refreshAndSync, scope, manager.versions())
-            val live = LiveEvents(servers, store, messages, resync = { sessions.refreshAndSync(it) }, outbox = outbox, resend = scheduleOutbox) { server, lastEventId ->
+            val live = LiveEvents(servers, store, messages, resync = { sessions.refreshAndSync(it) }, outbox = outbox, resend = scheduleOutbox, folders = folderSync::ask) { server, lastEventId ->
                 manager.events(server)?.updates(lastEventId)
             }
             // The stream knows first when a server drops, comes back, changes key or revokes us.
@@ -365,7 +367,7 @@ class AppGraph private constructor(
                 servers, manager, sessions, hub, live, actions, RoomEphemeralStore(database), messages, sync,
                 outbox, sender, queueEditor, scheduleOutbox, onlineFlow(context.applicationContext),
                 deviceToolSettings, deviceToolSettings, runtime.outdated, journal, smsListening, smsDelivery, streams, confirmations, dev.inaki.app.data.db.RoomDraftStore(database), dev.inaki.app.data.db.RoomReadMarks(database),
-                dev.inaki.app.data.db.RoomSessionFolders(database),
+                dev.inaki.app.data.db.RoomSessionFolders(database, folderSync::ask),
                 viewSettings,
                 avatars,
                 agentAvatars,

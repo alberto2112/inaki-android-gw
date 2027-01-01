@@ -441,6 +441,36 @@ class InakiApiTest {
     }
 
     @Test
+    fun `folders come with their sessions, and every change says only what it changes`() = runTest {
+        val kept = """{"carpeta_id":"f1","nombre":"Casa","posicion":-3,"sesiones":["s1"]}"""
+        respond(200, """{"carpetas":[$kept]}""")
+        repeat(2) { respond(200, """{"carpeta":$kept}""") }
+        server.enqueue(MockResponse.Builder().code(204).build())
+        repeat(2) { respond(200, """{"session_id":"s1","carpeta_id":null}""") }
+        val folder = RemoteFolder("f1", "Casa", -3, listOf("s1"))
+
+        assertEquals(listOf(folder), api.folders().ok())
+        assertEquals(folder, api.createFolder("f1", "Casa", -3).ok())
+        assertEquals(folder, api.changeFolder("f1", name = "Casa").ok())
+        assertEquals(Unit, api.deleteFolder("f1").ok())
+        assertEquals(Unit, api.fileSession("s1", "f1").ok())
+        assertEquals(Unit, api.fileSession("s1", null).ok())
+
+        val asked = List(6) { server.takeRequest() }.map { Triple(it.method, it.url.encodedPath, it.body?.utf8().orEmpty()) }
+        assertEquals(
+            listOf(
+                Triple("GET", "/v1/folders", ""),
+                Triple("POST", "/v1/folders", """{"carpeta_id":"f1","nombre":"Casa","posicion":-3}"""),
+                Triple("PATCH", "/v1/folders/f1", """{"nombre":"Casa"}"""),
+                Triple("DELETE", "/v1/folders/f1", ""),
+                Triple("PUT", "/v1/sessions/s1/folder", """{"carpeta_id":"f1"}"""),
+                Triple("PUT", "/v1/sessions/s1/folder", """{"carpeta_id":null}"""),
+            ),
+            asked,
+        )
+    }
+
+    @Test
     fun `messages pages with before and limit and parses attachments and tool calls`() = runTest {
         respond(
             200,

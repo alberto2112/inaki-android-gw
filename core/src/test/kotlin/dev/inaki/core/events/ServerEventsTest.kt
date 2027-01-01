@@ -101,6 +101,7 @@ class ServerEventsTest {
     @Test
     fun `control events`() {
         assertIs<ServerEvent.Resync>(ServerEvents.parse("resync", "{}", null))
+        assertEquals(ServerEvent.FoldersChanged(8), ServerEvents.parse("folders.changed", "{}", "8"))
         assertIs<ServerEvent.ServerRestarting>(ServerEvents.parse("server.restarting", "{}", null))
     }
 

@@ -46,8 +46,21 @@ data class Me(
 
         /** The server says which messages the agent has still to read, and gives back the ones waiting for it. */
         const val MESSAGE_QUEUE = "message_queue"
+
+        /** The server keeps the folders of the sessions list. */
+        const val FOLDERS = "folders"
     }
 }
+
+/** A folder of the sessions list as a server keeps it: only that server's sessions are in it. */
+@Serializable
+data class RemoteFolder(
+    @SerialName("carpeta_id") val id: String,
+    @SerialName("nombre") val name: String,
+    /** Lower goes first. */
+    @SerialName("posicion") val position: Int,
+    @SerialName("sesiones") val sessions: List<String> = emptyList(),
+)
 
 @Serializable
 data class Session(

@@ -116,7 +116,7 @@ class SessionsViewModel(
     lastEphemeralMessages: Flow<Map<Pair<String, String>, Message>> = flowOf(emptyMap()),
     /** The server the library was last used on. */
     libraryServer: Flow<String?> = flowOf(null),
-    /** The folders of the list, only on this device (session-folders S1). */
+    /** The folders of the list (folder-sync S1). */
     private val folders: SessionFolderStore = NoFolders,
     /** The sessions that listen to SMS, or did (listen-sms S8). */
     subscriptions: Flow<List<ListenedSession>> = flowOf(emptyList()),

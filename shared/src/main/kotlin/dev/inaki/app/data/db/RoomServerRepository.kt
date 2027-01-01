@@ -62,7 +62,7 @@ class RoomServerRepository(private val db: InakiDaos) : ServerRepository {
         sessionsDao.deleteMarksForServer(serverId)
         ephemeralsDao.deleteForServer(serverId)
         outboxDao.deleteForServer(serverId)
-        foldersDao.takeOutServer(serverId)
+        foldersDao.forgetServer(serverId)
         db.smsSubscriptionDao().removeForServer(serverId)
     }
 

@@ -34,7 +34,8 @@ class LiveEventsTest {
     private val messages = FakeMessageCache()
     private val outbox = FakeOutbox()
     private var resent = 0
-    private val live = LiveEvents(repo, store, messages, resync = { resynced += it }, outbox = outbox, resend = { resent++ }) { server, lastEventId ->
+    private val foldersAsked = mutableListOf<String>()
+    private val live = LiveEvents(repo, store, messages, resync = { resynced += it }, outbox = outbox, resend = { resent++ }, folders = { foldersAsked += it }) { server, lastEventId ->
         opened += server.id to lastEventId
         Channel<StreamUpdate>(Channel.UNLIMITED).also { streams[server.id] = it }.receiveAsFlow()
     }
@@ -75,6 +76,17 @@ class LiveEventsTest {
         send("srv-1", ServerEvent.TurnFinished("s1", 7), ServerEvent.TurnStarted("s1"), ServerEvent.UnreadChanged("s1", 2, 9))
 
         assertEquals(9L, repo.lastEventId("srv-1"))
+    }
+
+    @Test
+    fun `a change in the folders has them read again`() = runTest {
+        paired()
+        running()
+
+        send("srv-1", ServerEvent.FoldersChanged(7))
+
+        assertEquals(listOf("srv-1"), foldersAsked)
+        assertEquals(7L, repo.lastEventId("srv-1"))
     }
 
     /** Offline history S4, S5: created messages are kept for their session, whether a chat shows it or not. */
