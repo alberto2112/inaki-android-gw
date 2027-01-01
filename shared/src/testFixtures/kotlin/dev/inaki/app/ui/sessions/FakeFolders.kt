@@ -13,11 +13,14 @@ class FakeFolders(book: FolderBook = FolderBook()) : SessionFolderStore {
     override fun observe() = book
 
     override suspend fun create(name: String, first: FolderItem) = book.update {
+        it.folders.firstOrNull { f -> f.name == name }?.let { there -> return@update it.copy(filed = it.filed + (first to there.id)) }
         val id = (it.folders.maxOfOrNull { f -> f.id } ?: 0) + 1
         FolderBook(listOf(SessionFolder(id, name)) + it.folders, it.filed + (first to id))
     }
 
-    override suspend fun rename(folderId: Long, name: String) = edit(folderId) { it.copy(name = name) }
+    override suspend fun rename(folderId: Long, name: String) {
+        if (book.value.folders.none { it.name == name }) edit(folderId) { it.copy(name = name) }
+    }
 
     override suspend fun setFolded(folderId: Long, folded: Boolean) = edit(folderId) { it.copy(folded = folded) }
 

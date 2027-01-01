@@ -176,6 +176,8 @@ internal fun ConversationsLine(target: Boolean) {
 internal fun FolderDialogs(state: SessionsUiState, actions: SessionsViewModel) {
     val close = actions::closeMenu
     fun folder(id: Long) = state.book.folders.firstOrNull { it.id == id }
+    val exists = stringResource(Res.string.folder_exists)
+    val existsGoes = stringResource(Res.string.folder_exists_goes)
     when (val menu = state.menu) {
         is ListMenu.Move -> MoveDialog(menu, state, actions)
         is ListMenu.NewFolder -> NameDialog(
@@ -185,6 +187,7 @@ internal fun FolderDialogs(state: SessionsUiState, actions: SessionsViewModel) {
             current = null,
             onConfirm = { actions.createFolder(it, menu.item) },
             onDismiss = close,
+            hint = { name -> existsGoes.takeIf { state.book.folders.any { it.name == name } } },
         )
         is ListMenu.RenameFolder -> folder(menu.folderId)?.let { folder ->
             NameDialog(
@@ -194,6 +197,7 @@ internal fun FolderDialogs(state: SessionsUiState, actions: SessionsViewModel) {
                 current = folder.name,
                 onConfirm = { actions.renameFolder(folder.id, it) },
                 onDismiss = close,
+                refusal = { name -> exists.takeIf { state.book.folders.any { it.id != folder.id && it.name == name } } },
             )
         }
         is ListMenu.DeleteFolder -> folder(menu.folderId)?.let { folder ->

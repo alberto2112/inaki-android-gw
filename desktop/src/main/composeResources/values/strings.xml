@@ -247,6 +247,8 @@
     <string name="folder_name">Name</string>
     <string name="folder_create">Create and move</string>
     <string name="folder_rename">Rename folder</string>
+    <string name="folder_exists">There is already a folder with this name.</string>
+    <string name="folder_exists_goes">There is already a folder with this name: it goes into that one.</string>
     <string name="folder_up">Move up</string>
     <string name="folder_delete">Delete folder</string>
     <string name="folder_delete_title">Delete “%1$s”?</string>

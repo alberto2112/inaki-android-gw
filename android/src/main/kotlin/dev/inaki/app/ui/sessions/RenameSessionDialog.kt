@@ -48,7 +48,10 @@ fun RenameSessionDialog(
     onDismiss = onDismiss,
 )
 
-/** Asks for a name, for a session or a folder; [current] starts selected, so typing replaces it. */
+/**
+ * Asks for a name, for a session or a folder; [current] starts selected, so typing replaces it.
+ * [refusal] says why a name cannot be, and [hint] what will happen with it.
+ */
 @Composable
 internal fun NameDialog(
     title: String,
@@ -58,6 +61,8 @@ internal fun NameDialog(
     onConfirm: (name: String) -> Unit,
     onDismiss: () -> Unit,
     busy: Boolean = false,
+    refusal: (String) -> String? = { null },
+    hint: (String) -> String? = { null },
 ) {
     val start = current.orEmpty()
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) {
@@ -65,7 +70,9 @@ internal fun NameDialog(
     }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    val valid = canRename(draft.text, current)
+    val refused = refusal(draft.text.trim())
+    val told = refused ?: hint(draft.text.trim())
+    val valid = canRename(draft.text, current) && refused == null
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -76,6 +83,8 @@ internal fun NameDialog(
                 onValueChange = { if (it.text.length <= SessionDirectory.MAX_TITLE) draft = it },
                 label = { Text(label) },
                 singleLine = true,
+                isError = refused != null,
+                supportingText = told?.let { { Text(it) } },
                 enabled = !busy,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (valid && !busy) onConfirm(draft.text) }),

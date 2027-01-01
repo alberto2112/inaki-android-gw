@@ -599,6 +599,8 @@
     <string name="folder_name">Nom</string>
     <string name="folder_create">Créer et déplacer</string>
     <string name="folder_rename">Renommer le dossier</string>
+    <string name="folder_exists">Un dossier porte déjà ce nom.</string>
+    <string name="folder_exists_goes">Un dossier porte déjà ce nom : l’élément y sera déplacé.</string>
     <string name="folder_up">Monter</string>
     <string name="folder_delete">Supprimer le dossier</string>
     <string name="folder_delete_title">Supprimer « %1$s » ?</string>

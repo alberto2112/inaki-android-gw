@@ -3,6 +3,7 @@ package dev.inaki.desktop.sessions
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -152,6 +153,32 @@ class FoldersTest : AppOnServer() {
 
         waitForCount("Plants", 1)
         assertEquals(0, count("Below"))
+    }
+
+    /** folder-sync S3. */
+    @Test
+    fun `two folders cannot have the same name, and a new one with it is the one there is`() {
+        openThree()
+        fileInNew("Garden", "Home things")
+        fileInNew("Trip", "Away", first = false)
+
+        choose("Away", "Rename folder")
+        waitFor("Save")
+        compose.onNodeWithText("Name").performTextReplacement(" Home things ")
+        waitFor("There is already a folder with this name.")
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        click("Cancel")
+        waitForCount("Save", 0)
+
+        choose("Recipes", "Move to folder")
+        waitFor("New folder")
+        click("New folder")
+        waitFor("Create and move")
+        compose.onNodeWithText("Name").performTextInput("Home things")
+        waitFor("There is already a folder with this name: it goes into that one.")
+        click("Create and move")
+        waitForCount("Create and move", 0)
+        assertEquals(1, count("Home things"))
     }
 
     @Test

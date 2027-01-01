@@ -250,6 +250,8 @@
     <string name="folder_name">Nombre</string>
     <string name="folder_create">Crear y mover</string>
     <string name="folder_rename">Renombrar carpeta</string>
+    <string name="folder_exists">Ya hay una carpeta con ese nombre.</string>
+    <string name="folder_exists_goes">Ya hay una carpeta con ese nombre: se moverá a esa.</string>
     <string name="folder_up">Subir</string>
     <string name="folder_delete">Eliminar carpeta</string>
     <string name="folder_delete_title">¿Eliminar «%1$s»?</string>
