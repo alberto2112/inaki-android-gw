@@ -29,6 +29,7 @@ fun FormProblem.message(): StringResource = when (this) {
     FormProblem.INVALID_ADDRESS -> Res.string.problem_invalid_address
     FormProblem.INVALID_PORT -> Res.string.problem_invalid_port
     FormProblem.BLANK_TOKEN -> Res.string.problem_blank_token
+    FormProblem.INCOMPLETE_TOKEN -> Res.string.problem_incomplete_token
     FormProblem.INVALID_CODE -> Res.string.problem_invalid_code
     FormProblem.CERTIFICATE_MISMATCH -> Res.string.problem_certificate_mismatch
     FormProblem.FINGERPRINT_REJECTED -> Res.string.problem_fingerprint_rejected

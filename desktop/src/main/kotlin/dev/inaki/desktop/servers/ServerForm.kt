@@ -41,30 +41,13 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import dev.inaki.app.ui.servers.ServerFormState
 import dev.inaki.app.ui.servers.ServerFormViewModel
-import dev.inaki.core.tls.PairingCode
+import dev.inaki.app.ui.servers.withAddress
+import dev.inaki.app.ui.servers.withCode
 import dev.inaki.desktop.Question
 import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
-
-/**
- * The form with [text] pasted as its code. The text of a QR that says where the server is also fills
- * the address of a NEW server; one already saved is never moved by a code.
- */
-fun ServerFormState.withCode(text: String): ServerFormState {
-    val pasted = copy(code = text)
-    val code = PairingCode.parse(text)
-    val address = code?.address?.takeIf { id == null } ?: return pasted
-    // An alias taken from an address follows it; one the person wrote stays.
-    val ownAlias = alias.takeUnless { it.isBlank() || it == url.removePrefix("https://") }
-    return pasted.copy(
-        url = address,
-        port = code.port?.toString().orEmpty(),
-        alias = ownAlias ?: address.removePrefix("https://"),
-    )
-}
 
 /** Adds or edits a server, and pairs it. Enter saves and Escape leaves. */
 @Composable
@@ -82,7 +65,7 @@ fun ServerForm(viewModel: ServerFormViewModel, pairOnOpen: Boolean, onClose: () 
     LaunchedEffect(Unit) { first.requestFocus() }
 
     @Composable
-    fun Field(value: String, label: StringResource, hint: StringResource? = null, modifier: Modifier = Modifier, code: Boolean = false, onChange: (String) -> Unit) =
+    fun Field(value: String, label: StringResource, hint: StringResource? = null, modifier: Modifier = Modifier, onChange: (String) -> Unit) =
         OutlinedTextField(
             value = value,
             onValueChange = onChange,
@@ -90,7 +73,6 @@ fun ServerForm(viewModel: ServerFormViewModel, pairOnOpen: Boolean, onClose: () 
             placeholder = hint?.let { { Text(stringResource(it)) } },
             singleLine = true,
             enabled = !state.busy,
-            textStyle = MaterialTheme.typography.bodyLarge.let { if (code) it.copy(fontFamily = FontFamily.Monospace) else it },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { viewModel.save() }),
             modifier = modifier.fillMaxWidth(),
@@ -110,17 +92,24 @@ fun ServerForm(viewModel: ServerFormViewModel, pairOnOpen: Boolean, onClose: () 
             Field(state.alias, Res.string.form_alias, Res.string.form_alias_hint, Modifier.focusRequester(first)) { value ->
                 viewModel.update { it.copy(alias = value) }
             }
-            Field(state.url, Res.string.form_url, Res.string.form_url_hint) { value -> viewModel.update { it.copy(url = value) } }
-            Field(state.port, Res.string.form_port) { value -> viewModel.update { it.copy(port = value.filter(Char::isDigit)) } }
+            AddressAndPort(
+                address = { modifier ->
+                    // A QR never moves a server already saved, so only a new one offers it.
+                    Field(state.url, if (adding) Res.string.form_url else Res.string.form_address, Res.string.form_url_hint, modifier) { value ->
+                        viewModel.update { it.withAddress(value) }
+                    }
+                },
+                port = { modifier ->
+                    Field(state.port, Res.string.form_port, modifier = modifier) { value -> viewModel.update { it.copy(port = value.filter(Char::isDigit)) } }
+                },
+            )
 
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            Text(stringResource(Res.string.form_pairing), style = MaterialTheme.typography.titleSmall)
             val pairing = state.pairing
             if (pairing != null && !pairAgain) {
                 Text(stringResource(Res.string.server_paired_as, pairing.user.name, pairing.user.role))
                 TextButton(onClick = { pairAgain = true }, enabled = !state.busy) { Text(stringResource(Res.string.form_pair_other)) }
             } else {
-                Field(state.code, Res.string.form_code, Res.string.form_code_hint, code = true) { value -> viewModel.update { it.withCode(value) } }
+                TokenSection(state, onCode = { value -> viewModel.update { it.withCode(value) } }, onDone = viewModel::save)
             }
 
             state.problem?.let { Text(stringResource(it.message()), color = MaterialTheme.colorScheme.error) }

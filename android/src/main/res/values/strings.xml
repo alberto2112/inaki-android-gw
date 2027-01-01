@@ -57,14 +57,19 @@
     <!-- Server form -->
     <string name="form_add_title">Add server</string>
     <string name="form_edit_title">Edit server</string>
-    <string name="form_alias">Alias</string>
+    <string name="form_alias">Name</string>
     <string name="form_alias_hint">Home, Office…</string>
-    <string name="form_url">URL</string>
+    <string name="form_url">Address or QR</string>
+    <string name="form_address">Address</string>
     <string name="form_url_hint">https://inaki.example.com</string>
     <string name="form_port">Port (optional)</string>
-    <string name="form_pairing">Pairing</string>
-    <string name="form_code">Registration token or QR text</string>
-    <string name="form_code_hint">ABCD-EFGH</string>
+    <string name="form_code">Registration token</string>
+    <string name="token_help">Upper or lower case, it is the same. The dash is already there, and you can paste the whole token.</string>
+    <string name="token_partial">%1$d of %2$d characters.</string>
+    <string name="token_complete">Token complete.</string>
+    <string name="token_one_or_nine">A token never has a 1 or a 9. See if it is an I, an L or a G.</string>
+    <string name="token_qr">QR code recognized.</string>
+    <string name="token_qr_no_address">QR code recognized. Now enter the address of the server.</string>
     <string name="form_scan">Scan QR</string>
     <string name="form_scan_unavailable">The scanner is not available on this device. Paste the token instead.</string>
     <string name="form_pair_other">Pair again with another token</string>
@@ -92,10 +97,11 @@
     <string name="fingerprint_match">It matches</string>
     <string name="fingerprint_no_match">It doesn’t match</string>
 
-    <string name="problem_blank_alias">Give the server an alias.</string>
+    <string name="problem_blank_alias">Give the server a name.</string>
     <string name="problem_invalid_address">Enter an https:// address. Plain http is not allowed.</string>
     <string name="problem_invalid_port">The port must be a number from 1 to 65535.</string>
     <string name="problem_blank_token">Enter the registration token.</string>
+    <string name="problem_incomplete_token">The token is not complete: it has 8 characters.</string>
     <string name="problem_invalid_code">That is not a valid token or Inaki QR.</string>
     <string name="problem_certificate_mismatch">The server’s key is not the one in the QR. Nothing was sent.</string>
     <string name="problem_fingerprint_rejected">Pairing cancelled: the fingerprint did not match. Nothing was sent.</string>

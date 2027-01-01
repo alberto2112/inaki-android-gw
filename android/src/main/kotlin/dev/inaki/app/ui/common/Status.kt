@@ -34,6 +34,7 @@ fun FormProblem.message(): Int = when (this) {
     FormProblem.INVALID_ADDRESS -> R.string.problem_invalid_address
     FormProblem.INVALID_PORT -> R.string.problem_invalid_port
     FormProblem.BLANK_TOKEN -> R.string.problem_blank_token
+    FormProblem.INCOMPLETE_TOKEN -> R.string.problem_incomplete_token
     FormProblem.INVALID_CODE -> R.string.problem_invalid_code
     FormProblem.CERTIFICATE_MISMATCH -> R.string.problem_certificate_mismatch
     FormProblem.FINGERPRINT_REJECTED -> R.string.problem_fingerprint_rejected

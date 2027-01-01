@@ -48,14 +48,19 @@
 
     <string name="form_add_title">Agregar servidor</string>
     <string name="form_edit_title">Editar servidor</string>
-    <string name="form_alias">Alias</string>
+    <string name="form_alias">Nombre</string>
     <string name="form_alias_hint">Casa, Oficina…</string>
-    <string name="form_url">URL</string>
+    <string name="form_url">Dirección o QR</string>
+    <string name="form_address">Dirección</string>
     <string name="form_url_hint">https://inaki.ejemplo.com</string>
     <string name="form_port">Puerto (opcional)</string>
-    <string name="form_pairing">Emparejamiento</string>
-    <string name="form_code">Token de registro o texto del QR</string>
-    <string name="form_code_hint">ABCD-EFGH</string>
+    <string name="form_code">Token de registro</string>
+    <string name="token_help">Da igual mayúsculas o minúsculas. El guion ya está puesto, y puedes pegar el token entero.</string>
+    <string name="token_partial">%1$d de %2$d caracteres.</string>
+    <string name="token_complete">Token completo.</string>
+    <string name="token_one_or_nine">El token nunca lleva 1 ni 9. Revisa si es una I, una L o una G.</string>
+    <string name="token_qr">Código del QR reconocido.</string>
+    <string name="token_qr_no_address">Código del QR reconocido. Ahora escribe la dirección del servidor.</string>
     <string name="form_scan">Escanear QR</string>
     <string name="form_scan_unavailable">El escáner no está disponible en este dispositivo. Pega el token.</string>
     <string name="form_pair_other">Volver a emparejar con otro token</string>
@@ -83,10 +88,11 @@
     <string name="fingerprint_match">Coincide</string>
     <string name="fingerprint_no_match">No coincide</string>
 
-    <string name="problem_blank_alias">Ponele un alias al servidor.</string>
+    <string name="problem_blank_alias">Ponle un nombre al servidor.</string>
     <string name="problem_invalid_address">Escribe una dirección https://. No se permite http sin cifrar.</string>
     <string name="problem_invalid_port">El puerto tiene que ser un número de 1 a 65535.</string>
     <string name="problem_blank_token">Escribe el token de registro.</string>
+    <string name="problem_incomplete_token">El token está incompleto: tiene 8 caracteres.</string>
     <string name="problem_invalid_code">Eso no es un token ni un QR de Inaki válido.</string>
     <string name="problem_certificate_mismatch">La clave del servidor no es la del QR. No se envió nada.</string>
     <string name="problem_fingerprint_rejected">Emparejamiento cancelado: la huella no coincidió. No se envió nada.</string>
