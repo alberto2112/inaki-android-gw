@@ -73,6 +73,9 @@ class ServerManager(
      *
      * Nothing is stored when the server refuses, or when it was removed during the call.
      * Pairing as a different user drops what the previous user had cached here.
+     *
+     * Pairing again leaves the device this app was before without use: it is unlinked there, as
+     * the user it belonged to. Only that one, by the id and the token kept from that pairing.
      */
     suspend fun pair(
         id: String,
@@ -96,11 +99,13 @@ class ServerManager(
             is Probe.Unreachable -> return ServerResult.Err(ServerError.Api(probe.error))
         }
         val api = InakiApi(baseUrl, clientFor(pin), token = { null })
+        var previous: Pair<String, String?>? = null
         return when (val result = api.pair(code.token, deviceName.trim().ifEmpty { "Android" })) {
             is ApiResult.Ok -> locked(id) {
                 // Re-read: the row may have been edited or removed while the call was out.
                 val current = repository.get(id) ?: return@locked ServerResult.Err(ServerError.NotFound)
                 val pairing = ServerPairing(result.value.deviceId, result.value.user, pin?.pin)
+                previous = current.pairing?.deviceId?.takeIf { it != pairing.deviceId }?.let { it to vault.get(id) }
                 vault.put(id, result.value.deviceToken)
                 val previousUser = current.pairing?.user?.id
                 if (previousUser != null && previousUser != pairing.user.id) repository.clearAccountData(id)
@@ -111,6 +116,9 @@ class ServerManager(
                 repository.update(paired)
                 repository.replaceAgents(id, result.value.agents)
                 ServerResult.Ok(paired)
+            }.also { paired ->
+                val (deviceId, token) = previous ?: return@also
+                if (paired is ServerResult.Ok) withContext(NonCancellable) { unlink(paired.value, deviceId, token) }
             }
             is ApiResult.HttpError -> ServerResult.Err(ServerError.Api(result))
             is ApiResult.NetworkError -> ServerResult.Err(ServerError.Api(result))
@@ -272,12 +280,17 @@ class ServerManager(
             repository.delete(id)
         }
         val deviceId = server?.pairing?.deviceId ?: return@withContext
-        val baseUrl = ServerAddress.baseUrl(server.url, server.port) ?: return@withContext
-        val told = InakiApi(baseUrl, farewellClient(server)) { token }.removeDevice(deviceId)
-        if (told !is ApiResult.Ok) log.info("The server removed from this device could not be told.")
+        unlink(server, deviceId, token)
     }
 
-    /** The client behind the last call of [remove]: the person is waiting, so not for long. */
+    /** Tells [server] that this app is no longer [deviceId], with the [token] it had. */
+    private suspend fun unlink(server: Server, deviceId: String, token: String?) {
+        val baseUrl = ServerAddress.baseUrl(server.url, server.port) ?: return
+        val told = InakiApi(baseUrl, farewellClient(server)) { token }.removeDevice(deviceId)
+        if (told !is ApiResult.Ok) log.info("The server could not be told that this app left a device of its own.")
+    }
+
+    /** The client behind the last call of a device: the person is waiting, so not for long. */
     internal fun farewellClient(server: Server): OkHttpClient =
         httpClient(server).newBuilder().callTimeout(FAREWELL_TIMEOUT).build()
 

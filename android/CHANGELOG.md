@@ -11,6 +11,7 @@ What changes for the people who use the app, newest version first.
 - **Give this phone a name.** In Settings. Your other devices show it, and your agents use it to choose between devices. Its model is still the name until you change it.
 - **Remove the devices you no longer use.** Each server has "Your devices": the ones that can enter with your account, and when each was last used. Remove one and it loses its access at once; your conversations stay.
 - **Removing a server also removes this phone from it.** Before, the server kept it in its list for good. Without connection it stays there, and you can remove it from another device.
+- **Pairing again no longer leaves a duplicate.** The server forgets what this phone was before and keeps only the new one. Your other devices are not touched.
 - **Two folders cannot share a name.** Create one with a name you already have and the session goes into that folder.
 
 ### Changed
