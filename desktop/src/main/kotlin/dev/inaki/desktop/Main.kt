@@ -26,6 +26,7 @@ import dev.inaki.desktop.notices.MacNotices
 import dev.inaki.desktop.notices.NoNotices
 import dev.inaki.desktop.resources.Res
 import dev.inaki.desktop.resources.tray
+import dev.inaki.desktop.tools.SystemCommandRunner
 import dev.nucleusframework.application.LocalNucleusWindow
 import dev.nucleusframework.application.nucleusApplication
 import dev.nucleusframework.window.material.MaterialDecoratedWindow
@@ -92,9 +93,12 @@ fun main(args: Array<String>) {
                     App(window) {
                         keepPrivate(computer.dataDirectory)
                         keepPrivate(computer.cacheDirectory)
+                        val name = computer.name()
                         DesktopGraph.create(
-                            computer.dataDirectory, computer.cacheDirectory, computer.secrets, computer.name(),
+                            computer.dataDirectory, computer.cacheDirectory, computer.secrets, name,
                             inSight = window.inSight, notices = notices, mediaCenter = SystemMediaCenter,
+                            // On Linux, once it can be told which computer of several an agent means.
+                            runner = if (onMac) SystemCommandRunner(name) else null,
                         ).also(opened::set)
                     }
                 }

@@ -40,12 +40,14 @@ import dev.inaki.desktop.sessions.Sessions
 import dev.inaki.desktop.sessions.entry
 import dev.inaki.desktop.sessions.name
 import dev.inaki.desktop.settings.SettingsPage
+import dev.inaki.desktop.tools.CommandQuestion
+import dev.inaki.desktop.tools.JournalPage
 import dev.inaki.desktop.voice.VoiceNote
 import dev.inaki.desktop.voice.VoicePhase
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 
-private enum class Place { SESSIONS, SERVERS, LIBRARY, AGENT, EXPORT, INSTRUCTIONS, SETTINGS }
+private enum class Place { SESSIONS, SERVERS, LIBRARY, AGENT, EXPORT, INSTRUCTIONS, SETTINGS, JOURNAL }
 
 /** The sessions of every server, their files, or the servers themselves; with none paired it starts on these. */
 @Composable
@@ -65,6 +67,9 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
     var agent by remember { mutableStateOf<AgentKey?>(null) }
     var before by remember { mutableStateOf(Place.SESSIONS) }
     var beforeSettings by remember { mutableStateOf(Place.SESSIONS) }
+    var beforeJournal by remember { mutableStateOf(Place.SETTINGS) }
+    // A command waits for an answer: what is behind it is not to be changed.
+    val asked = { graph.tools?.asking?.value.orEmpty().isNotEmpty() }
     // What is written in them is not lost when a message is gone to: only leaving them does.
     var instructed by remember { mutableStateOf<Pair<String, String>?>(null) }
     val instructions = remember(graph) { Kept(SessionInstructionsViewModel::class) { (server, id): Pair<String, String> -> graph.instructions(server, id) } }
@@ -80,7 +85,7 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
             sessions,
             chosen = { chosen },
             onChoose = { chosen = it },
-            mayShow = { !writing && graph.hub.servers.value.orEmpty().any { it.server.pairing != null } },
+            mayShow = { !writing && !asked() && graph.hub.servers.value.orEmpty().any { it.server.pairing != null } },
             onShow = { place = Place.SESSIONS },
         )
     }
@@ -116,8 +121,13 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
         place = Place.AGENT
     }
     val openSettings = {
-        beforeSettings = place ?: Place.SESSIONS
+        // Not from the journal, which may have been opened from here.
+        if (place != Place.JOURNAL) beforeSettings = place ?: Place.SESSIONS
         place = Place.SETTINGS
+    }
+    val openJournal = {
+        beforeJournal = place ?: Place.SETTINGS
+        place = Place.JOURNAL
     }
     DisposableEffect(commands) {
         window.commands = AppCommands(
@@ -125,7 +135,7 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
             canShowServers = { place != Place.SERVERS && commands.canShow },
             onServers = { place = Place.SERVERS },
             // Also before there is a server.
-            canShowSettings = { place != null && place != Place.SETTINGS && !writing && commands.nothingAsked },
+            canShowSettings = { place != null && place != Place.SETTINGS && !writing && !asked() && commands.nothingAsked },
             onSettings = openSettings,
             onInstructions = openInstructions,
         )
@@ -151,6 +161,7 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
         onDispose { window.onHide = {} }
     }
 
+    graph.tools?.let { CommandQuestion(it) }
     CompositionLocalProvider(LocalAvatars provides avatars) { Column(Modifier.fillMaxSize()) {
         MiniPlayer(graph.audio, onOpen = {
             val session = it.chat.serverId to it.chat.sessionId
@@ -210,7 +221,7 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
                 Place.AGENT, Place.EXPORT -> agent?.let { key ->
                     val open = rememberViewModel(key) { graph.agents.open(key) }
                     if (place == Place.AGENT) {
-                        AgentPage(open, onBack = { place = before }, onExport = { place = Place.EXPORT })
+                        AgentPage(open, graph.tools, onBack = { place = before }, onExport = { place = Place.EXPORT }, onJournal = openJournal)
                     } else {
                         ExportPage(
                             rememberViewModel(key) { graph.agents.export(key) },
@@ -225,7 +236,8 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
                         )
                     }
                 }
-                Place.SETTINGS -> SettingsPage(graph.settings, onBack = { place = beforeSettings })
+                Place.SETTINGS -> SettingsPage(graph.settings, onJournal = openJournal.takeIf { graph.tools != null }, onBack = { place = beforeSettings })
+                Place.JOURNAL -> graph.tools?.let { tools -> JournalPage(rememberViewModel(tools) { tools.journal() }, onBack = { place = beforeJournal }) }
                 Place.INSTRUCTIONS -> instructed?.let { session ->
                     val shown = sessions.state.collectAsState().value.entry(session)
                     InstructionsPage(

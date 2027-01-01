@@ -48,6 +48,9 @@ sealed interface ServerEvent {
     /** The server asks this device to run a tool (`device.tool_call`, never replayed). */
     data class DeviceToolCallRequested(val call: DeviceToolCall) : Transient
 
+    /** Nobody waits for that call any more: what it does is to end (desktop-tools S7). */
+    data class DeviceToolCallCancelled(val callId: String) : Transient
+
     /** The `Last-Event-ID` predates retention: reload the sessions. */
     data object Resync : Transient
 

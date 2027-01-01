@@ -14,6 +14,17 @@ internal class FakeNotices : Notices {
     @Volatile
     var count = 0
 
+    /** The questions the system would be showing, by id: what each says. */
+    val questions = java.util.concurrent.ConcurrentHashMap<Long, String>()
+
+    override fun ask(id: Long, title: String, text: String) {
+        questions[id] = "$title: $text"
+    }
+
+    override fun withdraw(id: Long) {
+        questions -= id
+    }
+
     override fun begin() {
         begun++
     }

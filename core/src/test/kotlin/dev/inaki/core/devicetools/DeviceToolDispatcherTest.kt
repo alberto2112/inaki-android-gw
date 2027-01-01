@@ -71,6 +71,7 @@ class DeviceToolDispatcherTest {
                 is SmsConfirmationRequest -> confirmations += request
                 is CaptureConfirmationRequest -> captureConfirmations += request
                 is ListenSmsConfirmationRequest -> listenConfirmations += request
+                is CommandConfirmationRequest -> error("a phone never asks for a command")
             }
             confirmGate?.await()
             confirmation
@@ -630,5 +631,12 @@ class DeviceToolDispatcherTest {
         settings = settings.with(DeviceTool.LISTEN_SMS, false)
         dispatcher.handle("s1", sms("600"))
         assertEquals(4, confirmations.size, "tool off")
+    }
+
+    @Test
+    fun `a phone refuses a command, even one granted`() = runTest {
+        val outcome = dispatcher.handle("s1", call("run_on_user_computer", buildJsonObject { put("command", "ls") }))
+
+        assertEquals(DeviceToolErrors.TOOL_DISABLED, assertIs<DeviceToolOutcome.Error>(outcome).error)
     }
 }

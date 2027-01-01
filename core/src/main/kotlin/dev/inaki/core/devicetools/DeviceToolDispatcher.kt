@@ -1,6 +1,5 @@
 package dev.inaki.core.devicetools
 
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
@@ -15,7 +14,7 @@ import java.time.Instant
  * call (S6): the server's view of it is never trusted (per-agent-device-tools S9).
  */
 class DeviceToolDispatcher(
-    private val grant: suspend (AgentKey) -> AgentToolGrant,
+    grant: suspend (AgentKey) -> AgentToolGrant,
     private val notifier: DeviceNotifier,
     private val locator: DeviceLocator,
     private val contacts: ContactsLookup,
@@ -30,30 +29,31 @@ class DeviceToolDispatcher(
     private val smsReceivable: () -> Boolean,
     /** Whether the agent can reach this phone with the app closed (background mode). */
     private val background: suspend () -> Boolean,
-    private val confirmer: DeviceConfirmer,
-    private val clock: () -> Instant,
+    confirmer: DeviceConfirmer,
+    clock: () -> Instant,
 ) {
+    private val gate = DeviceToolGate(grant, confirmer, clock)
+
     /**
      * Runs [call] from server [serverId]. Refused with `tool_disabled` when the call names no
      * agent, when that agent was not granted the tool on that server, or when another user asks
      * and that agent does not share (per-agent-device-tools S9).
      */
     suspend fun handle(serverId: String, call: DeviceToolCall): DeviceToolOutcome {
-        val tool = DeviceTool.fromWire(call.tool) ?: return invalid("Unknown tool `${call.tool}`.")
-        val agent = call.agent ?: return disabled("The call does not say which agent asks for it.")
-        val current = grant(AgentKey(serverId, agent.id))
-        if (!current.isEnabled(tool)) return disabled("The user has not enabled this tool for this agent in the app.")
-        if (call.requestedBy != null && !current.sharedWithOperators) {
-            return disabled("The user does not share this agent's tools with operators.")
+        val entry = when (val entry = gate.enter(serverId, call)) {
+            is DeviceToolGate.Entry.Refused -> return entry.outcome
+            is DeviceToolGate.Entry.Allowed -> entry
         }
-        return when (tool) {
+        val current = entry.grant
+        return when (entry.tool) {
             DeviceTool.NOTIFY -> notify(call.args)
             DeviceTool.GET_LOCATION -> location()
-            DeviceTool.SEND_SMS -> sendSms(call, AgentKey(serverId, agent.id), current)
-            DeviceTool.LISTEN_SMS -> listenSms(call, AgentKey(serverId, agent.id), agent.name, current)
+            DeviceTool.SEND_SMS -> sendSms(call, entry.key, current)
+            DeviceTool.LISTEN_SMS -> listenSms(call, entry.key, entry.agent.name, current)
             DeviceTool.FIND_CONTACT -> findContact(call.args)
             DeviceTool.TAKE_PHOTO -> takePhoto(call, current)
             DeviceTool.TAKE_SCREENSHOT -> takeScreenshot(call, current)
+            DeviceTool.RUN_ON_USER_COMPUTER -> disabled("A phone does not run commands.")
         }
     }
 
@@ -128,7 +128,7 @@ class DeviceToolDispatcher(
 
         if (!settings.smsSilent && !answersAlone(call, agent, settings, split.allowed)) {
             val asked = SmsConfirmationRequest(split.allowed, split.refused, request.text, call.expiresAt, call.requestedBy, call.agent)
-            refusal(confirm(asked), "Nothing was sent")?.let { return it }
+            gate.ask(asked, "Nothing was sent")?.let { return it }
         }
 
         val sent = mutableMapOf<String, SmsStatus>()
@@ -196,7 +196,7 @@ class DeviceToolDispatcher(
         val name = contactNames.nameOf(request.number)
         val answerBy = call.expiresAt?.minus(AFTER_ANSWER)
         val asked = ListenSmsConfirmationRequest(request.number, name, request.purpose, request.hours, answerBy, agent = call.agent)
-        refusal(confirm(asked), "Nothing is listened to")?.let { return it }
+        gate.ask(asked, "Nothing is listened to")?.let { return it }
         return when (val started = listening.start(agent, agentName, request, name)) {
             SmsStart.AlreadyListening -> alreadyListening()
             SmsStart.NotAllowed -> disabled("The user turned listen_sms off for this agent.")
@@ -242,7 +242,7 @@ class DeviceToolDispatcher(
     /** Null when the person allows it. The answer must leave time to take the image and upload it. */
     private suspend fun confirmCapture(call: DeviceToolCall, camera: CameraSide?): DeviceToolOutcome.Error? {
         val answerBy = call.expiresAt?.minus(AFTER_ANSWER)
-        return refusal(confirm(CaptureConfirmationRequest(camera, answerBy, call.requestedBy, call.agent)), "Nothing was captured")
+        return gate.ask(CaptureConfirmationRequest(camera, answerBy, call.requestedBy, call.agent), "Nothing was captured")
     }
 
     private fun CaptureResult.outcome(): DeviceToolOutcome = when (this) {
@@ -250,36 +250,6 @@ class DeviceToolDispatcher(
         CaptureResult.PermissionDenied -> denied()
         is CaptureResult.Failed -> DeviceToolOutcome.Error(error, detail)
     }
-
-    /** The error of a confirmation that was not given, or null when it was. [nothing] says what did not happen. */
-    private fun refusal(answer: ConfirmationOutcome, nothing: String): DeviceToolOutcome.Error? = when (answer) {
-        ConfirmationOutcome.APPROVED -> null
-        ConfirmationOutcome.REJECTED -> DeviceToolOutcome.Error(
-            DeviceToolErrors.REJECTED_BY_USER,
-            "The user saw the confirmation and rejected it. $nothing.",
-        )
-        ConfirmationOutcome.TIMED_OUT -> DeviceToolOutcome.Error(
-            DeviceToolErrors.CONFIRMATION_TIMEOUT,
-            "The user did not answer the confirmation in time. $nothing; the user did not reject it.",
-        )
-    }
-
-    /** No answer before the call expires is a timeout, not a rejection. */
-    private suspend fun confirm(request: DeviceConfirmationRequest): ConfirmationOutcome {
-        val expiresAt = request.expiresAt
-        val answer = if (expiresAt == null) {
-            confirmer.confirm(request)
-        } else {
-            val remaining = Duration.between(clock(), expiresAt)
-            if (remaining.isZero || remaining.isNegative) return ConfirmationOutcome.TIMED_OUT
-            withTimeoutOrNull(remaining.toMillis()) { confirmer.confirm(request) } ?: return ConfirmationOutcome.TIMED_OUT
-        }
-        return if (answer == Confirmation.APPROVED) ConfirmationOutcome.APPROVED else ConfirmationOutcome.REJECTED
-    }
-
-    private fun invalid(detail: String) = DeviceToolOutcome.Error(DeviceToolErrors.INVALID_ARGS, detail)
-
-    private fun disabled(detail: String) = DeviceToolOutcome.Error(DeviceToolErrors.TOOL_DISABLED, detail)
 
     private fun denied() = DeviceToolOutcome.Error(
         DeviceToolErrors.PERMISSION_DENIED,

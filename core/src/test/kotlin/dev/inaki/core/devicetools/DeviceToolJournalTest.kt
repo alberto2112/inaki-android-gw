@@ -154,6 +154,30 @@ class DeviceToolJournalTest {
     }
 
     @Test
+    fun `a command is logged whole with its folder and its end, never with what it printed`() {
+        val args = buildJsonObject { put("command", "cat ~/.netrc\nls"); put("working_dir", "/src") }
+        val call = DeviceToolCall("c", "run_on_user_computer", args, null, agent = CallAgent("dev", "Dev"))
+        fun ended(exit: Int?, cut: Boolean) = DeviceToolOutcome.Ok(
+            buildJsonObject { put("exit_code", exit); put("output", "secret"); put("timed_out", cut); put("truncated", false) },
+        )
+
+        val done = entry(call, ended(1, cut = false))
+        assertEquals(JournalOutcome.DONE to "Command \"cat ~/.netrc…\"", done.outcome to done.summary)
+        assertEquals(
+            "Requested by: you\nAgent: Dev\nCommand: cat ~/.netrc\nls\nFolder: /src\nExit code: 1\nOutput: 6 characters",
+            done.detail,
+        )
+        assertTrue(entry(call, ended(null, cut = true)).detail.endsWith("Ended at its time limit\nOutput: 6 characters"))
+        // The one that was approved, not the link that was asked for.
+        val placed = DeviceToolJournal.entry(call, ended(0, cut = false), "Home", at, folder = "/private/src")
+        assertTrue("\nFolder: /private/src\n" in placed.detail, placed.detail)
+
+        val rejected = entry(call, DeviceToolOutcome.Error(DeviceToolErrors.REJECTED_BY_USER))
+        assertEquals(JournalOutcome.REFUSED, rejected.outcome)
+        assertTrue("Command: cat ~/.netrc\nls" in rejected.detail)
+    }
+
+    @Test
     fun `a capture says which camera and how big the image is, never the image`() {
         val photo = DeviceToolCall("c1", "take_photo", buildJsonObject { put("camera", "front") }, null)
         val screenshot = DeviceToolCall("c2", "take_screenshot", JsonObject(emptyMap()), null)

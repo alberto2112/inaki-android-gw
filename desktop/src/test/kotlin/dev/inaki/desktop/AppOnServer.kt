@@ -21,6 +21,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.printToString
+import dev.inaki.core.devicetools.CommandRunner
 import dev.inaki.core.servers.ServerError
 import dev.inaki.core.servers.ServerResult
 import dev.inaki.desktop.artifacts.LocalWebPage
@@ -74,6 +75,9 @@ abstract class AppOnServer {
     protected val inSight = MutableStateFlow(true)
     internal val notices = FakeNotices()
     protected val mainWindow = MainWindow()
+
+    /** What runs the commands of the agents; none, as on a computer that does not offer it. */
+    protected var runner: CommandRunner? = null
     private var graph: DesktopGraph? = null
     private var window by mutableStateOf(true)
 
@@ -184,7 +188,7 @@ abstract class AppOnServer {
     }
 
     protected fun open() = compose.setContent {
-        if (window) CompositionLocalProvider(LocalSystemFiles provides system, LocalWebPage provides pages, LocalUriHandler provides browser) { InakiTheme { App(mainWindow) { DesktopGraph.create(folder.root, folder.root.resolve("cache"), secrets, "Mac", interrupted = interrupted, sounds = sounds, microphone = microphone, inSight = inSight, notices = notices).also { graph = it } } } }
+        if (window) CompositionLocalProvider(LocalSystemFiles provides system, LocalWebPage provides pages, LocalUriHandler provides browser) { InakiTheme { App(mainWindow) { DesktopGraph.create(folder.root, folder.root.resolve("cache"), secrets, "Mac", interrupted = interrupted, sounds = sounds, microphone = microphone, inSight = inSight, notices = notices, runner = runner).also { graph = it } } } }
     }
 
     private fun screen() = compose.onAllNodes(isRoot()).printToString(maxDepth = Int.MAX_VALUE)

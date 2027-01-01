@@ -18,6 +18,7 @@ import dev.inaki.app.InakiApplication
 import dev.inaki.app.MainActivity
 import dev.inaki.app.R
 import dev.inaki.core.devicetools.CaptureConfirmationRequest
+import dev.inaki.core.devicetools.CommandConfirmationRequest
 import dev.inaki.core.devicetools.Confirmation
 import dev.inaki.core.devicetools.DeviceConfirmationRequest
 import dev.inaki.core.devicetools.ListenSmsConfirmationRequest
@@ -48,6 +49,7 @@ class AndroidConfirmationSurface(private val context: Context) : ConfirmationNot
                 is ListenSmsConfirmationRequest -> context.getString(
                     R.string.sms_listen_confirm_text, request.who, context.resources.listenDuration(request.hours), request.purpose,
                 )
+                is CommandConfirmationRequest -> notOnAPhone()
             },
         ).joinToString("\n")
         val notification = NotificationCompat.Builder(context, channel)
@@ -92,6 +94,7 @@ class AndroidConfirmationSurface(private val context: Context) : ConfirmationNot
         val (id, name) = when (request) {
             is SmsConfirmationRequest, is ListenSmsConfirmationRequest -> SMS_CHANNEL to R.string.sms_confirm_channel
             is CaptureConfirmationRequest -> CAPTURE_CHANNEL to R.string.capture_confirm_channel
+            is CommandConfirmationRequest -> notOnAPhone()
         }
         context.getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(id, context.getString(name), NotificationManager.IMPORTANCE_HIGH))

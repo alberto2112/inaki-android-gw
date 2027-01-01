@@ -167,6 +167,14 @@ class ServerEventsTest {
     }
 
     @Test
+    fun `a cancelled device tool call is a transient event with its id`() {
+        val event = ServerEvents.parse("device.tool_cancel", """{"call_id":"c_1"}""", null)
+
+        assertEquals(ServerEvent.DeviceToolCallCancelled("c_1"), event)
+        assertIs<ServerEvent.Transient>(event)
+    }
+
+    @Test
     fun `device tool call without a readable expiry has none`() {
         val missing = ServerEvents.parse("device.tool_call", """{"call_id":"c","tool":"get_location","args":{}}""", null)
         val garbage = ServerEvents.parse("device.tool_call", """{"call_id":"c","tool":"get_location","args":{},"expires_at":"soon"}""", null)

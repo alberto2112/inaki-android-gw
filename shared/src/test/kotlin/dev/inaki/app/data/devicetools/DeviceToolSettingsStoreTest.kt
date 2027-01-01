@@ -46,7 +46,7 @@ class DeviceToolSettingsStoreTest {
     @Test
     fun `a grant round trips every field, per agent of each server`() = runTest {
         val store = store()
-        val full = AgentToolGrant(DeviceTool.entries.toSet(), smsSilent = true, smsContactsOnly = false, sharedWithOperators = true, photoSilent = true, screenshotSilent = true, smsAutoReply = true)
+        val full = AgentToolGrant(DeviceTool.entries.toSet(), smsSilent = true, smsContactsOnly = false, sharedWithOperators = true, photoSilent = true, screenshotSilent = true, smsAutoReply = true, commandSilent = true)
         store.update(dev) { full }
         store.update(other) { it.with(DeviceTool.NOTIFY, true) }
 
