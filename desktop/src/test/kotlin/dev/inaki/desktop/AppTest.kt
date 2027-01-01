@@ -2,6 +2,8 @@ package dev.inaki.desktop
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -129,7 +131,7 @@ class AppTest : AppOnServer() {
     fun `a new session is opened, and can be renamed`() {
         openPaired()
         waitFor("No sessions yet.")
-        click("New session")
+        press("New session")
         waitFor("Write to start the conversation.")
 
         press("Rename")
@@ -161,7 +163,8 @@ class AppTest : AppOnServer() {
         waitFor("Garden")
         click("Garden")
 
-        compose.onNodeWithText("Search sessions").performTextInput("tri")
+        press("Search sessions")
+        compose.onNode(hasSetTextAction() and hasContentDescription("Search sessions")).performTextInput("tri")
 
         compose.waitUntil(10_000) { compose.onAllNodes(hasText("Garden")).fetchSemanticsNodes().size == 1 }
         compose.onNodeWithText("Trip").assertIsDisplayed()

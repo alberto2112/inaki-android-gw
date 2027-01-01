@@ -5,6 +5,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -110,13 +111,14 @@ class FoldersTest : AppOnServer() {
         fileInNew("Garden", "Home things")
         click("Home things")
 
-        compose.onNodeWithText("Search sessions").performTextInput("gar")
+        press("Search sessions")
+        compose.onNodeWithContentDescription("Search sessions").performTextInput("gar")
 
         waitFor("In Home things · Atlas")
         assertEquals(0, count("Home things"))
         assertEquals(0, count("Trip"))
 
-        compose.onNodeWithText("Search sessions").performTextReplacement("")
+        compose.onNodeWithContentDescription("Search sessions").performTextReplacement("")
 
         waitForCount("Home things", 1)
         waitForCount("Trip", 1)
@@ -380,7 +382,7 @@ class FoldersTest : AppOnServer() {
         waitFor("Session 10")
 
         drag("Session 10", Offset(list.x, top("Session 10")))
-        val edge = middle("Search sessions").y + 45f
+        val edge = compose.onNodeWithContentDescription("Search sessions").fetchSemanticsNode().boundsInRoot.bottom + 20f
         compose.onRoot().performMouseInput { moveTo(Offset(list.x, edge)) }
         waitForCount("Home things", 1)
         compose.waitForIdle()

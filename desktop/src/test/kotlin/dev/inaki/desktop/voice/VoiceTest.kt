@@ -78,7 +78,7 @@ class VoiceTest : AppOnServer() {
         assertEquals(44 + 20 * VoiceNote.MOMENT_BYTES, server.files.values.single().size)
         // Back to writing.
         waitForButton("Record a voice note")
-        compose.onAllNodes(hasSetTextAction())[1].assertIsFocused().performTextInput("hi")
+        compose.onNode(hasSetTextAction()).assertIsFocused().performTextInput("hi")
         waitUntil("both at once") { !shown("Record a voice note") }
     }
 
@@ -161,7 +161,7 @@ class VoiceTest : AppOnServer() {
         record(10)
         press(Key.Enter)
         waitForButton("Record a voice note")
-        val message = compose.onAllNodes(hasSetTextAction())[1]
+        val message = compose.onNode(hasSetTextAction())
         message.performTextInput("hi")
         answer.countDown()
         waitFor("does not take files this large")

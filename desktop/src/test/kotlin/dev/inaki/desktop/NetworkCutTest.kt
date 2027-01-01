@@ -2,6 +2,7 @@ package dev.inaki.desktop
 
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performKeyInput
@@ -17,13 +18,13 @@ class NetworkCutTest : AppOnServer() {
     private fun openChat() {
         openPaired("s1" to server.session("s1", "Garden"))
         waitFor("Garden")
-        waitFor("Connected")
+        waitForButton("Connected")
         click("Garden")
         waitForButton("Rename")
     }
 
     private fun send(text: String) {
-        val box = compose.onAllNodes(hasSetTextAction())[1]
+        val box = compose.onNode(hasSetTextAction())
         box.performTextInput(text)
         box.performKeyInput { pressKey(Key.Enter) }
     }
@@ -40,6 +41,9 @@ class NetworkCutTest : AppOnServer() {
     }
 
     private fun shown(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+
+    /** What the button of the servers says of them. */
+    private fun told(status: String) = compose.onAllNodes(hasContentDescription(status)).fetchSemanticsNodes().isNotEmpty()
 
     private fun streams() = server.requests.count { it.url.encodedPath == "/v1/events" }
 
@@ -58,7 +62,7 @@ class NetworkCutTest : AppOnServer() {
         val before = server.sent.size
         click("Try now")
 
-        waitUntil("connected") { shown("Connected") && !shown("No connection to Home.") }
+        waitUntil("connected") { told("Connected") && !shown("No connection to Home.") }
         waitUntil("sent") { !shown("Pending") && !shown("1 message waiting") }
         waitUntil("shown") { shown("Hello") }
         assertEquals(1, server.sent.size - before)
@@ -83,7 +87,7 @@ class NetworkCutTest : AppOnServer() {
         waitFor("Garden")
         server.down = true
         restart()
-        waitUntil("offline") { shown("Offline") }
+        waitUntil("offline") { told("Offline") }
         server.sessions["s2"] = server.session("s2", "Trip")
 
         server.down = false
@@ -96,9 +100,9 @@ class NetworkCutTest : AppOnServer() {
         server.write("s1", "user", "Water the roses")
         openPaired("s1" to server.session("s1", "Garden"))
         waitFor("Garden")
-        waitFor("Connected")
+        waitForButton("Connected")
         server.down = true
-        waitUntil("offline") { shown("Offline") }
+        waitUntil("offline") { told("Offline") }
         click("Garden")
         waitUntil("why") { shown("This conversation is not on this computer yet.") }
 
@@ -136,10 +140,10 @@ class NetworkCutTest : AppOnServer() {
         waitUntil("turned away") { server.turnedAway.get() > 0 }
         var offline = false
         waitUntil("all answered") {
-            offline = offline || shown("Offline")
+            offline = offline || told("Offline")
             server.answered.filter { it.endsWith("/messages") }.toSet().size == sessions.size
         }
-        waitUntil("connected") { shown("Connected") }
+        waitUntil("connected") { told("Connected") }
         assertTrue(!offline, "it said Offline")
     }
 }

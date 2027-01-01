@@ -37,7 +37,7 @@ class EphemeralsTest : AppOnServer() {
 
     private fun waitForGone(text: String) = waitUntil("\"$text\" is still there") { !shows(text) }
 
-    private val box get() = compose.onNode(hasSetTextAction() and !hasText("Search", substring = true))
+    private val box get() = compose.onNode(hasSetTextAction())
 
     private fun openOne() {
         openPaired("a" to server.session("a", "Garden"))
@@ -96,7 +96,8 @@ class EphemeralsTest : AppOnServer() {
         send("hello")
         server.answerTurn("hello", "hi", title = "Garlic")
         waitFor("Garlic")
-        compose.onNode(hasSetTextAction() and hasText("Search", substring = true)).performTextInput("gar")
+        press("Search sessions")
+        compose.onNode(hasSetTextAction() and hasContentDescription("Search sessions")).performTextInput("gar")
         waitUntil("the search does not look in both") { shows("Garden") && compose.onAllNodes(hasText("Garlic")).fetchSemanticsNodes().size == 2 }
         assertTrue(!shows("Persistent"))
     }

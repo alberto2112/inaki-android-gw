@@ -82,6 +82,7 @@
     <string name="status_attention">Requiere atención</string>
     <string name="servers_to_sessions">Ver sesiones</string>
     <string name="sessions_search">Buscar sesiones</string>
+    <string name="sessions_search_close">Cerrar la búsqueda</string>
     <string name="inbox_title">Bandeja</string>
     <string name="session_untitled">Sesión nueva</string>
     <string name="session_working">Trabajando…</string>

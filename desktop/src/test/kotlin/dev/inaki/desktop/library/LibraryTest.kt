@@ -80,7 +80,7 @@ class LibraryTest : AppOnServer() {
         waitFor("Garden · Atlas · 2 KB")
         compose.onNodeWithText("Home").assertExists()
         described("Back").performClick()
-        waitFor("New session")
+        waitForButton("New session")
     }
 
     @Test
@@ -212,7 +212,7 @@ class LibraryTest : AppOnServer() {
         choose("Search by name")
         compose.onNode(hasSetTextAction()).assertIsFocused()
         choose("Sessions")
-        waitFor("New session")
+        waitForButton("New session")
         assertTrue(can("Search sessions"))
     }
 

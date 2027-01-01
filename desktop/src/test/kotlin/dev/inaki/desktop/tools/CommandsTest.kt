@@ -117,7 +117,7 @@ class CommandsTest : AppOnServer() {
         allow()
         // Whatever the person is at.
         press("Back")
-        waitFor("New session")
+        waitForButton("New session")
         server.askToRun("c1", "ls -l\nrm \u202Ex")
         waitFor("Atlas wants to run a command")
         waitFor("rm ⟨U+202E⟩x")

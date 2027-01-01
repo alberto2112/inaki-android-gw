@@ -200,7 +200,7 @@ abstract class AppOnServer {
     protected fun restart() {
         quit()
         window = true
-        waitFor("New session")
+        waitForButton("New session")
     }
 
     protected fun open() = compose.setContent {
@@ -247,6 +247,6 @@ abstract class AppOnServer {
             before.close()
         }
         open()
-        waitFor("New session")
+        waitForButton("New session")
     }
 }

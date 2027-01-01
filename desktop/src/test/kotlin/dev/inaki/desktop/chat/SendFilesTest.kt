@@ -286,7 +286,7 @@ class SendFilesTest : AppOnServer() {
         assertFalse(picture.parentFile.exists())
     }
 
-    private fun writing() = compose.onAllNodes(hasSetTextAction())[1]
+    private fun writing() = compose.onNode(hasSetTextAction())
 
     private fun paste() = writing().performKeyInput {
         withKeyDown(if (System.getProperty("os.name").startsWith("Mac")) Key.MetaLeft else Key.CtrlLeft) { pressKey(Key.V) }
