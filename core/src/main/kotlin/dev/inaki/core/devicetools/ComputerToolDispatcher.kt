@@ -104,8 +104,8 @@ fun visibleCommand(command: String): String = buildString {
     }
 }
 
-/** Letters and marks that are drawn as nothing, or as a gap: Hangul and Khmer fillers, the joiner of marks, an empty Braille cell. */
-private val BLANK = setOf(0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0)
+/** Letters and marks that are drawn as nothing, or as a gap: Hangul and Khmer fillers, the joiner of marks, an empty Braille cell and a few rarer ones. */
+private val BLANK = setOf(0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0, 0x13441, 0x16FE4, 0x1D159)
 
 /** What chooses between two drawings of the character before it. */
 private val BLANKS = listOf(0x180B..0x180F, 0xFE00..0xFE0F, 0xE0100..0xE01EF)

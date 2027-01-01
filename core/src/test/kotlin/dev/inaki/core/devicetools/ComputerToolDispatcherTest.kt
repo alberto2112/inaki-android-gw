@@ -213,6 +213,7 @@ class ComputerToolDispatcherTest {
         assertEquals("echo hi⟨U+00A0⟩# ; rm x", visibleCommand("echo hi\u00A0# ; rm x"))
         assertEquals("a⟨U+3000⟩b⟨U+2003⟩c", visibleCommand("a\u3000b\u2003c"))
         assertEquals("a⟨U+3164⟩⟨U+115F⟩⟨U+034F⟩⟨U+2800⟩⟨U+FE0F⟩", visibleCommand("a\u3164\u115F\u034F\u2800\uFE0F"))
+        assertEquals("a⟨U+1D159⟩", visibleCommand("a\uD834\uDD59"))
         assertEquals("echo a ⟨U+FF03⟩ ⟨U+037E⟩ ls", visibleCommand("echo a \uFF03 \u037E ls"))
         assertEquals("echo \"¿Qué año? 1.º «…» 東京 😀\"", visibleCommand("echo \"¿Qué año? 1.º «…» 東京 😀\""))
     }
