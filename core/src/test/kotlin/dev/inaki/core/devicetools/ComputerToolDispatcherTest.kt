@@ -1,0 +1,209 @@
+package dev.inaki.core.devicetools
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Test
+import java.time.Duration
+import java.time.Instant
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+
+/** `run_on_user_computer` (desktop-tools S1, S2, S4-S6). */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ComputerToolDispatcherTest {
+    private var now = Instant.parse("2027-01-01T10:00:00Z")
+    private val dev = AgentKey("s1", "dev")
+    private var grant = AgentToolGrant(setOf(DeviceTool.RUN_ON_USER_COMPUTER))
+    private val ran = mutableListOf<CommandRequest>()
+    private val asked = mutableListOf<CommandConfirmationRequest>()
+    private var answer: suspend () -> Confirmation = { Confirmation.APPROVED }
+    private var result: CommandResult = CommandResult.Ended(0, "hi\n", timedOut = false, truncated = false)
+
+    private val dispatcher = ComputerToolDispatcher(
+        grant = { key -> if (key == dev) grant else AgentToolGrant() },
+        runner = object : CommandRunner {
+            override val computer = "Studio"
+            override val os = "macOS 26"
+            override fun folder(asked: String?) = if (asked == "/nowhere") null else asked ?: "/Users/ana"
+            override suspend fun run(request: CommandRequest): CommandResult {
+                ran += request
+                return result
+            }
+        },
+        confirmer = { request ->
+            asked += assertIs<CommandConfirmationRequest>(request)
+            answer()
+        },
+        clock = { now },
+    )
+
+    private fun call(
+        args: JsonObject = buildJsonObject { put("command", "ls"); put("timeout", 60) },
+        tool: String = "run_on_user_computer",
+        agent: CallAgent? = CallAgent("dev", "Dev"),
+        requestedBy: Requester? = null,
+        // What the server gives: 120 s to answer, the command's time and 10 s more.
+        expires: Instant? = now.plusSeconds(120 + 60 + 10),
+    ) = DeviceToolCall("c1", tool, args, expires, requestedBy, agent)
+
+    private suspend fun error(call: DeviceToolCall) = assertIs<DeviceToolOutcome.Error>(dispatcher.handle("s1", call)).error
+
+    @Test
+    fun `an approved command runs and answers with what it printed`() = runTest {
+        result = CommandResult.Ended(3, "boom", timedOut = false, truncated = true)
+
+        val outcome = assertIs<DeviceToolOutcome.Ok>(dispatcher.handle("s1", call()))
+
+        assertEquals(listOf(CommandRequest("ls", "/Users/ana", Duration.ofSeconds(60))), ran)
+        assertEquals(
+            buildJsonObject {
+                put("exit_code", 3); put("output", "boom"); put("timed_out", false); put("truncated", true)
+                put("computer", "Studio"); put("os", "macOS 26")
+            },
+            outcome.result,
+        )
+    }
+
+    @Test
+    fun `a command cut at its time has no exit code`() = runTest {
+        result = CommandResult.Ended(null, "half", timedOut = true, truncated = false)
+
+        val outcome = assertIs<DeviceToolOutcome.Ok>(dispatcher.handle("s1", call()))
+
+        assertEquals(JsonNull, outcome.result["exit_code"])
+        assertEquals(JsonPrimitive(true), outcome.result["timed_out"])
+    }
+
+    @Test
+    fun `the question says who asks, what and where, and until when`() = runTest {
+        dispatcher.handle("s1", call(buildJsonObject { put("command", "make\n"); put("working_dir", "/src"); put("timeout", 60) }))
+
+        assertEquals(
+            listOf(CommandConfirmationRequest("make\n", "/src", now.plusSeconds(120), agent = CallAgent("dev", "Dev"))),
+            asked,
+        )
+    }
+
+    @Test
+    fun `nothing runs unless the tool is on for that agent`() = runTest {
+        assertEquals(DeviceToolErrors.TOOL_DISABLED, error(call(agent = null)))
+        assertEquals(DeviceToolErrors.TOOL_DISABLED, error(call(agent = CallAgent("ops", "Ops"))))
+        assertEquals(DeviceToolErrors.TOOL_DISABLED, assertIs<DeviceToolOutcome.Error>(dispatcher.handle("s2", call())).error)
+        grant = AgentToolGrant(commandSilent = true)
+        assertEquals(DeviceToolErrors.TOOL_DISABLED, error(call()))
+
+        assertEquals(emptyList(), ran)
+        assertEquals(emptyList(), asked)
+    }
+
+    @Test
+    fun `another user never runs anything, though the agent is shared`() = runTest {
+        grant = grant.copy(sharedWithOperators = true, commandSilent = true)
+
+        assertEquals(DeviceToolErrors.TOOL_DISABLED, error(call(requestedBy = Requester("luis", "Luis"))))
+
+        assertEquals(emptyList(), ran)
+    }
+
+    @Test
+    fun `the tools of the phone are not run here`() = runTest {
+        grant = AgentToolGrant(DeviceTool.entries.toSet())
+
+        for (tool in DeviceTool.entries - DeviceTool.RUN_ON_USER_COMPUTER) assertEquals(DeviceToolErrors.TOOL_DISABLED, error(call(tool = tool.wire)))
+        assertEquals(DeviceToolErrors.INVALID_ARGS, error(call(tool = "format_disk")))
+
+        assertEquals(emptyList(), ran)
+    }
+
+    @Test
+    fun `rejected, it does not run`() = runTest {
+        answer = { Confirmation.REJECTED }
+
+        assertEquals(DeviceToolErrors.REJECTED_BY_USER, error(call()))
+
+        assertEquals(emptyList(), ran)
+    }
+
+    @Test
+    fun `not answered while the server still waits for the command, it does not run`() = runTest {
+        answer = { CompletableDeferred<Confirmation>().await() }
+
+        assertEquals(DeviceToolErrors.CONFIRMATION_TIMEOUT, error(call()))
+
+        assertEquals(120_000, currentTime)
+        assertEquals(emptyList(), ran)
+    }
+
+    @Test
+    fun `approved after the computer slept past its time, it does not run`() = runTest {
+        answer = {
+            now = now.plusSeconds(3600)
+            Confirmation.APPROVED
+        }
+
+        assertEquals(DeviceToolErrors.START_FAILED, error(call()))
+
+        assertEquals(emptyList(), ran)
+    }
+
+    @Test
+    fun `without asking it runs at once, but not one that comes too late`() = runTest {
+        grant = grant.copy(commandSilent = true)
+
+        assertIs<DeviceToolOutcome.Ok>(dispatcher.handle("s1", call()))
+        assertEquals(DeviceToolErrors.START_FAILED, error(call(expires = now.minusSeconds(1))))
+
+        assertEquals(1, ran.size)
+        assertEquals(emptyList(), asked)
+    }
+
+    @Test
+    fun `a folder that is not there is told before asking`() = runTest {
+        assertEquals(DeviceToolErrors.INVALID_WORKING_DIR, error(call(buildJsonObject { put("command", "ls"); put("working_dir", "/nowhere") })))
+
+        assertEquals(emptyList(), asked)
+        assertEquals(emptyList(), ran)
+    }
+
+    @Test
+    fun `wrong arguments run nothing`() = runTest {
+        val wrong = listOf(
+            JsonObject(emptyMap()),
+            buildJsonObject { put("command", "  ") },
+            buildJsonObject { put("command", 3) },
+            buildJsonObject { put("command", JsonArray(listOf(JsonPrimitive("ls")))) },
+            buildJsonObject { put("command", "ls"); put("timeout", 0) },
+            buildJsonObject { put("command", "ls"); put("timeout", 901) },
+            buildJsonObject { put("command", "ls"); put("timeout", "60") },
+            buildJsonObject { put("command", "ls"); put("working_dir", " ") },
+            buildJsonObject { put("command", "ls"); put("working_dir", 3) },
+        )
+        for (args in wrong) assertEquals(DeviceToolErrors.INVALID_ARGS, error(call(args)), "$args")
+
+        assertEquals(emptyList(), asked)
+        assertEquals(emptyList(), ran)
+    }
+
+    @Test
+    fun `a shell that does not start is told`() = runTest {
+        result = CommandResult.NotStarted("no shell")
+
+        assertEquals(DeviceToolOutcome.Error(DeviceToolErrors.START_FAILED, "no shell"), dispatcher.handle("s1", call()))
+    }
+
+    @Test
+    fun `what would hide part of a command is shown`() {
+        assertEquals("echo «a»\n\tls", visibleCommand("echo «a»\n\tls"))
+        assertEquals("rm ⟨U+202E⟩txt.a⟨U+200B⟩⟨U+001B⟩[2K⟨U+000D⟩ls", visibleCommand("rm \u202Etxt.a\u200B\u001B[2K\rls"))
+        // A tag character, outside the first plane, and an emoji, which is not hidden.
+        assertEquals("a⟨U+E0041⟩😀", visibleCommand("a\uDB40\uDC41😀"))
+    }
+}

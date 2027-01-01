@@ -1,5 +1,6 @@
 package dev.inaki.core.devicetools
 
+import java.time.Duration
 import java.time.Instant
 
 // Ports of the device tools (S5, S8, S9, S12). The Android adapters implement them.
@@ -122,6 +123,38 @@ data class ListenSmsConfirmationRequest(
     override val requestedBy: Requester? = null,
     override val agent: CallAgent? = null,
 ) : DeviceConfirmationRequest
+
+/** An agent wants to run [command] in [folder] of this computer (desktop-tools S4). */
+data class CommandConfirmationRequest(
+    val command: String,
+    val folder: String,
+    override val expiresAt: Instant?,
+    override val requestedBy: Requester? = null,
+    override val agent: CallAgent? = null,
+) : DeviceConfirmationRequest
+
+/** [folder] is one that [CommandRunner.folder] gave. */
+data class CommandRequest(val command: String, val folder: String, val timeout: Duration)
+
+sealed interface CommandResult {
+    /** [exitCode] is null when it was cut at its time; [truncated] when the middle of [output] is missing. */
+    data class Ended(val exitCode: Int?, val output: String, val timedOut: Boolean, val truncated: Boolean) : CommandResult
+
+    data class NotStarted(val detail: String) : CommandResult
+}
+
+/** The shell of this computer (desktop-tools S8). */
+interface CommandRunner {
+    /** How its owner calls it, and its system: for the agent to know where it ran. */
+    val computer: String
+    val os: String
+
+    /** The whole path of the folder [asked] for, or of the home one; null when there is none. */
+    fun folder(asked: String?): String?
+
+    /** Cancelled, it ends the command and what the command started before returning. */
+    suspend fun run(request: CommandRequest): CommandResult
+}
 
 enum class Confirmation { APPROVED, REJECTED }
 

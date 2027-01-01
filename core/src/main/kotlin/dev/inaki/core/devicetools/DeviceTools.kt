@@ -14,7 +14,10 @@ enum class DeviceTool(val wire: String) {
     FIND_CONTACT("find_contact"),
     TAKE_PHOTO("take_photo"),
     TAKE_SCREENSHOT("take_screenshot"),
-    LISTEN_SMS("listen_sms");
+    LISTEN_SMS("listen_sms"),
+
+    /** Only a computer runs it, never a phone (desktop-tools S1). */
+    RUN_ON_USER_COMPUTER("run_on_user_computer");
 
     companion object {
         fun fromWire(name: String): DeviceTool? = entries.firstOrNull { it.wire == name }
@@ -48,6 +51,8 @@ data class AgentToolGrant(
     val screenshotSilent: Boolean = false,
     /** SMS to the numbers this agent listens to go out without asking (listen-sms S5). */
     val smsAutoReply: Boolean = false,
+    /** Commands run on this computer without asking first (desktop-tools S4). */
+    val commandSilent: Boolean = false,
 ) {
     fun isEnabled(tool: DeviceTool): Boolean = tool in tools
 
@@ -106,6 +111,13 @@ object DeviceToolErrors {
 
     /** The session of the subscription could not be opened; nothing is subscribed. */
     const val SESSION_FAILED = "session_failed"
+
+    /** `run_on_user_computer` (desktop-tools S2): nothing ran. */
+    const val INVALID_WORKING_DIR = "invalid_working_dir"
+    const val START_FAILED = "start_failed"
+
+    /** The server called it off (desktop-tools S7). Only for the journal: nobody waits for the answer. */
+    const val CANCELLED = "cancelled"
 }
 
 /** Per-recipient status of `send_sms` (S5, S8). */

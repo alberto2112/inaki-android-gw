@@ -18,6 +18,9 @@ import dev.inaki.core.journal.JournalOutcome
 import dev.inaki.core.journal.JournalStore
 import dev.inaki.core.servers.LiveUpdate
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -94,7 +97,7 @@ class DeviceToolsRuntimeTest {
 
     private lateinit var runtime: DeviceToolsRuntime
 
-    private fun TestScope.start() {
+    private fun TestScope.start(): Job {
         runtime = DeviceToolsRuntime(
             updates = updates,
             grants = grants,
@@ -106,7 +109,7 @@ class DeviceToolsRuntimeTest {
             journal = journal,
             clock = { now },
         )
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { runtime.run() }
+        return backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { runtime.run() }
     }
 
     private suspend fun emit(serverId: String, update: StreamUpdate) = updates.emit(LiveUpdate(serverId, update))
@@ -295,5 +298,98 @@ class DeviceToolsRuntimeTest {
         assertEquals(JournalOutcome.FAILED, rows.single().outcome)
         assertEquals("name-of-a", rows.single().server)
         assertTrue("secret detail" !in rows.single().detail)
+    }
+
+    private suspend fun emitCancel(serverId: String, callId: String) =
+        emit(serverId, StreamUpdate.Event(ServerEvent.DeviceToolCallCancelled(callId)))
+
+    @Test
+    fun `a call the server cancels is ended, journaled and not answered`() = runTest {
+        start()
+        var ended = false
+        handler = {
+            try {
+                awaitCancellation()
+            } finally {
+                ended = true
+            }
+        }
+        emitCall("a", call("c1"))
+
+        emitCancel("a", "c1")
+
+        assertTrue(ended)
+        assertTrue(api("a").answered.isEmpty())
+        assertEquals(DeviceToolErrors.CANCELLED, rows.single().summary.substringAfterLast(": "))
+        assertEquals(JournalOutcome.FAILED, rows.single().outcome)
+        assertTrue("the server stopped waiting" in rows.single().detail)
+    }
+
+    @Test
+    fun `a cancel only ends that call of that server`() = runTest {
+        start()
+        val gate = CompletableDeferred<DeviceToolOutcome>()
+        handler = { gate.await() }
+        emitCall("a", call("c1"))
+        emitCall("a", call("c2"))
+        emitCall("b", call("c1"))
+
+        emitCancel("a", "c1")
+        emitCancel("a", "nobody")
+        gate.complete(DeviceToolOutcome.Ok(shown()))
+
+        assertEquals(listOf("c2"), api("a").answered.map { it.first })
+        assertEquals(listOf("c1"), api("b").answered.map { it.first })
+    }
+
+    @Test
+    fun `a cancel that comes after the end changes nothing`() = runTest {
+        start()
+        emitCall("a", call("c1"))
+
+        emitCancel("a", "c1")
+
+        assertEquals(listOf("c1"), api("a").answered.map { it.first })
+        assertEquals(listOf(JournalOutcome.DONE), rows.map { it.outcome })
+    }
+
+    @Test
+    fun `a call cut because the app closes is journaled too`() = runTest {
+        val running = start()
+        handler = { awaitCancellation() }
+        emitCall("a", call("c1"))
+
+        running.cancelAndJoin()
+
+        assertEquals(DeviceToolErrors.CANCELLED, rows.single().summary.substringAfterLast(": "))
+        assertTrue(api("a").answered.isEmpty())
+    }
+
+    @Test
+    fun `the tools a server does not know are told, until it knows them`() = runTest {
+        grant("a", "dev", DeviceTool.NOTIFY, DeviceTool.RUN_ON_USER_COMPUTER)
+        grant("a", "ops", DeviceTool.RUN_ON_USER_COMPUTER)
+        api("a").announceResult = ApiResult.Ok(AgentToolsAnswer(mapOf("dev" to setOf("notify")), emptyList()))
+        start()
+        emit("a", StreamUpdate.Connected)
+
+        assertEquals(mapOf("a" to setOf(DeviceTool.RUN_ON_USER_COMPUTER)), runtime.unknownTools.value)
+
+        val all = setOf("notify", "run_on_user_computer")
+        api("a").announceResult = ApiResult.Ok(AgentToolsAnswer(mapOf("dev" to all, "ops" to all), emptyList()))
+        emit("a", StreamUpdate.Connected)
+
+        assertEquals(emptyMap(), runtime.unknownTools.value)
+    }
+
+    @Test
+    fun `an agent the server does not know says nothing about its tools`() = runTest {
+        grant("a", "dev", DeviceTool.NOTIFY)
+        api("a").announceResult = ApiResult.Ok(AgentToolsAnswer(emptyMap(), listOf("dev")))
+        start()
+
+        emit("a", StreamUpdate.Connected)
+
+        assertEquals(emptyMap(), runtime.unknownTools.value)
     }
 }
