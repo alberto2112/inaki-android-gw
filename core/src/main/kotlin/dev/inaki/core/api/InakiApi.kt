@@ -335,6 +335,22 @@ class InakiApi(
             )
         }
 
+    /** The user's devices, this one first, with what each grants the agent ([Me.DEVICE_TOOLSETS]). */
+    suspend fun devices(agentId: String): ApiResult<List<UserDevice>> = withIds(agentId) {
+        val url = url("v1", "devices").newBuilder().addQueryParameter("agent_id", agentId).build()
+        call<DevicesBody>(request(url).get()).map { it.devices }
+    }
+
+    /** The devices chosen in a session, besides the one that writes. */
+    suspend fun sessionDevices(sessionId: String): ApiResult<List<String>> = withIds(sessionId) {
+        call<DeviceIdsBody>(request(url("v1", "sessions", sessionId, "devices")).get()).map { it.ids }
+    }
+
+    /** Replaces them. One that is not the user's is refused (`404 dispositivo_no_encontrado`) and changes nothing. */
+    suspend fun chooseSessionDevices(sessionId: String, deviceIds: List<String>): ApiResult<List<String>> = withIds(sessionId) {
+        call<DeviceIdsBody>(request(url("v1", "sessions", sessionId, "devices")).put(jsonBody(DeviceIdsBody(deviceIds)))).map { it.ids }
+    }
+
     /**
      * Clears what an older server keeps from a previous announce, which survives disconnects there
      * (S11): one with a flat set takes an empty one, and one that retired it answers 410 and
@@ -486,6 +502,12 @@ class InakiApi(
         val agents: Map<String, AgentGrantBody> = emptyMap(),
         val ignored: IgnoredBody = IgnoredBody(),
     )
+
+    @Serializable
+    private data class DevicesBody(val devices: List<UserDevice>)
+
+    @Serializable
+    private data class DeviceIdsBody(@SerialName("device_ids") val ids: List<String>)
 
     @Serializable
     private data class LegacyToolsBody(val tools: List<String>)

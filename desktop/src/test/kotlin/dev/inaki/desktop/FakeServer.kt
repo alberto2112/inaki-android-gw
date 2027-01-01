@@ -265,6 +265,19 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
     @Volatile
     var toolsGiven: Map<String, List<String>>? = null
 
+    /** The devices of the user, as `GET /v1/devices` lists them; null for a server that does not. */
+    @Volatile
+    var devices: String? = null
+
+    /** The devices chosen in each session. */
+    val chosenDevices = ConcurrentHashMap<String, List<String>>()
+
+    private fun sessionDevices(request: RecordedRequest): MockResponse {
+        val id = request.url.pathSegments[2]
+        if (request.method == "PUT") chosenDevices[id] = Json.parseToJsonElement(request.body!!.utf8()).jsonObject.getValue("device_ids").jsonArray.map { it.jsonPrimitive.content }
+        return json(200, """{"device_ids":[${chosenDevices[id].orEmpty().joinToString { "\"$it\"" }}]}""")
+    }
+
     /** What the app answered to each call, by its id. */
     val toolAnswers = CopyOnWriteArrayList<Pair<String, JsonObject>>()
 
@@ -386,7 +399,7 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
             pairingHeld?.await().let { if (token in request.body!!.utf8()) json(200, """{"token_dispositivo":"device-tok","device_id":"dev1","usuario":$USER,"agentes":${agents()}}""")
             else json(401, """{"error":"token_invalido","detalle":"no"}""") }
         request.headers["Authorization"] != "Bearer device-tok" -> json(401, """{"error":"token_invalido","detalle":"no"}""")
-        request.url.encodedPath == "/v1/me" -> json(200, """{"usuario":${USER.replace("usuario", role)},"agentes":${agents()},"capacidades":["client_message_id","message_queue"]}""")
+        request.url.encodedPath == "/v1/me" -> json(200, """{"usuario":${USER.replace("usuario", role)},"agentes":${agents()},"capacidades":["client_message_id","message_queue"${if (devices != null) ""","device_toolsets"""" else ""}]}""")
         request.url.encodedPath == "/v1/events" -> run { listeningHeld?.await(); stream() }
         request.url.encodedPath == "/v1/sessions" && request.method == "POST" -> {
             sessions["created"] = session("created", null, updated = "2026-01-03T10:00:00Z")
@@ -415,6 +428,8 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
             if (knowsBackup && text.startsWith("/backup")) return json(200, """{"estado":"comando","mensaje_id":${write(session, "user", text)}}""")
             json(202, """{"estado":"${if (busy) "encolado" else "iniciado"}"$waits,"mensaje_id":${write(session, "user", text, attached + mine + waits)}${voiceWarning?.let { ""","aviso":"$it"""" }.orEmpty()}}""")
         }
+        request.url.encodedPath == "/v1/devices" && devices != null -> json(200, """{"devices":[$devices]}""")
+        request.url.encodedPath.startsWith("/v1/sessions/") && request.url.encodedPath.endsWith("/devices") -> sessionDevices(request)
         request.url.encodedPath.endsWith("/avatar") -> avatar(request)
         request.url.encodedPath.endsWith("/instructions") -> request.url.pathSegments[2].let { id ->
             if (request.method == "PUT") instructions[id] = Json.parseToJsonElement(request.body!!.utf8()).jsonObject.getValue("instrucciones").jsonPrimitive.content

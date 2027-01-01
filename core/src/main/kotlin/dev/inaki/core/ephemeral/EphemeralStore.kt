@@ -15,6 +15,8 @@ data class Ephemeral(
     val state: TurnState?,
     val createdAt: Long,
     val updatedAt: Long,
+    /** The devices chosen in it, besides this one. */
+    val deviceIds: List<String> = emptyList(),
 )
 
 /** Where ephemeral sessions and their history live: only the encrypted database (S9, D-1). */
@@ -38,6 +40,9 @@ interface EphemeralStore {
         title: String?,
         now: Long,
     )
+
+    /** Keeps the devices chosen in it. */
+    suspend fun chooseDevices(serverId: String, ephId: String, deviceIds: List<String>)
 
     /** Forgets the ephemeral and its whole history. */
     suspend fun delete(serverId: String, ephId: String)

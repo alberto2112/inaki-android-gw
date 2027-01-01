@@ -52,7 +52,7 @@ import java.io.IOException
 import java.util.UUID
 
 /** What one open persistent session needs from its server; [events] are that server's live events. */
-interface ChatSource {
+interface ChatSource : ChatDevicesSource {
     /** The server this session lives on: with a file id it names a downloaded file. */
     val serverId: String
     val sessionId: String
@@ -260,6 +260,9 @@ sealed interface ChatProblem {
     data object RenameFailed : ChatProblem
     data object MarkUnreadFailed : ChatProblem
 
+    /** The devices chosen in the chat could not be kept: they are the ones there were. */
+    data object DevicesNotKept : ChatProblem
+
     /** "Ir al mensaje" of a message a rewind erased since: the chat opened normally instead. */
     data object MessageNotFound : ChatProblem
 
@@ -359,6 +362,8 @@ data class ChatState(
     val unreadScroll: Boolean = false,
     /** The slash commands this user may run here; empty while the role is unknown (gateway-slash-commands S6). */
     val commands: List<SlashCommand> = emptyList(),
+    /** The user's devices and the ones chosen in this chat (client-declared-tools S5). */
+    val devices: ChatDevices = ChatDevices(),
 ) {
     /** The agent's messages from the "new messages" line on: the person's own and tool calls are not new to read (first-unread S3). */
     fun newCount(): Int {
@@ -467,7 +472,11 @@ class ChatViewModel(
 
     private var highlightJob: Job? = null
 
+    private val devices = DeviceChoice(source, viewModelScope) { mutable.update { it.copy(problem = ChatProblem.DevicesNotKept) } }
+
     init {
+        viewModelScope.launch { devices.devices.collect { now -> mutable.update { it.copy(devices = now) } } }
+        devices.refresh()
         // A deleted session forgets its draft. The text of an edit or a rewind is not one: if this is cut, the original
         // goes, or nothing was erased, and sent later it would be a new message.
         viewModelScope.keepDraft(draft, state.map { if (it.deleted) "" else it.edit?.takeIf(QueuedEdit::open)?.draft ?: it.rewind?.draft ?: it.draft }) { saved ->
@@ -487,6 +496,7 @@ class ChatViewModel(
         viewModelScope.launch {
             source.reconnected.collect {
                 viewModelScope.launch { askTellsRead() }
+                devices.refresh()
                 load()
             }
         }
@@ -513,6 +523,12 @@ class ChatViewModel(
         }
         viewModelScope.launch { inSight.collect { markSeen() } }
     }
+
+    /** The list of devices is about to be looked at. */
+    fun refreshDevices() = devices.refresh()
+
+    /** Uses a device in this chat besides this one, or stops using it. */
+    fun chooseDevice(id: String, use: Boolean) = devices.choose(id, use)
 
     private suspend fun askTellsRead() {
         val tells = source.tellsRead() ?: return

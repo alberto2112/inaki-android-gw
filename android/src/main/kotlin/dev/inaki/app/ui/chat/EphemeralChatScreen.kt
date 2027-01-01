@@ -35,6 +35,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -67,6 +70,12 @@ fun EphemeralChatScreen(
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(state.closed) { if (state.closed) onClosed() }
+    var choosingDevices by rememberSaveable { mutableStateOf(false) }
+    val openDevices = {
+        viewModel.refreshDevices()
+        choosingDevices = true
+    }
+    if (choosingDevices) DevicesSheet(state.devices, agentName, viewModel::chooseDevice, onDismiss = { choosingDevices = false })
 
     val problem = state.problem
     val problemText = problem?.let { problemMessage(it, agentName) }
@@ -103,6 +112,10 @@ fun EphemeralChatScreen(
                     }
                 },
                 actions = {
+                    // This chat has no menu.
+                    if (state.devices.others.isNotEmpty()) {
+                        IconButton(onClick = openDevices) { Icon(DevicesIcon, contentDescription = stringResource(R.string.chat_devices)) }
+                    }
                     OutlinedButton(onClick = viewModel::askClose, modifier = Modifier.padding(end = 8.dp)) {
                         Text(stringResource(R.string.ephemeral_close), color = MaterialTheme.colorScheme.primary)
                     }
@@ -120,6 +133,7 @@ fun EphemeralChatScreen(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 )
+                DevicesInUse(state.devices, onOpen = openDevices)
                 Composer(
                     draft = state.draft,
                     working = state.turn != null,

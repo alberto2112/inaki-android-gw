@@ -162,7 +162,7 @@ internal fun Chat(
                 }
                 connection?.let { ConnectionNotice(it, onServers, onReconnect) }
                 Composer(
-                    state, talk, picking, voice, onSent,
+                    state, talk, agent, picking, voice, onSent,
                     onAttach = { picking.attach { system.askWhatToSend() } },
                     onPaste = { system.copied()?.let { read -> picking.attach { withContext(Dispatchers.IO) { read() } } } != null },
                 )
@@ -238,6 +238,7 @@ internal fun ChatProblem.text(agent: String): String? = when (this) {
     is ChatProblem.FileSaved -> stringResource(Res.string.file_saved, name)
     ChatProblem.EditTooLate -> stringResource(Res.string.chat_edit_too_late)
     is ChatProblem.EditFailed -> stringResource(if (error is ApiResult.NetworkError) Res.string.chat_edit_offline else Res.string.chat_edit_failed)
+    ChatProblem.DevicesNotKept -> stringResource(Res.string.chat_devices_failed)
     ChatProblem.RewindUnconfirmed -> stringResource(Res.string.chat_rewind_unconfirmed)
     is ChatProblem.RewindFailed -> stringResource(
         when (val why = error) {

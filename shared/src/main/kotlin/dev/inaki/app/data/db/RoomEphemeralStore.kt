@@ -8,6 +8,8 @@ import dev.inaki.core.ephemeral.EphemeralStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import dev.inaki.core.api.lastShown
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 
 /** [EphemeralStore] on the encrypted Room database; messages and state are kept as JSON. */
 class RoomEphemeralStore(db: InakiDaos) : EphemeralStore {
@@ -27,6 +29,7 @@ class RoomEphemeralStore(db: InakiDaos) : EphemeralStore {
             ephemeral.state?.let { InakiApi.JSON.encodeToString(TurnState.serializer(), it) },
             ephemeral.createdAt,
             ephemeral.updatedAt,
+            ephemeral.deviceIds.encoded(),
         ),
     )
 
@@ -56,6 +59,9 @@ class RoomEphemeralStore(db: InakiDaos) : EphemeralStore {
         now,
     )
 
+    override suspend fun chooseDevices(serverId: String, ephId: String, deviceIds: List<String>) =
+        dao.chooseDevices(serverId, ephId, deviceIds.encoded())
+
     /** The ephemeral is gone, and so is its place in a folder. */
     override suspend fun delete(serverId: String, ephId: String) {
         dao.delete(serverId, ephId)
@@ -71,7 +77,12 @@ private fun EphemeralEntity.toEphemeral() = Ephemeral(
     state?.let { InakiApi.JSON.decodeFromString(TurnState.serializer(), it) },
     createdAt,
     updatedAt,
+    devices?.let { InakiApi.JSON.decodeFromString(DEVICE_IDS, it) }.orEmpty(),
 )
+
+private val DEVICE_IDS = ListSerializer(String.serializer())
+
+private fun List<String>.encoded(): String? = takeIf { it.isNotEmpty() }?.let { InakiApi.JSON.encodeToString(DEVICE_IDS, it) }
 
 /** A kept message, or null for one that no longer decodes: a preview never breaks the list. */
 internal fun decodeOrNull(json: String): Message? =

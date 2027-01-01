@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** What one open ephemeral needs: its local copy (S9) and the server's turn endpoint (S6). */
-interface EphemeralChatSource {
+interface EphemeralChatSource : ChatDevicesSource {
     suspend fun ephemeral(): Ephemeral?
 
     /** The conversation kept on this device, oldest first. */
@@ -58,6 +58,8 @@ data class EphemeralChatState(
     val returnedFiles: List<SharedFile> = emptyList(),
     /** Voice notes that did not reach a turn: a screen that can put them back does. */
     val returnedVoices: List<Upload> = emptyList(),
+    /** The user's devices and the ones chosen in this chat (client-declared-tools S5). */
+    val devices: ChatDevices = ChatDevices(),
 ) {
     /** What the person wrote and no turn has kept yet, in one text: on its way, waiting, or still in the box. */
     val unsettled: String
@@ -97,6 +99,8 @@ class EphemeralChatViewModel(
     private var online = true
     private var retry: Job? = null
 
+    private val devices = DeviceChoice(source, viewModelScope) { mutable.update { it.copy(problem = ChatProblem.DevicesNotKept) } }
+
     private class Sent(
         val text: String,
         val voice: Upload? = null,
@@ -107,6 +111,7 @@ class EphemeralChatViewModel(
     )
 
     init {
+        viewModelScope.launch { devices.devices.collect { now -> mutable.update { it.copy(devices = now) } } }
         // A closed ephemeral forgets its draft.
         viewModelScope.keepDraft(draft, state.map { if (it.closed) "" else if (keepsUnsettled) it.unsettled else it.draft }) { saved ->
             mutable.update { if (it.draft.isEmpty()) it.copy(draft = saved) else it }
@@ -115,6 +120,7 @@ class EphemeralChatViewModel(
             val stored = source.ephemeral()
             ephemeral = stored
             history = source.history()
+            devices.restore(stored?.deviceIds.orEmpty().toSet())
             mutable.update { it.copy(title = stored?.title, loading = false) }
             showHistory()
             loaded.complete(Unit)
@@ -122,10 +128,23 @@ class EphemeralChatViewModel(
         viewModelScope.launch {
             source.online.collect {
                 online = it
-                if (it) sendQueued()
+                if (it) {
+                    sendQueued()
+                    devices.refresh()
+                }
             }
         }
     }
+
+    /** The list of devices is about to be looked at. */
+    fun refreshDevices() = devices.refresh()
+
+    /** Uses a device in this chat besides this one, or stops using it. */
+    fun chooseDevice(id: String, use: Boolean) = devices.choose(id, use)
+
+    /** What goes to the server with what the person just said: the whole conversation (D-1). */
+    private fun turn(current: Ephemeral, text: String?) =
+        EphemeralTurn(current.agentId, current.ephId, history.takeLast(HISTORY_LIMIT), current.state, text, devices.chosen.toList())
 
     fun setDraft(text: String) = mutable.update { it.copy(draft = text) }
 
@@ -148,7 +167,7 @@ class EphemeralChatViewModel(
         mutable.update {
             it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, "", pending = true, voice = true, sentAt = clock()))
         }
-        val turn = EphemeralTurn(current.agentId, current.ephId, history.takeLast(HISTORY_LIMIT), current.state, null)
+        val turn = turn(current, null)
         entry.job = viewModelScope.launch { source.send(turn, voice).collect { onEvent(key, it) } }
     }
 
@@ -175,7 +194,7 @@ class EphemeralChatViewModel(
         mutable.update {
             it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, body, uploads.map(Upload::shown), pending = true, sentAt = clock()))
         }
-        val turn = EphemeralTurn(current.agentId, current.ephId, history.takeLast(HISTORY_LIMIT), current.state, body.ifEmpty { null })
+        val turn = turn(current, body.ifEmpty { null })
         entry.job = viewModelScope.launch { source.send(turn, files = uploads).collect { onEvent(key, it) } }
     }
 
@@ -215,7 +234,7 @@ class EphemeralChatViewModel(
         mutable.update {
             it.copy(problem = null, messages = it.messages + ChatBubble(key, ChatRole.USER, text, pending = true, sentAt = clock()))
         }
-        val turn = EphemeralTurn(current.agentId, current.ephId, history.takeLast(HISTORY_LIMIT), current.state, text)
+        val turn = turn(current, text)
         entry.job = viewModelScope.launch { source.send(turn).collect { onEvent(key, it) } }
     }
 

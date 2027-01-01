@@ -789,6 +789,50 @@ class InakiApiTest {
     }
 
     @Test
+    fun `the devices of the user come with what each grants the agent`() = runTest {
+        respond(
+            200,
+            """{"devices":[{"id":"mac","name":"Mac","platform":"macos","connected":true,"current":true,"tools":[]},""" +
+                """{"id":"old","name":"Tablet","platform":null,"connected":false,"current":false,"tools":["fridge_temperature"]}]}""",
+        )
+
+        val devices = api.devices("dev").ok()
+
+        assertEquals(
+            listOf(
+                UserDevice("mac", "Mac", "macos", connected = true, current = true),
+                UserDevice("old", "Tablet", tools = listOf("fridge_temperature")),
+            ),
+            devices,
+        )
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/v1/devices", request.url.encodedPath)
+        assertEquals("dev", request.url.queryParameter("agent_id"))
+    }
+
+    @Test
+    fun `the devices of a session are read and replaced whole`() = runTest {
+        respond(200, """{"device_ids":["phone"]}""")
+        respond(200, """{"device_ids":[]}""")
+        respond(404, """{"error":"dispositivo_no_encontrado","detalle":"x"}""")
+
+        assertEquals(listOf("phone"), api.sessionDevices("s1").ok())
+        assertEquals(emptyList(), api.chooseSessionDevices("s1", emptyList()).ok())
+        assertEquals("dispositivo_no_encontrado", assertIs<ApiResult.HttpError>(api.chooseSessionDevices("s1", listOf("x"))).error)
+
+        val asked = List(3) { server.takeRequest() }.map { Triple(it.method, it.url.encodedPath, it.body?.utf8().orEmpty()) }
+        assertEquals(
+            listOf(
+                Triple("GET", "/v1/sessions/s1/devices", ""),
+                Triple("PUT", "/v1/sessions/s1/devices", """{"device_ids":[]}"""),
+                Triple("PUT", "/v1/sessions/s1/devices", """{"device_ids":["x"]}"""),
+            ),
+            asked,
+        )
+    }
+
+    @Test
     fun `a server that retired the flat set has emptied it all the same`() = runTest {
         respond(410, """{"error":"anuncio_retirado","detalle":"x"}""")
 

@@ -7,13 +7,15 @@ What changes for the people who use the app, newest version first.
 ### New
 
 - **The same folders on all your devices.** Your folders, their names, their order and the sessions in them are now kept by your servers, so what you do here shows on your other devices, and the other way round. Without connection you go on as always, and it is sent when the server is back. Whether a folder is folded, its style and the ephemeral sessions in it stay on each device.
+- **Use your other devices from a chat.** The agent now has the tools of the device you write from. To add another, open "Other devices" in the chat's menu and tick it: from your phone it can run something on your Mac, and from your Mac it can find your phone. Each chat keeps its own choice, the same on all your devices, and a line over the box says what else is in use. What each device lets an agent do is still turned on in that device.
 - **Two folders cannot share a name.** Create one with a name you already have and the session goes into that folder.
 
 ### Changed
 
 - **Your folders start from scratch.** The ones you had on this phone are gone after updating. Their sessions are not touched: they go back to the list.
+- **In a chat, the agent no longer has the tools of all your devices at once.** Only those of the one you write from and the ones you tick. Telegram goes on as before.
 
-The server needs to be updated too. Until it is, your folders stay on this phone, and they are sent once it can keep them.
+The server needs to be updated too. Until it is, your folders stay on this phone, and they are sent once it can keep them. The tools of this phone do not work until then either.
 
 ## 0.1.29
 

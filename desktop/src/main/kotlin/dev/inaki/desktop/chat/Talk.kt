@@ -16,6 +16,12 @@ internal interface Talk {
     /** Ends the running turn. */
     fun stop()
 
+    /** The list of devices is about to be looked at. */
+    fun refreshDevices()
+
+    /** Uses a device of the person in this chat besides this computer, or stops using it. */
+    fun chooseDevice(id: String, use: Boolean)
+
     /** Takes out a message that waits, by its id. */
     fun cancelQueued(id: Long)
 
@@ -39,6 +45,8 @@ internal class SessionTalk(private val chat: ChatViewModel) : Talk {
     override fun sendShared(text: String, files: List<SharedFile>) = chat.sendShared(text, files)
     override fun sendVoice(note: Upload) = chat.sendVoice(note)
     override fun stop() = chat.stop()
+    override fun refreshDevices() = chat.refreshDevices()
+    override fun chooseDevice(id: String, use: Boolean) = chat.chooseDevice(id, use)
     override fun cancelQueued(id: Long) = chat.cancelQueued(id)
     override fun retryQueued(id: Long) = chat.retryQueued(id)
     override fun startEdit(clientMessageId: String) = chat.startEdit(clientMessageId)

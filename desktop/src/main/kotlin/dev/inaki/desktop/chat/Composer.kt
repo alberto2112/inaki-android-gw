@@ -57,6 +57,7 @@ import org.jetbrains.compose.resources.stringResource
 internal fun Composer(
     state: ChatState,
     chat: Talk,
+    agent: String,
     picking: Picking,
     voice: VoiceNote,
     onSent: () -> Unit,
@@ -159,8 +160,12 @@ internal fun Composer(
         } else {
             PickedRow(picking, Modifier.padding(start = 12.dp))
         }
+        DevicesInUse(state.devices, Modifier.padding(start = 12.dp))
         if (recording) VoiceBar(voice, onSend = ::sendVoice) else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!correcting) IconButton(onClick = onAttach) { Icon(AttachIcon, contentDescription = stringResource(Res.string.chat_attach)) }
+            if (!correcting) Row {
+                IconButton(onClick = onAttach) { Icon(AttachIcon, contentDescription = stringResource(Res.string.chat_attach)) }
+                DevicesButton(state.devices, agent, onOpen = chat::refreshDevices, onChoose = chat::chooseDevice)
+            }
             OutlinedTextField(
                 value = typed,
                 onValueChange = ::type,

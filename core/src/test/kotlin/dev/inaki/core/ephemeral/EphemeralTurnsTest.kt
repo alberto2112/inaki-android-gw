@@ -140,6 +140,18 @@ class EphemeralTurnsTest {
     }
 
     @Test
+    fun `the chosen devices travel with the turn, and only when there are some`() = runTest {
+        repeat(2) { sse(event("turn.failed", """{"error_clase":"X"}""")) }
+
+        turns.send(turn().copy(deviceIds = listOf("phone", "studio"))).toList()
+        turns.send(turn()).toList()
+
+        val sent = List(2) { Json.parseToJsonElement(server.takeRequest().body!!.utf8()).jsonObject }
+        assertEquals(listOf("phone", "studio"), sent[0]["device_ids"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertNull(sent[1]["device_ids"])
+    }
+
+    @Test
     fun `an unreadable final is surfaced as interrupted, not as a silent hang`() = runTest {
         sse("event: final\ndata: {\"respuesta\":\n\n")
 

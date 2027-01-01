@@ -49,8 +49,25 @@ data class Me(
 
         /** The server keeps the folders of the sessions list. */
         const val FOLDERS = "folders"
+
+        /** The devices declare their tools, and a chat chooses which ones it uses besides the one that writes. */
+        const val DEVICE_TOOLSETS = "device_toolsets"
     }
 }
+
+/** A device of the user, as `GET /v1/devices` tells it for one agent. */
+@Serializable
+data class UserDevice(
+    val id: String,
+    val name: String,
+    /** `android`, `macos`, `linux`… or null when it never declared its tools. */
+    val platform: String? = null,
+    val connected: Boolean = false,
+    /** The one that asks. */
+    val current: Boolean = false,
+    /** What it grants that agent, by the name each tool has in the server. */
+    val tools: List<String> = emptyList(),
+)
 
 /** A folder of the sessions list as a server keeps it: only that server's sessions are in it. */
 @Serializable

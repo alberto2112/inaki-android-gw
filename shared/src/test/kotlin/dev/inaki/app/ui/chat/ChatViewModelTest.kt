@@ -24,6 +24,7 @@ import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.SendState
 import dev.inaki.core.api.Session
 import dev.inaki.core.api.Upload
+import dev.inaki.core.api.UserDevice
 import okhttp3.RequestBody.Companion.toRequestBody
 import dev.inaki.core.events.ServerEvent
 import dev.inaki.core.outbox.QueuedFile
@@ -114,6 +115,12 @@ class ChatViewModelTest {
             cancelledQueued += id
             queued.value = queued.value.filterNot { it.id == id }
         }
+        var userDevices: List<UserDevice>? = emptyList()
+        var chosenDevices: Set<String> = emptySet()
+        var keepsDevices = true
+        override suspend fun devices() = userDevices
+        override suspend fun chosenDevices() = chosenDevices
+        override suspend fun chooseDevices(ids: Set<String>) = ids.takeIf { keepsDevices }?.also { chosenDevices = it }
         var tells: Boolean? = null
         override suspend fun tellsRead() = tells
         val edits = mutableListOf<String>()
@@ -289,6 +296,38 @@ class ChatViewModelTest {
 
     private fun page(vararg newestFirst: Message, next: Long? = null) =
         ApiResult.Ok(MessagePage(newestFirst.toList(), next))
+
+    // --- devices (client-declared-tools S5) ---------------------------------------------
+
+    private val phone = UserDevice("phone", "Pixel", "android", connected = true, tools = listOf("get_location"))
+
+    @Test
+    fun `the devices of the chat come as it opens, and again on reconnecting`() {
+        source.userDevices = null
+        val vm = vm()
+        assertEquals(ChatDevices(), vm.state.value.devices)
+
+        source.userDevices = listOf(phone)
+        source.chosenDevices = setOf("phone")
+        source.reconnected.tryEmit(Unit)
+
+        assertEquals(listOf(phone), vm.state.value.devices.using)
+    }
+
+    @Test
+    fun `a device is chosen for this chat, and one that could not be kept is said`() {
+        source.userDevices = listOf(phone)
+        val vm = vm()
+
+        vm.chooseDevice("phone", true)
+        assertEquals(setOf("phone"), source.chosenDevices)
+        assertNull(vm.state.value.problem)
+
+        source.keepsDevices = false
+        vm.chooseDevice("phone", false)
+        assertEquals(setOf("phone"), vm.state.value.devices.chosen)
+        assertEquals(ChatProblem.DevicesNotKept, vm.state.value.problem)
+    }
 
     // --- opening -----------------------------------------------------------------------
 

@@ -69,6 +69,22 @@ class RoomEphemeralStoreTest {
         assertEquals(400, saved.updatedAt)
     }
 
+    /** client-declared-tools S5: the choice is kept with the chat, and a turn does not touch it. */
+    @Test
+    fun `an ephemeral keeps the devices chosen in it`() = runTest {
+        store.create(eph("aaaaaaaa"))
+        store.create(eph("bbbbbbbb").copy(deviceIds = listOf("studio")))
+        assertEquals(emptyList(), store.get("srv-1", "aaaaaaaa")!!.deviceIds)
+
+        store.chooseDevices("srv-1", "aaaaaaaa", listOf("phone", "studio"))
+        store.appendTurn("srv-1", "aaaaaaaa", listOf(msg("user", "x")), TurnState(), null, now = 300)
+        assertEquals(listOf("phone", "studio"), store.get("srv-1", "aaaaaaaa")!!.deviceIds)
+        assertEquals(listOf("studio"), store.get("srv-1", "bbbbbbbb")!!.deviceIds)
+
+        store.chooseDevices("srv-1", "aaaaaaaa", emptyList())
+        assertEquals(emptyList(), store.get("srv-1", "aaaaaaaa")!!.deviceIds)
+    }
+
     /** S9: closing deletes the ephemeral and its history; others stay. */
     /** chat-list-cards S7: each ephemeral's newest readable message. */
     @Test

@@ -7,6 +7,7 @@ import dev.inaki.core.api.HttpErrors
 import dev.inaki.core.api.Message
 import dev.inaki.core.api.TurnState
 import dev.inaki.core.api.Upload
+import dev.inaki.core.api.UserDevice
 import okhttp3.RequestBody.Companion.toRequestBody
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.ephemeral.EphemeralEvent
@@ -56,6 +57,14 @@ class EphemeralChatViewModelTest {
         override suspend fun appendTurn(messages: List<Message>, state: TurnState, title: String?) {
             history += messages
             stored = stored.copy(state = state, title = title ?: stored.title)
+        }
+
+        var userDevices: List<UserDevice>? = emptyList()
+        override suspend fun devices() = userDevices
+        override suspend fun chosenDevices() = stored.deviceIds.toSet()
+        override suspend fun chooseDevices(ids: Set<String>): Set<String> {
+            stored = stored.copy(deviceIds = ids.toList())
+            return ids
         }
 
         override suspend fun close(): ApiResult<Unit> {
@@ -115,6 +124,39 @@ class EphemeralChatViewModelTest {
         assertEquals("Ferritina", vm.state.value.title)
         assertEquals(listOf("antes", "vale", "¿es baja?", "Depende."), src.history.map { it.content })
         assertEquals(TurnState(mapOf("x" to 1)), src.stored.state)
+    }
+
+    /** client-declared-tools S5: the server keeps nothing of this chat, so its devices travel with every turn. */
+    @Test
+    fun `every turn carries the devices chosen in the chat, also the ones of an earlier visit`() {
+        src.userDevices = listOf("phone", "studio").map { UserDevice(it, it, tools = listOf("notify")) }
+        src.stored = src.stored.copy(deviceIds = listOf("phone"))
+        val vm = EphemeralChatViewModel(src)
+        vm.setDraft("uno")
+        vm.send()
+
+        vm.chooseDevice("studio", true)
+        vm.sendVoice(note)
+        vm.chooseDevice("phone", false)
+        vm.setDraft("dos")
+        vm.send()
+
+        assertEquals(listOf(listOf("phone"), listOf("phone", "studio"), listOf("studio")), src.turns.map { it.deviceIds })
+        assertEquals(listOf("studio"), src.stored.deviceIds)
+        assertEquals(listOf("studio"), vm.state.value.devices.using.map { it.id })
+    }
+
+    /** Without connection the devices are not known, but what was chosen is. */
+    @Test
+    fun `what was chosen travels though the devices could not be asked`() {
+        src.userDevices = null
+        src.stored = src.stored.copy(deviceIds = listOf("phone"))
+        val vm = EphemeralChatViewModel(src)
+
+        vm.setDraft("uno")
+        vm.send()
+
+        assertEquals(listOf("phone"), src.turns.single().deviceIds)
     }
 
     private val note = Upload("voz.m4a", "audio/mp4", byteArrayOf(1, 2).toRequestBody())

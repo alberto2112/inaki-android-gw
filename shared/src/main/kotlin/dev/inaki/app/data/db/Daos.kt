@@ -314,6 +314,9 @@ interface EphemeralDao {
     @Query("UPDATE ephemerals SET state = :state, title = COALESCE(:title, title), updatedAt = :now WHERE serverId = :serverId AND ephId = :ephId")
     suspend fun updateTurn(serverId: String, ephId: String, state: String, title: String?, now: Long)
 
+    @Query("UPDATE ephemerals SET devices = :devices WHERE serverId = :serverId AND ephId = :ephId")
+    suspend fun chooseDevices(serverId: String, ephId: String, devices: String?)
+
     @Query("DELETE FROM ephemerals WHERE serverId = :serverId AND ephId = :ephId")
     suspend fun delete(serverId: String, ephId: String)
 
