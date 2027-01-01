@@ -16,6 +16,7 @@ import dev.inaki.app.data.db.AutoPlayDao
 import dev.inaki.app.data.db.AutoPlayEntity
 import dev.inaki.app.data.db.DraftDao
 import dev.inaki.app.data.db.DraftEntity
+import dev.inaki.app.data.db.EPHEMERAL_DEVICES_MIGRATION
 import dev.inaki.app.data.db.EphemeralDao
 import dev.inaki.app.data.db.EphemeralEntity
 import dev.inaki.app.data.db.EphemeralMessageEntity
@@ -83,7 +84,7 @@ import java.io.File
         WaitingSmsEntity::class,
         SmsTurnEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class DesktopDatabase : RoomDatabase(), InakiDaos {
@@ -110,8 +111,13 @@ abstract class DesktopDatabase : RoomDatabase(), InakiDaos {
             override fun migrate(connection: SQLiteConnection) = FOLDER_SYNC_MIGRATION.forEach(connection::execSQL)
         }
 
+        /** 2 → 3: an ephemeral keeps the devices chosen in it (client-declared-tools S5). */
+        private val ADD_EPHEMERAL_DEVICES = object : Migration(2, 3) {
+            override fun migrate(connection: SQLiteConnection) = connection.execSQL(EPHEMERAL_DEVICES_MIGRATION)
+        }
+
         /** Every schema step, oldest first: an installed database is migrated, never dropped. */
-        private val MIGRATIONS = arrayOf<Migration>(FOLDER_SYNC)
+        private val MIGRATIONS = arrayOf<Migration>(FOLDER_SYNC, ADD_EPHEMERAL_DEVICES)
 
         /** Opens the database at [file], creating it the first time. Not encrypted by the app: it relies on the disk being so (FileVault). */
         fun open(file: File, driver: SQLiteDriver = BundledSQLiteDriver()): DesktopDatabase {

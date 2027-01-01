@@ -30,7 +30,6 @@ class ComputerToolDispatcherTest {
     private val dispatcher = ComputerToolDispatcher(
         grant = { key -> if (key == dev) grant else AgentToolGrant() },
         runner = object : CommandRunner {
-            override val computer = "Studio"
             override val os = "macOS 26"
             override fun folder(asked: String?) = if (asked == "/nowhere") null else asked ?: "/Users/ana"
             override suspend fun run(request: CommandRequest): CommandResult {
@@ -38,6 +37,7 @@ class ComputerToolDispatcherTest {
                 return result
             }
         },
+        name = { "Studio" },
         confirmer = { request ->
             asked += assertIs<CommandConfirmationRequest>(request)
             answer()
@@ -185,11 +185,32 @@ class ComputerToolDispatcherTest {
             buildJsonObject { put("command", "ls"); put("timeout", "60") },
             buildJsonObject { put("command", "ls"); put("working_dir", " ") },
             buildJsonObject { put("command", "ls"); put("working_dir", 3) },
+            buildJsonObject { put("command", JsonNull) },
         )
         for (args in wrong) assertEquals(DeviceToolErrors.INVALID_ARGS, error(call(args)), "$args")
 
         assertEquals(emptyList(), asked)
         assertEquals(emptyList(), ran)
+    }
+
+    @Test
+    fun `an argument it does not know runs nothing and is named`() = runTest {
+        val outcome = dispatcher.handle("s1", call(buildJsonObject { put("command", "ls"); put("shell", "zsh"); put("cwd", "/") }))
+
+        val error = assertIs<DeviceToolOutcome.Error>(outcome)
+        assertEquals(DeviceToolErrors.INVALID_ARGS, error.error)
+        assertEquals("Unknown arguments: cwd, shell. Nothing ran.", error.detail)
+        assertEquals(emptyList(), asked)
+        assertEquals(emptyList(), ran)
+    }
+
+    @Test
+    fun `an argument that is null was not given`() = runTest {
+        val args = buildJsonObject { put("command", "ls"); put("timeout", JsonNull); put("working_dir", JsonNull) }
+
+        assertIs<DeviceToolOutcome.Ok>(dispatcher.handle("s1", call(args, expires = now.plusSeconds(250))))
+
+        assertEquals(listOf(CommandRequest("ls", "/Users/ana", Duration.ofSeconds(120))), ran)
     }
 
     @Test

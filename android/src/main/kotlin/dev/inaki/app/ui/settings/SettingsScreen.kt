@@ -47,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.inaki.app.R
 import dev.inaki.app.ui.player.MiniPlayerStrip
+import dev.inaki.app.data.device.DeviceName
 import dev.inaki.app.data.lock.LockSettings
 import dev.inaki.app.data.view.FolderStyle
 import dev.inaki.app.data.view.ListStyle
@@ -66,6 +68,7 @@ import dev.inaki.app.notifications.NotificationSound
 import dev.inaki.app.notifications.soundLabel
 import dev.inaki.app.ui.common.DismissibleSnackbarHost
 import dev.inaki.app.ui.notifications.rememberSoundPicker
+import dev.inaki.app.ui.sessions.NameDialog
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
@@ -96,6 +99,15 @@ data class StorageSettings(
     val onLimit: (MediaCacheLimit) -> Unit,
     /** Deletes the cached media that is not in use. */
     val onClear: () -> Unit,
+)
+
+/** How this device is called on the servers (client-declared-tools S12). */
+data class DeviceNameSetting(
+    val name: String,
+    /** Its name when it is given none. */
+    val own: String,
+    /** A blank one gives it back its own. */
+    val onName: (String) -> Unit,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -133,9 +145,12 @@ fun SettingsScreen(
     /** The sound of message notifications, unless an agent has its own; no Notifications category when null. */
     notificationSound: NotificationSound? = null,
     onNotificationSound: (NotificationSound) -> Unit = {},
+    /** No row when null. */
+    deviceName: DeviceNameSetting? = null,
 ) {
     val pickSound = rememberSoundPicker(onNotificationSound)
     var pickingLanguage by remember { mutableStateOf(false) }
+    var naming by rememberSaveable { mutableStateOf(false) }
     var confirmingClear by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val settings by lock.settings.collectAsStateWithLifecycle(LockSettings())
@@ -178,6 +193,24 @@ fun SettingsScreen(
                 },
             )
         }
+        if (naming && deviceName != null) {
+            val detail = stringResource(R.string.settings_device_name_detail)
+            val own = stringResource(R.string.settings_device_name_own, deviceName.own)
+            NameDialog(
+                title = stringResource(R.string.settings_device_name),
+                label = stringResource(R.string.settings_device_name_label),
+                confirm = stringResource(R.string.rename_save),
+                current = deviceName.name,
+                onConfirm = {
+                    naming = false
+                    deviceName.onName(it)
+                },
+                onDismiss = { naming = false },
+                hint = { if (it.isEmpty()) own else detail },
+                max = DeviceName.MAX,
+                usable = { it.trim() != deviceName.name },
+            )
+        }
         if (confirmingClear && storage != null) {
             AlertDialog(
                 onDismissRequest = { confirmingClear = false },
@@ -207,6 +240,15 @@ fun SettingsScreen(
                                 detail = AppLanguage.CHOICES.firstOrNull { it.first == language }?.second
                                     ?: stringResource(R.string.settings_language_system),
                                 modifier = Modifier.clickable { pickingLanguage = true },
+                            )
+                        }
+                    },
+                    deviceName?.let { device ->
+                        tile {
+                            SettingRow(
+                                title = stringResource(R.string.settings_device_name),
+                                detail = device.name,
+                                modifier = Modifier.clickable { naming = true },
                             )
                         }
                     },

@@ -10,6 +10,7 @@ import dev.inaki.core.devicetools.DeviceToolCall
 import dev.inaki.core.devicetools.DeviceToolErrors
 import dev.inaki.core.devicetools.DeviceToolJournal
 import dev.inaki.core.devicetools.DeviceToolOutcome
+import dev.inaki.core.devicetools.DeviceToolset
 import dev.inaki.core.events.ServerEvent
 import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.journal.Journal
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -33,18 +35,20 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 
-/** The calls of one server the device tools use (per-agent-device-tools S3, S11). */
+/** The calls of one server the device tools use (client-declared-tools S1, S2). */
 interface DeviceToolsApi {
-    suspend fun announce(grants: Map<String, AgentToolGrant>): ApiResult<AgentToolsAnswer>
+    /** Says how this device is called, the tools it has and what it grants each agent. */
+    suspend fun announce(name: String, grants: Map<String, AgentToolGrant>): ApiResult<AgentToolsAnswer>
 
-    /** Empties what a gateway older than per-agent grants kept from an earlier announce (S11). */
+    /** Empties what a gateway older than declared tools kept from an earlier announce (S11). */
     suspend fun clearLegacy(): ApiResult<Unit>
 
     suspend fun answer(callId: String, outcome: DeviceToolOutcome): ApiResult<Unit>
 }
 
-class InakiDeviceToolsApi(private val api: InakiApi) : DeviceToolsApi {
-    override suspend fun announce(grants: Map<String, AgentToolGrant>) = api.announceAgentTools(grants)
+/** [toolset] is what this device declares to every server. */
+class InakiDeviceToolsApi(private val api: InakiApi, private val toolset: DeviceToolset) : DeviceToolsApi {
+    override suspend fun announce(name: String, grants: Map<String, AgentToolGrant>) = api.announceToolset(toolset, name, grants)
 
     override suspend fun clearLegacy() = api.clearLegacyDeviceTools()
 
@@ -53,12 +57,12 @@ class InakiDeviceToolsApi(private val api: InakiApi) : DeviceToolsApi {
 
 /**
  * Makes this device a tool provider for every paired server (S1-S3, S10). Follows the live
- * updates: each connect, each grant change and each change of a server's agents announces what
+ * updates: each connect, each new name, each grant change and each change of a server's agents announces what
  * each agent of that server was granted (per-agent-device-tools S15); each `device.tool_call` is
  * run, journaled and answered. Calls run independently, so a slow SMS confirmation never holds
  * back another call or another server.
  *
- * A server older than per-agent grants (404 or 405 on the announce) gets its old flat set
+ * A server older than declared tools (404 or 405 on the announce) gets what it kept from before
  * emptied once per connect and is listed in [outdated] (S11). When a server's agent list
  * changes, the grants of the agents it no longer lists are forgotten (S10).
  *
@@ -68,6 +72,8 @@ class InakiDeviceToolsApi(private val api: InakiApi) : DeviceToolsApi {
  */
 class DeviceToolsRuntime(
     private val updates: Flow<LiveUpdate>,
+    /** How this device is called. */
+    private val name: Flow<String>,
     private val grants: Flow<Map<AgentKey, AgentToolGrant>>,
     /** The agents each paired server last listed for this user. */
     private val agents: Flow<Map<String, Set<String>>>,
@@ -83,7 +89,7 @@ class DeviceToolsRuntime(
     private val connected = ConcurrentHashMap.newKeySet<String>()
     private val announcing = ConcurrentHashMap<String, Mutex>()
 
-    /** Servers connected this session whose last connect found them older than per-agent grants. */
+    /** Servers connected this session whose last connect found them older than declared tools. */
     private val legacyCleared = ConcurrentHashMap.newKeySet<String>()
     private val _outdated = MutableStateFlow<Set<String>>(emptySet())
 
@@ -112,6 +118,10 @@ class DeviceToolsRuntime(
                 last = bodies
                 changed.filter { it in connected }.forEach { id -> launch { announce(id) } }
             }
+        }
+        launch {
+            // The first one goes with each connect.
+            name.distinctUntilChanged().drop(1).collect { connected.forEach { id -> launch { announce(id) } } }
         }
         updates.collect { (serverId, update) ->
             when (update) {
@@ -156,7 +166,7 @@ class DeviceToolsRuntime(
             try {
                 val api = apiFor(serverId) ?: return
                 val body = body(grants.first(), agents.first())[serverId].orEmpty()
-                when (val result = api.announce(body)) {
+                when (val result = api.announce(name.first(), body)) {
                     is ApiResult.Ok -> {
                         _outdated.update { it - serverId }
                         val unknown = body.filterKeys { it !in result.value.ignoredAgents }.flatMap { (agent, grant) ->
@@ -166,7 +176,7 @@ class DeviceToolsRuntime(
                     }
                     is ApiResult.HttpError -> if (result.status == 404 || result.status == 405) {
                         _outdated.update { it + serverId }
-                        // Once per connect: an older gateway keeps its last flat set across disconnects.
+                        // Once per connect: an older gateway keeps its last announce across disconnects.
                         if (legacyCleared.add(serverId)) {
                             val cleared = api.clearLegacy()
                             if (cleared !is ApiResult.Ok) {

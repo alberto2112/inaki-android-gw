@@ -9,6 +9,7 @@ import dev.inaki.core.api.MessagePage
 import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.Session
 import dev.inaki.core.api.Upload
+import dev.inaki.core.api.UserDevice
 import dev.inaki.core.events.ServerEvent
 import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.outbox.Outbox
@@ -172,6 +173,17 @@ class LiveChatSource(
         val waiting = pendingUnreads.first().firstOrNull { it.serverId == serverId && it.sessionId == sessionId }?.unread
         return waiting ?: ((session()?.unread ?: 0) > 0)
     }
+
+    /** A session just created may not be in the list yet: its agent is known once it is. */
+    override suspend fun devices(): List<UserDevice>? {
+        val agentId = cached.mapNotNull { all -> all.firstOrNull { it.serverId == serverId && it.session.id == sessionId } }.first().session.agentId
+        return manager.devicesOf(servers.get(serverId), agentId)
+    }
+
+    override suspend fun chosenDevices(): Set<String>? = (call { it.sessionDevices(sessionId) } as? ApiResult.Ok)?.value?.toSet()
+
+    override suspend fun chooseDevices(ids: Set<String>): Set<String>? =
+        (call { it.chooseSessionDevices(sessionId, ids.toList()) } as? ApiResult.Ok)?.value?.toSet()
 
     /** A server no longer paired (or removed) has no device token to call with. */
     private suspend fun <T> call(block: suspend (InakiApi) -> ApiResult<T>): ApiResult<T> {

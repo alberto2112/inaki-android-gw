@@ -5,6 +5,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -467,6 +468,15 @@ class DeviceToolDispatcherTest {
         assertTrue(byteArrayOf(1, 2).contentEquals(assertIs<DeviceToolOutcome.Image>(outcome).jpeg))
         assertEquals(listOf(CameraSide.BACK, CameraSide.FRONT, CameraSide.BACK), photos)
         assertEquals(emptyList(), captureConfirmations)
+    }
+
+    @Test
+    fun `an argument that is null was not given`() = runTest {
+        settings = settings.copy(photoSilent = true)
+
+        dispatcher.handle("s1", call("take_photo", buildJsonObject { put("camera", JsonNull) }))
+
+        assertEquals(listOf(CameraSide.BACK), photos)
     }
 
     @Test

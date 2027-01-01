@@ -5,6 +5,7 @@ import dev.inaki.core.api.HttpErrors
 import dev.inaki.core.api.Message
 import dev.inaki.core.api.TurnState
 import dev.inaki.core.api.Upload
+import dev.inaki.core.api.UserDevice
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.ephemeral.EphemeralEvent
 import dev.inaki.core.ephemeral.EphemeralStore
@@ -35,6 +36,16 @@ class LiveEphemeralSource(
     override fun send(turn: EphemeralTurn, voice: Upload?, files: List<Upload>): Flow<EphemeralEvent> = flow {
         val turns = servers.get(serverId)?.let(manager::ephemeral)
         if (turns == null) emit(EphemeralEvent.Rejected(HttpErrors.noToken())) else emitAll(turns.send(turn, files = files, voice = voice))
+    }
+
+    override suspend fun devices(): List<UserDevice>? = ephemeral()?.let { manager.devicesOf(servers.get(serverId), it.agentId) }
+
+    // The server keeps nothing of an ephemeral: its choice is here, and travels with each turn.
+    override suspend fun chosenDevices(): Set<String>? = ephemeral()?.deviceIds?.toSet()
+
+    override suspend fun chooseDevices(ids: Set<String>): Set<String> {
+        store.chooseDevices(serverId, ephId, ids.toList())
+        return ids
     }
 
     override suspend fun appendTurn(messages: List<Message>, state: TurnState, title: String?) =

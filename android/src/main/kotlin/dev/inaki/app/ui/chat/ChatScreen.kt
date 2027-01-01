@@ -252,6 +252,12 @@ fun ChatScreen(
     val title = state.title ?: untitled
 
     LaunchedEffect(state.deleted) { if (state.deleted) onDeleted() }
+    var choosingDevices by rememberSaveable { mutableStateOf(false) }
+    val openDevices = {
+        viewModel.refreshDevices()
+        choosingDevices = true
+    }
+    if (choosingDevices) DevicesSheet(state.devices, agentName, viewModel::chooseDevice, onDismiss = { choosingDevices = false })
 
     val problem = state.problem
     val problemText = problem?.let { problemMessage(it, agentName) }
@@ -321,6 +327,7 @@ fun ChatScreen(
                         onRenewSms = {
                             sms?.let { session -> renewScope.launch { snackbar.showTimed(resources.renewalText(session, onRenewSms()), null) } }
                         },
+                        onDevices = openDevices.takeIf { state.devices.others.isNotEmpty() },
                     )
                 },
             )
@@ -332,32 +339,35 @@ fun ChatScreen(
         snackbarHost = { DismissibleSnackbarHost(snackbar) },
         bottomBar = {
             val editing = state.rewind != null || state.edit?.open == true
-            Composer(
-                draft = state.draft,
-                working = state.turn != null,
-                stopping = state.turn?.stopping == true,
-                onDraft = viewModel::setDraft,
-                onSend = {
-                    // A message sent opens the listening window again (audio-autoplay S3).
-                    autoPlay?.messageSent()
-                    // An edit is text only: the picked files stay out of it.
-                    if (editing) viewModel.send()
-                    else picker.send(state.draft, viewModel::send, viewModel::sendShared, viewModel::setDraft)
-                },
-                onStop = viewModel::stop,
-                onVoice = {
-                    autoPlay?.messageSent()
-                    viewModel.sendVoice(it)
-                },
-                attachments = if (editing) emptyList() else picker.files,
-                onAttach = picker::pick.takeIf { !editing },
-                onDetach = picker::remove,
-                rewindCount = state.rewind?.let { state.rewindCount() },
-                onCancelRewind = viewModel::cancelRewind,
-                editingQueued = state.edit?.open == true,
-                onCancelEdit = viewModel::cancelEdit,
-                commands = state.commands,
-            )
+            Column {
+                DevicesInUse(state.devices, onOpen = openDevices)
+                Composer(
+                    draft = state.draft,
+                    working = state.turn != null,
+                    stopping = state.turn?.stopping == true,
+                    onDraft = viewModel::setDraft,
+                    onSend = {
+                        // A message sent opens the listening window again (audio-autoplay S3).
+                        autoPlay?.messageSent()
+                        // An edit is text only: the picked files stay out of it.
+                        if (editing) viewModel.send()
+                        else picker.send(state.draft, viewModel::send, viewModel::sendShared, viewModel::setDraft)
+                    },
+                    onStop = viewModel::stop,
+                    onVoice = {
+                        autoPlay?.messageSent()
+                        viewModel.sendVoice(it)
+                    },
+                    attachments = if (editing) emptyList() else picker.files,
+                    onAttach = picker::pick.takeIf { !editing },
+                    onDetach = picker::remove,
+                    rewindCount = state.rewind?.let { state.rewindCount() },
+                    onCancelRewind = viewModel::cancelRewind,
+                    editingQueued = state.edit?.open == true,
+                    onCancelEdit = viewModel::cancelEdit,
+                    commands = state.commands,
+                )
+            }
         },
     ) { padding ->
         ChatViewportBox(Modifier.padding(padding).fillMaxSize()) {
@@ -460,6 +470,8 @@ internal fun ChatMenu(
     /** Its SMS subscription, over or not; no renew item without it (listen-sms S9). */
     sms: ListenedSession? = null,
     onRenewSms: () -> Unit = {},
+    /** Opens the devices of the chat (client-declared-tools S5); no item when there is no other. */
+    onDevices: (() -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -508,6 +520,16 @@ internal fun ChatMenu(
                     onClick = {
                         open = false
                         rename()
+                    },
+                )
+            }
+            onDevices?.let { devices ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.chat_devices), style = MaterialTheme.typography.bodyLarge) },
+                    leadingIcon = { Icon(DevicesIcon, contentDescription = null) },
+                    onClick = {
+                        open = false
+                        devices()
                     },
                 )
             }
@@ -1482,6 +1504,7 @@ internal fun problemMessage(problem: ChatProblem, agentName: String): String = w
         stringResource(if (problem.error is ApiResult.NetworkError) R.string.chat_edit_offline else R.string.chat_edit_failed)
     ChatProblem.RewindUnconfirmed -> stringResource(R.string.chat_rewind_unconfirmed)
     ChatProblem.RenameFailed -> stringResource(R.string.chat_rename_failed)
+    ChatProblem.DevicesNotKept -> stringResource(R.string.chat_devices_failed)
     ChatProblem.MarkUnreadFailed -> stringResource(R.string.unread_failed)
     ChatProblem.MessageNotFound -> stringResource(R.string.chat_message_not_found)
 }

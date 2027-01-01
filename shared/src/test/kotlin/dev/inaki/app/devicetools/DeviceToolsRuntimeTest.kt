@@ -42,6 +42,7 @@ import kotlin.test.assertTrue
 class DeviceToolsRuntimeTest {
     private val now = Instant.parse("2026-12-10T12:00:00Z")
     private val updates = MutableSharedFlow<LiveUpdate>(extraBufferCapacity = 16)
+    private val name = MutableStateFlow("Pixel")
     private val grants = MutableStateFlow<Map<AgentKey, AgentToolGrant>>(emptyMap())
     private val agents = MutableStateFlow(mapOf("a" to setOf("dev", "ops"), "b" to setOf("dev")))
     private val pruned = mutableListOf<Pair<String, Set<String>>>()
@@ -59,15 +60,17 @@ class DeviceToolsRuntimeTest {
 
     private class FakeApi : DeviceToolsApi {
         val announced = mutableListOf<Map<String, AgentToolGrant>>()
+        val names = mutableListOf<String>()
         val answered = mutableListOf<Pair<String, DeviceToolOutcome>>()
         var legacyClears = 0
         var announceResult: ApiResult<AgentToolsAnswer> = ApiResult.Ok(AgentToolsAnswer(emptyMap(), emptyList()))
         var answerResult: ApiResult<Unit> = ApiResult.Ok(Unit)
         var announceThrows = false
 
-        override suspend fun announce(grants: Map<String, AgentToolGrant>): ApiResult<AgentToolsAnswer> {
+        override suspend fun announce(name: String, grants: Map<String, AgentToolGrant>): ApiResult<AgentToolsAnswer> {
             if (announceThrows) error("boom")
             announced += grants
+            names += name
             return announceResult
         }
 
@@ -103,6 +106,7 @@ class DeviceToolsRuntimeTest {
     private fun TestScope.start(): Job {
         runtime = DeviceToolsRuntime(
             updates = updates,
+            name = name,
             grants = grants,
             agents = agents,
             prune = { server, keep -> pruned += server to keep },
@@ -160,6 +164,23 @@ class DeviceToolsRuntimeTest {
         assertEquals(listOf(emptyMap(), mapOf("dev" to AgentToolGrant(setOf(DeviceTool.NOTIFY)))), api("a").announced)
         assertEquals(1, api("b").announced.size)
         assertEquals(1, api("c").announced.size)
+    }
+
+    @Test
+    fun `a new name is said to every server that is connected, and the newest to one that connects later`() = runTest {
+        grant("a", "dev", DeviceTool.NOTIFY)
+        start()
+        emit("a", StreamUpdate.Connected)
+        emit("b", StreamUpdate.Connected)
+
+        name.value = "Ana's phone"
+        emit("c", StreamUpdate.Connected)
+
+        assertEquals(listOf("Pixel", "Ana's phone"), api("a").names)
+        assertEquals(listOf("Pixel", "Ana's phone"), api("b").names)
+        assertEquals(listOf("Ana's phone"), api("c").names)
+        // What it grants goes with it: the announce is the whole of it.
+        assertEquals(setOf("dev"), api("a").announced.last().keys)
     }
 
     @Test

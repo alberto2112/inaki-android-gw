@@ -48,6 +48,8 @@ private class EphemeralTalk(private val chat: EphemeralChatViewModel) : Talk {
     override fun sendShared(text: String, files: List<SharedFile>) = chat.sendShared(text, files)
     override fun sendVoice(note: Upload) = chat.sendVoice(note)
     override fun stop() = chat.stop()
+    override fun refreshDevices() = chat.refreshDevices()
+    override fun chooseDevice(id: String, use: Boolean) = chat.chooseDevice(id, use)
     override fun cancelQueued(id: Long) {
         chat.state.value.queued.firstOrNull { it.id == id }?.let { chat.cancelQueued(it.key) }
     }
@@ -63,6 +65,7 @@ private fun EphemeralChatState.shown() = ChatState(
     draft = draft,
     turn = turn,
     queued = queued.map { QueuedMessage(it.id, serverId = "", sessionId = "", text = it.text, createdAt = 0) },
+    devices = devices,
 )
 
 /** Nothing here has a file that can be asked for. */
@@ -133,7 +136,7 @@ internal fun EphemeralChat(
                 textAlign = TextAlign.Center,
             )
             Composer(
-                shown, talk, picking, voice,
+                shown, talk, agent, picking, voice,
                 onSent = {},
                 onAttach = { picking.attach { system.askWhatToSend() } },
                 onPaste = { system.copied()?.let { read -> picking.attach { withContext(Dispatchers.IO) { read() } } } != null },

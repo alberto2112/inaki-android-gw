@@ -12,6 +12,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -37,6 +38,8 @@ data class EphemeralTurn(
     /** The `estado` of the previous `final`; null on the first turn. */
     val state: TurnState?,
     val text: String?,
+    /** The devices chosen in this chat, besides this one. Only for a server that knows them ([dev.inaki.core.api.Me.DEVICE_TOOLSETS]). */
+    val deviceIds: List<String> = emptyList(),
 )
 
 /** What `POST /v1/ephemeral/turn` streams back (`efimeros.py`). The last one is terminal. */
@@ -141,6 +144,7 @@ class EphemeralTurns(
                 turn.state?.let { InakiApi.JSON.encodeToJsonElement(TurnState.serializer(), it) } ?: JsonNull,
             )
             put("texto", text?.let(::JsonPrimitive) ?: JsonNull)
+            if (turn.deviceIds.isNotEmpty()) put("device_ids", JsonArray(turn.deviceIds.map(::JsonPrimitive)))
         },
     )
 

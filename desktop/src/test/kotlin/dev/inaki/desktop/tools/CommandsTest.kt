@@ -25,6 +25,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -35,7 +36,6 @@ class CommandsTest : AppOnServer() {
     private class Shell : CommandRunner {
         val ran = CopyOnWriteArrayList<String>()
         val cut = CopyOnWriteArrayList<String>()
-        override val computer = "Studio"
         override val os = "macOS"
         override fun folder(asked: String?) = asked ?: "/Users/ana"
         override suspend fun run(request: CommandRequest): CommandResult {
@@ -89,6 +89,11 @@ class CommandsTest : AppOnServer() {
     private val run: SemanticsNodeInteraction get() = compose.onNodeWithText("Run")
 
     @Test
+    fun `a server is told the system of the computer`() {
+        assertEquals(listOf("macos", "windows", "linux"), listOf("Mac OS X", "Windows 11", "Linux").map(::platformOf))
+    }
+
+    @Test
     fun `it is off until the person allows it, having read what it means`() {
         openAgent()
         waitFor("Tools on this computer")
@@ -126,7 +131,7 @@ class CommandsTest : AppOnServer() {
         val answer = answerOf("c1")
         assertEquals(listOf("ls -l\nrm \u202Ex"), shell.ran)
         assertEquals("ok", answer.getValue("status").jsonPrimitive.content)
-        assertEquals("Studio", answer.getValue("result").jsonObject.getValue("computer").jsonPrimitive.content)
+        assertEquals("Mac", answer.getValue("result").jsonObject.getValue("computer").jsonPrimitive.content)
         waitForGone("Atlas wants to run a command")
     }
 
@@ -263,6 +268,9 @@ class CommandsTest : AppOnServer() {
         press("Settings")
         waitFor("Media cache limit")
         assertFalse(shows("See what was run"))
-        assertEquals(null, server.toolsGiven)
+        // It says what it is, and offers nothing.
+        waitUntil("it did not say what it is") { server.announced != null }
+        assertEquals(0, server.announced!!.getValue("tools").jsonArray.size)
+        assertEquals(emptyMap(), server.toolsGiven)
     }
 }

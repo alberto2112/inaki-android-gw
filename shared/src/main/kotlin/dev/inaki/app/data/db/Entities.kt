@@ -79,6 +79,8 @@ data class EphemeralEntity(
     val state: String?,
     val createdAt: Long,
     val updatedAt: Long,
+    /** The ids of the devices chosen in it, as a JSON list; null for none. */
+    val devices: String? = null,
 )
 
 /** One message of an ephemeral's history, as JSON in the `final` shape, at its [position]. */

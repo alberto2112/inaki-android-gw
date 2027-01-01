@@ -1,7 +1,9 @@
 package dev.inaki.core.api
 
 import dev.inaki.core.devicetools.AgentToolGrant
+import dev.inaki.core.devicetools.DeviceToolDeclaration
 import dev.inaki.core.devicetools.DeviceToolOutcome
+import dev.inaki.core.devicetools.DeviceToolset
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -308,16 +310,19 @@ class InakiApi(
     }
 
     /**
-     * Announces what this device grants each agent of the server, as one snapshot that replaces
-     * everything announced before (per-agent-device-tools S3). Only the tools and the sharing flag
-     * travel: the SMS flags stay on the phone. A server older than this contract answers 404 or
-     * 405 (S11).
+     * Declares the tools of this device and what it grants each agent of the server, as one snapshot
+     * that replaces everything announced before (client-declared-tools S1, S2). Of a grant only the
+     * tools and the sharing flag travel: the other flags stay on the device. A server older than this
+     * contract answers 404 or 405.
      */
-    suspend fun announceAgentTools(grants: Map<String, AgentToolGrant>): ApiResult<AgentToolsAnswer> =
-        call<AgentToolsResponse>(
-            request(url("v1", "device", "agent-tools")).put(
+    suspend fun announceToolset(toolset: DeviceToolset, name: String, grants: Map<String, AgentToolGrant>): ApiResult<AgentToolsAnswer> =
+        call<ToolsetResponse>(
+            request(url("v1", "device", "toolset")).put(
                 jsonBody(
-                    AgentToolsBody(
+                    ToolsetBody(
+                        toolset.platform,
+                        name,
+                        toolset.tools,
                         grants.mapValues { (_, grant) ->
                             AgentGrantBody(grant.tools.map { it.wire }.sorted(), grant.sharedWithOperators)
                         },
@@ -331,12 +336,31 @@ class InakiApi(
             )
         }
 
+    /** The user's devices, this one first, with what each grants the agent ([Me.DEVICE_TOOLSETS]). */
+    suspend fun devices(agentId: String): ApiResult<List<UserDevice>> = withIds(agentId) {
+        val url = url("v1", "devices").newBuilder().addQueryParameter("agent_id", agentId).build()
+        call<DevicesBody>(request(url).get()).map { it.devices }
+    }
+
+    /** The devices chosen in a session, besides the one that writes. */
+    suspend fun sessionDevices(sessionId: String): ApiResult<List<String>> = withIds(sessionId) {
+        call<DeviceIdsBody>(request(url("v1", "sessions", sessionId, "devices")).get()).map { it.ids }
+    }
+
+    /** Replaces them. One that is not the user's is refused (`404 dispositivo_no_encontrado`) and changes nothing. */
+    suspend fun chooseSessionDevices(sessionId: String, deviceIds: List<String>): ApiResult<List<String>> = withIds(sessionId) {
+        call<DeviceIdsBody>(request(url("v1", "sessions", sessionId, "devices")).put(jsonBody(DeviceIdsBody(deviceIds)))).map { it.ids }
+    }
+
     /**
-     * Clears what a server older than per-agent grants keeps from a previous announce, which
-     * survives disconnects there: an empty flat set, never a non-empty one (S11).
+     * Clears what an older server keeps from a previous announce, which survives disconnects there
+     * (S11): one with a flat set takes an empty one, and one that retired it answers 410 and
+     * forgets what this device had granted.
      */
-    suspend fun clearLegacyDeviceTools(): ApiResult<Unit> =
-        execute(request(url("v1", "device", "tools")).put(jsonBody(LegacyToolsBody(emptyList()))), authenticated = true) { Unit }
+    suspend fun clearLegacyDeviceTools(): ApiResult<Unit> {
+        val cleared = execute(request(url("v1", "device", "tools")).put(jsonBody(LegacyToolsBody(emptyList()))), authenticated = true) { Unit }
+        return if (cleared is ApiResult.HttpError && cleared.status == 410) ApiResult.Ok(Unit) else cleared
+    }
 
     /** Answers a `device.tool_call` (S3). `404 llamada_desconocida` / `409 llamada_resuelta` come back typed. */
     suspend fun answerDeviceToolCall(callId: String, outcome: DeviceToolOutcome): ApiResult<Unit> = withIds(callId) {
@@ -465,16 +489,27 @@ class InakiApi(
     )
 
     @Serializable
-    private data class AgentToolsBody(val agents: Map<String, AgentGrantBody>)
+    private data class ToolsetBody(
+        val platform: String,
+        val name: String,
+        val tools: List<DeviceToolDeclaration>,
+        val agents: Map<String, AgentGrantBody>,
+    )
 
     @Serializable
     private data class IgnoredBody(val agents: List<String> = emptyList())
 
     @Serializable
-    private data class AgentToolsResponse(
+    private data class ToolsetResponse(
         val agents: Map<String, AgentGrantBody> = emptyMap(),
         val ignored: IgnoredBody = IgnoredBody(),
     )
+
+    @Serializable
+    private data class DevicesBody(val devices: List<UserDevice>)
+
+    @Serializable
+    private data class DeviceIdsBody(@SerialName("device_ids") val ids: List<String>)
 
     @Serializable
     private data class LegacyToolsBody(val tools: List<String>)

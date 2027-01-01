@@ -36,9 +36,14 @@ object SmsPolicy {
         "ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà" + EXTENDED
 
     fun parse(args: JsonObject): SmsParse {
-        val list = args["to"] as? JsonArray ?: return SmsParse.Invalid("`to` must be a list of numbers.")
+        // Agents often write one number without the list.
+        val list = when (val to = args["to"]) {
+            is JsonArray -> to
+            is JsonPrimitive -> listOf(to)
+            else -> return SmsParse.Invalid("`to` must be a list of numbers.")
+        }
         val numbers = list.map { element ->
-            (element as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+            (element as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
                 ?: return SmsParse.Invalid("`to` must only hold non-empty strings.")
         }
         if (numbers.isEmpty()) return SmsParse.Invalid("`to` is empty.")

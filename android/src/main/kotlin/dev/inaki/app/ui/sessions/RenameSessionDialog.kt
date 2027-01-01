@@ -49,8 +49,9 @@ fun RenameSessionDialog(
 )
 
 /**
- * Asks for a name, for a session or a folder; [current] starts selected, so typing replaces it.
- * [refusal] says why a name cannot be, and [hint] what will happen with it.
+ * Asks for a name, for a session, a folder or this device; [current] starts selected, so typing replaces it.
+ * [refusal] says why a name cannot be, and [hint] what will happen with it. [usable] tells whether
+ * it can be confirmed: by default, one that is not blank nor the [current] one.
  */
 @Composable
 internal fun NameDialog(
@@ -63,6 +64,8 @@ internal fun NameDialog(
     busy: Boolean = false,
     refusal: (String) -> String? = { null },
     hint: (String) -> String? = { null },
+    max: Int = SessionDirectory.MAX_TITLE,
+    usable: (String) -> Boolean = { canRename(it, current) },
 ) {
     val start = current.orEmpty()
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) {
@@ -72,7 +75,7 @@ internal fun NameDialog(
     LaunchedEffect(Unit) { focus.requestFocus() }
     val refused = refusal(draft.text.trim())
     val told = refused ?: hint(draft.text.trim())
-    val valid = canRename(draft.text, current) && refused == null
+    val valid = usable(draft.text) && refused == null
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -80,7 +83,7 @@ internal fun NameDialog(
         text = {
             OutlinedTextField(
                 value = draft,
-                onValueChange = { if (it.text.length <= SessionDirectory.MAX_TITLE) draft = it },
+                onValueChange = { if (it.text.length <= max) draft = it },
                 label = { Text(label) },
                 singleLine = true,
                 isError = refused != null,

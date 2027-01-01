@@ -74,6 +74,7 @@ import dev.inaki.app.ui.settings.DeviceToolsScreen
 import dev.inaki.app.ui.settings.DeviceToolsViewModel
 import dev.inaki.app.ui.settings.LockControl
 import dev.inaki.app.ui.settings.PermissionState
+import dev.inaki.app.ui.settings.DeviceNameSetting
 import dev.inaki.app.ui.settings.SettingsScreen
 import dev.inaki.app.ui.settings.StorageSettings
 import dev.inaki.app.data.media.MediaCacheLimit
@@ -303,6 +304,9 @@ fun InakiApp(
                     onSidePlayer = { on -> scope.launch { graph.audioSettings.setSidePlayer(on) } },
                     notificationSound = sounds?.global,
                     onNotificationSound = { sound -> scope.launch { graph.notificationSounds.setGlobal(sound) } },
+                    deviceName = graph.deviceName.name.collectAsStateWithLifecycle(null).value?.let { name ->
+                        DeviceNameSetting(name, graph.deviceName.own) { given -> scope.launch { graph.deviceName.set(given) } }
+                    },
                     language = AppLanguage.current(context),
                     onLanguage = { tag -> (context as? Activity)?.let { act -> AppLanguage.set(act, tag) } },
                 )
