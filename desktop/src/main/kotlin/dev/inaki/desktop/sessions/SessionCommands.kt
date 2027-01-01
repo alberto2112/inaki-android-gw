@@ -8,6 +8,7 @@ import dev.inaki.app.ui.sessions.ListEntry
 import dev.inaki.app.ui.sessions.SessionRow
 import dev.inaki.app.ui.sessions.SessionsUiState
 import dev.inaki.app.ui.sessions.SessionsViewModel
+import dev.inaki.app.ui.sessions.shownFolders
 
 /** What the menu of the app and its keys do with the sessions, wherever the person is. On the main thread. */
 internal class SessionCommands(
@@ -109,10 +110,10 @@ internal class SessionCommands(
 
 /** What is [by] places from [key] among what the list shows, or the first of it with none chosen. */
 internal fun SessionsUiState.beside(key: Pair<String, String>?, by: Int): ListEntry? {
-    val shown = pinned + folders.filterNot { it.folded }.flatMap { it.entries } + loose
+    val shown = pinned + shownFolders.filterNot { it.folded }.flatMap { it.entries } + loose
     val all = pinned + folders.flatMap { it.entries } + loose
     val here = all.indexOfFirst { it.key == key }
     if (here < 0) return shown.firstOrNull()
-    // One in a folded folder is not in sight, but has its place.
+    // One in a folder that is folded or hidden is not in sight, but has its place.
     return if (by < 0) all.take(here).lastOrNull { it in shown } else all.drop(here + 1).firstOrNull { it in shown }
 }

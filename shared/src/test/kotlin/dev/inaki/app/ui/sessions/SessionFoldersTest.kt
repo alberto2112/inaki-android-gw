@@ -63,6 +63,8 @@ class SessionFoldersTest {
         ),
     )
 
+    private val readHidden = MutableStateFlow(false)
+
     private fun vm(grouping: SessionGrouping = SessionGrouping.NONE, pending: List<PendingUnread> = emptyList()) = SessionsViewModel(
         MutableStateFlow(listOf(server(home, "Home", "atlas", "sage"), server(work, "Work", "nova"))),
         sessions,
@@ -75,6 +77,8 @@ class SessionFoldersTest {
         flowOf(pending),
         grouping = flowOf(grouping),
         folders = store,
+        readFoldersHidden = readHidden,
+        saveReadFoldersHidden = { readHidden.value = it },
     )
 
     private fun ids(group: FolderGroup) = group.entries.map {
@@ -221,5 +225,49 @@ class SessionFoldersTest {
         )
         assertNull(vm(SessionGrouping.SERVER).state.value.folderAbove(2))
         assertEquals("Hidden", vm().state.value.folderAbove(2)?.name)
+    }
+
+    private fun SessionsViewModel.shown() = state.value.shownFolders.map { it.name }
+
+    @Test
+    fun `with the read folders hidden only those with something unread are shown, until they come back`() {
+        val vm = vm()
+        assertEquals(listOf("Trip", "Lab"), vm.shown())
+
+        vm.toggleReadFolders()
+        assertEquals(listOf("Trip"), vm.shown())
+        assertEquals(1, vm.state.value.readFolders)
+        assertTrue(readHidden.value)
+
+        // What arrives brings its folder back, and reading it all takes it away.
+        vm.moveTo(FolderItem(home, "d"), 2)
+        assertEquals(listOf("Trip", "Lab"), vm.shown())
+        sessions.update { all -> all.map { it.copy(session = it.session.copy(unread = 0)) } }
+        assertEquals(emptyList(), vm.shown())
+        assertEquals(2, vm.state.value.readFolders)
+
+        vm.toggleReadFolders()
+        assertEquals(listOf("Trip", "Lab"), vm.shown())
+    }
+
+    @Test
+    fun `a folder marked unread without a count is shown with the read ones hidden`() {
+        readHidden.value = true
+        sessions.update { all -> all.map { it.copy(session = it.session.copy(unread = 0)) } }
+        assertEquals(listOf("Trip"), vm(pending = listOf(PendingUnread(home, "b", true))).shown())
+    }
+
+    @Test
+    fun `moving up goes past the read folders that are hidden`() {
+        store.book.value = FolderBook(
+            listOf(SessionFolder(1, "Trip"), SessionFolder(2, "Read"), SessionFolder(3, "Lab")),
+            mapOf(FolderItem(home, "a") to 1, FolderItem(home, "d") to 3),
+        )
+        readHidden.value = true
+        val vm = vm()
+
+        vm.moveFolderUp(3)
+        assertEquals(listOf("Lab", "Trip", "Read"), store.book.value.folders.map { it.name })
+        assertNull(vm.state.value.folderAbove(3))
     }
 }

@@ -276,6 +276,7 @@ fun SessionsScreen(
                     onOpenEphemeral = { row -> onOpenEphemeral(row.serverId, row.ephId) },
                     onMenu = viewModel::openMenu,
                     onToggleFolder = viewModel::toggleFolder,
+                    onToggleReadFolders = viewModel::toggleReadFolders,
                     onToggleUnread = viewModel::toggleUnread,
                     onToggleInbox = viewModel::toggleInbox,
                 ) }
@@ -524,6 +525,7 @@ private fun SessionList(
     onOpenEphemeral: (EphemeralRow) -> Unit,
     onMenu: (ListMenu) -> Unit,
     onToggleFolder: (FolderGroup) -> Unit,
+    onToggleReadFolders: () -> Unit,
     onToggleUnread: (SessionRow) -> Unit,
     onToggleInbox: () -> Unit,
 ) {
@@ -565,19 +567,22 @@ private fun SessionList(
     val dimmed = !state.byKind && !state.serverAvatars
 
     /** The folders, between the inbox and the rest (session-folders S4). */
-    fun LazyListScope.folders() = items(state.folders, key = { "folder/${it.id}" }) { group ->
-        FolderBlock(
-            group,
-            folderStyle,
-            showAgents = state.serverAvatars,
-            onToggle = { onToggleFolder(group) },
-            onMenu = { onMenu(ListMenu.Folder(group.id)) },
-        ) { entry, divider ->
-            when (entry) {
-                is ListEntry.Persistent -> Persistent(entry.row, inbox = false, divider = divider)
-                is ListEntry.Temporary -> Temporary(entry.row, dimmed, divider)
+    fun LazyListScope.folders() {
+        items(state.shownFolders, key = { "folder/${it.id}" }) { group ->
+            FolderBlock(
+                group,
+                folderStyle,
+                showAgents = state.serverAvatars,
+                onToggle = { onToggleFolder(group) },
+                onMenu = { onMenu(ListMenu.Folder(group.id)) },
+            ) { entry, divider ->
+                when (entry) {
+                    is ListEntry.Persistent -> Persistent(entry.row, inbox = false, divider = divider)
+                    is ListEntry.Temporary -> Temporary(entry.row, dimmed, divider)
+                }
             }
         }
+        if (state.readFolders > 0) item(key = "read-folders") { ReadFoldersLine(state, onToggleReadFolders) }
     }
     // The kind tab decides what shows without server tabs; with them, one list by date (S3, S5).
     val showInbox = state.byKind && state.kind == SessionKind.PERSISTENT

@@ -38,6 +38,7 @@ class Settings internal constructor(
 
     val serverOrder: Flow<List<String>> get() = view.serverOrder
     val agentOrder: Flow<List<AgentKey>> get() = view.agentOrder
+    val readFoldersHidden: Flow<Boolean> get() = view.readFoldersHidden
 
     fun setGrouping(grouping: SessionGrouping) = change { view.setSessionGrouping(grouping) }
     fun setLastMessage(on: Boolean) = change { view.setLastMessagePreview(on) }
@@ -51,6 +52,7 @@ class Settings internal constructor(
 
     suspend fun setServerOrder(ids: List<String>) = view.setServerOrder(ids)
     suspend fun setAgentOrder(agents: List<AgentKey>) = view.setAgentOrder(agents)
+    suspend fun setReadFoldersHidden(hidden: Boolean) = view.setReadFoldersHidden(hidden)
 
     private fun change(what: suspend () -> Unit) {
         scope.launch { what() }

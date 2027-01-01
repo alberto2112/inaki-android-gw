@@ -40,7 +40,8 @@ import dev.inaki.app.ui.sessions.ListEntry
 import dev.inaki.app.ui.sessions.ListMenu
 import dev.inaki.app.ui.sessions.SessionsUiState
 import dev.inaki.app.ui.sessions.SessionsViewModel
-import dev.inaki.app.ui.sessions.folderAbove
+import dev.inaki.app.ui.sessions.readFolders
+import dev.inaki.app.ui.sessions.shownFolders
 import dev.inaki.desktop.Question
 import dev.inaki.desktop.Unsent
 import dev.inaki.desktop.chat.CloseIcon
@@ -148,6 +149,32 @@ internal fun Modifier.inThread(): Modifier {
     return padding(start = 21.dp)
         .drawBehind { drawLine(line, Offset(1.dp.toPx(), 0f), Offset(1.dp.toPx(), size.height), 2.dp.toPx()) }
         .padding(start = 6.dp)
+}
+
+/** Under the folders: hides those with nothing unread, or says how many are hidden and brings them back. */
+@Composable
+internal fun ReadFoldersLine(state: SessionsUiState, onToggle: () -> Unit) {
+    val read = state.readFolders
+    val turn by animateFloatAsState(if (state.readFoldersHidden) -90f else 0f, label = "chevron")
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(DownIcon, contentDescription = null, Modifier.size(20.dp).rotate(turn), tint = MaterialTheme.colorScheme.primary)
+        Text(
+            when {
+                !state.readFoldersHidden -> stringResource(Res.string.folders_hide_read)
+                state.shownFolders.isEmpty() -> pluralStringResource(Res.plurals.folders_hidden, read, read)
+                else -> pluralStringResource(Res.plurals.folders_hidden_more, read, read)
+            },
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
 }
 
 /** Between the folders and the sessions in none. It is the [target] while a session is dragged out of its folder. */

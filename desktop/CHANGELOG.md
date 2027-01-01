@@ -2,6 +2,10 @@
 
 Release notes of the desktop app.
 
+## 1.0.3
+
+- **Hide the folders you have read.** The line under your folders leaves only those with something unread, each with its count, and says how many more there are: click it again and they come back. A folder returns by itself when something arrives. Each device keeps its own choice.
+
 ## 1.0.2
 
 - **See what each agent may do on your Mac.** In Servers, each agent is now a line that opens its page, with how many of the tools of this computer it may use: "Tools 1/1". In a narrow window the drawing stands for the word. Settings says how to get there.

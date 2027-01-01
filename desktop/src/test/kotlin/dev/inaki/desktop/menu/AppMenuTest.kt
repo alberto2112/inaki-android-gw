@@ -163,7 +163,19 @@ class AppMenuTest : AppOnServer() {
     }
 
     @Test
-    fun `the ones of a folded folder are passed over`() {
+    fun `the ones of a folded folder are passed over`() = passesOver {
+        click("Away")
+        waitUntil("not folded") { compose.onAllNodes(hasText("1 session")).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun `the ones of a hidden folder are passed over`() = passesOver {
+        click("Hide read folders")
+        waitUntil("not hidden") { compose.onAllNodes(hasText("Away")).fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** Files one of two sessions in a folder, puts it out of sight, and walks the list. */
+    private fun passesOver(hide: () -> Unit) {
         openTwo()
         compose.onNodeWithText("Trip").performMouseInput { rightClick() }
         waitFor("Move to folder")
@@ -172,8 +184,7 @@ class AppMenuTest : AppOnServer() {
         compose.onNodeWithText("Name").performTextInput("Away")
         click("Create and move")
         waitUntil("not filed") { compose.onAllNodes(hasText("Create and move")).fetchSemanticsNodes().isEmpty() }
-        click("Away")
-        waitUntil("not folded") { compose.onAllNodes(hasText("1 session")).fetchSemanticsNodes().isEmpty() }
+        hide()
 
         choose("Next Session")
         waitUntil("not the inbox") { chosen("Inbox") }

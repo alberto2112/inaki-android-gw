@@ -43,9 +43,16 @@ data class FolderGroup(
     val headline: ListEntry? get() = entries.firstOrNull { it.shownUnread } ?: entries.firstOrNull()
 }
 
+/** The folders the list shows: with the read ones hidden, only those with something unread. */
+val SessionsUiState.shownFolders: List<FolderGroup>
+    get() = if (readFoldersHidden) folders.filter { it.shownUnread } else folders
+
+/** How many folders of the tab have nothing unread: what the line under the folders hides. */
+val SessionsUiState.readFolders: Int get() = folders.count { !it.shownUnread }
+
 /** The folder shown right above another on this tab; null for the first one. */
 fun SessionsUiState.folderAbove(folderId: Long): FolderGroup? =
-    folders.getOrNull(folders.indexOfFirst { it.id == folderId } - 1)
+    shownFolders.let { shown -> shown.getOrNull(shown.indexOfFirst { it.id == folderId } - 1) }
 
 /** What tells one row of the list from another. */
 val ListEntry.listKey: String

@@ -80,6 +80,7 @@ class FoldersOnScreenTest {
     )
 
     private var working = false
+    private val readHidden = MutableStateFlow(false)
     private val subscriptions = MutableStateFlow<List<ListenedSession>>(emptyList())
     private val renewed = mutableListOf<String>()
     private var renewal: SmsRenewal = SmsRenewal.Until(Instant.parse("2027-01-05T12:00:00Z"))
@@ -110,6 +111,8 @@ class FoldersOnScreenTest {
         folders = store,
         subscriptions = subscriptions,
         renewSms = { _, id -> renewed += id; renewal },
+        readFoldersHidden = readHidden,
+        saveReadFoldersHidden = { readHidden.value = it },
     )
 
     private val opened = mutableListOf<String>()
@@ -172,6 +175,38 @@ class FoldersOnScreenTest {
         show()
         tap("Trip")
         compose.onNodeWithText("Flights · 3 of 4").assertExists()
+    }
+
+    private fun hidesTheRead(style: FolderStyle, list: ListStyle) {
+        // Folded, so that the line under the folders is within the screen.
+        val folders = listOf(SessionFolder(1, "Trip", folded = true), SessionFolder(2, "Lab", folded = true), SessionFolder(3, "Chores"))
+        store.book.value = FolderBook(folders, store.book.value.filed + (FolderItem("home", "d") to 3))
+        show(style = style, list = list)
+        assertTrue(top("Chores") < top("Hide read folders"))
+
+        tap("Hide read folders")
+        compose.onNodeWithText("Chores").assertDoesNotExist()
+        compose.onNodeWithText("Groceries").assertDoesNotExist()
+        compose.onNodeWithContentDescription("5 unread messages").assertExists()
+        assertTrue(top("Trip") < top("Lab") && top("Lab") < top("1 more folder"))
+
+        tap("1 more folder")
+        compose.onNodeWithText("Chores").assertExists()
+    }
+
+    @Test fun `the read folders hide with cards`() = hidesTheRead(FolderStyle.THREAD, ListStyle.CARDS)
+
+    @Test fun `the read folders hide with airy rows`() = hidesTheRead(FolderStyle.HEADER, ListStyle.AIR)
+
+    @Test
+    fun `with every folder unread there is nothing to hide, and with none the line says how many there are`() {
+        show()
+        compose.onNodeWithText("Hide read folders").assertDoesNotExist()
+
+        readHidden.value = true
+        store.book.value = FolderBook(listOf(SessionFolder(1, "Chores"), SessionFolder(2, "Empty")), mapOf(FolderItem("home", "d") to 1))
+        compose.waitForIdle()
+        compose.onNodeWithText("2 folders").assertExists()
     }
 
     private fun saysWorking(style: FolderStyle) {

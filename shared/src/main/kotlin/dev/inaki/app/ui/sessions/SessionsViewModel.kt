@@ -35,6 +35,8 @@ data class SessionsUiState(
     val all: SessionSections = SessionSections(emptyList(), emptyList()),
     /** The folders of the tab on screen (session-folders S3); none while searching. */
     val folders: List<FolderGroup> = emptyList(),
+    /** The folders with nothing unread are left out of the list. */
+    val readFoldersHidden: Boolean = false,
     /** Every folder and what is in it, for the menus and the search results. */
     val book: FolderBook = FolderBook(),
     /** The menu or dialog open over the list (session-folders S6). */
@@ -121,6 +123,8 @@ class SessionsViewModel(
     /** The sessions that listen to SMS, or did (listen-sms S8). */
     subscriptions: Flow<List<ListenedSession>> = flowOf(emptyList()),
     private val renewSms: suspend (serverId: String, sessionId: String) -> SmsRenewal = { _, _ -> SmsRenewal.NotAllowed },
+    readFoldersHidden: Flow<Boolean> = flowOf(false),
+    private val saveReadFoldersHidden: suspend (Boolean) -> Unit = {},
 ) : ViewModel() {
     private val controls = MutableStateFlow(SessionsUiState())
 
@@ -131,12 +135,12 @@ class SessionsViewModel(
 
     private val orders = combine(serverOrder, agentOrder, folders.observe(), ::Triple)
 
-    private val extras = combine(libraryServer, subscriptions) { library, sms ->
-        library to sms.associateBy { it.subscription.serverId to it.subscription.sessionId }
+    private val extras = combine(libraryServer, subscriptions, readFoldersHidden) { library, sms, readHidden ->
+        Triple(library, sms.associateBy { it.subscription.serverId to it.subscription.sessionId }, readHidden)
     }
 
-    private val layout = combine(controls, grouping, orders, previews, extras) { controls, grouping, orders, previews, (library, sms) ->
-        Layout(controls, grouping, orders.first, orders.second, previews.first, previews.second, library, orders.third, sms)
+    private val layout = combine(controls, grouping, orders, previews, extras) { controls, grouping, orders, previews, (library, sms, readHidden) ->
+        Layout(controls, grouping, orders.first, orders.second, previews.first, previews.second, library, orders.third, sms, readHidden)
     }
 
     private data class Layout(
@@ -149,9 +153,10 @@ class SessionsViewModel(
         val library: String?,
         val book: FolderBook,
         val sms: Map<Pair<String, String>, ListenedSession>,
+        val readFoldersHidden: Boolean,
     )
 
-    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, layout, pendingUnreads) { servers, sessions, ephemerals, (controls, grouping, order, agentOrder, last, lastEphemeral, library, book, sms), pending ->
+    val state: StateFlow<SessionsUiState> = combine(servers, sessions, ephemerals, layout, pendingUnreads) { servers, sessions, ephemerals, (controls, grouping, order, agentOrder, last, lastEphemeral, library, book, sms, readHidden), pending ->
         val inTabs = grouping == SessionGrouping.SERVER
         val loaded = servers.orEmpty().let { if (inTabs) it.inSavedOrder(order) else it }
         val waiting = pending.associate { (it.serverId to it.sessionId) to it.unread }
@@ -236,6 +241,7 @@ class SessionsViewModel(
             sections = if (controls.searching) marked else marked.unfiled(book),
             all = all,
             folders = groups,
+            readFoldersHidden = readHidden,
             book = book,
             overall = if (servers == null) OverallStatus.CHECKING else overallStatus(loaded),
             targets = targets,
@@ -295,6 +301,12 @@ class SessionsViewModel(
 
     fun toggleFolder(group: FolderGroup) {
         viewModelScope.launch { folders.setFolded(group.id, !group.folded) }
+    }
+
+    /** Leaves the folders with nothing unread out of the list, or brings them back. */
+    fun toggleReadFolders() {
+        val hide = !state.value.readFoldersHidden
+        viewModelScope.launch { saveReadFoldersHidden(hide) }
     }
 
     /** Files a session in a folder, or in none with null. */

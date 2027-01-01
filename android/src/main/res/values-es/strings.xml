@@ -652,6 +652,17 @@
         <item quantity="many">%1$d sesiones en total, contando todos los servidores.</item>
         <item quantity="other">%1$d sesiones en total, contando todos los servidores.</item>
     </plurals>
+    <string name="folders_hide_read">Ocultar las leídas</string>
+    <plurals name="folders_hidden">
+        <item quantity="one">%1$d carpeta</item>
+        <item quantity="many">%1$d carpetas</item>
+        <item quantity="other">%1$d carpetas</item>
+    </plurals>
+    <plurals name="folders_hidden_more">
+        <item quantity="one">%1$d carpeta más</item>
+        <item quantity="many">%1$d carpetas más</item>
+        <item quantity="other">%1$d carpetas más</item>
+    </plurals>
     <plurals name="folder_unread">
         <item quantity="one">%1$d mensaje sin leer</item>
         <item quantity="many">%1$d mensajes sin leer</item>

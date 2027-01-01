@@ -279,5 +279,7 @@ private fun sessionsViewModel(graph: DesktopGraph): SessionsViewModel = remember
         lastEphemeralMessages = graph.lastEphemeralMessages,
         libraryServer = graph.libraries.lastServer,
         folders = graph.folders,
+        readFoldersHidden = graph.settings.readFoldersHidden,
+        saveReadFoldersHidden = graph.settings::setReadFoldersHidden,
     )
 }

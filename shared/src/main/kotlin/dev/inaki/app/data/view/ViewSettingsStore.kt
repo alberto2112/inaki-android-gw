@@ -56,6 +56,11 @@ interface ViewSettingsStore {
 
     suspend fun setFolderStyle(style: FolderStyle)
 
+    /** The sessions list leaves out the folders with nothing unread; off by default. */
+    val readFoldersHidden: Flow<Boolean>
+
+    suspend fun setReadFoldersHidden(hidden: Boolean)
+
     /** The server the media library was last used on (media-library S5); null before the first use. */
     val libraryServer: Flow<String?>
 
@@ -123,6 +128,12 @@ class DataStoreViewSettingsStore(private val store: DataStore<Preferences>) : Vi
         store.edit { it[FOLDER_STYLE] = style.name }
     }
 
+    override val readFoldersHidden: Flow<Boolean> = store.data.map { it[READ_FOLDERS_HIDDEN] ?: false }
+
+    override suspend fun setReadFoldersHidden(hidden: Boolean) {
+        store.edit { it[READ_FOLDERS_HIDDEN] = hidden }
+    }
+
     companion object {
         fun create(scope: CoroutineScope, produceFile: () -> File): ViewSettingsStore =
             DataStoreViewSettingsStore(PreferenceDataStoreFactory.create(scope = scope, produceFile = produceFile))
@@ -135,6 +146,7 @@ class DataStoreViewSettingsStore(private val store: DataStore<Preferences>) : Vi
         private val LAST_MESSAGE_PREVIEW = booleanPreferencesKey("last_message_preview")
         private val LIST_STYLE = stringPreferencesKey("list_style")
         private val FOLDER_STYLE = stringPreferencesKey("folder_style")
+        private val READ_FOLDERS_HIDDEN = booleanPreferencesKey("read_folders_hidden")
         private val LIBRARY_SERVER = stringPreferencesKey("library_server")
         private const val SEPARATOR = "\n"
         private const val FIELD_SEPARATOR = "\t"

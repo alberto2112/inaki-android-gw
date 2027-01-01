@@ -49,6 +49,14 @@ class ViewSettingsStoreTest {
         assertEquals(ListStyle.AIR, store.listStyle.first())
     }
 
+    @Test
+    fun `the read folders are shown by default and hiding them round trips`() = runTest {
+        val store = store()
+        assertEquals(false, store.readFoldersHidden.first())
+        store.setReadFoldersHidden(true)
+        assertEquals(true, store.readFoldersHidden.first())
+    }
+
     /** session-folders S7: a thread until another look is chosen, and it stays as set. */
     @Test
     fun `the folder style is a thread by default and round trips`() = runTest {

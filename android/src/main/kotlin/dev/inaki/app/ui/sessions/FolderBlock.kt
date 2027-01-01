@@ -6,6 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,6 +76,33 @@ internal fun FolderBlock(
         FolderStyle.CARD -> CardFolder(group, showAgents, header, row)
         FolderStyle.HEADER -> HeaderFolder(group, header, row)
         FolderStyle.THREAD -> ThreadFolder(group, showAgents, header, row)
+    }
+}
+
+/** Under the folders: hides those with nothing unread, or says how many are hidden and brings them back. */
+@Composable
+internal fun ReadFoldersLine(state: SessionsUiState, onToggle: () -> Unit) {
+    val read = state.readFolders
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onToggle)
+            .padding(horizontal = labelInset())
+            .heightIn(min = 40.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Chevron(state.readFoldersHidden, MaterialTheme.colorScheme.primary)
+        Text(
+            when {
+                !state.readFoldersHidden -> stringResource(R.string.folders_hide_read)
+                state.shownFolders.isEmpty() -> pluralStringResource(R.plurals.folders_hidden, read, read)
+                else -> pluralStringResource(R.plurals.folders_hidden_more, read, read)
+            },
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 
@@ -247,12 +275,12 @@ private fun FolderBadge(group: FolderGroup) {
 }
 
 @Composable
-private fun Chevron(folded: Boolean) {
+private fun Chevron(folded: Boolean, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     val turn by animateFloatAsState(if (folded) -90f else 0f, label = "chevron")
     Icon(
         Icons.Default.KeyboardArrowDown,
         contentDescription = null,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        tint = tint,
         modifier = Modifier.size(20.dp).rotate(turn),
     )
 }

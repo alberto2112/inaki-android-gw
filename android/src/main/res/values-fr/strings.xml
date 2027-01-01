@@ -658,6 +658,17 @@
         <item quantity="many">%1$d sessions au total, tous serveurs confondus.</item>
         <item quantity="other">%1$d sessions au total, tous serveurs confondus.</item>
     </plurals>
+    <string name="folders_hide_read">Masquer les dossiers lus</string>
+    <plurals name="folders_hidden">
+        <item quantity="one">%1$d dossier</item>
+        <item quantity="many">%1$d dossiers</item>
+        <item quantity="other">%1$d dossiers</item>
+    </plurals>
+    <plurals name="folders_hidden_more">
+        <item quantity="one">%1$d autre dossier</item>
+        <item quantity="many">%1$d autres dossiers</item>
+        <item quantity="other">%1$d autres dossiers</item>
+    </plurals>
     <plurals name="folder_unread">
         <item quantity="one">%1$d message non lu</item>
         <item quantity="many">%1$d messages non lus</item>

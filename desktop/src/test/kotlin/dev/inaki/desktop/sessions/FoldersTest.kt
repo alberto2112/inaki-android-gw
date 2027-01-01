@@ -106,6 +106,29 @@ class FoldersTest : AppOnServer() {
     }
 
     @Test
+    fun `the folders with nothing unread are hidden, also after opening the app again, and come back`() {
+        openThree()
+        fileInNew("Recipes", "Kitchen")
+        fileInNew("Garden", "Home things", first = false)
+
+        click("Hide read folders")
+
+        waitFor("1 more folder")
+        assertEquals(0, count("Kitchen"))
+        assertEquals(0, count("Recipes"))
+        compose.onNodeWithText("Home things").assertIsDisplayed()
+        compose.onNodeWithContentDescription("2 unread messages").assertIsDisplayed()
+
+        restart()
+
+        waitFor("1 more folder")
+        assertEquals(0, count("Kitchen"))
+        click("1 more folder")
+        waitFor("Kitchen")
+        compose.onNodeWithText("Hide read folders").assertIsDisplayed()
+    }
+
+    @Test
     fun `the search ignores folders and says which one each result is in`() {
         openThree()
         fileInNew("Garden", "Home things")

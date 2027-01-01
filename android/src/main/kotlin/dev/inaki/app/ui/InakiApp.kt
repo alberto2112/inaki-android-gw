@@ -256,6 +256,8 @@ fun InakiApp(
                             graph.folders,
                             graph.smsListening.observe(),
                             graph.smsListening::renew,
+                            graph.viewSettings.readFoldersHidden,
+                            graph.viewSettings::setReadFoldersHidden,
                         )
                     }
                     val listStyle by graph.viewSettings.listStyle.collectAsStateWithLifecycle(ListStyle.CARDS)

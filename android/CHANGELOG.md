@@ -2,6 +2,12 @@
 
 What changes for the people who use the app, newest version first.
 
+## Unreleased
+
+### New
+
+- **Hide the folders you have read.** The line under your folders leaves only those with something unread, each with its count, and says how many more there are: tap it again and they come back. A folder returns by itself when something arrives. Each device keeps its own choice.
+
 ## 0.2.0
 
 ### New

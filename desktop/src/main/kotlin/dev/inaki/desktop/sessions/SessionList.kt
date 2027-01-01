@@ -52,8 +52,10 @@ import dev.inaki.app.ui.sessions.folderAbove
 import dev.inaki.app.ui.sessions.folderItem
 import dev.inaki.app.ui.sessions.listKey
 import dev.inaki.app.ui.sessions.previewLine
+import dev.inaki.app.ui.sessions.readFolders
 import dev.inaki.app.ui.sessions.rowDetail
 import dev.inaki.app.ui.sessions.shortTime
+import dev.inaki.app.ui.sessions.shownFolders
 import dev.inaki.app.notifications.AttachmentKind
 import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.app.ui.servers.ServerView
@@ -143,10 +145,11 @@ internal fun SessionRow.toggleLabel(): StringResource =
 private fun SessionsUiState.placeOf(key: Pair<String, String>?): Int? {
     val lines = buildList {
         addAll(pinned.map { it.key })
-        folders.forEach { group ->
+        shownFolders.forEach { group ->
             add(null)
             if (!group.folded) addAll(group.entries.map { it.key })
         }
+        if (readFolders > 0) add(null)
         val loose = loose
         if (folders.isNotEmpty() && loose.isNotEmpty()) add(null)
         addAll(loose.map { it.key })
@@ -222,13 +225,14 @@ internal fun SessionList(
                     }
                 }
                 sessions(pinned)
-                state.folders.forEach { group ->
+                state.shownFolders.forEach { group ->
                     item(key = folderKey(group.id)) {
                         val waiting = group.entries.mapNotNull { unsent[it.key] }.fold(Unsent(), Unsent::plus)
                         FolderItem(group, first = state.folderAbove(group.id) == null, waiting, target = drag.target == Target(group.id), actions)
                     }
                     if (!group.folded) sessions(group.entries, inThread = true)
                 }
+                if (state.readFolders > 0) item(key = "read-folders") { ReadFoldersLine(state, actions::toggleReadFolders) }
                 // With every session in a folder it only shows to take one out.
                 if (state.folders.isNotEmpty() && (loose.isNotEmpty() || drag.filed)) {
                     item(key = ConversationsKey) { ConversationsLine(target = drag.target == Target(null)) }

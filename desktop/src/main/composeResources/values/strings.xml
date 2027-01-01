@@ -294,6 +294,15 @@
         <item quantity="one">%1$d session</item>
         <item quantity="other">%1$d sessions</item>
     </plurals>
+    <string name="folders_hide_read">Hide read folders</string>
+    <plurals name="folders_hidden">
+        <item quantity="one">%1$d folder</item>
+        <item quantity="other">%1$d folders</item>
+    </plurals>
+    <plurals name="folders_hidden_more">
+        <item quantity="one">%1$d more folder</item>
+        <item quantity="other">%1$d more folders</item>
+    </plurals>
     <plurals name="folder_unread">
         <item quantity="one">%1$d unread message</item>
         <item quantity="other">%1$d unread messages</item>
