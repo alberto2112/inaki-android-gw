@@ -52,10 +52,13 @@ data class Me(
 
         /** The devices declare their tools, and a chat chooses which ones it uses besides the one that writes. */
         const val DEVICE_TOOLSETS = "device_toolsets"
+
+        /** A person can remove their own devices, and the server says when each was last used. */
+        const val DEVICE_REMOVAL = "device_removal"
     }
 }
 
-/** A device of the user, as `GET /v1/devices` tells it for one agent. */
+/** A device of the user, as `GET /v1/devices` tells it. */
 @Serializable
 data class UserDevice(
     val id: String,
@@ -65,8 +68,10 @@ data class UserDevice(
     val connected: Boolean = false,
     /** The one that asks. */
     val current: Boolean = false,
-    /** What it grants that agent, by the name each tool has in the server. */
+    /** What it grants the agent asked about, by the name each tool has in the server. */
     val tools: List<String> = emptyList(),
+    /** Its last request, in ISO 8601; null when it made none or the server does not tell ([Me.DEVICE_REMOVAL]). */
+    @SerialName("last_used") val lastUsed: String? = null,
 )
 
 /** A folder of the sessions list as a server keeps it: only that server's sessions are in it. */

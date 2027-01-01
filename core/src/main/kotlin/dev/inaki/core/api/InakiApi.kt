@@ -336,10 +336,18 @@ class InakiApi(
             )
         }
 
-    /** The user's devices, this one first, with what each grants the agent ([Me.DEVICE_TOOLSETS]). */
-    suspend fun devices(agentId: String): ApiResult<List<UserDevice>> = withIds(agentId) {
-        val url = url("v1", "devices").newBuilder().addQueryParameter("agent_id", agentId).build()
+    /**
+     * The user's devices, this one first, with what each grants the agent ([Me.DEVICE_TOOLSETS]).
+     * Only a server with [Me.DEVICE_REMOVAL] lists them without an agent.
+     */
+    suspend fun devices(agentId: String? = null): ApiResult<List<UserDevice>> = withIds(*listOfNotNull(agentId).toTypedArray()) {
+        val url = url("v1", "devices").newBuilder().apply { agentId?.let { addQueryParameter("agent_id", it) } }.build()
         call<DevicesBody>(request(url).get()).map { it.devices }
+    }
+
+    /** Unlinks a device of the user, this one too ([Me.DEVICE_REMOVAL]): its token stops working at once. */
+    suspend fun removeDevice(deviceId: String): ApiResult<Unit> = withIds(deviceId) {
+        execute(request(url("v1", "devices", deviceId)).delete(), authenticated = true) { Unit }
     }
 
     /** The devices chosen in a session, besides the one that writes. */

@@ -425,6 +425,25 @@ class ServerManagerTest {
         assertNull(manager.versions().first()(server))
     }
 
+    @Test
+    fun `what a server can do is known once it says it, at this address`() = runTest {
+        val added = manager.add("Casa", webUrl(), null).ok()
+        pairOk()
+        manager.pair(added.id, "reg-1", "Pixel").ok()
+        val server = repo.get(added.id)!!
+        assertEquals(false, manager.having("device_removal").first()(server))
+
+        web.enqueue(
+            MockResponse.Builder().code(200).addHeader("Content-Type", "application/json")
+                .body("""{"usuario":{"id":"marta","nombre":"Marta","rol":"usuario"},"agentes":[],"capacidades":["device_removal"]}""").build(),
+        )
+        manager.refreshAgents(added.id).ok()
+
+        assertEquals(true, manager.having("device_removal").first()(server))
+        assertEquals(false, manager.having("other").first()(server))
+        assertEquals(false, manager.having("device_removal").first()(server.copy(url = "https://elsewhere")))
+    }
+
     // --- avatars follow the version me() announces (agent-avatar S9) ------------------------
 
     private val avatarRoot = java.nio.file.Files.createTempDirectory("avatars").toFile().apply { deleteOnExit() }
@@ -502,6 +521,7 @@ class ServerManagerTest {
         manager.refreshAgents(id).ok()
         assertEquals(setOf("a"), store.files.value.keys.map { it.agentId }.toSet())
 
+        web.enqueue(MockResponse.Builder().code(204).build())
         manager.remove(id)
         assertTrue(store.files.value.isEmpty())
     }
@@ -652,6 +672,43 @@ class ServerManagerTest {
         assertNull(repo.get(added.id))
         assertNull(vault.get(added.id))
         assertTrue(added.id in repo.deletedWithLocalData)
+    }
+
+    private suspend fun paired(): Server {
+        val added = manager.add("Casa", webUrl(), null).ok()
+        pairOk()
+        return manager.pair(added.id, "reg-1", "Pixel").ok()
+    }
+
+    @Test
+    fun `removing a server unlinks this device there`() = runTest {
+        val server = paired()
+        val token = vault.get(server.id)
+        web.takeApiRequest()
+        web.enqueue(MockResponse.Builder().code(204).build())
+
+        manager.remove(server.id)
+
+        val request = web.takeApiRequest()
+        assertEquals("DELETE" to "/v1/devices/${server.pairing!!.deviceId}", request.method to request.url.encodedPath)
+        assertEquals("Bearer $token", request.headers["Authorization"])
+        assertNull(repo.get(server.id))
+        assertNull(vault.get(server.id))
+    }
+
+    @Test
+    fun `a server that cannot be told is removed all the same`() = runTest {
+        val old = paired()
+        web.enqueue(MockResponse.Builder().code(405).build())
+        manager.remove(old.id)
+        assertNull(repo.get(old.id))
+
+        val unreachable = paired()
+        web.close()
+        manager.remove(unreachable.id)
+        assertNull(repo.get(unreachable.id))
+        assertNull(vault.get(unreachable.id))
+        assertEquals(Duration.ofSeconds(5).toMillis().toInt(), manager.farewellClient(unreachable).callTimeoutMillis)
     }
 }
 
