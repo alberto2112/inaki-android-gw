@@ -60,7 +60,7 @@ nucleus.application {
     mainClass = "dev.inaki.desktop.MainKt"
     nativeDistributions {
         // The one of the Mac is made by macInstaller, from the signed app.
-        targetFormats(TargetFormat.Deb)
+        targetFormats(TargetFormat.Deb, TargetFormat.Pacman)
         packageName = "Inaki"
         // Raised with each version that is installed, with its notes in CHANGELOG.md. A Mac takes none under 1.
         packageVersion = "1.0.3"
@@ -87,6 +87,12 @@ nucleus.application {
                 "gstreamer1.0-plugins-good", "gstreamer1.0-libav", "libasound2t64 | libasound2",
                 // The windows of Java, which the others do not bring.
                 "libgl1", "libegl1", "libxtst6",
+            )
+            // The same ones, as Arch calls them.
+            pacmanDepends = listOf(
+                "libsecret", "webkit2gtk-4.1", "xdg-utils",
+                "gst-plugins-good", "gst-libav", "alsa-lib",
+                "libglvnd", "libxtst",
             )
         }
         macOS {

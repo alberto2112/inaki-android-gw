@@ -91,14 +91,23 @@ On Debian, Ubuntu and the like, x64 or arm64:
 
 It writes `desktop/build/compose/binaries/main/deb/inaki-desktop-<version>-linux-<processor>.deb`. Install it with `sudo apt install ./<file>`, which also brings what it needs, but for a keyring (GNOME Keyring, KWallet…), which most desktops have. If you have the 1.0.0, quit it and remove it first with `sudo apt remove inaki`: the package had another name.
 
+On Arch and the like:
+
+```bash
+./gradlew :desktop:packagePacman
+```
+
+It writes `desktop/build/compose/binaries/main/pacman/inaki-desktop-<version>-linux-<processor>.pacman`. Install it with `sudo pacman -U <file>`, which brings what it needs in the same way.
+
 The app is in the menu as Inaki, and in the terminal as `inaki-desktop`, which also takes `--help` and `--version`. `inaki` alone is the command of the gateway.
 
-To build the package you need:
+To build either package you need:
 
 - Node.js 22 in the `PATH`.
 - A JDK from [Adoptium](https://adoptium.net). The one of Ubuntu leans on libraries that Debian does not have.
+- `bsdtar`, only for the one of Arch: Arch has it, and on Debian and Ubuntu it is in `libarchive-tools`.
 
-GitHub makes the x64 one, and tries it on Ubuntu and Debian, each time the packaging, the icon or a dependency changes. It stays for 14 days in the run of the [Linux installer](.github/workflows/linux-installer.yml) workflow, which can also be started by hand.
+GitHub makes the x64 ones, and tries them on Ubuntu, Debian and Arch, each time the packaging, the icon or a dependency changes. They stay for 14 days in the run of the [Linux installer](.github/workflows/linux-installer.yml) workflow, which can also be started by hand.
 
 Run the tests:
 

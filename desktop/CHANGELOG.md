@@ -5,6 +5,7 @@ Release notes of the desktop app.
 ## 1.0.3
 
 - **Hide the folders you have read.** The line under your folders leaves only those with something unread, each with its count, and says how many more there are: click it again and they come back. A folder returns by itself when something arrives. Each device keeps its own choice.
+- **A package for Arch Linux.** Beside the one for Debian and Ubuntu, installed with `sudo pacman -U`.
 
 ## 1.0.2
 
