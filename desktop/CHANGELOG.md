@@ -2,6 +2,10 @@
 
 Release notes of the desktop app.
 
+## 1.0.5
+
+- **Let an agent see the screen of your computer.** It can take a screenshot of the whole desktop, with every monitor, on macOS and Linux. Off until you turn it on in the agent's page, and only for you. It shows you each one before sending it, as the screen was when it was asked for, and it only leaves your computer if you say so; "Send without asking" is another switch, also off. The journal says when, never what was in it. macOS asks you to let Inaki record the screen, and may ask again from time to time; under Wayland it is your desktop that asks, the first time. If the agent can also use your phone, it sees one tool and chooses the device.
+
 ## 1.0.4
 
 - **Let an agent run commands on your Linux computer.** Until now only the Mac had it. It works the same: off until you turn it on in the agent's page, only for you, and it asks before each command. They run in your shell, with what your profile sets, but nothing that asks for a password or an answer can go on.

@@ -35,7 +35,7 @@ import dev.inaki.app.ui.agents.AvatarError
 import dev.inaki.desktop.Page
 import dev.inaki.desktop.files.LocalSystemFiles
 import dev.inaki.desktop.resources.*
-import dev.inaki.desktop.tools.CommandSwitches
+import dev.inaki.desktop.tools.ToolSwitches
 import dev.inaki.desktop.tools.ComputerTools
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +54,7 @@ internal fun AgentPage(agent: AgentViewModel, tools: ComputerTools?, onBack: () 
             else -> {
                 state.info.description?.takeIf { it.isNotBlank() }?.let { Text(it) }
                 Look(agent, state.info.name, state.operator)
-                tools?.let { CommandSwitches(it, agent.key, state.info.name, state.info.serverAlias, onJournal) }
+                tools?.let { ToolSwitches(it, agent.key, state.info.name, state.info.serverAlias, onJournal) }
                 if (state.operator) {
                     Text(stringResource(Res.string.export_title), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(Res.string.agent_export_detail), color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -28,7 +28,12 @@ private fun read(file: File): Image? = if (file.length() > MAX_READ) null else I
 
 /** JPEG has no transparency: what is seen through goes on white, not on black. */
 private fun jpeg(picture: Image): ByteArray? {
-    val (width, height) = AvatarLimits.fit(picture.width, picture.height)
+    return shrunk(picture, AvatarLimits.MAX_SIDE) { small -> AvatarLimits.best { quality -> small.encodeToData(EncodedImageFormat.JPEG, quality)?.use { it.bytes } } }
+}
+
+/** Gives [use] the [picture] on white, no longer than [maxSide] in either side. */
+internal fun <T> shrunk(picture: Image, maxSide: Int, use: (Image) -> T): T {
+    val (width, height) = AvatarLimits.fit(picture.width, picture.height, maxSide)
     return Surface.makeRasterN32Premul(width, height).use { surface ->
         surface.canvas.clear(Color.WHITE)
         surface.canvas.drawImageRect(
@@ -39,7 +44,7 @@ private fun jpeg(picture: Image): ByteArray? {
             paint = null,
             strict = true,
         )
-        surface.makeImageSnapshot().use { small -> AvatarLimits.best { quality -> small.encodeToData(EncodedImageFormat.JPEG, quality)?.use { it.bytes } } }
+        surface.makeImageSnapshot().use(use)
     }
 }
 

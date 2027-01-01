@@ -88,6 +88,7 @@ import dev.inaki.desktop.servers.UncutPairing
 import dev.inaki.desktop.sessions.ListWidth
 import dev.inaki.desktop.settings.Settings
 import dev.inaki.desktop.tools.ComputerTools
+import dev.inaki.desktop.tools.Screen
 import dev.inaki.desktop.tools.computerTools
 import dev.inaki.desktop.tools.introduceComputer
 import dev.inaki.desktop.voice.Microphone
@@ -242,6 +243,8 @@ class DesktopGraph private constructor(
             mediaCenter: MediaCenter = NoMediaCenter,
             /** Runs what the agents ask for; null where they cannot. */
             runner: CommandRunner? = null,
+            /** What they may see of this computer; it goes with [runner]. */
+            screen: Screen? = null,
         ): DesktopGraph {
             val key = MasterKey(secrets).apply { get() }
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -393,10 +396,11 @@ class DesktopGraph private constructor(
             val name = DeviceName.create(scope + Dispatchers.IO, own = deviceName) { directory.resolve("device.preferences_pb") }
             val settings = Settings(viewSettings, audioSettings, storage, media, name, scope)
             val toolJournal = Journal(RoomJournalStore(database), Clock.systemUTC())
-            if (runner == null) introduceComputer(name.name, servers, manager, live.updates, toolJournal, scope)
-            val tools = runner?.let {
+            val offers = runner != null && screen != null
+            if (!offers) introduceComputer(name.name, servers, manager, live.updates, toolJournal, scope)
+            val tools = if (runner == null || screen == null) null else {
                 val grants = DataStoreDeviceToolSettingsStore.create(scope + Dispatchers.IO) { directory.resolve("device-tools.preferences_pb") }
-                computerTools(it, name.name, grants, servers, manager, hub, live.updates, toolJournal, inSight, notices, scope)
+                computerTools(runner, screen, name.name, grants, servers, manager, hub, live.updates, toolJournal, inSight, notices, scope)
             }
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope) { name.name.first() }, scope)
             val unsent = unsent(kept, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())

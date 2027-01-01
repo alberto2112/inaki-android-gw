@@ -770,7 +770,7 @@ class InakiApiTest {
     fun `announceToolset sends every field of a declaration, also the false ones`() = runTest {
         respond(200, """{"tools":[],"agents":{},"ignored":{"tools":[],"agents":[],"grants":{}}}""")
 
-        api.announceToolset(DeviceToolset("macos", DeviceToolCatalog.computer), "Mac", emptyMap()).ok()
+        api.announceToolset(DeviceToolset("macos", DeviceToolCatalog.computer.take(1)), "Mac", emptyMap()).ok()
 
         val body = server.takeRequest().json()
         assertEquals(0, body["agents"]!!.jsonObject.size)

@@ -262,7 +262,7 @@ class DeviceToolDispatcher(
         const val MAX_CONTACTS = 10
 
         /** Kept from the time to answer a confirmation, for what is done after it: an image to upload, a session to open. */
-        private val AFTER_ANSWER: Duration = Duration.ofSeconds(30)
+        internal val AFTER_ANSWER: Duration = Duration.ofSeconds(30)
     }
 
     private fun JsonObject.text(key: String): String? =

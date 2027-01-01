@@ -28,14 +28,16 @@ class DeviceToolCatalogTest {
     }
 
     @Test
-    fun `a computer declares only the command`() {
+    fun `a computer declares the command and the screenshot`() {
         assertEquals(expected("toolset_computer"), declared(DeviceToolCatalog.computer))
     }
 
     @Test
-    fun `every tool is declared by one kind of device`() {
-        val names = (DeviceToolCatalog.phone + DeviceToolCatalog.computer).map { it.name }
+    fun `every tool is declared, and the one of both kinds of device is the same in both`() {
+        val all = DeviceToolCatalog.phone + DeviceToolCatalog.computer
 
-        assertEquals(DeviceTool.entries.map { it.wire }.sorted(), names.sorted())
+        // Two that differ would be two tools for the agents, each with the name of its device.
+        assertEquals(DeviceTool.entries.map { it.wire }.sorted(), all.distinct().map { it.name }.sorted())
+        assertEquals(listOf("take_screenshot"), all.groupBy { it.name }.filterValues { it.size > 1 }.keys.toList())
     }
 }

@@ -13,6 +13,7 @@ import java.time.Instant
 class ComputerToolDispatcher(
     grant: suspend (AgentKey) -> AgentToolGrant,
     private val runner: CommandRunner,
+    private val screenshots: ScreenshotTaker,
     /** How this computer is called, as the servers know it: for the agent to know where it ran. */
     private val name: suspend () -> String,
     confirmer: DeviceConfirmer,
@@ -26,10 +27,33 @@ class ComputerToolDispatcher(
             is DeviceToolGate.Entry.Refused -> return entry.outcome
             is DeviceToolGate.Entry.Allowed -> entry
         }
-        if (entry.tool != DeviceTool.RUN_ON_USER_COMPUTER) return disabled("This computer does not offer this tool.")
-        // Whatever the sharing says: nobody else runs commands here (S5).
-        if (call.requestedBy != null) return disabled("Only the owner of this computer can have commands run on it.")
-        return run(call.withoutNulls(), entry.grant, onFolder)
+        // Whatever the sharing says: nobody else uses this computer (S5).
+        if (call.requestedBy != null) return disabled("Only the owner of this computer can use its tools.")
+        return when (entry.tool) {
+            DeviceTool.RUN_ON_USER_COMPUTER -> run(call.withoutNulls(), entry.grant, onFolder)
+            DeviceTool.TAKE_SCREENSHOT -> takeScreenshot(call, entry.grant)
+            else -> disabled("This computer does not offer this tool.")
+        }
+    }
+
+    /** Taken first and asked about later: the question would be in it, and the person sees what they let go. */
+    private suspend fun takeScreenshot(call: DeviceToolCall, settings: AgentToolGrant): DeviceToolOutcome {
+        if (call.expiresAt != null && clock() > call.expiresAt) {
+            return DeviceToolOutcome.Error(DeviceToolErrors.SCREENSHOT_FAILED, "The call reached this computer too late, or its clock is wrong.")
+        }
+        val jpeg = when (val taken = screenshots.take(confirmed = false)) {
+            is CaptureResult.Taken -> taken.jpeg
+            CaptureResult.PermissionDenied -> return DeviceToolOutcome.Error(
+                DeviceToolErrors.PERMISSION_DENIED,
+                "The system of this computer does not let Inaki capture the screen. The user must allow it in its settings.",
+            )
+            is CaptureResult.Failed -> return DeviceToolOutcome.Error(taken.error, taken.detail?.take(MAX_DETAIL))
+        }
+        if (!settings.screenshotSilent) {
+            val request = ScreenConfirmationRequest(jpeg, call.expiresAt?.minus(DeviceToolDispatcher.AFTER_ANSWER), agent = call.agent)
+            gate.ask(request, "Nothing was sent")?.let { return it }
+        }
+        return DeviceToolOutcome.Image(jpeg)
     }
 
     private suspend fun run(call: DeviceToolCall, settings: AgentToolGrant, onFolder: (String) -> Unit): DeviceToolOutcome {

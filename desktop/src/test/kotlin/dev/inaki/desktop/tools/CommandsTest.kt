@@ -126,12 +126,12 @@ class CommandsTest : AppOnServer() {
     fun `the servers say how many tools each agent may use, and lead to them`() {
         openPaired()
         press("Servers")
-        waitFor("Tools 0/1")
+        waitFor("Tools 0/2")
         click("Atlas")
         allow()
 
         press("Back")
-        waitFor("Tools 1/1")
+        waitFor("Tools 1/2")
     }
 
     @Test
@@ -278,8 +278,8 @@ class CommandsTest : AppOnServer() {
         restart()
         waitUntil("not listening") { server.listening.get() > before }
         press("Settings")
-        compose.onNodeWithText("See what was run").performScrollTo()
-        click("See what was run")
+        compose.onNodeWithText("See what was done").performScrollTo()
+        click("See what was done")
         waitFor("Command \"make all\"")
         waitFor("Folder: /Users/ana")
         waitFor("Done")
@@ -304,7 +304,7 @@ class CommandsTest : AppOnServer() {
         press("Back")
         press("Settings")
         waitFor("Media cache limit")
-        assertFalse(shows("See what was run"))
+        assertFalse(shows("See what was done"))
         press("Back")
         press("Servers")
         waitFor("Atlas")

@@ -40,7 +40,7 @@ import dev.inaki.desktop.sessions.Sessions
 import dev.inaki.desktop.sessions.entry
 import dev.inaki.desktop.sessions.name
 import dev.inaki.desktop.settings.SettingsPage
-import dev.inaki.desktop.tools.CommandQuestion
+import dev.inaki.desktop.tools.ToolQuestion
 import dev.inaki.desktop.tools.JournalPage
 import dev.inaki.desktop.voice.VoiceNote
 import dev.inaki.desktop.voice.VoicePhase
@@ -161,7 +161,7 @@ fun Home(graph: DesktopGraph, window: MainWindow) {
         onDispose { window.onHide = {} }
     }
 
-    graph.tools?.let { CommandQuestion(it) }
+    graph.tools?.let { ToolQuestion(it) }
     CompositionLocalProvider(LocalAvatars provides avatars) { Column(Modifier.fillMaxSize()) {
         MiniPlayer(graph.audio, onOpen = {
             val session = it.chat.serverId to it.chat.sessionId

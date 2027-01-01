@@ -35,6 +35,7 @@ import dev.inaki.app.devicetools.titleRes
 import dev.inaki.core.devicetools.CaptureConfirmationRequest
 import dev.inaki.core.devicetools.CommandConfirmationRequest
 import dev.inaki.core.devicetools.ListenSmsConfirmationRequest
+import dev.inaki.core.devicetools.ScreenConfirmationRequest
 import dev.inaki.core.devicetools.SmsConfirmationRequest
 import dev.inaki.core.devicetools.Confirmation
 
@@ -94,7 +95,7 @@ fun ConfirmationSheet(item: PendingConfirmation, onAllow: () -> Unit, onReject: 
                     Section(stringResource(R.string.sms_listen_confirm_purpose), listOf(request.purpose))
                 }
                 is CaptureConfirmationRequest -> Text(stringResource(request.detailRes), style = MaterialTheme.typography.bodyLarge)
-                is CommandConfirmationRequest -> notOnAPhone()
+                is CommandConfirmationRequest, is ScreenConfirmationRequest -> notOnAPhone()
             }
         }
         Row(

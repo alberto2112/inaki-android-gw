@@ -39,6 +39,7 @@ import dev.inaki.desktop.notices.NoNotices
 import dev.inaki.desktop.resources.Res
 import dev.inaki.desktop.resources.tray
 import dev.inaki.desktop.tools.commandRunner
+import dev.inaki.desktop.tools.screen
 import dev.nucleusframework.application.LocalNucleusWindow
 import dev.nucleusframework.application.nucleusApplication
 import dev.nucleusframework.window.material.MaterialDecoratedWindow
@@ -125,7 +126,7 @@ fun main(args: Array<String>) {
                             DesktopGraph.create(
                                 computer.dataDirectory, computer.cacheDirectory, computer.secrets, computer.name(),
                                 inSight = window.inSight, notices = notices, mediaCenter = SystemMediaCenter,
-                                runner = commandRunner(),
+                                runner = commandRunner(), screen = screen(),
                             ).also(opened::set)
                         }
                     }

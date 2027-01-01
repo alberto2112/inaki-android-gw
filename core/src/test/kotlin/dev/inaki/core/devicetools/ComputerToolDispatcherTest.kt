@@ -15,13 +15,18 @@ import java.time.Duration
 import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertSame
 
-/** `run_on_user_computer` (desktop-tools S1, S2, S4-S6). */
+/** `run_on_user_computer` (desktop-tools S1, S2, S4-S6), and `take_screenshot` on a computer. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ComputerToolDispatcherTest {
     private var now = Instant.parse("2027-01-01T10:00:00Z")
     private val dev = AgentKey("s1", "dev")
     private var grant = AgentToolGrant(setOf(DeviceTool.RUN_ON_USER_COMPUTER))
+    private val jpeg = byteArrayOf(1, 2, 3)
+    private var capture: CaptureResult = CaptureResult.Taken(jpeg)
+    private var captures = 0
+    private val shown = mutableListOf<ScreenConfirmationRequest>()
     private val ran = mutableListOf<CommandRequest>()
     private val asked = mutableListOf<CommandConfirmationRequest>()
     private var answer: suspend () -> Confirmation = { Confirmation.APPROVED }
@@ -37,9 +42,13 @@ class ComputerToolDispatcherTest {
                 return result
             }
         },
+        screenshots = {
+            captures += 1
+            capture
+        },
         name = { "Studio" },
         confirmer = { request ->
-            asked += assertIs<CommandConfirmationRequest>(request)
+            if (request is ScreenConfirmationRequest) shown += request else asked += assertIs<CommandConfirmationRequest>(request)
             answer()
         },
         clock = { now },
@@ -70,6 +79,74 @@ class ComputerToolDispatcherTest {
             },
             outcome.result,
         )
+    }
+
+    private fun screenshot(requestedBy: Requester? = null, expires: Instant? = now.plusSeconds(120)) =
+        call(JsonObject(emptyMap()), "take_screenshot", requestedBy = requestedBy, expires = expires)
+
+    @Test
+    fun `an approved screenshot is the one that was shown`() = runTest {
+        grant = AgentToolGrant(setOf(DeviceTool.TAKE_SCREENSHOT))
+        // Whatever is on the screen by then is not what was approved.
+        answer = { Confirmation.APPROVED.also { capture = CaptureResult.Taken(byteArrayOf(9)) } }
+
+        val outcome = assertIs<DeviceToolOutcome.Image>(dispatcher.handle("s1", screenshot()))
+
+        assertSame(jpeg, outcome.jpeg)
+        assertEquals(1, captures)
+        val question = shown.single()
+        assertSame(jpeg, question.jpeg)
+        assertEquals(CallAgent("dev", "Dev"), question.agent)
+        // The rest is to send it.
+        assertEquals(now.plusSeconds(90), question.expiresAt)
+    }
+
+    @Test
+    fun `a rejected screenshot does not leave`() = runTest {
+        grant = AgentToolGrant(setOf(DeviceTool.TAKE_SCREENSHOT))
+        answer = { Confirmation.REJECTED }
+
+        assertEquals("rejected_by_user", error(screenshot()))
+    }
+
+    @Test
+    fun `without asking the screenshot is sent at once`() = runTest {
+        grant = AgentToolGrant(setOf(DeviceTool.TAKE_SCREENSHOT), screenshotSilent = true)
+
+        assertSame(jpeg, assertIs<DeviceToolOutcome.Image>(dispatcher.handle("s1", screenshot())).jpeg)
+        assertEquals(emptyList(), shown)
+    }
+
+    @Test
+    fun `commands without asking say nothing of the screenshots`() = runTest {
+        grant = AgentToolGrant(setOf(DeviceTool.TAKE_SCREENSHOT), commandSilent = true)
+
+        dispatcher.handle("s1", screenshot())
+
+        assertEquals(1, shown.size)
+    }
+
+    @Test
+    fun `nothing is captured without the grant, for another user, or too late`() = runTest {
+        assertEquals("tool_disabled", error(screenshot()))
+
+        grant = AgentToolGrant(setOf(DeviceTool.TAKE_SCREENSHOT), sharedWithOperators = true, screenshotSilent = true)
+        assertEquals("tool_disabled", error(screenshot(requestedBy = Requester("u2", "Bob"))))
+        assertEquals("screenshot_failed", error(screenshot(expires = now.minusSeconds(1))))
+
+        assertEquals(0, captures)
+    }
+
+    @Test
+    fun `a screenshot that could not be taken is not asked about`() = runTest {
+        grant = AgentToolGrant(setOf(DeviceTool.TAKE_SCREENSHOT))
+
+        capture = CaptureResult.PermissionDenied
+        assertEquals("permission_denied", error(screenshot()))
+        capture = CaptureResult.Failed(DeviceToolErrors.SCREENSHOT_FAILED, "no")
+        assertEquals("screenshot_failed", error(screenshot()))
+
+        assertEquals(emptyList(), shown)
     }
 
     @Test
@@ -117,7 +194,7 @@ class ComputerToolDispatcherTest {
     fun `the tools of the phone are not run here`() = runTest {
         grant = AgentToolGrant(DeviceTool.entries.toSet())
 
-        for (tool in DeviceTool.entries - DeviceTool.RUN_ON_USER_COMPUTER) assertEquals(DeviceToolErrors.TOOL_DISABLED, error(call(tool = tool.wire)))
+        for (tool in DeviceTool.entries - setOf(DeviceTool.RUN_ON_USER_COMPUTER, DeviceTool.TAKE_SCREENSHOT)) assertEquals(DeviceToolErrors.TOOL_DISABLED, error(call(tool = tool.wire)))
         assertEquals(DeviceToolErrors.INVALID_ARGS, error(call(tool = "format_disk")))
 
         assertEquals(emptyList(), ran)

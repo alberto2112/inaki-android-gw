@@ -7,6 +7,7 @@ What changes for the people who use the app, newest version first.
 ### New
 
 - **Hide the folders you have read.** The line under your folders leaves only those with something unread, each with its count, and says how many more there are: tap it again and they come back. A folder returns by itself when something arrives. Each device keeps its own choice.
+- **Screenshots, of your phone or of your computer.** The desktop app can now give them too. An agent that may use both sees one tool and chooses the device, as long as both apps are up to date.
 
 ## 0.2.0
 

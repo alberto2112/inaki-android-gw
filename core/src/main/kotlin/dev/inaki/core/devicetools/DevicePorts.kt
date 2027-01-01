@@ -80,7 +80,7 @@ fun interface PhotoTaker {
 }
 
 fun interface ScreenshotTaker {
-    /** [confirmed]: the person was just asked, so the question may still be on the screen. */
+    /** [confirmed]: the person was just asked, so the question may still be on the screen. Never on a computer, which asks later. */
     suspend fun take(confirmed: Boolean): CaptureResult
 }
 
@@ -128,6 +128,14 @@ data class ListenSmsConfirmationRequest(
 data class CommandConfirmationRequest(
     val command: String,
     val folder: String,
+    override val expiresAt: Instant?,
+    override val requestedBy: Requester? = null,
+    override val agent: CallAgent? = null,
+) : DeviceConfirmationRequest
+
+/** An agent wants [jpeg], which was just taken of the screen of this computer. It stays here until the person lets it go. */
+class ScreenConfirmationRequest(
+    val jpeg: ByteArray,
     override val expiresAt: Instant?,
     override val requestedBy: Requester? = null,
     override val agent: CallAgent? = null,

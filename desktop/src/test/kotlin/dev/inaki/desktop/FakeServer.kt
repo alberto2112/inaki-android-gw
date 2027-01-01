@@ -307,6 +307,15 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
         """{"call_id":"$id","tool":"run_on_user_computer","args":{"command":${JsonPrimitive(command)},"timeout":120},"agent":{"id":"$agent","name":"Atlas"},"expires_at":"${java.time.Instant.now().plusSeconds(wait)}"}""",
     )
 
+    /** An agent asks for the screen of the app's computer. */
+    fun askForScreen(id: String) = say(
+        "device.tool_call",
+        """{"call_id":"$id","tool":"take_screenshot","args":{},"agent":{"id":"atlas","name":"Atlas"},"expires_at":"${java.time.Instant.now().plusSeconds(120)}"}""",
+    )
+
+    /** The pictures that answered, by the id of the call. */
+    val pictures = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+
     private fun version(photo: ByteArray) = "%012x".format(photo.contentHashCode().toLong() and 0xffffffffL)
 
     /** The [agents], each with the version of its photo. */
@@ -468,6 +477,8 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
             ?.let { MockResponse.Builder().code(200).addHeader("Content-Type", "application/octet-stream").body(Buffer().write(it)).build() }
             ?: json(404, """{"error":"fichero_no_encontrado","detalle":"no"}""")
         request.url.encodedPath == "/v1/device/toolset" -> agentTools(request)
+        request.url.encodedPath.startsWith("/v1/device/tool-calls/") && request.url.encodedPath.endsWith("/image") ->
+            MockResponse.Builder().code(204).build().also { pictures[request.url.pathSegments[3]] = request.body!!.toByteArray() }
         request.url.encodedPath.startsWith("/v1/device/tool-calls/") -> json(200, "{}").also { toolAnswers += request.url.pathSegments[3] to Json.parseToJsonElement(request.body!!.utf8()).jsonObject }
         request.url.encodedPath.endsWith("/cancel") -> json(200, """{"cancelado":true}""")
         request.url.encodedPath.endsWith("/read") -> json(200, """{"no_leidos":0}""")

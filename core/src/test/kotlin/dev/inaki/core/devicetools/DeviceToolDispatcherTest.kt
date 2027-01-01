@@ -72,7 +72,7 @@ class DeviceToolDispatcherTest {
                 is SmsConfirmationRequest -> confirmations += request
                 is CaptureConfirmationRequest -> captureConfirmations += request
                 is ListenSmsConfirmationRequest -> listenConfirmations += request
-                is CommandConfirmationRequest -> error("a phone never asks for a command")
+                is CommandConfirmationRequest, is ScreenConfirmationRequest -> error("only a computer asks for it")
             }
             confirmGate?.await()
             confirmation
