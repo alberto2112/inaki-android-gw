@@ -15,6 +15,7 @@ import dev.inaki.app.data.db.RoomPendingRenames
 import dev.inaki.app.data.db.RoomPendingUnreads
 import dev.inaki.app.data.db.RoomReadMarks
 import dev.inaki.app.data.db.RoomServerRepository
+import dev.inaki.app.data.db.RoomFolderCopies
 import dev.inaki.app.data.db.RoomSessionFolders
 import dev.inaki.app.data.db.RoomSessionInstructions
 import dev.inaki.app.data.db.RoomSessionStore
@@ -50,6 +51,7 @@ import dev.inaki.core.journal.Journal
 import dev.inaki.core.outbox.OutboxSender
 import dev.inaki.core.outbox.QueueEditor
 import dev.inaki.core.servers.AgentAvatarStore
+import dev.inaki.core.servers.FolderSync
 import dev.inaki.core.servers.LiveEvents
 import dev.inaki.core.servers.ServerManager
 import dev.inaki.core.servers.ServerStatus
@@ -123,7 +125,7 @@ import org.jetbrains.compose.resources.getString
 class DesktopGraph private constructor(
     val hub: ServerHub,
     val sessions: SessionDirectory,
-    /** The folders of the sessions list, on this computer only. */
+    /** The folders of the sessions list, the same on every device of the person. */
     val folders: SessionFolderStore,
     /** The conversations that are only on this computer. */
     val ephemerals: EphemeralStore,
@@ -260,9 +262,10 @@ class DesktopGraph private constructor(
             val messages = RoomMessageCache(database, confirm = outbox::confirm, delivered = outbox::delivered)
             val sync = SessionSync(messages) { id -> servers.get(id)?.let(manager::api) }
             val store = RoomSessionStore(database)
+            val folderSync = FolderSync(servers, manager, RoomFolderCopies(database), scope)
             val sessions = SessionDirectory(
                 servers, manager, store, sync,
-                RoomPendingRenames(database), RoomPendingUnreads(database), RoomSessionInstructions(database),
+                RoomPendingRenames(database), RoomPendingUnreads(database), RoomSessionInstructions(database), folderSync,
             )
             // The servers whose last refresh failed: nothing else would ask them again once they are back.
             val stale = ConcurrentHashMap.newKeySet<String>()
@@ -278,7 +281,7 @@ class DesktopGraph private constructor(
             val editor = QueueEditor(outbox, sender, messages, scope, resending::ask) { serverId, sessionId, ids ->
                 servers.get(serverId)?.let(manager::api)?.withdraw(sessionId, ids) ?: HttpErrors.noToken()
             }
-            val live = LiveEvents(servers, store, messages, resync = { refresh(it) }, outbox = outbox, resend = resending::ask) { server, lastEventId ->
+            val live = LiveEvents(servers, store, messages, resync = { refresh(it) }, outbox = outbox, resend = resending::ask, folders = folderSync::ask) { server, lastEventId ->
                 manager.events(server)?.updates(lastEventId)
             }
             // The stream knows first when a server drops, comes back, changes key or revokes us.
@@ -387,7 +390,7 @@ class DesktopGraph private constructor(
             }
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope, deviceName), scope)
             val unsent = unsent(kept, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())
-            return DesktopGraph(hub, sessions, RoomSessionFolders(database), ephemerals, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), libraries, agents, settings, tools, ListWidth(view, scope), messages.observeLast(), ephemerals.observeLast(), microphone, chat, ephemeralChat, sender, unfinished, scope, main, database)
+            return DesktopGraph(hub, sessions, RoomSessionFolders(database, folderSync::ask), ephemerals, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), libraries, agents, settings, tools, ListWidth(view, scope), messages.observeLast(), ephemerals.observeLast(), microphone, chat, ephemeralChat, sender, unfinished, scope, main, database)
         }
 
         /** How long closing waits for a message on its way. */

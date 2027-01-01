@@ -42,6 +42,7 @@ object ServerEvents {
                 "unread.changed" -> read(Unread.serializer(), data).let {
                     ServerEvent.UnreadChanged(it.sessionId, it.unread, seq)
                 }
+                "folders.changed" -> ServerEvent.FoldersChanged(seq)
                 "turn.started" -> ServerEvent.TurnStarted(read(SessionRef.serializer(), data).sessionId)
                 "turn.thinking" -> ServerEvent.TurnThinking(read(SessionRef.serializer(), data).sessionId)
                 "turn.intermediate" -> read(Intermediate.serializer(), data).let {

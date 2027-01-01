@@ -4,13 +4,22 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
 import dev.inaki.app.data.db.RoomServerRepository
+import dev.inaki.app.data.db.RoomSessionFolders
 import dev.inaki.app.data.db.SessionEntity
+import dev.inaki.app.data.folders.FolderBook
+import dev.inaki.app.data.folders.FolderItem
 import dev.inaki.core.servers.Server
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -65,6 +74,51 @@ class DesktopDatabaseTest {
         servers.delete("home")
 
         assertEquals(emptyList(), database.sessionDao().observeAll().first())
+    }
+
+    /** Version 1 exactly as Room exported it, with something in every kind of row a person would miss. */
+    private fun createVersion1() {
+        file.parentFile.mkdirs()
+        val schema = Json.parseToJsonElement(File("schemas/dev.inaki.desktop.DesktopDatabase/1.json").readText()).jsonObject.getValue("database").jsonObject
+        val connection = BundledSQLiteDriver().open(file.path)
+        schema.getValue("entities").jsonArray.map { it.jsonObject }.forEach { entity ->
+            val table = entity.getValue("tableName").jsonPrimitive.content
+            (listOf(entity) + entity["indices"]?.jsonArray.orEmpty().map { it.jsonObject }).forEach {
+                connection.execSQL(it.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+            }
+        }
+        schema.getValue("setupQueries").jsonArray.forEach { connection.execSQL(it.jsonPrimitive.content) }
+        listOf(
+            "INSERT INTO servers (id, alias, url) VALUES ('home', 'Home', 'https://home')",
+            "INSERT INTO sessions VALUES ('home', 'a', 'atlas', 'persistente', 'Garden', 'c', 'u', 2, 0)",
+            "INSERT INTO ephemerals VALUES ('home', 'e', 'atlas', 'Loose', NULL, 1, 1)",
+            "INSERT INTO drafts VALUES ('home/a', 'Half written')",
+            "INSERT INTO folders VALUES (1, 'Trip', 0, 1)",
+            "INSERT INTO folder_items VALUES ('home', 'a', 0, 1)",
+            "INSERT INTO folder_items VALUES ('home', 'e', 1, 1)",
+            "PRAGMA user_version = 1",
+        ).forEach(connection::execSQL)
+        connection.close()
+    }
+
+    /** folder-sync S6. */
+    @Test
+    fun `version 1 loses its folders and nothing else`() {
+        createVersion1()
+
+        withDatabase { database ->
+            val folders = RoomSessionFolders(database) {}
+            assertEquals(FolderBook(), folders.observe().first())
+            assertEquals(listOf("Garden" to 2), database.sessionDao().observeAll().first().map { it.title to it.unread })
+            assertEquals(listOf("Loose"), database.ephemeralDao().observeAll().first().map { it.title })
+            assertEquals(listOf(home), RoomServerRepository(database).all())
+
+            folders.create("Trip", FolderItem("home", "a"))
+            assertEquals("Trip", folders.observe().first().folderOf(FolderItem("home", "a"))?.name)
+        }
+        val connection = BundledSQLiteDriver().open(file.path)
+        connection.prepare("SELECT text FROM drafts").use { assertTrue(it.step()); assertEquals("Half written", it.getText(0)) }
+        connection.close()
     }
 
     /** SQLite whose answers to [question] wait to be let go. */

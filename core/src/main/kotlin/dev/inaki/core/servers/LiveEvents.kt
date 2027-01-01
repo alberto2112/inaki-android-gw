@@ -45,6 +45,8 @@ class LiveEvents(
     private val outbox: Outbox,
     /** Some of those have to be sent again. */
     private val resend: () -> Unit,
+    /** The folders of that server changed: they are read apart, without holding its stream. */
+    private val folders: (serverId: String) -> Unit,
     private val open: (Server, lastEventId: Long?) -> Flow<StreamUpdate>?,
 ) {
     private val updatesFlow = MutableSharedFlow<LiveUpdate>(extraBufferCapacity = 64)
@@ -119,6 +121,7 @@ class LiveEvents(
                 if (outbox.returned(serverId, event.sessionId, event.clientMessageIds)) resend()
             }
             is ServerEvent.UnreadChanged -> store.setUnread(serverId, event.sessionId, event.unread)
+            is ServerEvent.FoldersChanged -> folders(serverId)
             is ServerEvent.TurnStarted -> store.setWorking(serverId, event.sessionId, true)
             is ServerEvent.TurnFinished -> store.setWorking(serverId, event.sessionId, false)
             is ServerEvent.TurnFailed -> store.setWorking(serverId, event.sessionId, false)

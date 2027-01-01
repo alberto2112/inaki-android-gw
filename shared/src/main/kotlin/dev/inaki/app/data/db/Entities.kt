@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import dev.inaki.core.servers.PendingFolder
 
 @Entity(tableName = "servers")
 data class ServerEntity(
@@ -324,7 +325,7 @@ data class AutoPlayEntity(
     val opened: Long,
 )
 
-/** A folder of the sessions list, only on this device (session-folders S1). */
+/** A folder of the sessions list as this device shows it; the fold is only its own (folder-sync S1). */
 @Entity(tableName = "folders")
 data class FolderEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -349,6 +350,61 @@ data class FolderItemEntity(
     val sessionId: String,
     val ephemeral: Boolean,
     val folderId: Long,
+)
+
+/**
+ * A folder on a server (folder-sync S2): a folder with sessions of several servers has one copy on
+ * each. Its name and position are the ones it will have once what waits is sent.
+ */
+@Entity(
+    tableName = "folder_copies",
+    primaryKeys = ["serverId", "remoteId"],
+    foreignKeys = [
+        ForeignKey(entity = ServerEntity::class, parentColumns = ["id"], childColumns = ["serverId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = FolderEntity::class, parentColumns = ["id"], childColumns = ["folderId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("serverId"), Index("folderId")],
+)
+data class FolderCopyEntity(
+    val serverId: String,
+    val remoteId: String,
+    val folderId: Long,
+    val name: String,
+    val position: Int,
+)
+
+/** What a server has still to hear about one of its folders (folder-sync S4), also after the folder is gone from here. */
+@Entity(
+    tableName = "pending_folders",
+    primaryKeys = ["serverId", "remoteId"],
+    foreignKeys = [
+        ForeignKey(entity = ServerEntity::class, parentColumns = ["id"], childColumns = ["serverId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("serverId")],
+)
+data class PendingFolderEntity(
+    val serverId: String,
+    val remoteId: String,
+    val action: PendingFolder.Action,
+    val name: String?,
+    val position: Int?,
+    val edited: Boolean,
+)
+
+/** The folder a session was put in, still to be sent; null takes it out (folder-sync S4). */
+@Entity(
+    tableName = "pending_filings",
+    primaryKeys = ["serverId", "sessionId"],
+    foreignKeys = [
+        ForeignKey(entity = ServerEntity::class, parentColumns = ["id"], childColumns = ["serverId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = FolderEntity::class, parentColumns = ["id"], childColumns = ["folderId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("serverId"), Index("folderId")],
+)
+data class PendingFilingEntity(
+    val serverId: String,
+    val sessionId: String,
+    val folderId: Long?,
 )
 
 /** An agent listening to the SMS of a number, in that session (listen-sms S1). Only on this device. */

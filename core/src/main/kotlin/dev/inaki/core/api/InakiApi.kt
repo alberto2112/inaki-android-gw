@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.serializer
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -53,6 +54,35 @@ class InakiApi(
             request(url("v1", "sessions", sessionId)).patch(jsonBody(RenameBody(title))),
         ).map { it.session }
     }
+
+    /** The folders of the sessions list ([Me.FOLDERS]), each with this server's sessions in it. */
+    suspend fun folders(): ApiResult<List<RemoteFolder>> =
+        call<FoldersBody>(request(url("v1", "folders")).get()).map { it.folders }
+
+    /**
+     * A new folder with an id made here, so that sending it again is safe. When the user already has
+     * one with that name, the answer is that one, with its own id.
+     */
+    suspend fun createFolder(id: String, name: String, position: Int): ApiResult<RemoteFolder> =
+        call<FolderBody>(post(url("v1", "folders"), CreateFolderBody(id, name, position))).map { it.folder }
+
+    /** Renames or moves a folder; null leaves that as it is. */
+    suspend fun changeFolder(id: String, name: String? = null, position: Int? = null): ApiResult<RemoteFolder> = withIds(id) {
+        call<FolderBody>(request(url("v1", "folders", id)).patch(jsonBody(ChangeFolderBody(name, position)))).map { it.folder }
+    }
+
+    /** Its sessions stay, in no folder. Also fine when it is already gone. */
+    suspend fun deleteFolder(id: String): ApiResult<Unit> = withIds(id) {
+        execute(request(url("v1", "folders", id)).delete(), authenticated = true) { Unit }
+    }
+
+    /** Puts a session in a folder, or in none with null. */
+    suspend fun fileSession(sessionId: String, folderId: String?): ApiResult<Unit> =
+        withIds(*listOfNotNull(sessionId, folderId).toTypedArray()) {
+            // Written by hand: [JSON] leaves nulls out, and here it means "in none".
+            val body = JsonObject(mapOf("carpeta_id" to JsonPrimitive(folderId)))
+            execute(request(url("v1", "sessions", sessionId, "folder")).put(jsonBody(body)), authenticated = true) { Unit }
+        }
 
     /** The session's own instructions for the agent; empty if it has none. */
     suspend fun sessionInstructions(sessionId: String): ApiResult<String> = withIds(sessionId) {
@@ -398,6 +428,25 @@ class InakiApi(
 
     @Serializable
     private data class RenameBody(@SerialName("titulo") val title: String)
+
+    @Serializable
+    private data class FoldersBody(@SerialName("carpetas") val folders: List<RemoteFolder>)
+
+    @Serializable
+    private data class FolderBody(@SerialName("carpeta") val folder: RemoteFolder)
+
+    @Serializable
+    private data class CreateFolderBody(
+        @SerialName("carpeta_id") val id: String,
+        @SerialName("nombre") val name: String,
+        @SerialName("posicion") val position: Int,
+    )
+
+    @Serializable
+    private data class ChangeFolderBody(
+        @SerialName("nombre") val name: String?,
+        @SerialName("posicion") val position: Int?,
+    )
 
     @Serializable
     private data class InstructionsBody(@SerialName("instrucciones") val text: String)

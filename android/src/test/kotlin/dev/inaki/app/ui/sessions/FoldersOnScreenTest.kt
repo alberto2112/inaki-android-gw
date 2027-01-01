@@ -3,6 +3,7 @@ package dev.inaki.app.ui.sessions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import dev.inaki.app.data.folders.FolderBook
 import dev.inaki.app.data.folders.FolderItem
@@ -223,6 +225,25 @@ class FoldersOnScreenTest {
         tap("Create and move")
         assertEquals(listOf("Garden", "Trip", "Lab"), store.book.value.folders.map { it.name })
         assertTrue(top("Garden") < top("Trip"))
+    }
+
+    /** folder-sync S3. */
+    @Test
+    fun `a new folder with the name of another is that one, and a renamed one cannot take it`() {
+        show()
+        hold("Groceries")
+        tap("Move to folder")
+        tap("New folder")
+        compose.onNode(hasText("Name")).performTextInput("Trip")
+        compose.onNodeWithText("There is already a folder with this name: it goes into that one.").assertExists()
+        tap("Create and move")
+        assertEquals(listOf("Trip", "Lab"), store.book.value.folders.map { it.name })
+
+        hold("Lab")
+        tap("Rename folder")
+        compose.onNode(hasText("Lab") and hasSetTextAction()).performTextReplacement("Trip")
+        compose.onNodeWithText("There is already a folder with this name.").assertExists()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
     }
 
     @Test

@@ -96,6 +96,25 @@ class SessionDirectoryTest {
         assertEquals("operator", repo.get("srv-1")!!.pairing!!.user.role)
     }
 
+    /** Folder sync S1: after the sessions, so that the ones in a folder are known. */
+    @Test
+    fun `refreshing brings the folders of a server that has them`() = runTest {
+        val copies = FakeFolderCopies()
+        val manager = ServerManager(repo, vault, TlsFixtures.baseClient()) { "x" }
+        val withFolders = SessionDirectory(
+            repo, manager, store, SessionSync(messages) { manager.api(repo.get(it)!!) }, renames, unreads, instructions,
+            FolderSync(repo, manager, copies, backgroundScope),
+        )
+        paired()
+        json(200, me.dropLast(1) + ""","capacidades":["folders"]}""")
+        json(200, """{"sesiones":[${session("s1")}]}""")
+        json(200, """{"carpetas":[{"carpeta_id":"f1","nombre":"Casa","posicion":0,"sesiones":["s1"]}]}""")
+
+        assertEquals(ServerStatus.ONLINE, withFolders.refresh("srv-1"))
+
+        assertEquals(listOf("s1"), copies.taken.single().single().sessions)
+    }
+
     private fun sessionWith(id: String, unread: Int) =
         """{"session_id":"$id","agent_id":"inaki","tipo":"persistente","titulo":"T $id",
            "creada":"2026-12-02T10:00:00+00:00","actualizada":"2026-12-02T10:00:00+00:00","no_leidos":$unread,"trabajando":false}"""

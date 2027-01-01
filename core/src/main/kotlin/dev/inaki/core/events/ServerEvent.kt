@@ -35,6 +35,9 @@ sealed interface ServerEvent {
     ) : ServerEvent
     data class UnreadChanged(val sessionId: String, val unread: Int, override val seq: Long?) : ServerEvent
 
+    /** Something changed in the folders of the sessions list: they are to be read again. */
+    data class FoldersChanged(override val seq: Long?) : ServerEvent
+
     data class TurnStarted(val sessionId: String) : Transient
     data class TurnThinking(val sessionId: String) : Transient
     data class TurnIntermediate(val sessionId: String, val text: String) : Transient

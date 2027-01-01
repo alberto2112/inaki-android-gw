@@ -3,7 +3,7 @@ package dev.inaki.app.data.folders
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
-/** A folder of the sessions list. The server knows nothing of it (session-folders S1). */
+/** A folder of the sessions list. Its fold is only of this device (folder-sync S1). */
 data class SessionFolder(val id: Long, val name: String, val folded: Boolean = false)
 
 /** What a folder holds: a session of a server, or an ephemeral of this device. */
@@ -17,13 +17,14 @@ data class FolderBook(
     fun folderOf(item: FolderItem): SessionFolder? = filed[item]?.let { id -> folders.firstOrNull { it.id == id } }
 }
 
-/** The folders of the sessions list, only on this device. */
+/** The folders of the sessions list, the same on every device of the person. Two never have the same name. */
 interface SessionFolderStore {
     fun observe(): Flow<FolderBook>
 
-    /** A new folder above the others, unfolded, with [first] already in it. */
+    /** A new folder above the others, unfolded, with [first] already in it; or [first] in the one with that name. */
     suspend fun create(name: String, first: FolderItem)
 
+    /** Nothing happens when another folder has that name. */
     suspend fun rename(folderId: Long, name: String)
 
     suspend fun setFolded(folderId: Long, folded: Boolean)

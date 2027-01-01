@@ -24,7 +24,10 @@ import dev.inaki.desktop.Question
 import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.stringResource
 
-/** Asks for a name, for a session or a folder; the [current] one starts selected, so typing replaces it. */
+/**
+ * Asks for a name, for a session or a folder; the [current] one starts selected, so typing replaces it.
+ * [refusal] says why a name cannot be, and [hint] what will happen with it.
+ */
 @Composable
 internal fun NameDialog(
     title: String,
@@ -34,11 +37,15 @@ internal fun NameDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
     busy: Boolean = false,
+    refusal: (String) -> String? = { null },
+    hint: (String) -> String? = { null },
 ) {
     var draft by remember { mutableStateOf(TextFieldValue(current.orEmpty(), TextRange(0, current.orEmpty().length))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    val valid = canRename(draft.text, current) && !busy
+    val refused = refusal(draft.text.trim())
+    val told = refused ?: hint(draft.text.trim())
+    val valid = canRename(draft.text, current) && refused == null && !busy
 
     Question(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -51,6 +58,8 @@ internal fun NameDialog(
                 enabled = !busy,
                 label = { Text(label) },
                 singleLine = true,
+                isError = refused != null,
+                supportingText = told?.let { { Text(it) } },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (valid) onConfirm(draft.text) }),
             )

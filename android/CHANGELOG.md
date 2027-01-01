@@ -2,6 +2,19 @@
 
 What changes for the people who use the app, newest version first.
 
+## Unreleased
+
+### New
+
+- **The same folders on all your devices.** Your folders, their names, their order and the sessions in them are now kept by your servers, so what you do here shows on your other devices, and the other way round. Without connection you go on as always, and it is sent when the server is back. Whether a folder is folded, its style and the ephemeral sessions in it stay on each device.
+- **Two folders cannot share a name.** Create one with a name you already have and the session goes into that folder.
+
+### Changed
+
+- **Your folders start from scratch.** The ones you had on this phone are gone after updating. Their sessions are not touched: they go back to the list.
+
+The server needs to be updated too. Until it is, your folders stay on this phone, and they are sent once it can keep them.
+
 ## 0.1.29
 
 ### New

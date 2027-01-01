@@ -3,8 +3,11 @@ package dev.inaki.desktop
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
 import dev.inaki.app.data.db.AgentAvatarDao
 import dev.inaki.app.data.db.AgentAvatarEntity
 import dev.inaki.app.data.db.AgentDao
@@ -16,6 +19,8 @@ import dev.inaki.app.data.db.DraftEntity
 import dev.inaki.app.data.db.EphemeralDao
 import dev.inaki.app.data.db.EphemeralEntity
 import dev.inaki.app.data.db.EphemeralMessageEntity
+import dev.inaki.app.data.db.FOLDER_SYNC_MIGRATION
+import dev.inaki.app.data.db.FolderCopyEntity
 import dev.inaki.app.data.db.FolderDao
 import dev.inaki.app.data.db.FolderEntity
 import dev.inaki.app.data.db.FolderItemEntity
@@ -25,6 +30,8 @@ import dev.inaki.app.data.db.JournalEntity
 import dev.inaki.app.data.db.OutboxDao
 import dev.inaki.app.data.db.OutboxEntity
 import dev.inaki.app.data.db.OutboxFileEntity
+import dev.inaki.app.data.db.PendingFilingEntity
+import dev.inaki.app.data.db.PendingFolderEntity
 import dev.inaki.app.data.db.PendingRenameDao
 import dev.inaki.app.data.db.PendingRenameEntity
 import dev.inaki.app.data.db.PendingUnreadDao
@@ -69,11 +76,14 @@ import java.io.File
         SessionSyncEntity::class,
         FolderEntity::class,
         FolderItemEntity::class,
+        FolderCopyEntity::class,
+        PendingFolderEntity::class,
+        PendingFilingEntity::class,
         SmsSubscriptionEntity::class,
         WaitingSmsEntity::class,
         SmsTurnEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class DesktopDatabase : RoomDatabase(), InakiDaos {
@@ -95,11 +105,20 @@ abstract class DesktopDatabase : RoomDatabase(), InakiDaos {
     abstract override fun smsSubscriptionDao(): SmsSubscriptionDao
 
     companion object {
+        /** 1 → 2: the folders are the same on every device (folder-sync S6). Drops the ones of this computer alone. */
+        private val FOLDER_SYNC = object : Migration(1, 2) {
+            override fun migrate(connection: SQLiteConnection) = FOLDER_SYNC_MIGRATION.forEach(connection::execSQL)
+        }
+
+        /** Every schema step, oldest first: an installed database is migrated, never dropped. */
+        private val MIGRATIONS = arrayOf<Migration>(FOLDER_SYNC)
+
         /** Opens the database at [file], creating it the first time. Not encrypted by the app: it relies on the disk being so (FileVault). */
         fun open(file: File, driver: SQLiteDriver = BundledSQLiteDriver()): DesktopDatabase {
             file.absoluteFile.parentFile.mkdirs()
             return Room.databaseBuilder<DesktopDatabase>(file.absolutePath)
                 .setDriver(SteadyDriver(driver))
+                .addMigrations(*MIGRATIONS)
                 .setQueryCoroutineContext(Dispatchers.IO)
                 .build()
         }

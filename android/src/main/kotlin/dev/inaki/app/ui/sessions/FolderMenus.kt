@@ -42,6 +42,8 @@ import androidx.compose.ui.platform.LocalResources
 internal fun ListMenus(state: SessionsUiState, viewModel: SessionsViewModel) {
     val close = viewModel::closeMenu
     fun folder(id: Long) = state.book.folders.firstOrNull { it.id == id }
+    val exists = stringResource(R.string.folder_exists)
+    val existsGoes = stringResource(R.string.folder_exists_goes)
     when (val menu = state.menu) {
         null -> Unit
         is ListMenu.Session -> Sheet(menu.title ?: untitled(menu.item.ephemeral), close) {
@@ -85,6 +87,7 @@ internal fun ListMenus(state: SessionsUiState, viewModel: SessionsViewModel) {
             current = null,
             onConfirm = { viewModel.createFolder(it, menu.item) },
             onDismiss = close,
+            hint = { name -> existsGoes.takeIf { state.book.folders.any { it.name == name } } },
         )
         is ListMenu.Folder -> folder(menu.folderId)?.let { folder ->
             val total = state.folders.firstOrNull { it.id == folder.id }?.total ?: 0
@@ -106,6 +109,7 @@ internal fun ListMenus(state: SessionsUiState, viewModel: SessionsViewModel) {
                 current = folder.name,
                 onConfirm = { viewModel.renameFolder(folder.id, it) },
                 onDismiss = close,
+                refusal = { name -> exists.takeIf { state.book.folders.any { it.id != folder.id && it.name == name } } },
             )
         }
         is ListMenu.DeleteFolder -> folder(menu.folderId)?.let { folder ->
