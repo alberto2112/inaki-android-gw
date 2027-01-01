@@ -499,6 +499,8 @@
     <string name="preview_you">Tú</string>
     <string name="tab_move_left">Mover a la izquierda</string>
     <string name="tab_move_right">Mover a la derecha</string>
+    <string name="agent_tools">Herramientas %1$d/%2$d</string>
+    <string name="agent_tools_detail">Autorizadas en este ordenador: %1$d de %2$d</string>
     <string name="computer_tools">Herramientas en este ordenador</string>
     <string name="command_switch">Ejecutar comandos en este ordenador</string>
     <string name="command_switch_detail">Como si usara tu terminal. Pregunta antes de cada uno.</string>
@@ -516,7 +518,7 @@
     <string name="command_ask_scroll">Hay más abajo: llega hasta el final para ejecutarlo.</string>
     <string name="command_ask_run">Ejecutar</string>
     <string name="command_ask_reject">Rechazar</string>
-    <string name="settings_tools_detail">Lo que puede hacer aquí cada agente está en su página.</string>
+    <string name="settings_tools_detail">Lo que puede hacer aquí cada agente está en su página: abre Servidores y haz clic en el agente.</string>
     <string name="journal_open">Ver lo que se ejecutó</string>
     <string name="journal_title">Registro</string>
     <string name="journal_hint">Lo que los agentes pidieron a este ordenador en los últimos 21 días</string>

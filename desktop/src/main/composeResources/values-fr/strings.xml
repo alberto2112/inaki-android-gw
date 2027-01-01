@@ -499,6 +499,8 @@
     <string name="preview_you">Vous</string>
     <string name="tab_move_left">Déplacer à gauche</string>
     <string name="tab_move_right">Déplacer à droite</string>
+    <string name="agent_tools">Outils %1$d/%2$d</string>
+    <string name="agent_tools_detail">Autorisés sur cet ordinateur : %1$d sur %2$d</string>
     <string name="computer_tools">Outils sur cet ordinateur</string>
     <string name="command_switch">Exécuter des commandes sur cet ordinateur</string>
     <string name="command_switch_detail">Comme s’il utilisait votre terminal. Il demande avant chacune.</string>
@@ -516,7 +518,7 @@
     <string name="command_ask_scroll">Il y a une suite : allez jusqu’à la fin pour l’exécuter.</string>
     <string name="command_ask_run">Exécuter</string>
     <string name="command_ask_reject">Refuser</string>
-    <string name="settings_tools_detail">Ce que chaque agent peut faire ici se trouve sur sa page.</string>
+    <string name="settings_tools_detail">Ce que chaque agent peut faire ici se trouve sur sa page : ouvrez Serveurs et cliquez sur l’agent.</string>
     <string name="journal_open">Voir ce qui a été exécuté</string>
     <string name="journal_title">Journal</string>
     <string name="journal_hint">Ce que les agents ont demandé à cet ordinateur ces 21 derniers jours</string>

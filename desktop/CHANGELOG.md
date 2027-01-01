@@ -2,6 +2,10 @@
 
 Release notes of the desktop app.
 
+## 1.0.2
+
+- **See what each agent may do on your Mac.** In Servers, each agent is now a line that opens its page, with how many of the tools of this computer it may use: "Tools 1/1". In a narrow window the drawing stands for the word. Settings says how to get there.
+
 ## 1.0.1
 
 - **The same folders on all your devices.** Your folders, their names, their order and the sessions in them are now kept by your servers and no longer only on this computer, so what you do here shows on your phone, and the other way round. Without connection you go on as always, and it is sent when the server is back. Whether a folder is folded and the ephemeral sessions in it stay on each device. Two folders cannot share a name: create one with a name you already have and the session goes into that folder. The folders you had here are gone after updating, and their sessions go back to the list. The server needs the version that keeps folders; until then they wait on this computer.

@@ -491,6 +491,8 @@
     <string name="preview_you">You</string>
     <string name="tab_move_left">Move left</string>
     <string name="tab_move_right">Move right</string>
+    <string name="agent_tools">Tools %1$d/%2$d</string>
+    <string name="agent_tools_detail">Allowed here: %1$d of %2$d tools</string>
     <string name="computer_tools">Tools on this computer</string>
     <string name="command_switch">Run commands on this computer</string>
     <string name="command_switch_detail">As if it used your terminal. It asks before each one.</string>
@@ -508,7 +510,7 @@
     <string name="command_ask_scroll">There is more below: scroll to the end to run it.</string>
     <string name="command_ask_run">Run</string>
     <string name="command_ask_reject">Reject</string>
-    <string name="settings_tools_detail">What each agent may do here is in its page.</string>
+    <string name="settings_tools_detail">What each agent may do here is in its page: open Servers and click the agent.</string>
     <string name="journal_open">See what was run</string>
     <string name="journal_title">Journal</string>
     <string name="journal_hint">What the agents asked this computer to do in the last 21 days</string>

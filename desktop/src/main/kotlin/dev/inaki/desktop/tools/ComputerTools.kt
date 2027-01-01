@@ -22,6 +22,7 @@ import dev.inaki.core.servers.LiveUpdate
 import dev.inaki.core.servers.ServerManager
 import dev.inaki.core.servers.ServerRepository
 import dev.inaki.desktop.notices.Notices
+import dev.inaki.desktop.servers.ToolCount
 import java.time.Clock
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +69,11 @@ class ComputerTools internal constructor(
         )
     }
 
+    /** How many of the tools of this computer each agent may use. */
+    internal val counts: Flow<(AgentKey) -> ToolCount> = grants.grants.map { all ->
+        { agent -> ToolCount(allowed = OFFERED.count { all[agent]?.isEnabled(it) == true }, offered = OFFERED.size) }
+    }
+
     /** Off, it forgets that it did not ask: on again, it asks. */
     internal fun allow(agent: AgentKey, on: Boolean) = change(agent) {
         it.with(DeviceTool.RUN_ON_USER_COMPUTER, on).copy(commandSilent = on && it.commandSilent)
@@ -82,6 +88,8 @@ class ComputerTools internal constructor(
         scope.launch { grants.update(agent, what) }
     }
 }
+
+private val OFFERED = DeviceToolCatalog.computer.mapNotNull { DeviceTool.fromWire(it.name) }
 
 /** Offers this computer to the agents of every server from now on, until [scope] ends. */
 internal fun computerTools(

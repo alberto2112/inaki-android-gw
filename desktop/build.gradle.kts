@@ -63,7 +63,7 @@ nucleus.application {
         targetFormats(TargetFormat.Deb)
         packageName = "Inaki"
         // Raised with each version that is installed, with its notes in CHANGELOG.md. A Mac takes none under 1.
-        packageVersion = "1.0.1"
+        packageVersion = "1.0.2"
         description = "Client of the Inaki gateway"
         homepage = "https://github.com/alberto2112/inaki-clients"
         // Dates in the person's language: without it the packaged Java only knows English.

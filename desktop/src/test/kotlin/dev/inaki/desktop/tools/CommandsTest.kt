@@ -1,9 +1,16 @@
 package dev.inaki.desktop.tools
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isOff
@@ -15,10 +22,14 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
+import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.core.devicetools.CommandRequest
 import dev.inaki.core.devicetools.CommandResult
 import dev.inaki.core.devicetools.CommandRunner
 import dev.inaki.desktop.AppOnServer
+import dev.inaki.desktop.servers.AgentRow
+import dev.inaki.desktop.servers.ToolCount
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -109,6 +120,32 @@ class CommandsTest : AppOnServer() {
         assertEquals(emptyMap(), server.toolsGiven)
         allow()
         assertEquals(emptyList(), shell.ran)
+    }
+
+    @Test
+    fun `the servers say how many tools each agent may use, and lead to them`() {
+        openPaired()
+        press("Servers")
+        waitFor("Tools 0/1")
+        click("Atlas")
+        allow()
+
+        press("Back")
+        waitFor("Tools 1/1")
+    }
+
+    @Test
+    fun `without room for the word, the drawing stands for it`() {
+        var width by mutableStateOf(600.dp)
+        compose.setContent { Box(Modifier.width(width)) { AgentRow(AgentKey("home", "atlas"), "Atlas", ToolCount(1, 2), onAgent = {}) } }
+        assertTrue(shows("Tools 1/2"))
+
+        width = 390.dp
+        compose.waitForIdle()
+        assertFalse(shows("Tools 1/2"))
+        assertTrue(shows("1/2"))
+        // Whoever does not see the drawing is still told.
+        assertEquals(1, compose.onAllNodes(hasContentDescription("Tools 1/2")).fetchSemanticsNodes().size)
     }
 
     @Test
@@ -268,6 +305,10 @@ class CommandsTest : AppOnServer() {
         press("Settings")
         waitFor("Media cache limit")
         assertFalse(shows("See what was run"))
+        press("Back")
+        press("Servers")
+        waitFor("Atlas")
+        assertFalse(shows("Tools"))
         // It says what it is, and offers nothing.
         waitUntil("it did not say what it is") { server.announced != null }
         assertEquals(0, server.announced!!.getValue("tools").jsonArray.size)

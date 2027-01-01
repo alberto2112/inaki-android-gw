@@ -15,6 +15,7 @@ import dev.inaki.app.ui.servers.ServerFormViewModel
 import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.desktop.DesktopGraph
 import dev.inaki.desktop.rememberViewModel
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /** The form that is open: a new server when [id] is null. */
@@ -53,8 +54,10 @@ fun Servers(graph: DesktopGraph, onSessions: (() -> Unit)?, onWriting: (Boolean)
     } else {
         // Null until the database answers: nothing to show, and not "no servers".
         servers?.let { list ->
+            val counts = remember(graph) { graph.tools?.counts ?: flowOf(null) }.collectAsState(null).value
             ServerList(
                 list,
+                toolsOf = { counts?.invoke(it) },
                 onSessions = onSessions,
                 onAdd = { form = OpenForm(null) },
                 onEdit = { form = OpenForm(it) },
