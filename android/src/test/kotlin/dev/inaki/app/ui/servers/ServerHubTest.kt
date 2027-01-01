@@ -168,6 +168,19 @@ class ServerHubTest {
     }
 
     @Test
+    fun `only a paired server that says so lists the devices`() = runTest {
+        repo.insert(Server("srv-1", "Casa", "https://a", null, pairing))
+        repo.insert(Server("srv-2", "Nueva", "https://b", null, null))
+        val lists = MutableStateFlow<(Server) -> Boolean> { false }
+        val hub = ServerHub(repo, refreshServer = { ServerStatus.ONLINE }, backgroundScope, listsDevices = lists)
+        hub.servers.filterNotNull().first { all -> all.size == 2 && all.none { it.listsDevices } }
+
+        lists.value = { true }
+
+        hub.servers.filterNotNull().first { all -> all.filter { it.listsDevices }.map { it.server.id } == listOf("srv-1") }
+    }
+
+    @Test
     fun `a server removed while it was being asked is no failure`() = runTest {
         repo.insert(Server("srv-1", "Casa", "https://a", null, pairing))
         val hub = ServerHub(

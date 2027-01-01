@@ -269,6 +269,13 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
     @Volatile
     var devices: String? = null
 
+    /** Whether it lets the user remove them, as newer servers do. */
+    @Volatile
+    var removesDevices = false
+
+    /** The devices it was asked to remove. */
+    val removedDevices = CopyOnWriteArrayList<String>()
+
     /** The devices chosen in each session. */
     val chosenDevices = ConcurrentHashMap<String, List<String>>()
 
@@ -404,7 +411,7 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
             pairingHeld?.await().let { if (token in request.body!!.utf8()) json(200, """{"token_dispositivo":"device-tok","device_id":"dev1","usuario":$USER,"agentes":${agents()}}""")
             else json(401, """{"error":"token_invalido","detalle":"no"}""") }
         request.headers["Authorization"] != "Bearer device-tok" -> json(401, """{"error":"token_invalido","detalle":"no"}""")
-        request.url.encodedPath == "/v1/me" -> json(200, """{"usuario":${USER.replace("usuario", role)},"agentes":${agents()},"capacidades":["client_message_id","message_queue"${if (devices != null) ""","device_toolsets"""" else ""}]}""")
+        request.url.encodedPath == "/v1/me" -> json(200, """{"usuario":${USER.replace("usuario", role)},"agentes":${agents()},"capacidades":["client_message_id","message_queue"${if (devices != null) ""","device_toolsets"""" else ""}${if (removesDevices) ""","device_removal"""" else ""}]}""")
         request.url.encodedPath == "/v1/events" -> run { listeningHeld?.await(); stream() }
         request.url.encodedPath == "/v1/sessions" && request.method == "POST" -> {
             sessions["created"] = session("created", null, updated = "2026-01-03T10:00:00Z")
@@ -432,6 +439,10 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
             val waits = if (busy) QUEUED else ""
             if (knowsBackup && text.startsWith("/backup")) return json(200, """{"estado":"comando","mensaje_id":${write(session, "user", text)}}""")
             json(202, """{"estado":"${if (busy) "encolado" else "iniciado"}"$waits,"mensaje_id":${write(session, "user", text, attached + mine + waits)}${voiceWarning?.let { ""","aviso":"$it"""" }.orEmpty()}}""")
+        }
+        request.url.encodedPath.startsWith("/v1/devices/") && request.method == "DELETE" && removesDevices -> {
+            removedDevices += request.url.pathSegments[2]
+            MockResponse.Builder().code(204).build()
         }
         request.url.encodedPath == "/v1/devices" && devices != null -> json(200, """{"devices":[$devices]}""")
         request.url.encodedPath.startsWith("/v1/sessions/") && request.url.encodedPath.endsWith("/devices") -> sessionDevices(request)

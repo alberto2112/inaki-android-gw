@@ -37,10 +37,13 @@ import dev.inaki.app.ui.chat.EphemeralChatViewModel
 import dev.inaki.app.ui.chat.LiveChatSource
 import dev.inaki.app.ui.chat.LiveEphemeralSource
 import dev.inaki.app.ui.instructions.SessionInstructionsViewModel
+import dev.inaki.app.ui.servers.LiveOwnDevices
 import dev.inaki.app.ui.servers.ManagerActions
+import dev.inaki.app.ui.servers.OwnDevicesSource
 import dev.inaki.app.ui.servers.ServerActions
 import dev.inaki.app.ui.servers.ServerHub
 import dev.inaki.core.api.HttpErrors
+import dev.inaki.core.api.Me
 import dev.inaki.core.api.Message
 import dev.inaki.core.artifacts.ArtifactStore
 import dev.inaki.core.devicetools.CommandRunner
@@ -138,6 +141,8 @@ class DesktopGraph private constructor(
     private val interrupted: Flow<Unit>,
     private val client: OkHttpClient,
     private val pairing: UncutPairing,
+    /** The person's devices on a server. */
+    val devicesOn: (serverId: String) -> OwnDevicesSource,
     val audio: Audio,
     val libraries: Libraries,
     val agents: Agents,
@@ -274,7 +279,7 @@ class DesktopGraph private constructor(
             val refresh: suspend (String) -> ServerStatus = { id ->
                 sessions.refreshAndSync(id).also { if (it == ServerStatus.ONLINE) stale -= id else stale += id }
             }
-            val hub = ServerHub(servers, refresh, scope, manager.versions())
+            val hub = ServerHub(servers, refresh, scope, manager.versions(), manager.having(Me.DEVICE_REMOVAL))
             val sender = outboxSender(servers, manager, outbox, messages, sync)
             // Copies of files whose message is gone. One a moment old may belong to a message being kept now.
             val sweepBefore = System.currentTimeMillis() - 60_000
@@ -395,7 +400,7 @@ class DesktopGraph private constructor(
             }
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope) { name.name.first() }, scope)
             val unsent = unsent(kept, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())
-            return DesktopGraph(hub, sessions, RoomSessionFolders(database, folderSync::ask), ephemerals, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), libraries, agents, settings, tools, ListWidth(view, scope), messages.observeLast(), ephemerals.observeLast(), microphone, chat, ephemeralChat, sender, unfinished, scope, main, database)
+            return DesktopGraph(hub, sessions, RoomSessionFolders(database, folderSync::ask), ephemerals, unsent, live, interrupted, client, pairing, { LiveOwnDevices(it, servers, manager) }, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), libraries, agents, settings, tools, ListWidth(view, scope), messages.observeLast(), ephemerals.observeLast(), microphone, chat, ephemeralChat, sender, unfinished, scope, main, database)
         }
 
         /** How long closing waits for a message on its way. */

@@ -89,6 +89,18 @@
     <string name="form_remove_body">Cet appareil oublie le serveur : son jeton, ses sessions en cache et ses sessions éphémères. Les sessions restent sur le serveur.</string>
     <string name="form_remove_confirm">Supprimer</string>
 
+    <string name="devices_title">Vos appareils</string>
+    <string name="devices_connected">connecté</string>
+    <string name="devices_used_today">utilisé aujourd’hui</string>
+    <string name="devices_used_yesterday">utilisé hier</string>
+    <string name="devices_used_on">dernière utilisation le %1$s</string>
+    <string name="devices_never_used">pas encore utilisé</string>
+    <string name="devices_remove">Supprimer %1$s</string>
+    <string name="devices_remove_title">Supprimer « %1$s » ?</string>
+    <string name="devices_remove_body">Il n’aura plus accès à %1$s. Pour revenir, il lui faudra un nouveau jeton. Vos conversations ne sont pas supprimées.</string>
+    <string name="devices_load_failed">Impossible de charger vos appareils.</string>
+    <string name="devices_not_removed">Impossible de supprimer « %1$s ».</string>
+
     <string name="fingerprint_title">Vérifiez l’empreinte du serveur</string>
     <string name="fingerprint_body">Ce serveur utilise son propre certificat. Vérifiez qu’il s’agit bien de la clé que le serveur affiche à côté du jeton (ou avec « inaki android fingerprint ») :</string>
     <string name="fingerprint_match">Elle correspond</string>

@@ -14,6 +14,7 @@ import dev.inaki.core.tls.PairingCode
 import dev.inaki.core.tls.Probe
 import dev.inaki.core.tls.Tls
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -131,7 +132,7 @@ class ServerManager(
     }
 
     /** What each server said it can do, by the address that said it: another address may be another version. */
-    private val capabilities = ConcurrentHashMap<Triple<String, String, Int?>, Set<String>>()
+    private val capabilities = MutableStateFlow<Map<Triple<String, String, Int?>, Set<String>>>(emptyMap())
 
     private fun Server.where() = Triple(id, url, port)
 
@@ -141,13 +142,17 @@ class ServerManager(
     /** Tells the version of a server, as its last `GET /v1/me` said; null if it said none yet. */
     fun versions(): Flow<(Server) -> String?> = announced.map { known -> { server: Server -> known[server.where()] } }
 
+    /** Tells whether a server said it has a capability of [Me.capabilities]; false while it is not known. */
+    fun having(capability: String): Flow<(Server) -> Boolean> =
+        capabilities.map { known -> { server: Server -> capability in known[server.where()].orEmpty() } }
+
     /**
      * Whether [server] has a capability of [Me.capabilities]. Known from its last `GET /v1/me`;
      * asked now if there was none since the app started.
      */
     suspend fun can(server: Server, api: InakiApi, capability: String): ApiResult<Boolean> {
-        val known = capabilities[server.where()] ?: when (val me = api.me()) {
-            is ApiResult.Ok -> me.value.capabilities.toSet().also { capabilities[server.where()] = it }
+        val known = capabilities.value[server.where()] ?: when (val me = api.me()) {
+            is ApiResult.Ok -> me.value.capabilities.toSet().also { said -> capabilities.update { it + (server.where() to said) } }
             is ApiResult.HttpError -> return me
             is ApiResult.NetworkError -> return me
         }
@@ -162,7 +167,7 @@ class ServerManager(
      */
     suspend fun applyMe(serverId: String, api: InakiApi, me: Me) {
         repository.get(serverId)?.let { server ->
-            capabilities[server.where()] = me.capabilities.toSet()
+            capabilities.update { it + (server.where() to me.capabilities.toSet()) }
             announced.update { known ->
                 me.version?.let { known + (server.where() to it) } ?: (known - server.where())
             }
@@ -252,12 +257,29 @@ class ServerManager(
         }
     }
 
-    /** Forgets the server on this device: its token and every local trace (diseño §13.1). */
-    suspend fun remove(id: String) = locked(id) {
-        avatars?.deleteServer(id)
-        vault.remove(id)
-        repository.delete(id)
+    /**
+     * Forgets the server on this device, its token and every local trace (diseño §13.1), and then
+     * unlinks this device there (remove-devices S5). A server that cannot be told, or too old to
+     * know how, keeps it in its list, where the person can remove it. Leaving the screen does not
+     * stop it halfway.
+     */
+    suspend fun remove(id: String) = withContext(NonCancellable) {
+        val server = repository.get(id)
+        val token = vault.get(id)
+        locked(id) {
+            avatars?.deleteServer(id)
+            vault.remove(id)
+            repository.delete(id)
+        }
+        val deviceId = server?.pairing?.deviceId ?: return@withContext
+        val baseUrl = ServerAddress.baseUrl(server.url, server.port) ?: return@withContext
+        val told = InakiApi(baseUrl, farewellClient(server)) { token }.removeDevice(deviceId)
+        if (told !is ApiResult.Ok) log.info("The server removed from this device could not be told.")
     }
+
+    /** The client behind the last call of [remove]: the person is waiting, so not for long. */
+    internal fun farewellClient(server: Server): OkHttpClient =
+        httpClient(server).newBuilder().callTimeout(FAREWELL_TIMEOUT).build()
 
     /** Client for a paired server, authenticated with its own device token. */
     fun api(server: Server): InakiApi? {
@@ -331,6 +353,7 @@ class ServerManager(
         /** All zeros: no real key hashes to it, so a corrupt stored pin connects to nothing. */
         val UNUSABLE_PIN: Fingerprint = Fingerprint.fromPin("A".repeat(43))!!
 
+        val FAREWELL_TIMEOUT: Duration = Duration.ofSeconds(5)
         val STREAM_READ_TIMEOUT: Duration = Duration.ofSeconds(60)
         val TURN_READ_TIMEOUT: Duration = Duration.ofMinutes(10)
 

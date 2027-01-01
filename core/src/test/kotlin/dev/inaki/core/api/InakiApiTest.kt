@@ -814,6 +814,28 @@ class InakiApiTest {
     }
 
     @Test
+    fun `without an agent the devices come with when each was last used`() = runTest {
+        respond(200, """{"devices":[{"id":"old","name":"Tablet","last_used":"2026-10-03T08:00:00Z"},{"id":"new","name":"Pixel","last_used":null}]}""")
+
+        val devices = api.devices().ok()
+
+        assertEquals(listOf("2026-10-03T08:00:00Z", null), devices.map { it.lastUsed })
+        assertNull(server.takeRequest().url.query)
+    }
+
+    @Test
+    fun `a device is removed by its id`() = runTest {
+        respond(204, "")
+        respond(404, """{"error":"dispositivo_no_encontrado","detalle":"x"}""")
+
+        api.removeDevice("old").ok()
+        assertEquals("dispositivo_no_encontrado", assertIs<ApiResult.HttpError>(api.removeDevice("old")).error)
+
+        val request = server.takeRequest()
+        assertEquals("DELETE" to "/v1/devices/old", request.method to request.url.encodedPath)
+    }
+
+    @Test
     fun `the devices of a session are read and replaced whole`() = runTest {
         respond(200, """{"device_ids":["phone"]}""")
         respond(200, """{"device_ids":[]}""")
