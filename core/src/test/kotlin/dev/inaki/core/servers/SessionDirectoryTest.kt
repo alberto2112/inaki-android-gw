@@ -8,18 +8,26 @@ import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.tls.Fingerprint
 import dev.inaki.core.tls.TlsFixtures
 import dev.inaki.core.tls.TlsFixtures.serve
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
@@ -226,6 +234,36 @@ class SessionDirectoryTest {
         assertEquals(CachedSession("srv-1", created.session), directory.observe().first().single())
         val body = Json.parseToJsonElement(web.takeRequest().body!!.utf8()).jsonObject
         assertEquals("inaki", body["agent_id"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a session created while the list is on its way stays when that list arrives`() = runTest {
+        paired()
+        val asked = CountDownLatch(1)
+        val created = CountDownLatch(1)
+        val onServer = CopyOnWriteArrayList<String>()
+        web.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val body = when {
+                    request.url.encodedPath == "/v1/me" -> me
+                    request.method == "POST" -> """{"sesion":${session("new")}}""".also { onServer += session("new") }
+                    // What it has when it is asked, which is answered late.
+                    else -> """{"sesiones":[${onServer.joinToString()}]}""".also {
+                        asked.countDown()
+                        created.await(10, TimeUnit.SECONDS)
+                    }
+                }
+                return MockResponse.Builder().code(200).addHeader("Content-Type", "application/json").body(body).build()
+            }
+        }
+
+        val refreshed = async(Dispatchers.IO) { directory.refresh("srv-1") }
+        withContext(Dispatchers.IO) { asked.await(10, TimeUnit.SECONDS) }
+        assertIs<ServerResult.Ok<CachedSession>>(directory.create("srv-1", "inaki"))
+        created.countDown()
+
+        assertEquals(ServerStatus.ONLINE, refreshed.await())
+        assertEquals(listOf("new"), directory.observe().first().map { it.session.id })
     }
 
     @Test

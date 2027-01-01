@@ -8,6 +8,8 @@ import dev.inaki.core.tls.Tls
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** A session as cached on this device; `(serverId, session.id)` identifies it (diseño §13.1). */
 data class CachedSession(val serverId: String, val session: Session)
@@ -124,6 +126,12 @@ class SessionDirectory(
     /** The folders follow every refresh; null leaves them alone. */
     private val folders: FolderSync? = null,
 ) {
+    /** How many sessions were created here: a list asked for before the last one does not have it. */
+    private var creations = 0
+
+    /** Keeps a list from being cached between a creation and its count. */
+    private val caching = Mutex()
+
     fun observe(): Flow<List<CachedSession>> = store.observe()
 
     /** Unread marks given without network, not yet taken by the server. */
@@ -141,19 +149,26 @@ class SessionDirectory(
         sendRenames(serverId, api)
         sendUnreads(serverId, api)
         sendInstructions(serverId, api)
-        return when (val sessions = api.listSessions()) {
-            is ApiResult.Ok -> {
+        do {
+            val before = caching.withLock { creations }
+            val sessions = when (val result = api.listSessions()) {
+                is ApiResult.Ok -> result.value
+                is ApiResult.HttpError -> return statusOf(result)
+                is ApiResult.NetworkError -> return statusOf(result)
+            }
+            val cached = caching.withLock {
+                // One created meanwhile may not be in this list, which would take it away: ask again.
+                if (creations != before) return@withLock false
                 // A rename that could not be sent yet keeps its title over the server's. An unread
                 // mark does not touch the count: the count is only what the server confirmed.
                 val waiting = renames.of(serverId).associate { it.sessionId to it.title }
-                store.replace(serverId, sessions.value.map { s -> waiting[s.id]?.let { s.copy(title = it) } ?: s })
-                // Folders that could not be read do not spoil the refresh: the next one tries again.
-                folders?.sync(serverId)
-                ServerStatus.ONLINE
+                store.replace(serverId, sessions.map { s -> waiting[s.id]?.let { s.copy(title = it) } ?: s })
+                true
             }
-            is ApiResult.HttpError -> statusOf(sessions)
-            is ApiResult.NetworkError -> statusOf(sessions)
-        }
+        } while (!cached)
+        // Folders that could not be read do not spoil the refresh: the next one tries again.
+        folders?.sync(serverId)
+        return ServerStatus.ONLINE
     }
 
     /**
@@ -188,7 +203,11 @@ class SessionDirectory(
         val api = manager.api(server) ?: return ServerResult.Err(ServerError.NotPaired)
         return when (val result = api.createSession(agentId)) {
             is ApiResult.Ok -> {
-                store.upsert(serverId, result.value)
+                caching.withLock {
+                    // Counted first: cut short while it is written, an older list would still take it away.
+                    creations++
+                    store.upsert(serverId, result.value)
+                }
                 ServerResult.Ok(CachedSession(serverId, result.value))
             }
             is ApiResult.HttpError -> ServerResult.Err(ServerError.Api(result))
