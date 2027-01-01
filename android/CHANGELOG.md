@@ -2,7 +2,7 @@
 
 What changes for the people who use the app, newest version first.
 
-## Unreleased
+## 0.2.0
 
 ### New
 
@@ -13,6 +13,12 @@ What changes for the people who use the app, newest version first.
 - **Removing a server also removes this phone from it.** Before, the server kept it in its list for good. Without connection it stays there, and you can remove it from another device.
 - **Pairing again no longer leaves a duplicate.** The server forgets what this phone was before and keeps only the new one. Your other devices are not touched.
 - **Two folders cannot share a name.** Create one with a name you already have and the session goes into that folder.
+
+- **Adding a server is clearer.** The registration token has two blocks with the dash already there: upper or lower case is the same, you can paste it whole, and the form says how many characters are missing. An unfinished token is no longer sent. "Address or QR" also takes the text of the QR, which fills in the address, the port and the token.
+
+### Fixed
+
+- **A new session no longer vanishes as soon as it is created.** It could leave the list, and close its chat, if the sessions were being refreshed at that moment.
 
 ### Changed
 
