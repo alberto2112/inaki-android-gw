@@ -361,10 +361,18 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
 
             override fun writeTo(sink: BufferedSink) {
                 val opened = silenced.get()
-                val mine = listening.incrementAndGet()
+                val mine = synchronized(events) { listening.incrementAndGet() }
                 try {
-                    // One left behind by an app that closed takes a while to know: it must not take what is for the next one.
-                    while (!closed && !down && listening.get() == mine) if (silenced.get() != opened) Thread.sleep(50) else sink.writeUtf8(events.poll(50, TimeUnit.MILLISECONDS) ?: ": \n\n").flush()
+                    while (!closed && !down && listening.get() == mine) {
+                        if (silenced.get() == opened) {
+                            // One left behind by an app that closed takes a while to know. It must not take what is for the
+                            // next one, not even if that one came while it waited: looking and taking are one step.
+                            val event = synchronized(events) { if (listening.get() == mine) events.poll() else null }
+                            sink.writeUtf8(event ?: ": \n\n").flush()
+                            if (event != null) continue
+                        }
+                        Thread.sleep(20)
+                    }
                 } catch (_: IOException) {
                     // The app went away.
                 }
