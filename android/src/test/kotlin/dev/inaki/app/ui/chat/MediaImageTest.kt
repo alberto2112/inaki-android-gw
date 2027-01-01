@@ -37,6 +37,8 @@ class MediaImageTest {
     fun `an image is decoded from the file the cache gives`() {
         val result = load(MediaImage("srv/f1") { png() })
 
+        // Its cause is the only thing that tells why a photo is not drawn.
+        if (result is ErrorResult) throw AssertionError("not decoded", result.throwable)
         assertIs<SuccessResult>(result)
         assertEquals(4, result.image.width)
         assertEquals(3, result.image.height)
