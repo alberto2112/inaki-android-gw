@@ -27,18 +27,26 @@ class ServerHub(
     private val refreshServer: suspend (String) -> ServerStatus,
     scope: CoroutineScope,
     versions: Flow<(Server) -> String?> = flowOf({ null }),
+    listsDevices: Flow<(Server) -> Boolean> = flowOf({ false }),
 ) {
     /** Each server's last answer, tagged with the refresh that produced it. */
     private data class Answer(val round: Long, val status: ServerStatus?)
 
+    private data class Known(
+        val servers: List<Server>,
+        val answers: Map<String, Answer>,
+        val versionOf: (Server) -> String?,
+        val listsDevices: (Server) -> Boolean,
+    )
+
     private val answers = MutableStateFlow<Map<String, Answer>>(emptyMap())
 
     /** Null until the database first answers, so "no servers yet" is not mistaken for "none". */
-    val servers: StateFlow<List<ServerView>?> = combine(repository.observe(), answers, versions, ::Triple)
-        .map { (servers, answers, versionOf) ->
+    val servers: StateFlow<List<ServerView>?> = combine(repository.observe(), answers, versions, listsDevices, ::Known)
+        .map { (servers, answers, versionOf, listsDevices) ->
             servers.map { server ->
                 val status = if (server.pairing == null) ServerStatus.UNPAIRED else answers[server.id]?.status
-                ServerView(server, repository.agents(server.id), status, versionOf(server))
+                ServerView(server, repository.agents(server.id), status, versionOf(server), server.pairing != null && listsDevices(server))
             }
         }
         .stateIn(scope, SharingStarted.Eagerly, null)

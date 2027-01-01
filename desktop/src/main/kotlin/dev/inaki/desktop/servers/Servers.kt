@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import dev.inaki.app.ui.servers.OwnDevicesViewModel
 import dev.inaki.app.ui.servers.ServerActions
 import dev.inaki.app.ui.servers.ServerFormViewModel
 import dev.inaki.core.devicetools.AgentKey
@@ -25,6 +26,8 @@ fun Servers(graph: DesktopGraph, onSessions: (() -> Unit)?, onWriting: (Boolean)
     val servers by graph.hub.servers.collectAsState()
     val scope = rememberCoroutineScope()
     var form by remember { mutableStateOf<OpenForm?>(null) }
+    /** The server whose devices are on screen. */
+    var devicesOf by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(form != null) {
         onWriting(form != null)
@@ -32,7 +35,18 @@ fun Servers(graph: DesktopGraph, onSessions: (() -> Unit)?, onWriting: (Boolean)
     }
 
     val open = form
-    if (open != null) {
+    val withDevices = devicesOf
+    if (withDevices != null) {
+        val viewModel = rememberViewModel(withDevices) { OwnDevicesViewModel(graph.devicesOn(withDevices)) }
+        val state by viewModel.state.collectAsState()
+        OwnDevices(
+            state,
+            server = servers?.firstOrNull { it.server.id == withDevices }?.server?.alias.orEmpty(),
+            onBack = { devicesOf = null },
+            onRetry = viewModel::load,
+            onRemove = viewModel::remove,
+        )
+    } else if (open != null) {
         key(open) {
             ServerForm(formViewModel(open.id, graph.serverActions), pairOnOpen = open.pair, onClose = { form = null })
         }
@@ -47,6 +61,7 @@ fun Servers(graph: DesktopGraph, onSessions: (() -> Unit)?, onWriting: (Boolean)
                 onPair = { form = OpenForm(it, pair = true) },
                 onCheck = { id -> scope.launch { graph.hub.recheck(id) } },
                 onAgent = onAgent,
+                onDevices = { devicesOf = it },
             )
         }
     }

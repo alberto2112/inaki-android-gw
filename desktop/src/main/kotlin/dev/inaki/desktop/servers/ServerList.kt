@@ -49,6 +49,7 @@ fun ServerList(
     onPair: (String) -> Unit,
     onCheck: (String) -> Unit,
     onAgent: (AgentKey) -> Unit,
+    onDevices: (String) -> Unit,
 ) {
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -74,13 +75,20 @@ fun ServerList(
         }
         items(servers, key = { it.server.id }) { view ->
             val id = view.server.id
-            ServerCard(view, onEdit = { onEdit(id) }, onPair = { onPair(id) }, onCheck = { onCheck(id) }, onAgent)
+            ServerCard(view, onEdit = { onEdit(id) }, onPair = { onPair(id) }, onCheck = { onCheck(id) }, onAgent, onDevices = { onDevices(id) })
         }
     }
 }
 
 @Composable
-private fun ServerCard(view: ServerView, onEdit: () -> Unit, onPair: () -> Unit, onCheck: () -> Unit, onAgent: (AgentKey) -> Unit) {
+private fun ServerCard(
+    view: ServerView,
+    onEdit: () -> Unit,
+    onPair: () -> Unit,
+    onCheck: () -> Unit,
+    onAgent: (AgentKey) -> Unit,
+    onDevices: () -> Unit,
+) {
     ElevatedCard(Modifier.widthIn(max = CONTENT_WIDTH).fillMaxWidth()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -115,6 +123,7 @@ private fun ServerCard(view: ServerView, onEdit: () -> Unit, onPair: () -> Unit,
                         TextButton(onClick = onPair) { Text(stringResource(Res.string.server_pair_again)) }
                     else -> Unit
                 }
+                if (view.listsDevices) TextButton(onClick = onDevices) { Text(stringResource(Res.string.devices_title)) }
                 if (view.server.pairing != null) {
                     TextButton(onClick = onCheck, enabled = view.status != null) { Text(stringResource(Res.string.form_test)) }
                 }

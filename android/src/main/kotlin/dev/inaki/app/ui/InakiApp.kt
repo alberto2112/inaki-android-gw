@@ -60,6 +60,9 @@ import dev.inaki.app.ui.library.LibraryScreen
 import dev.inaki.app.ui.library.LibraryViewModel
 import dev.inaki.app.ui.library.LiveLibrarySource
 import dev.inaki.app.ui.instructions.SessionInstructionsViewModel
+import dev.inaki.app.ui.servers.DevicesScreen
+import dev.inaki.app.ui.servers.LiveOwnDevices
+import dev.inaki.app.ui.servers.OwnDevicesViewModel
 import dev.inaki.app.ui.servers.ServerFormScreen
 import dev.inaki.app.ui.servers.ServerFormViewModel
 import dev.inaki.app.ui.servers.ServersScreen
@@ -95,6 +98,10 @@ private data object ServersRoute
 
 @Serializable
 private data class ServerFormRoute(val serverId: String? = null, val scan: Boolean = false, val pair: Boolean = false)
+
+/** The person's devices on a server (remove-devices S1). */
+@Serializable
+private data class OwnDevicesRoute(val serverId: String)
 
 @Serializable
 internal data class ChatRoute(val serverId: String, val sessionId: String, val title: String? = null, val focus: Long? = null)
@@ -338,6 +345,19 @@ fun InakiApp(
                 grants = grants,
                 outdated = outdated,
                 onCheck = { id -> checkScope.launch { graph.hub.recheck(id) } },
+                onOpenDevices = { id -> nav.navigate(OwnDevicesRoute(id)) },
+            )
+        }
+        composable<OwnDevicesRoute> { entry ->
+            val serverId = entry.toRoute<OwnDevicesRoute>().serverId
+            val viewModel = viewModel { OwnDevicesViewModel(LiveOwnDevices(serverId, graph.servers, graph.manager)) }
+            val state by viewModel.state.collectAsStateWithLifecycle()
+            DevicesScreen(
+                state = state,
+                server = servers?.firstOrNull { it.server.id == serverId }?.server?.alias.orEmpty(),
+                onBack = { nav.leave(entry) },
+                onRetry = viewModel::load,
+                onRemove = viewModel::remove,
             )
         }
         composable<AgentRoute> { entry ->

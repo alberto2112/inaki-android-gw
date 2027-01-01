@@ -41,6 +41,20 @@
     <string name="form_remove_title">Remove %1$s?</string>
     <string name="form_remove_body">This device forgets the server: its token, its cached sessions and its ephemeral sessions. The sessions stay on the server.</string>
     <string name="form_remove_confirm">Remove</string>
+
+    <string name="devices_title">Your devices</string>
+    <string name="devices_title_on">Your devices on %1$s</string>
+    <string name="devices_connected">connected</string>
+    <string name="devices_used_today">last used today</string>
+    <string name="devices_used_yesterday">last used yesterday</string>
+    <string name="devices_used_on">last used on %1$s</string>
+    <string name="devices_never_used">not used yet</string>
+    <string name="devices_remove">Remove %1$s</string>
+    <string name="devices_remove_title">Remove “%1$s”?</string>
+    <string name="devices_remove_body">It will no longer have access to %1$s. To come back it will need a new token. Your conversations are not deleted.</string>
+    <string name="devices_load_failed">Your devices could not be loaded.</string>
+    <string name="devices_not_removed">“%1$s” could not be removed.</string>
+
     <string name="fingerprint_title">Check the server’s fingerprint</string>
     <string name="fingerprint_body">This server uses its own certificate. Check that it is the key the server shows next to the token (or with “inaki android fingerprint”):</string>
     <string name="fingerprint_match">It matches</string>

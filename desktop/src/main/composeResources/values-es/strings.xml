@@ -41,6 +41,20 @@
     <string name="form_remove_title">¿Quitar %1$s?</string>
     <string name="form_remove_body">Este dispositivo olvida el servidor: su token, sus sesiones guardadas y sus sesiones efímeras. Las sesiones siguen en el servidor.</string>
     <string name="form_remove_confirm">Quitar</string>
+
+    <string name="devices_title">Tus dispositivos</string>
+    <string name="devices_title_on">Tus dispositivos en %1$s</string>
+    <string name="devices_connected">conectado</string>
+    <string name="devices_used_today">último uso hoy</string>
+    <string name="devices_used_yesterday">último uso ayer</string>
+    <string name="devices_used_on">último uso el %1$s</string>
+    <string name="devices_never_used">sin usar todavía</string>
+    <string name="devices_remove">Quitar %1$s</string>
+    <string name="devices_remove_title">¿Quitar «%1$s»?</string>
+    <string name="devices_remove_body">Dejará de tener acceso a %1$s. Para volver necesitará un token nuevo. Tus conversaciones no se borran.</string>
+    <string name="devices_load_failed">No se han podido cargar tus dispositivos.</string>
+    <string name="devices_not_removed">No se ha podido quitar «%1$s».</string>
+
     <string name="fingerprint_title">Comprueba la huella del servidor</string>
     <string name="fingerprint_body">Este servidor usa su propio certificado. Comprueba que sea la clave que el servidor muestra junto al token (o con “inaki android fingerprint”):</string>
     <string name="fingerprint_match">Coincide</string>

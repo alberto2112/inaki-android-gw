@@ -132,7 +132,7 @@ private fun toolNames(tools: List<String>): String = tools.map { tool ->
     }
 }.distinct().joinToString().replaceFirstChar(Char::uppercase)
 
-private val UserDevice.icon
+internal val UserDevice.icon
     get() = when (platform) {
         "android", "ios" -> PhoneIcon
         "macos", "linux", "windows" -> ComputerIcon

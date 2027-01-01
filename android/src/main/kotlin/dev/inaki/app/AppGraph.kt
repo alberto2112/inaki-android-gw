@@ -42,6 +42,7 @@ import dev.inaki.core.ephemeral.EphemeralIds
 import dev.inaki.core.outbox.OutboxSender
 import dev.inaki.core.outbox.QueueEditor
 import dev.inaki.core.api.HttpErrors
+import dev.inaki.core.api.Me
 import dev.inaki.app.data.outbox.outboxSender
 import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.servers.FolderSync
@@ -217,7 +218,7 @@ class AppGraph private constructor(
                 servers, manager, store, sync,
                 RoomPendingRenames(database), RoomPendingUnreads(database), RoomSessionInstructions(database), folderSync,
             )
-            val hub = ServerHub(servers, sessions::refreshAndSync, scope, manager.versions())
+            val hub = ServerHub(servers, sessions::refreshAndSync, scope, manager.versions(), manager.having(Me.DEVICE_REMOVAL))
             val live = LiveEvents(servers, store, messages, resync = { sessions.refreshAndSync(it) }, outbox = outbox, resend = scheduleOutbox, folders = folderSync::ask) { server, lastEventId ->
                 manager.events(server)?.updates(lastEventId)
             }

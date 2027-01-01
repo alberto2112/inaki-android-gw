@@ -51,6 +51,20 @@ class ServersScreenTest {
         compose.onNodeWithText("—").assertExists()
     }
 
+    @Test fun `the devices open from the card, on a server that lists them`() {
+        val opened = mutableListOf<String>()
+        val casa = Server("s1", "Casa", "https://a.example", null, ServerPairing("d", User("m", "Marta", "operador")))
+        val old = Server("s2", "Vieja", "https://b.example", null, ServerPairing("d", User("m", "Marta", "operador")))
+        compose.setContent {
+            ServersScreen(
+                servers = listOf(ServerView(casa, emptyList(), ServerStatus.ONLINE, listsDevices = true), ServerView(old, emptyList(), ServerStatus.ONLINE)),
+                onBack = {}, onAdd = {}, onEdit = {}, onPair = {}, onOpenJournal = {}, onOpenDevices = { opened += it },
+            )
+        }
+        compose.onNodeWithText("Your devices").performClick()
+        compose.runOnIdle { assertEquals(listOf("s1"), opened) }
+    }
+
     @Test fun `an offline server says so on its icon button`() {
         screen(status = ServerStatus.OFFLINE)
         compose.onNodeWithContentDescription("Offline").assertExists()

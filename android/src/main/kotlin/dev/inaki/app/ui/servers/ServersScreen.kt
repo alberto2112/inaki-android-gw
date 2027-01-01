@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,6 +35,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.inaki.app.R
+import dev.inaki.app.ui.chat.DevicesIcon
 import dev.inaki.app.ui.player.MiniPlayerStrip
 import dev.inaki.app.ui.agents.AgentAvatarOf
 import dev.inaki.app.ui.common.CloudDoneIcon
@@ -62,6 +64,7 @@ fun ServersScreen(
     grants: Map<AgentKey, AgentToolGrant> = emptyMap(),
     outdated: Set<String> = emptySet(),
     onCheck: (String) -> Unit = {},
+    onOpenDevices: (String) -> Unit = {},
 ) {
     Scaffold(
         topBar = { Column {
@@ -93,6 +96,7 @@ fun ServersScreen(
                     onPair = { onPair(view.server.id) },
                     onCheck = { onCheck(view.server.id) },
                     onOpenAgent = onOpenAgent,
+                    onOpenDevices = { onOpenDevices(view.server.id) },
                 )
             }
             // Under the last card, not floating: adding a server is rare and must not cover one.
@@ -115,6 +119,7 @@ private fun ServerCard(
     onPair: () -> Unit,
     onCheck: () -> Unit,
     onOpenAgent: (AgentKey) -> Unit,
+    onOpenDevices: () -> Unit,
 ) {
     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(top = 16.dp, start = 16.dp, end = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -144,6 +149,10 @@ private fun ServerCard(
                     val key = AgentKey(view.server.id, agent.id)
                     AgentRow(key, agent.name, grants[key]?.tools?.size ?: 0, onClick = { onOpenAgent(key) })
                 }
+            }
+            if (view.listsDevices) {
+                HorizontalDivider(Modifier.padding(top = 8.dp, end = 8.dp))
+                DevicesRow(onOpenDevices)
             }
             val pairLabel = when (view.status) {
                 ServerStatus.UNPAIRED -> R.string.server_pair
@@ -211,6 +220,23 @@ private fun AgentRow(key: AgentKey, name: String, toolsOn: Int, onClick: () -> U
             modifier = Modifier.padding(end = 8.dp),
         )
     }
+}
+
+/** The way into the person's devices on this server. */
+@Composable
+private fun DevicesRow(onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 48.dp).padding(vertical = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+) {
+    Icon(DevicesIcon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp))
+    Text(stringResource(R.string.devices_title), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+    Icon(
+        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(end = 8.dp),
+    )
 }
 
 @Composable
