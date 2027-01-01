@@ -21,7 +21,6 @@ import dev.inaki.core.journal.Journal
 import dev.inaki.core.servers.LiveUpdate
 import dev.inaki.core.servers.ServerManager
 import dev.inaki.core.servers.ServerRepository
-import dev.inaki.desktop.mac.onMac
 import dev.inaki.desktop.notices.Notices
 import java.time.Clock
 import java.time.Instant
@@ -140,4 +139,11 @@ internal fun introduceComputer(name: Flow<String>, servers: ServerRepository, ma
     scope.launch(start = CoroutineStart.UNDISPATCHED) { runtime.run() }
 }
 
-private val platform get() = if (onMac) "macos" else "linux"
+private val platform get() = platformOf(System.getProperty("os.name"))
+
+/** How a server is told which system [os] is. */
+internal fun platformOf(os: String) = when {
+    os.startsWith("Mac") -> "macos"
+    os.startsWith("Windows") -> "windows"
+    else -> "linux"
+}

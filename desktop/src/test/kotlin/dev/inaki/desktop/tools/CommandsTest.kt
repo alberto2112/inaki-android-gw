@@ -89,6 +89,11 @@ class CommandsTest : AppOnServer() {
     private val run: SemanticsNodeInteraction get() = compose.onNodeWithText("Run")
 
     @Test
+    fun `a server is told the system of the computer`() {
+        assertEquals(listOf("macos", "windows", "linux"), listOf("Mac OS X", "Windows 11", "Linux").map(::platformOf))
+    }
+
+    @Test
     fun `it is off until the person allows it, having read what it means`() {
         openAgent()
         waitFor("Tools on this computer")
