@@ -82,6 +82,7 @@
     <string name="status_attention">Needs attention</string>
     <string name="servers_to_sessions">See sessions</string>
     <string name="sessions_search">Search sessions</string>
+    <string name="sessions_search_close">Close search</string>
     <string name="inbox_title">Inbox</string>
     <string name="session_untitled">New session</string>
     <string name="session_working">Working…</string>

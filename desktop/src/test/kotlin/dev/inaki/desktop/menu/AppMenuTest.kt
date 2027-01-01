@@ -212,10 +212,10 @@ class AppMenuTest : AppOnServer() {
         waitUntil("still in the sessions") { !can("Servers") }
         choose("Search sessions")
         waitFor("Garden")
-        compose.onNode(hasSetTextAction() and hasText("Search sessions")).assertIsFocused().performTextInput("Tri")
+        compose.onNode(hasSetTextAction() and hasContentDescription("Search sessions")).assertIsFocused().performTextInput("Tri")
         waitUntil("not searched") { compose.onAllNodes(hasText("Garden")).fetchSemanticsNodes().isEmpty() }
         choose("Search sessions")
-        compose.onNode(hasSetTextAction() and hasText("Search sessions")).assertIsFocused()
+        compose.onNode(hasSetTextAction() and hasContentDescription("Search sessions")).assertIsFocused()
     }
 
     @Test
@@ -223,7 +223,7 @@ class AppMenuTest : AppOnServer() {
         openTwo()
         click("Garden")
         choose("Search sessions")
-        compose.onNode(hasSetTextAction() and hasText("Search sessions")).performTextInput("Tri")
+        compose.onNode(hasSetTextAction() and hasContentDescription("Search sessions")).performTextInput("Tri")
         waitUntil("not searched") { compose.onAllNodes(isSelected()).fetchSemanticsNodes().isEmpty() }
         assertTrue(can("Mark as unread"))
         choose("Rename…")
@@ -296,6 +296,30 @@ class AppMenuTest : AppOnServer() {
         waitFor("Nova")
         click("Nova")
         waitUntil("no session was created") { compose.onAllNodes(isSelected()).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun `it asks which one also while searching, which goes on`() {
+        server.agents = """[{"id":"atlas","nombre":"Atlas","descripcion":""},{"id":"nova","nombre":"Nova","descripcion":""}]"""
+        openTwo()
+        choose("Search sessions")
+        compose.onNode(hasSetTextAction() and hasContentDescription("Search sessions")).performTextInput("Tri")
+        choose("New session")
+        waitFor("Nova")
+        compose.onNode(hasSetTextAction() and hasText("Tri")).assertExists()
+    }
+
+    @Test
+    fun `a search left for the servers is there on coming back`() {
+        openTwo()
+        choose("Search sessions")
+        compose.onNode(hasSetTextAction() and hasContentDescription("Search sessions")).performTextInput("Tri")
+        choose("Servers")
+        waitUntil("still in the sessions") { !can("Servers") }
+        click("See sessions")
+        waitFor("Trip")
+        compose.onNode(hasSetTextAction() and hasText("Tri")).assertExists()
+        assertTrue(compose.onAllNodes(hasText("Garden")).fetchSemanticsNodes().isEmpty())
     }
 
     @Test

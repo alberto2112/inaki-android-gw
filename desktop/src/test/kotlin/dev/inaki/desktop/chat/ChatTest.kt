@@ -31,7 +31,7 @@ class ChatTest : AppOnServer() {
     }
 
     /** Where the message is written; the search is the other field. */
-    private val box: SemanticsNodeInteraction get() = compose.onAllNodes(hasSetTextAction())[1]
+    private val box: SemanticsNodeInteraction get() = compose.onNode(hasSetTextAction())
 
     private fun press(key: Key) = box.performKeyInput { pressKey(key) }
 
@@ -162,7 +162,7 @@ class ChatTest : AppOnServer() {
         click("Garden")
         waitFor("Hello")
         // What waits is sent as soon as the server is back: by now it would have gone.
-        waitFor("Connected")
+        waitForButton("Connected")
         Thread.sleep(1_500)
 
         assertEquals(1, server.sent.size)

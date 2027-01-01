@@ -95,7 +95,7 @@ class DevicesTest : AppOnServer() {
         compose.onAllNodes(isRoot())[0].performMouseInput { click(Offset(400f, 200f)) }
         goneText("Always in use in this chat")
 
-        compose.onNode(hasSetTextAction() and !hasText("Search", substring = true)).performTextInput("Where is it")
+        compose.onNode(hasSetTextAction()).performTextInput("Where is it")
         click("Send")
         compose.waitUntil(10_000) { server.turns.size == 1 }
         assertTrue("\"device_ids\":[\"phone\"]" in server.turns.single())

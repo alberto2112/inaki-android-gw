@@ -18,25 +18,17 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedIconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -44,15 +36,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.inaki.app.ui.sessions.EphemeralRow
 import dev.inaki.app.ui.sessions.ListEntry
-import dev.inaki.app.ui.sessions.NewSessionChoice
 import dev.inaki.app.ui.sessions.OverallStatus
 import dev.inaki.app.ui.sessions.SessionKind
 import dev.inaki.app.ui.sessions.SessionRow
@@ -67,15 +56,10 @@ import dev.inaki.app.ui.sessions.rowDetail
 import dev.inaki.app.ui.sessions.shortTime
 import dev.inaki.app.notifications.AttachmentKind
 import dev.inaki.core.devicetools.AgentKey
-import dev.inaki.core.servers.ServerStatus
 import dev.inaki.app.ui.servers.ServerView
-import dev.inaki.desktop.ActionButton
 import dev.inaki.desktop.Unsent
 import dev.inaki.desktop.agents.Avatar
 import dev.inaki.desktop.chat.MaskIcon
-import dev.inaki.desktop.chat.ServersIcon
-import dev.inaki.desktop.chat.SettingsIcon
-import dev.inaki.desktop.library.LibraryIcon
 import dev.inaki.desktop.notices.label
 import dev.inaki.desktop.resources.*
 import dev.inaki.desktop.servers.color
@@ -201,41 +185,10 @@ internal fun SessionList(
     commands: SessionCommands,
     modifier: Modifier = Modifier,
 ) {
-    val search = remember { FocusRequester() }
-    LaunchedEffect(commands.asked) {
-        if (commands.asked != SessionCommands.Ask.SEARCH) return@LaunchedEffect
-        search.requestFocus()
-        commands.asked = null
-    }
     Column(modifier.fillMaxHeight()) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(8.dp).background(state.overall.color(), CircleShape))
-                Text(stringResource(state.overall.label()), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                ActionButton(LibraryIcon, stringResource(Res.string.library_title), enabled = state.libraryServer != null, onLibrary)
-                ActionButton(SettingsIcon, stringResource(Res.string.settings_title), onClick = onSettings)
-                ActionButton(ServersIcon, stringResource(Res.string.servers_title), onClick = onServers)
-            }
-            // With some server connected the light is green: the ones that are not have to be told.
-            val away = servers.filter { it.status == ServerStatus.OFFLINE }.map { it.server.alias }
-            if (state.overall == OverallStatus.CONNECTED && away.isNotEmpty()) {
-                Told(stringResource(Res.string.sessions_offline, away.joinToString()))
-            }
+            Header(state, servers, actions, commands, onServers, onLibrary, onSettings)
             unsent.values.fold(Unsent(), Unsent::plus).text()?.let { Told(it) }
-            NewSession(state, commands, onCreate = actions::create)
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = {
-                    // A search looks in every folder, so they step aside while there is one.
-                    if (it.isEmpty()) actions.closeSearch() else {
-                        actions.openSearch()
-                        actions.setQuery(it)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().focusRequester(search),
-                label = { Text(stringResource(Res.string.sessions_search)) },
-                singleLine = true,
-            )
             if (state.byKind && !state.searching) Kinds(state, actions::selectKind)
             Tabs(state.tabs.map { Tab(it.serverId, it.alias, it.unread, it.count) }, state.selectedServer, actions::selectServer, actions::moveServer)
             Tabs(state.agentTabs.map { Tab(it.key, it.label, it.unread, it.count) }, state.selectedAgent, actions::selectAgent, actions::moveAgent) { tab ->
@@ -411,64 +364,3 @@ internal fun Unsent.Notice() {
 @Composable
 private fun Told(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
     Text(text, style = MaterialTheme.typography.bodySmall, color = color)
-
-/** Starts a session, or an ephemeral, with an agent. */
-internal fun SessionsViewModel.create(with: NewSessionChoice, ephemeral: Boolean) =
-    if (ephemeral) createEphemeral(with.key.serverId, with.key.agentId) else create(with.key.serverId, with.key.agentId)
-
-/** Starts a session or an ephemeral: at once with the only agent there is, or with the one chosen from a menu. */
-@Composable
-private fun NewSession(state: SessionsUiState, commands: SessionCommands, onCreate: (NewSessionChoice, ephemeral: Boolean) -> Unit) {
-    val choices = state.newSession.choices
-    val can = choices.isNotEmpty() && !state.creating
-    // Which of both is being started.
-    var ephemeral by remember { mutableStateOf(false) }
-    var choosing by remember { mutableStateOf(false) }
-    fun choose(isEphemeral: Boolean) {
-        ephemeral = isEphemeral
-        choosing = true
-    }
-    fun start(isEphemeral: Boolean) = choices.singleOrNull()?.let { onCreate(it, isEphemeral) } ?: choose(isEphemeral)
-    LaunchedEffect(commands.asked) {
-        when (commands.asked) {
-            SessionCommands.Ask.NEW -> choose(isEphemeral = false)
-            SessionCommands.Ask.NEW_EPHEMERAL -> choose(isEphemeral = true)
-            else -> return@LaunchedEffect
-        }
-        commands.asked = null
-    }
-    Box {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { start(isEphemeral = false) }, Modifier.weight(1f), enabled = can) { Text(stringResource(Res.string.new_session)) }
-            OutlinedIconButton(onClick = { start(isEphemeral = true) }, enabled = can) { Icon(MaskIcon, contentDescription = stringResource(Res.string.new_ephemeral)) }
-        }
-        DropdownMenu(choosing, onDismissRequest = { choosing = false }) {
-            choices.forEach { choice ->
-                DropdownMenuItem(
-                    text = { Text(listOfNotNull(choice.name, choice.serverAlias).joinToString(" · ")) },
-                    onClick = {
-                        choosing = false
-                        onCreate(choice, ephemeral)
-                    },
-                )
-            }
-        }
-    }
-}
-
-private fun OverallStatus.label(): StringResource = when (this) {
-    OverallStatus.CONNECTED -> Res.string.status_connected
-    OverallStatus.CHECKING -> Res.string.status_checking
-    OverallStatus.OFFLINE -> Res.string.status_offline
-    OverallStatus.ATTENTION -> Res.string.status_attention
-    OverallStatus.UNPAIRED -> Res.string.status_unpaired
-}
-
-/** The color of a server in that state. */
-private fun OverallStatus.color(): Color = when (this) {
-    OverallStatus.CONNECTED -> ServerStatus.ONLINE
-    OverallStatus.CHECKING -> null
-    OverallStatus.OFFLINE -> ServerStatus.OFFLINE
-    OverallStatus.ATTENTION -> ServerStatus.REVOKED
-    OverallStatus.UNPAIRED -> ServerStatus.UNPAIRED
-}.color()
