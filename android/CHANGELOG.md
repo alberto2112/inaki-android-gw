@@ -2,10 +2,11 @@
 
 What changes for the people who use the app, newest version first.
 
-## Unreleased
+## 0.2.1
 
 ### New
 
+- **Use the devices that other operators share.** "Other devices", in the chat's menu, now has them apart, each with the name of its owner: "Pixel (Ana)". Tick one and the agent can use in that chat what its owner lets it. Only between operators, and the server needs the version that has this.
 - **Hide the folders you have read.** The line under your folders leaves only those with something unread, each with its count, and says how many more there are: tap it again and they come back. A folder returns by itself when something arrives. Each device keeps its own choice.
 - **Screenshots, of your phone or of your computer.** The desktop app can now give them too. An agent that may use both sees one tool and chooses the device, as long as both apps are up to date.
 
