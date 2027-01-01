@@ -48,10 +48,18 @@ class SmsPolicyTest {
     @Test
     fun `wrong argument types are invalid`() {
         invalid(buildJsonObject { put("text", "hi") })
-        invalid(buildJsonObject { put("to", "600"); put("text", "hi") })
+        invalid(buildJsonObject { put("to", " "); put("text", "hi") })
         invalid(buildJsonObject { put("to", JsonArray(listOf(JsonPrimitive(5)))); put("text", "hi") })
         invalid(buildJsonObject { put("to", JsonArray(listOf(JsonPrimitive("600")))); put("text", 7) })
         invalid(args(listOf("600", "  ")))
+    }
+
+    @Test
+    fun `one number may come as plain text, and spaces around it are not part of it`() {
+        val parsed = assertIs<SmsParse.Valid>(SmsPolicy.parse(buildJsonObject { put("to", " +34 600 "); put("text", " hi ") }))
+
+        assertEquals(SmsRequest(listOf("+34 600"), " hi "), parsed.request)
+        assertEquals(listOf("600"), assertIs<SmsParse.Valid>(SmsPolicy.parse(args(listOf(" 600", "600 ")))).request.to)
     }
 
     @Test

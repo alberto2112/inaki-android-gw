@@ -1,6 +1,8 @@
 package dev.inaki.core.devicetools
 
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import java.time.Duration
 import java.time.Instant
 
@@ -61,6 +63,9 @@ internal class DeviceToolGate(
         return if (answer == Confirmation.APPROVED) ConfirmationOutcome.APPROVED else ConfirmationOutcome.REJECTED
     }
 }
+
+/** An argument sent as null was not given. */
+internal fun DeviceToolCall.withoutNulls() = copy(args = JsonObject(args.filterValues { it !is JsonNull }))
 
 internal fun invalid(detail: String) = DeviceToolOutcome.Error(DeviceToolErrors.INVALID_ARGS, detail)
 

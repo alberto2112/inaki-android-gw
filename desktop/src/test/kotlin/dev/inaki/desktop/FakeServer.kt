@@ -273,7 +273,7 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
             .mapValues { (_, grant) -> grant.jsonObject.getValue("tools").jsonArray.map { it.jsonPrimitive.content } }
         toolsGiven = given
         val taken = if (knowsCommands) given else emptyMap()
-        return json(200, """{"agents":{${taken.entries.joinToString { (id, tools) -> """"$id":{"tools":[${tools.joinToString { "\"$it\"" }}],"shared":false}""" }}},"ignored":{"agents":[]}}""")
+        return json(200, """{"agents":{${taken.entries.joinToString { (id, tools) -> """"$id":{"tools":[${tools.joinToString { "\"$it\"" }}],"shared_with_operators":false}""" }}},"ignored":{"agents":[]}}""")
     }
 
     /** An agent asks the app's computer to run [command]. */
@@ -436,7 +436,7 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
         request.url.encodedPath.startsWith("/v1/files/") -> files[request.url.pathSegments[2]]
             ?.let { MockResponse.Builder().code(200).addHeader("Content-Type", "application/octet-stream").body(Buffer().write(it)).build() }
             ?: json(404, """{"error":"fichero_no_encontrado","detalle":"no"}""")
-        request.url.encodedPath == "/v1/device/agent-tools" -> agentTools(request)
+        request.url.encodedPath == "/v1/device/toolset" -> agentTools(request)
         request.url.encodedPath.startsWith("/v1/device/tool-calls/") -> json(200, "{}").also { toolAnswers += request.url.pathSegments[3] to Json.parseToJsonElement(request.body!!.utf8()).jsonObject }
         request.url.encodedPath.endsWith("/cancel") -> json(200, """{"cancelado":true}""")
         request.url.encodedPath.endsWith("/read") -> json(200, """{"no_leidos":0}""")

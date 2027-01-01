@@ -190,7 +190,7 @@ data class TurnState(
 )
 
 /**
- * What a server kept from an agent-tools announce (per-agent-device-tools S3): the tools it
+ * What a server kept from an announce (client-declared-tools S2): the tools it
  * accepted per agent, and the agents it ignored (unknown, or not allowed for this user).
  */
 data class AgentToolsAnswer(

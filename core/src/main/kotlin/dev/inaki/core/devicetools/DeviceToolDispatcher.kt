@@ -35,11 +35,12 @@ class DeviceToolDispatcher(
     private val gate = DeviceToolGate(grant, confirmer, clock)
 
     /**
-     * Runs [call] from server [serverId]. Refused with `tool_disabled` when the call names no
+     * Runs [asked] from server [serverId]. Refused with `tool_disabled` when the call names no
      * agent, when that agent was not granted the tool on that server, or when another user asks
      * and that agent does not share (per-agent-device-tools S9).
      */
-    suspend fun handle(serverId: String, call: DeviceToolCall): DeviceToolOutcome {
+    suspend fun handle(serverId: String, asked: DeviceToolCall): DeviceToolOutcome {
+        val call = asked.withoutNulls()
         val entry = when (val entry = gate.enter(serverId, call)) {
             is DeviceToolGate.Entry.Refused -> return entry.outcome
             is DeviceToolGate.Entry.Allowed -> entry

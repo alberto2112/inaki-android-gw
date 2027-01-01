@@ -2,7 +2,9 @@ package dev.inaki.core.api
 
 import dev.inaki.core.devicetools.AgentToolGrant
 import dev.inaki.core.devicetools.DeviceTool
+import dev.inaki.core.devicetools.DeviceToolCatalog
 import dev.inaki.core.devicetools.DeviceToolOutcome
+import dev.inaki.core.devicetools.DeviceToolset
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
@@ -727,14 +729,15 @@ class InakiApiTest {
     // --- device tools -------------------------------------------------------------------
 
     @Test
-    fun `announceAgentTools puts one snapshot per agent and returns what was accepted and ignored`() = runTest {
+    fun `announceToolset puts the declarations and the grants and returns what was accepted and ignored`() = runTest {
         respond(
             200,
-            """{"agents":{"dev":{"tools":["notify","send_sms"],"shared_with_operators":true}},""" +
-                """"ignored":{"agents":["ghost"],"tools":{"dev":["teleport"]}}}""",
+            """{"tools":["notify","send_sms"],"agents":{"dev":{"tools":["notify","send_sms"],"shared_with_operators":true}},""" +
+                """"ignored":{"tools":[{"name":"x","reason":"invalid_name"}],"agents":["ghost"],"grants":{"dev":[{"name":"x","reason":"not_declared"}]}}}""",
         )
 
-        val answer = api.announceAgentTools(
+        val answer = api.announceToolset(
+            DeviceToolset("android", DeviceToolCatalog.phone),
             mapOf(
                 "dev" to AgentToolGrant(setOf(DeviceTool.NOTIFY, DeviceTool.SEND_SMS), smsSilent = true, sharedWithOperators = true),
                 "ghost" to AgentToolGrant(setOf(DeviceTool.GET_LOCATION)),
@@ -743,9 +746,13 @@ class InakiApiTest {
 
         val request = server.takeRequest()
         assertEquals("PUT", request.method)
-        assertEquals("/v1/device/agent-tools", request.url.encodedPath)
+        assertEquals("/v1/device/toolset", request.url.encodedPath)
         assertEquals("Bearer device-token", request.headers["Authorization"])
-        val agents = request.json()["agents"]!!.jsonObject
+        val body = request.json()
+        assertEquals(setOf("platform", "tools", "agents"), body.keys)
+        assertEquals("android", body["platform"]!!.jsonPrimitive.content)
+        assertEquals(DeviceToolCatalog.phone.map { it.name }, body["tools"]!!.jsonArray.map { it.jsonObject["name"]!!.jsonPrimitive.content })
+        val agents = body["agents"]!!.jsonObject
         assertEquals(setOf("dev", "ghost"), agents.keys)
         val dev = agents["dev"]!!.jsonObject
         // sms_silent and sms_contacts_only never go on the wire (S3).
@@ -758,21 +765,34 @@ class InakiApiTest {
     }
 
     @Test
-    fun `announceAgentTools with nothing granted sends an empty map`() = runTest {
-        respond(200, """{"agents":{},"ignored":{"agents":[],"tools":{}}}""")
+    fun `announceToolset sends every field of a declaration, also the false ones`() = runTest {
+        respond(200, """{"tools":[],"agents":{},"ignored":{"tools":[],"agents":[],"grants":{}}}""")
 
-        api.announceAgentTools(emptyMap()).ok()
+        api.announceToolset(DeviceToolset("macos", DeviceToolCatalog.computer), emptyMap()).ok()
 
-        assertEquals(0, server.takeRequest().json()["agents"]!!.jsonObject.size)
+        val body = server.takeRequest().json()
+        assertEquals(0, body["agents"]!!.jsonObject.size)
+        val tool = body["tools"]!!.jsonArray.single().jsonObject
+        assertEquals(false, tool["shareable"]!!.jsonPrimitive.boolean)
+        assertEquals(true, tool["interruptible"]!!.jsonPrimitive.boolean)
+        assertEquals("timeout", tool["timeout_arg"]!!.jsonObject["name"]!!.jsonPrimitive.content)
     }
 
     @Test
-    fun `announceAgentTools surfaces an older server as a typed 404 or 405`() = runTest {
+    fun `announceToolset surfaces an older server as a typed 404 or 405`() = runTest {
         respond(404, """{"error":"no_encontrado","detalle":"x"}""")
         respond(405, """{"error":"metodo_no_permitido","detalle":"x"}""")
+        val toolset = DeviceToolset("android", DeviceToolCatalog.phone)
 
-        assertEquals(404, assertIs<ApiResult.HttpError>(api.announceAgentTools(emptyMap())).status)
-        assertEquals(405, assertIs<ApiResult.HttpError>(api.announceAgentTools(emptyMap())).status)
+        assertEquals(404, assertIs<ApiResult.HttpError>(api.announceToolset(toolset, emptyMap())).status)
+        assertEquals(405, assertIs<ApiResult.HttpError>(api.announceToolset(toolset, emptyMap())).status)
+    }
+
+    @Test
+    fun `a server that retired the flat set has emptied it all the same`() = runTest {
+        respond(410, """{"error":"anuncio_retirado","detalle":"x"}""")
+
+        api.clearLegacyDeviceTools().ok()
     }
 
     @Test

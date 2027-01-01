@@ -73,7 +73,9 @@ import dev.inaki.app.data.devicetools.android.AndroidDeviceLocator
 import dev.inaki.app.data.devicetools.android.AndroidDeviceNotifier
 import dev.inaki.app.data.devicetools.android.AndroidSmsSender
 import dev.inaki.core.devicetools.DeviceTool
+import dev.inaki.core.devicetools.DeviceToolCatalog
 import dev.inaki.core.devicetools.DeviceToolDispatcher
+import dev.inaki.core.devicetools.DeviceToolset
 import dev.inaki.core.devicetools.SmsListening
 import dev.inaki.core.journal.Journal
 import dev.inaki.core.servers.MessageCache
@@ -337,6 +339,7 @@ class AppGraph private constructor(
                 confirmer = confirmations,
                 clock = Instant::now,
             )
+            val toolset = DeviceToolset("android", DeviceToolCatalog.phone)
             val runtime = DeviceToolsRuntime(
                 updates = live.updates,
                 grants = deviceToolSettings.grants,
@@ -348,7 +351,7 @@ class AppGraph private constructor(
                     deviceToolSettings.prune(serverId, keep)
                     notificationSounds.prune(serverId, keep)
                 },
-                apiFor = { id -> servers.get(id)?.let(manager::api)?.let(::InakiDeviceToolsApi) },
+                apiFor = { id -> servers.get(id)?.let(manager::api)?.let { InakiDeviceToolsApi(it, toolset) } },
                 serverName = { id -> servers.get(id)?.alias },
                 dispatch = { serverId, call, _ -> dispatcher.handle(serverId, call) },
                 journal = journal,

@@ -13,10 +13,13 @@ import dev.inaki.core.devicetools.CommandRunner
 import dev.inaki.core.devicetools.ComputerToolDispatcher
 import dev.inaki.core.devicetools.Confirmation
 import dev.inaki.core.devicetools.DeviceTool
+import dev.inaki.core.devicetools.DeviceToolCatalog
+import dev.inaki.core.devicetools.DeviceToolset
 import dev.inaki.core.journal.Journal
 import dev.inaki.core.servers.LiveUpdate
 import dev.inaki.core.servers.ServerManager
 import dev.inaki.core.servers.ServerRepository
+import dev.inaki.desktop.mac.onMac
 import dev.inaki.desktop.notices.Notices
 import java.time.Clock
 import java.time.Instant
@@ -93,6 +96,7 @@ internal fun computerTools(
 ): ComputerTools {
     val confirmations = ConfirmationBroker()
     val dispatcher = ComputerToolDispatcher({ grants.grants.first()[it] ?: AgentToolGrant() }, runner, confirmations, Instant::now)
+    val toolset = DeviceToolset(if (onMac) "macos" else "linux", DeviceToolCatalog.computer)
     val runtime = DeviceToolsRuntime(
         updates = updates,
         grants = grants.grants,
@@ -101,7 +105,7 @@ internal fun computerTools(
             views.filter { it.server.pairing != null }.associate { view -> view.server.id to view.agents.map { it.id }.toSet() }
         },
         prune = grants::prune,
-        apiFor = { id -> servers.get(id)?.let(manager::api)?.let(::InakiDeviceToolsApi) },
+        apiFor = { id -> servers.get(id)?.let(manager::api)?.let { InakiDeviceToolsApi(it, toolset) } },
         serverName = { id -> servers.get(id)?.alias },
         dispatch = dispatcher::handle,
         journal = journal,

@@ -27,10 +27,13 @@ class ComputerToolDispatcher(
         if (entry.tool != DeviceTool.RUN_ON_USER_COMPUTER) return disabled("This computer does not offer this tool.")
         // Whatever the sharing says: nobody else runs commands here (S5).
         if (call.requestedBy != null) return disabled("Only the owner of this computer can have commands run on it.")
-        return run(call, entry.grant, onFolder)
+        return run(call.withoutNulls(), entry.grant, onFolder)
     }
 
     private suspend fun run(call: DeviceToolCall, settings: AgentToolGrant, onFolder: (String) -> Unit): DeviceToolOutcome {
+        // Leaving one out could run something else than what was asked.
+        val unknown = call.args.keys - ARGUMENTS
+        if (unknown.isNotEmpty()) return invalid("Unknown arguments: ${unknown.sorted().joinToString()}. Nothing ran.")
         val command = call.args.text("command") ?: return invalid("`command` must be a non-empty string.")
         val seconds = when (val raw = call.args["timeout"]) {
             null -> DEFAULT_SECONDS
@@ -79,6 +82,8 @@ class ComputerToolDispatcher(
     companion object {
         const val DEFAULT_SECONDS = 120
         const val MAX_SECONDS = 900
+
+        private val ARGUMENTS = setOf("command", "timeout", "working_dir")
 
         /** The server refuses an answer with a longer one than twice this. */
         private const val MAX_DETAIL = 500
