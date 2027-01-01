@@ -1,6 +1,7 @@
 package dev.inaki.core.servers
 
 import java.time.Duration
+import java.util.concurrent.TimeUnit
 import dev.inaki.core.api.SendResult
 import dev.inaki.core.api.SendState
 import dev.inaki.core.api.ApiResult
@@ -34,6 +35,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 class ServerManagerTest {
     private val web = MockWebServer()
@@ -67,7 +69,7 @@ class ServerManagerTest {
 
     private fun MockWebServer.takeApiRequest(): RecordedRequest {
         while (true) {
-            val request = takeRequest()
+            val request = takeRequest(5, TimeUnit.SECONDS) ?: fail("No request came")
             if (request.method != "HEAD") return request
         }
     }
@@ -694,6 +696,56 @@ class ServerManagerTest {
         assertEquals("Bearer $token", request.headers["Authorization"])
         assertNull(repo.get(server.id))
         assertNull(vault.get(server.id))
+    }
+
+    private fun pairOkAs(device: String, user: String = "marta") = web.enqueue(
+        MockResponse.Builder().addHeader("Content-Type", "application/json").body(
+            """{"token_dispositivo":"tok-$device","device_id":"$device","usuario":{"id":"$user","nombre":"$user","rol":"operador"},"agentes":[]}""",
+        ).build(),
+    )
+
+    @Test
+    fun `pairing again unlinks the device this app was before, as the user it was`() = runTest {
+        val added = manager.add("Casa", webUrl(), null).ok()
+        pairOkAs("first", "marta")
+        manager.pair(added.id, "reg-1", "Pixel").ok()
+        pairOkAs("second", "luis")
+        web.enqueue(MockResponse.Builder().code(204).build())
+
+        val again = manager.pair(added.id, "reg-2", "Pixel").ok()
+
+        val requests = List(3) { web.takeApiRequest() }
+        assertEquals(listOf("/v1/pair", "/v1/pair", "/v1/devices/first"), requests.map { it.url.encodedPath })
+        assertEquals("DELETE" to "Bearer tok-first", requests.last().let { it.method to it.headers["Authorization"] })
+        assertEquals("second" to "luis", again.pairing!!.let { it.deviceId to it.user.id })
+        assertEquals("tok-second", vault.get(added.id))
+    }
+
+    @Test
+    fun `pairing again works though the previous device cannot be unlinked`() = runTest {
+        val added = manager.add("Casa", webUrl(), null).ok()
+        pairOkAs("first")
+        manager.pair(added.id, "reg-1", "Pixel").ok()
+        pairOkAs("second")
+        // Revoked before: it is the usual reason to pair again.
+        web.enqueue(MockResponse.Builder().code(401).build())
+
+        assertEquals("second", manager.pair(added.id, "reg-2", "Pixel").ok().pairing!!.deviceId)
+        assertEquals("tok-second", vault.get(added.id))
+    }
+
+    @Test
+    fun `a refused token leaves the device this app was linked`() = runTest {
+        val added = manager.add("Casa", webUrl(), null).ok()
+        pairOkAs("first")
+        manager.pair(added.id, "reg-1", "Pixel").ok()
+        web.enqueue(MockResponse.Builder().code(401).build())
+
+        assertIs<ServerResult.Err>(manager.pair(added.id, "reg-2", "Pixel"))
+
+        assertEquals("first", repo.get(added.id)!!.pairing!!.deviceId)
+        assertEquals("tok-first", vault.get(added.id))
+        assertEquals(listOf("/v1/pair", "/v1/pair"), List(2) { web.takeApiRequest().url.encodedPath })
     }
 
     @Test
