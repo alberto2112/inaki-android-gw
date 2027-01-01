@@ -46,7 +46,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -68,7 +67,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -95,6 +93,8 @@ fun ServerFormScreen(
     var scanUnavailable by rememberSaveable { mutableStateOf(false) }
     var askRemove by rememberSaveable { mutableStateOf(false) }
     var pairAgain by rememberSaveable { mutableStateOf(pairOnOpen) }
+    // Said as it was opened: saving gives a new server its id before the pairing ends.
+    val adding = rememberSaveable { state.id == null }
     val scan = {
         scanQr(
             context,
@@ -131,48 +131,40 @@ fun ServerFormScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
-                value = state.url,
-                onValueChange = { value -> viewModel.update { it.copy(url = value) } },
-                label = { Text(stringResource(R.string.form_url)) },
-                placeholder = { Text(stringResource(R.string.form_url_hint)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = state.port,
-                onValueChange = { value -> viewModel.update { it.copy(port = value.filter(Char::isDigit)) } },
-                label = { Text(stringResource(R.string.form_port)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
+            AddressAndPort(
+                address = { modifier ->
+                    OutlinedTextField(
+                        value = state.url,
+                        onValueChange = { value -> viewModel.update { it.withAddress(value) } },
+                        // A QR never moves a server already saved, so only a new one offers it.
+                        label = { Text(stringResource(if (adding) R.string.form_url else R.string.form_address)) },
+                        placeholder = { Text(stringResource(R.string.form_url_hint)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        modifier = modifier,
+                    )
+                },
+                port = { modifier ->
+                    OutlinedTextField(
+                        value = state.port,
+                        onValueChange = { value -> viewModel.update { it.copy(port = value.filter(Char::isDigit)) } },
+                        label = { Text(stringResource(R.string.form_port)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = modifier,
+                    )
+                },
             )
 
-            HorizontalDivider()
-            Text(stringResource(R.string.form_pairing), style = MaterialTheme.typography.titleSmall)
             val pairing = state.pairing
             if (pairing != null && !pairAgain) {
                 Text(stringResource(R.string.server_paired_as, pairing.user.name, pairing.user.role))
                 TextButton(onClick = { pairAgain = true }) { Text(stringResource(R.string.form_pair_other)) }
             } else {
-                OutlinedTextField(
-                    value = state.code,
-                    onValueChange = { value -> viewModel.update { it.copy(code = value) } },
-                    label = { Text(stringResource(R.string.form_code)) },
-                    placeholder = { Text(stringResource(R.string.form_code_hint)) },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
-                    // A code, not prose: no autocorrect or suggestions rewriting it.
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Characters,
-                        autoCorrectEnabled = false,
-                        keyboardType = KeyboardType.Ascii,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedButton(onClick = scan) { Text(stringResource(R.string.form_scan)) }
-                if (scanUnavailable) Text(stringResource(R.string.form_scan_unavailable), style = MaterialTheme.typography.bodySmall)
+                TokenSection(state, onCode = { value -> viewModel.update { it.withCode(value) } }, onDone = viewModel::save) {
+                    OutlinedButton(onClick = scan) { Text(stringResource(R.string.form_scan)) }
+                    if (scanUnavailable) Text(stringResource(R.string.form_scan_unavailable), style = MaterialTheme.typography.bodySmall)
+                }
             }
 
             state.problem?.let { Text(stringResource(it.message()), color = MaterialTheme.colorScheme.error) }

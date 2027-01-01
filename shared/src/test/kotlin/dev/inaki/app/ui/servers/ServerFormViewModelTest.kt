@@ -280,4 +280,42 @@ class ServerFormViewModelTest {
         assertEquals("6510", form.state.value.port)
         assertTrue(actions.pairCalls.isEmpty())
     }
+
+    @Test
+    fun `half a token neither saves the server nor is sent`() {
+        val form = ServerFormViewModel(null, actions)
+        form.update { it.copy(alias = "Casa", url = "https://casa").withCode("ABC") }
+
+        form.save()
+
+        assertEquals(FormProblem.INCOMPLETE_TOKEN, form.state.value.problem)
+        assertTrue(actions.servers.isEmpty())
+        assertTrue(actions.pairCalls.isEmpty())
+    }
+
+    @Test
+    fun `a QR typed as the address is read when saving`() {
+        actions.pairAnswers += paired()
+        val qr = "inaki://pair?token=ABCD-EFGH&addr=https%3A%2F%2Finaki.example"
+        val form = ServerFormViewModel(null, actions)
+        form.update { it.copy(url = qr) }
+
+        form.save()
+
+        assertEquals("https://inaki.example", actions.servers.getValue("new-1").url)
+        assertEquals(listOf(Triple("new-1", qr, null as Fingerprint?)), actions.pairCalls)
+    }
+
+    @Test
+    fun `a damaged QR typed as the address, or scanned, saves nothing`() {
+        val typed = ServerFormViewModel(null, actions)
+        typed.update { it.copy(alias = "Casa", url = "inaki://pair?pin=x") }
+        typed.save()
+        val scanned = ServerFormViewModel(null, actions)
+        scanned.scanned("inaki://pair?token=ABCD-EFGH&addr=http%3A%2F%2Finaki.example")
+
+        assertEquals(FormProblem.INVALID_CODE, typed.state.value.problem)
+        assertEquals(FormProblem.INVALID_CODE, scanned.state.value.problem)
+        assertTrue(actions.servers.isEmpty())
+    }
 }

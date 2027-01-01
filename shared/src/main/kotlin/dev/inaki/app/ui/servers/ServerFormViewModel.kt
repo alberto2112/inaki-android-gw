@@ -27,7 +27,7 @@ interface ServerActions {
 }
 
 enum class FormProblem {
-    BLANK_ALIAS, INVALID_ADDRESS, INVALID_PORT, BLANK_TOKEN, INVALID_CODE, CERTIFICATE_MISMATCH,
+    BLANK_ALIAS, INVALID_ADDRESS, INVALID_PORT, BLANK_TOKEN, INCOMPLETE_TOKEN, INVALID_CODE, CERTIFICATE_MISMATCH,
     FINGERPRINT_REJECTED, TOKEN_REJECTED, TOO_MANY_ATTEMPTS, UNREACHABLE, SERVER_ERROR, NOT_FOUND,
 }
 
@@ -36,7 +36,10 @@ data class ServerFormState(
     val alias: String = "",
     val url: String = "",
     val port: String = "",
+    /** A token as `XXXX-XXXX`, maybe unfinished, or the whole text of a QR. Written with [withCode]. */
     val code: String = "",
+    /** The last thing written as the token had a 1 or a 9, which no token has. */
+    val oneOrNine: Boolean = false,
     val pairing: ServerPairing? = null,
     val busy: Boolean = false,
     val problem: FormProblem? = null,
@@ -109,28 +112,18 @@ class ServerFormViewModel(serverId: String?, private val actions: ServerActions)
      * that already exists only the code is taken: a QR never moves a saved server elsewhere.
      */
     fun scanned(text: String) {
-        val code = text.trim()
-        val address = PairingCode.parse(code)?.takeIf { _state.value.id == null }?.address
-        if (address == null) {
-            _state.update { it.copy(code = code) }
-            return
-        }
-        val port = PairingCode.parse(code)?.port
-        _state.update {
-            it.copy(
-                code = code,
-                url = address,
-                port = port?.toString().orEmpty(),
-                alias = it.alias.ifBlank { address.removePrefix("https://") },
-            )
-        }
-        save()
+        _state.update { it.withCode(text) }
+        val form = _state.value
+        if (form.id == null && form.problem != FormProblem.INVALID_CODE && PairingCode.parse(text)?.address != null) save()
     }
 
-
     fun save() {
+        if (_state.value.busy) return
+        _state.update { it.withTypedQr() }
         val form = _state.value
-        if (form.busy) return
+        if (form.id == null && isQr(form.url)) return
+        // A server with half a token would be left saved but unpaired.
+        if (form.token.length in 1 until TokenInput.LENGTH) return fail(FormProblem.INCOMPLETE_TOKEN)
         val port = form.port.trim().let { text ->
             if (text.isEmpty()) null
             else text.toIntOrNull()?.takeIf { it in 1..65535 } ?: return fail(FormProblem.INVALID_PORT)

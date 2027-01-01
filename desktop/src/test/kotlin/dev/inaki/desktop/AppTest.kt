@@ -3,6 +3,7 @@ package dev.inaki.desktop
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import kotlin.test.Test
@@ -10,21 +11,21 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class AppTest : AppOnServer() {
-    private fun fill(code: String) {
+    private fun fill(code: String, waitFor: String = "Check the server’s fingerprint") {
         open()
         waitFor("No servers yet.")
         click("Add server")
-        compose.onNodeWithText("Alias").performTextInput("Home")
-        compose.onNodeWithText("URL").performTextInput(server.url)
+        compose.onNodeWithText("Name").performTextInput("Home")
+        compose.onNodeWithText("Address or QR").performTextInput(server.url)
         compose.onNodeWithText("Port (optional)").performTextInput(server.port.toString())
-        compose.onNodeWithText("Registration token or QR text").performTextInput(code)
+        compose.onNodeWithContentDescription("Registration token").performTextInput(code)
         click("Save and pair")
-        waitFor("Check the server’s fingerprint")
+        waitFor(waitFor)
     }
 
     @Test
     fun `a server with its own certificate is paired once its fingerprint is confirmed`() {
-        fill("ABCD-EFGH")
+        fill("abcdefgh")
         assertEquals(0, server.pairings.size)
 
         click("It matches")
@@ -46,11 +47,35 @@ class AppTest : AppOnServer() {
 
     @Test
     fun `a rejected token says so`() {
-        fill("WRONG")
+        fill("WRNG-WRNG")
 
         click("It matches")
 
         waitFor("The server rejected the token")
+    }
+
+    @Test
+    fun `half a token is not sent, and the blocks take what is missing`() {
+        fill("ABCD-E", waitFor = "The token is not complete")
+        compose.onNodeWithText("5 of 8 characters.").assertExists()
+
+        compose.onNodeWithContentDescription("Registration token").performTextInput("fgh")
+        compose.onNodeWithText("Token complete.").assertExists()
+        click("Save and pair")
+
+        waitFor("Check the server’s fingerprint")
+    }
+
+    @Test
+    fun `the text of a QR as the address fills everything`() {
+        open()
+        waitFor("No servers yet.")
+        click("Add server")
+        compose.onNodeWithText("Address or QR").performTextInput("inaki://pair?token=ABCD-EFGH&addr=${server.url}:${server.port}")
+        compose.onNodeWithText("QR code recognized.").assertExists()
+        click("Save and pair")
+
+        waitFor("Check the server’s fingerprint")
     }
 
     @Test
