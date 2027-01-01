@@ -1,5 +1,6 @@
 package dev.inaki.app.ui.chat
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +55,26 @@ class DevicesSheetTest {
         compose.onNodeWithText("MacBook").assertIsOff().performClick().assertIsOn()
         compose.onNodeWithText("Old phone").assertIsOn().performClick().assertIsOff()
         assertEquals(listOf("mac" to true, "old" to false), asked)
+    }
+
+    @Test
+    fun `what other operators share goes apart and says whose it is`() {
+        val theirs = UserDevice("px", "Pixel", "android", connected = true, tools = listOf("get_location"), owner = UserDevice.Owner("ana", "Ana"))
+        var devices by mutableStateOf(ChatDevices(listOf(here, mac)))
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    DevicesList(devices, "Atlas", onChoose = { id, _ -> devices = devices.copy(chosen = setOf(id)) })
+                    DevicesInUse(devices, onOpen = {})
+                }
+            }
+        }
+        compose.onNodeWithText("Shared by other operators").assertDoesNotExist()
+
+        devices = ChatDevices(listOf(here, theirs))
+        compose.onNodeWithText("Shared by other operators").assertExists()
+        compose.onNodeWithText("Pixel (Ana)").assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithText("Also using: Pixel (Ana)").assertExists()
     }
 
     @Test

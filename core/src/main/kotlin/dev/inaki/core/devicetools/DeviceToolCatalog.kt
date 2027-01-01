@@ -234,7 +234,6 @@ object DeviceToolCatalog {
         // Nor after a timeout: the command may have run.
         retryable = emptyList(),
         interruptible = true,
-        shareable = false,
     )
 
     val phone: List<DeviceToolDeclaration> = listOf(notify, location, sendSms, listenSms, findContact, takePhoto, takeScreenshot)

@@ -2,6 +2,11 @@
 
 Release notes of the desktop app.
 
+## 1.0.6
+
+- **Use the devices that other operators share.** The button beside the paperclip now has them apart, each with the name of its owner: "Pixel (Ana)". Tick one and the agent can use in that conversation what its owner lets it. Only between operators, and the server needs the version that has this.
+- **Share this computer with the other operators.** A switch in the agent's page, off until you turn it on. They can then ask that agent to use the tools you turned on here: run commands and see your screen. It asks you first and says who wants it, except where you turned on "without asking", which goes for them too. The journal keeps who asked for each one.
+
 ## 1.0.5
 
 - **Let an agent see the screen of your computer.** It can take a screenshot of the whole desktop, with every monitor, on macOS and Linux. Off until you turn it on in the agent's page, and only for you. It shows you each one before sending it, as the screen was when it was asked for, and it only leaves your computer if you say so; "Send without asking" is another switch, also off. The journal says when, never what was in it. macOS asks you to let Inaki record the screen, and may ask again from time to time; under Wayland it is your desktop that asks, the first time. If the agent can also use your phone, it sees one tool and chooses the device.

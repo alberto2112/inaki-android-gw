@@ -35,6 +35,12 @@ interface ChatDevicesSource {
 data class ChatDevices(val all: List<UserDevice> = emptyList(), val chosen: Set<String> = emptySet()) {
     val others: List<UserDevice> get() = all.filterNot { it.current }
 
+    /** The user's own, besides this one. */
+    val own: List<UserDevice> get() = others.filter { it.owner == null }
+
+    /** What other operators share with the agent of this chat (share-devices S1). */
+    val shared: List<UserDevice> get() = others.filter { it.owner != null }
+
     /** The others in use. One that gives the agent nothing any more is not. */
     val using: List<UserDevice> get() = others.filter { it.id in chosen && it.tools.isNotEmpty() }
 

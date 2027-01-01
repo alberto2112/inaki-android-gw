@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import dev.inaki.core.devicetools.CommandConfirmationRequest
 import dev.inaki.core.devicetools.Confirmation
+import dev.inaki.core.devicetools.DeviceConfirmationRequest
 import dev.inaki.core.devicetools.ScreenConfirmationRequest
 import dev.inaki.core.devicetools.visibleCommand
 import dev.inaki.desktop.artifacts.PageStepsAside
@@ -77,6 +78,7 @@ private fun AskCommand(request: CommandConfirmationRequest, onAnswer: (Confirmat
         read = true
     }
     Ask(stringResource(Res.string.command_ask_title, request.agent?.name.orEmpty()), stringResource(Res.string.command_ask_run), seen = read, onAnswer) {
+        RequestedBy(request)
         SelectionContainer(
             Modifier.fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.shapes.small)
@@ -97,6 +99,7 @@ private fun AskCommand(request: CommandConfirmationRequest, onAnswer: (Confirmat
 private fun AskScreenshot(request: ScreenConfirmationRequest, onAnswer: (Confirmation) -> Unit) {
     val picture = remember(request) { Image.makeFromEncoded(request.jpeg).use { it.toComposeImageBitmap() } }
     Ask(stringResource(Res.string.screenshot_ask_title, request.agent?.name.orEmpty()), stringResource(Res.string.screenshot_ask_send), seen = true, onAnswer) {
+        RequestedBy(request)
         Image(
             picture,
             contentDescription = stringResource(Res.string.screenshot_ask_picture),
@@ -106,6 +109,12 @@ private fun AskScreenshot(request: ScreenConfirmationRequest, onAnswer: (Confirm
         )
         Text(stringResource(Res.string.screenshot_ask_detail))
     }
+}
+
+/** Who asked for it, when it is another operator (share-devices S4). */
+@Composable
+private fun RequestedBy(request: DeviceConfirmationRequest) {
+    request.requestedBy?.let { Text(stringResource(Res.string.ask_requested_by, it.name), style = MaterialTheme.typography.titleSmall) }
 }
 
 /**

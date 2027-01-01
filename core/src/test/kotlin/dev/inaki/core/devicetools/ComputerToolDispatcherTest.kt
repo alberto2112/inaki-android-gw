@@ -127,10 +127,10 @@ class ComputerToolDispatcherTest {
     }
 
     @Test
-    fun `nothing is captured without the grant, for another user, or too late`() = runTest {
+    fun `nothing is captured without the grant, for another user it is not shared with, or too late`() = runTest {
         assertEquals("tool_disabled", error(screenshot()))
 
-        grant = AgentToolGrant(setOf(DeviceTool.TAKE_SCREENSHOT), sharedWithOperators = true, screenshotSilent = true)
+        grant = AgentToolGrant(setOf(DeviceTool.TAKE_SCREENSHOT), screenshotSilent = true)
         assertEquals("tool_disabled", error(screenshot(requestedBy = Requester("u2", "Bob"))))
         assertEquals("screenshot_failed", error(screenshot(expires = now.minusSeconds(1))))
 
@@ -182,12 +182,40 @@ class ComputerToolDispatcherTest {
     }
 
     @Test
-    fun `another user never runs anything, though the agent is shared`() = runTest {
-        grant = grant.copy(sharedWithOperators = true, commandSilent = true)
+    fun `another user runs nothing while the agent is not shared`() = runTest {
+        grant = grant.copy(commandSilent = true)
 
         assertEquals(DeviceToolErrors.TOOL_DISABLED, error(call(requestedBy = Requester("luis", "Luis"))))
 
         assertEquals(emptyList(), ran)
+    }
+
+    @Test
+    fun `what another operator asks for says who it is`() = runTest {
+        val luis = Requester("luis", "Luis")
+        grant = AgentToolGrant(setOf(DeviceTool.RUN_ON_USER_COMPUTER, DeviceTool.TAKE_SCREENSHOT), sharedWithOperators = true)
+
+        assertIs<DeviceToolOutcome.Ok>(dispatcher.handle("s1", call(requestedBy = luis)))
+        assertIs<DeviceToolOutcome.Image>(dispatcher.handle("s1", screenshot(requestedBy = luis)))
+        assertEquals(listOf<Requester?>(luis, luis), listOf(asked.single().requestedBy, shown.single().requestedBy))
+
+        answer = { Confirmation.REJECTED }
+        assertEquals("rejected_by_user", error(call(requestedBy = luis)))
+        assertEquals(1, ran.size)
+    }
+
+    @Test
+    fun `without asking holds for the other operators too`() = runTest {
+        val luis = Requester("luis", "Luis")
+        grant = AgentToolGrant(
+            setOf(DeviceTool.RUN_ON_USER_COMPUTER, DeviceTool.TAKE_SCREENSHOT),
+            sharedWithOperators = true, commandSilent = true, screenshotSilent = true,
+        )
+
+        assertIs<DeviceToolOutcome.Ok>(dispatcher.handle("s1", call(requestedBy = luis)))
+        assertIs<DeviceToolOutcome.Image>(dispatcher.handle("s1", screenshot(requestedBy = luis)))
+
+        assertEquals(0, asked.size + shown.size)
     }
 
     @Test

@@ -211,6 +211,7 @@
     <string name="chat_devices_commands">commands</string>
     <string name="chat_devices_this_mac">This Mac</string>
     <string name="chat_devices_this_computer">This computer</string>
+    <string name="chat_devices_shared">Shared by other operators</string>
     <string name="chat_attach_remove">Remove %1$s</string>
     <string name="chat_drop_here">Drop the files to attach them</string>
     <string name="attach_folder">Folders cannot be attached, only files.</string>
@@ -511,7 +512,7 @@
     <string name="command_warning_title">Let %1$s run commands here?</string>
     <string name="command_warning_body">A command can do all you can do on this computer: read and delete your files, install programs or send data over the internet. The agent can make mistakes, or be misled by what it reads.\n\nYou will see each command, and nothing runs until you accept it.</string>
     <string name="command_silent_warning_title">Let %1$s run commands without asking?</string>
-    <string name="command_silent_warning_body">You will not see the commands before they run, and what they do may have no way back. They stay in the journal.\n\nIf you allow this agent on several computers, it is the agent that chooses between those in use, and it may not choose the one you have in mind.</string>
+    <string name="command_silent_warning_body">You will not see the commands before they run, and what they do may have no way back. They stay in the journal.\n\nIf you allow this agent on several computers, it is the agent that chooses between those in use, and it may not choose the one you have in mind. If you share this computer, that goes for what other operators ask for too.</string>
     <string name="command_warning_allow">Allow</string>
     <string name="command_ask_title">%1$s wants to run a command</string>
     <string name="command_ask_notice">Open the app to see it and answer.</string>
@@ -527,12 +528,18 @@
     <string name="screenshot_warning_title">Let %1$s take screenshots here?</string>
     <string name="screenshot_warning_body">A screenshot shows all that is on your screen at that moment, other apps and notifications included. It goes to your server, which keeps it and has it described by an AI model.\n\nYou will see each one, and it is not sent until you accept it.</string>
     <string name="screenshot_silent_warning_title">Let %1$s take screenshots without asking?</string>
-    <string name="screenshot_silent_warning_body">It will be able to see your screen at any moment, without you knowing until later: passwords, messages or whatever is open. Each one stays in the journal, without the picture.</string>
+    <string name="screenshot_silent_warning_body">It will be able to see your screen at any moment, without you knowing until later: passwords, messages or whatever is open. Each one stays in the journal, without the picture. If you share this computer, that goes for what other operators ask for too.</string>
     <string name="screenshot_not_allowed">macOS does not let Inaki record the screen. Turn it on in System Settings, Privacy &amp; Security, Screen Recording, and open Inaki again.</string>
     <string name="screenshot_ask_title">%1$s wants a screenshot</string>
     <string name="screenshot_ask_detail">This is your screen when it was asked for. Only if you send it does it leave this computer.</string>
     <string name="screenshot_ask_picture">The screenshot</string>
     <string name="screenshot_ask_send">Send</string>
+    <string name="share_switch">Share with operators</string>
+    <string name="share_switch_detail">Other operators of the server can ask %1$s to use the tools turned on here. Guests never can.</string>
+    <string name="share_warning_title">Share this computer with operators?</string>
+    <string name="share_warning_body">Other operators of the server will be able to ask %1$s to use every tool turned on here: run commands as if they were you, and see your screen.\n\nYou will be asked first, and told who it is. Where you turned on “without asking” they are not stopped either: their commands run and their screenshots leave at once.\n\nEvery call stays in the journal with who asked for it.</string>
+    <string name="share_warning_accept">Share</string>
+    <string name="ask_requested_by">Requested by %1$s</string>
     <string name="settings_tools_detail">What each agent may do here is in its page: open Servers and click the agent.</string>
     <string name="journal_open">See what was done</string>
     <string name="journal_title">Journal</string>

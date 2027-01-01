@@ -164,6 +164,7 @@
     <string name="chat_devices_screenshots">capturas de pantalla</string>
     <string name="chat_devices_commands">comandos</string>
     <string name="chat_devices_this_phone">Este teléfono</string>
+    <string name="chat_devices_shared">Compartidos por otros operadores</string>
     <string name="chat_attach_photos">Fotos</string>
     <string name="chat_attach_camera">Cámara</string>
     <string name="chat_attach_files">Archivo</string>

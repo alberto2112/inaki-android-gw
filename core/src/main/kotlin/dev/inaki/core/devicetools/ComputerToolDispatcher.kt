@@ -27,8 +27,6 @@ class ComputerToolDispatcher(
             is DeviceToolGate.Entry.Refused -> return entry.outcome
             is DeviceToolGate.Entry.Allowed -> entry
         }
-        // Whatever the sharing says: nobody else uses this computer (S5).
-        if (call.requestedBy != null) return disabled("Only the owner of this computer can use its tools.")
         return when (entry.tool) {
             DeviceTool.RUN_ON_USER_COMPUTER -> run(call.withoutNulls(), entry.grant, onFolder)
             DeviceTool.TAKE_SCREENSHOT -> takeScreenshot(call, entry.grant)
@@ -50,7 +48,7 @@ class ComputerToolDispatcher(
             is CaptureResult.Failed -> return DeviceToolOutcome.Error(taken.error, taken.detail?.take(MAX_DETAIL))
         }
         if (!settings.screenshotSilent) {
-            val request = ScreenConfirmationRequest(jpeg, call.expiresAt?.minus(DeviceToolDispatcher.AFTER_ANSWER), agent = call.agent)
+            val request = ScreenConfirmationRequest(jpeg, call.expiresAt?.minus(DeviceToolDispatcher.AFTER_ANSWER), call.requestedBy, agent = call.agent)
             gate.ask(request, "Nothing was sent")?.let { return it }
         }
         return DeviceToolOutcome.Image(jpeg)
@@ -77,7 +75,7 @@ class ComputerToolDispatcher(
         // The server stops waiting then: the command needs its whole time before that.
         val startBy = call.expiresAt?.minus(timeout)?.minus(MARGIN)
         if (!settings.commandSilent) {
-            gate.ask(CommandConfirmationRequest(command, folder, startBy, agent = call.agent), "Nothing ran")?.let { return it }
+            gate.ask(CommandConfirmationRequest(command, folder, startBy, call.requestedBy, agent = call.agent), "Nothing ran")?.let { return it }
         }
         // A computer that slept reads, or is answered, long after: nobody waits for that command any more.
         if (startBy != null && clock() > startBy) {

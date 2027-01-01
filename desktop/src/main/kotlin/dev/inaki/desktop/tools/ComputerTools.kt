@@ -84,6 +84,11 @@ class ComputerTools internal constructor(
 
     internal fun allowSilent(agent: AgentKey, tool: DeviceTool, on: Boolean) = change(agent) { it.silent(tool, on) }
 
+    /** Whether the other operators may use here what [agent] may (share-devices S2). */
+    internal fun isShared(agent: AgentKey): Flow<Boolean> = grants.grants.map { it[agent]?.sharedWithOperators == true }
+
+    internal fun share(agent: AgentKey, on: Boolean) = change(agent) { it.copy(sharedWithOperators = on) }
+
     private fun AgentToolGrant.silent(tool: DeviceTool, on: Boolean) =
         if (tool == DeviceTool.TAKE_SCREENSHOT) copy(screenshotSilent = on) else copy(commandSilent = on)
 

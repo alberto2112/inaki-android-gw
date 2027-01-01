@@ -337,12 +337,13 @@ class InakiApi(
         }
 
     /**
-     * The user's devices, this one first, with what each grants the agent ([Me.DEVICE_TOOLSETS]).
+     * The user's devices, this one first, with what each grants the agent ([Me.DEVICE_TOOLSETS]),
+     * and then the ones other operators share with that agent, each with its [UserDevice.owner].
      * Only a server with [Me.DEVICE_REMOVAL] lists them without an agent.
      */
     suspend fun devices(agentId: String? = null): ApiResult<List<UserDevice>> = withIds(*listOfNotNull(agentId).toTypedArray()) {
         val url = url("v1", "devices").newBuilder().apply { agentId?.let { addQueryParameter("agent_id", it) } }.build()
-        call<DevicesBody>(request(url).get()).map { it.devices }
+        call<DevicesBody>(request(url).get()).map { it.devices + it.shared }
     }
 
     /** Unlinks a device of the user, this one too ([Me.DEVICE_REMOVAL]): its token stops working at once. */
@@ -355,7 +356,7 @@ class InakiApi(
         call<DeviceIdsBody>(request(url("v1", "sessions", sessionId, "devices")).get()).map { it.ids }
     }
 
-    /** Replaces them. One that is not the user's is refused (`404 dispositivo_no_encontrado`) and changes nothing. */
+    /** Replaces them. One that is neither the user's nor shared with them is refused (`404 dispositivo_no_encontrado`) and changes nothing. */
     suspend fun chooseSessionDevices(sessionId: String, deviceIds: List<String>): ApiResult<List<String>> = withIds(sessionId) {
         call<DeviceIdsBody>(request(url("v1", "sessions", sessionId, "devices")).put(jsonBody(DeviceIdsBody(deviceIds)))).map { it.ids }
     }
@@ -514,7 +515,10 @@ class InakiApi(
     )
 
     @Serializable
-    private data class DevicesBody(val devices: List<UserDevice>)
+    private data class DevicesBody(
+        val devices: List<UserDevice>,
+        @SerialName("shared_devices") val shared: List<UserDevice> = emptyList(),
+    )
 
     @Serializable
     private data class DeviceIdsBody(@SerialName("device_ids") val ids: List<String>)
