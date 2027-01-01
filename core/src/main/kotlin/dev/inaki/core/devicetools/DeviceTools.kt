@@ -43,7 +43,7 @@ data class AgentToolGrant(
     val tools: Set<DeviceTool> = emptySet(),
     val smsSilent: Boolean = false,
     val smsContactsOnly: Boolean = true,
-    /** Lets other operators call this agent's tools on this phone (operator-sharing S1). */
+    /** Lets other operators call this agent's tools on this device (operator-sharing S1, share-devices S2). */
     val sharedWithOperators: Boolean = false,
     /** Photos are taken without asking first (capture-tools S4). */
     val photoSilent: Boolean = false,

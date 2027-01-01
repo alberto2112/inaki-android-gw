@@ -38,7 +38,7 @@ import dev.inaki.app.R
 import dev.inaki.core.api.UserDevice
 import dev.inaki.core.devicetools.DeviceTool
 
-/** Chooses which other devices of the person the agent uses in this chat (client-declared-tools S5). */
+/** Chooses which other devices the agent uses in this chat (client-declared-tools S5, share-devices S1). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DevicesSheet(devices: ChatDevices, agentName: String, onChoose: (id: String, use: Boolean) -> Unit, onDismiss: () -> Unit) =
@@ -59,23 +59,34 @@ internal fun DevicesList(devices: ChatDevices, agentName: String, onChoose: (id:
                 Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        devices.others.forEach { device ->
-            val chosen = device.id in devices.chosen
-            val enabled = devices.canChange(device)
-            val detail = when {
-                device.tools.isEmpty() -> stringResource(R.string.chat_devices_no_tools, agentName)
-                else -> stringResource(
-                    if (device.connected) R.string.chat_devices_connected else R.string.chat_devices_not_connected,
-                    device.system ?: device.name,
-                    toolNames(device.tools),
-                )
-            }
-            Line(
-                device, device.name, detail,
-                Modifier.toggleable(chosen, enabled = enabled, role = Role.Checkbox) { onChoose(device.id, it) },
-            ) { Checkbox(chosen, onCheckedChange = null, enabled = enabled) }
+        devices.own.forEach { DeviceRow(it, devices, agentName, onChoose) }
+        if (devices.shared.isNotEmpty()) {
+            Text(
+                stringResource(R.string.chat_devices_shared),
+                Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            devices.shared.forEach { DeviceRow(it, devices, agentName, onChoose) }
         }
     }
+
+@Composable
+private fun DeviceRow(device: UserDevice, devices: ChatDevices, agentName: String, onChoose: (id: String, use: Boolean) -> Unit) {
+    val chosen = device.id in devices.chosen
+    val enabled = devices.canChange(device)
+    val detail = when {
+        device.tools.isEmpty() -> stringResource(R.string.chat_devices_no_tools, agentName)
+        else -> stringResource(
+            if (device.connected) R.string.chat_devices_connected else R.string.chat_devices_not_connected,
+            device.system ?: device.name,
+            toolNames(device.tools),
+        )
+    }
+    Line(
+        device, device.label, detail,
+        Modifier.toggleable(chosen, enabled = enabled, role = Role.Checkbox) { onChoose(device.id, it) },
+    ) { Checkbox(chosen, onCheckedChange = null, enabled = enabled) }
+}
 
 /** What the chat uses besides this phone, over the box while there is something. Tapping it opens the list. */
 @Composable
@@ -94,7 +105,7 @@ internal fun DevicesInUse(devices: ChatDevices, onOpen: () -> Unit) {
         ) {
             Icon(DevicesIcon, contentDescription = null, Modifier.size(18.dp))
             Text(
-                stringResource(R.string.chat_devices_in_use, devices.using.joinToString { it.name }),
+                stringResource(R.string.chat_devices_in_use, devices.using.joinToString { it.label }),
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

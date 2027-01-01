@@ -213,6 +213,7 @@
     <string name="chat_devices_commands">commandes</string>
     <string name="chat_devices_this_mac">Ce Mac</string>
     <string name="chat_devices_this_computer">Cet ordinateur</string>
+    <string name="chat_devices_shared">Partagés par d’autres opérateurs</string>
     <string name="chat_attach_remove">Retirer %1$s</string>
     <string name="chat_drop_here">Déposez les fichiers pour les joindre</string>
     <string name="attach_folder">Les dossiers ne peuvent pas être joints, seulement les fichiers.</string>
@@ -521,7 +522,7 @@
     <string name="command_warning_title">Autoriser %1$s à exécuter des commandes ici ?</string>
     <string name="command_warning_body">Une commande peut faire tout ce que vous pouvez faire sur cet ordinateur : lire et supprimer vos fichiers, installer des programmes ou envoyer des données sur internet. L’agent peut se tromper, ou être trompé par ce qu’il lit.\n\nVous verrez chaque commande, et rien ne s’exécute avant votre accord.</string>
     <string name="command_silent_warning_title">Autoriser %1$s à exécuter des commandes sans demander ?</string>
-    <string name="command_silent_warning_body">Vous ne verrez pas les commandes avant leur exécution, et leurs effets peuvent être irréversibles. Elles restent dans le journal.\n\nSi vous autorisez cet agent sur plusieurs ordinateurs, c’est l’agent qui choisit parmi ceux en service, et ce n’est peut-être pas celui auquel vous pensez.</string>
+    <string name="command_silent_warning_body">Vous ne verrez pas les commandes avant leur exécution, et leurs effets peuvent être irréversibles. Elles restent dans le journal.\n\nSi vous autorisez cet agent sur plusieurs ordinateurs, c’est l’agent qui choisit parmi ceux en service, et ce n’est peut-être pas celui auquel vous pensez. Si vous partagez cet ordinateur, cela vaut aussi pour ce que demandent les autres opérateurs.</string>
     <string name="command_warning_allow">Autoriser</string>
     <string name="command_ask_title">%1$s veut exécuter une commande</string>
     <string name="command_ask_notice">Ouvrez l’app pour la voir et répondre.</string>
@@ -537,12 +538,18 @@
     <string name="screenshot_warning_title">Autoriser %1$s à faire des captures d’écran ici ?</string>
     <string name="screenshot_warning_body">Une capture montre tout ce qui est sur votre écran à ce moment, y compris les autres apps et les notifications. Elle va sur votre serveur, qui la garde et la fait décrire par un modèle d’IA.\n\nVous verrez chacune, et elle n’est pas envoyée avant votre accord.</string>
     <string name="screenshot_silent_warning_title">Autoriser %1$s à faire des captures sans demander ?</string>
-    <string name="screenshot_silent_warning_body">Il pourra voir votre écran à tout moment, sans que vous le sachiez avant : mots de passe, messages ou tout ce qui est ouvert. Chacune reste dans le journal, sans l’image.</string>
+    <string name="screenshot_silent_warning_body">Il pourra voir votre écran à tout moment, sans que vous le sachiez avant : mots de passe, messages ou tout ce qui est ouvert. Chacune reste dans le journal, sans l’image. Si vous partagez cet ordinateur, cela vaut aussi pour ce que demandent les autres opérateurs.</string>
     <string name="screenshot_not_allowed">macOS n’autorise pas Iñaki à enregistrer l’écran. Activez-le dans Réglages Système, Confidentialité et sécurité, Enregistrement de l’écran, puis rouvrez Iñaki.</string>
     <string name="screenshot_ask_title">%1$s veut une capture d’écran</string>
     <string name="screenshot_ask_detail">Voici votre écran au moment de la demande. Elle ne quitte cet ordinateur que si vous l’envoyez.</string>
     <string name="screenshot_ask_picture">La capture d’écran</string>
     <string name="screenshot_ask_send">Envoyer</string>
+    <string name="share_switch">Partager avec les opérateurs</string>
+    <string name="share_switch_detail">Les autres opérateurs du serveur peuvent demander à %1$s d’utiliser les outils activés ici. Les invités jamais.</string>
+    <string name="share_warning_title">Partager cet ordinateur avec les opérateurs ?</string>
+    <string name="share_warning_body">Les autres opérateurs du serveur pourront demander à %1$s d’utiliser tous les outils activés ici : exécuter des commandes comme si c’était vous et voir votre écran.\n\nVotre accord sera demandé avant, avec le nom de la personne. Là où vous avez activé « sans demander », rien ne vous sera demandé non plus : ses commandes s’exécutent et ses captures sont envoyées aussitôt.\n\nChaque appel reste dans le journal avec qui l’a demandé.</string>
+    <string name="share_warning_accept">Partager</string>
+    <string name="ask_requested_by">Demandé par %1$s</string>
     <string name="settings_tools_detail">Ce que chaque agent peut faire ici se trouve sur sa page : ouvrez Serveurs et cliquez sur l’agent.</string>
     <string name="journal_open">Voir ce qui a été fait</string>
     <string name="journal_title">Journal</string>

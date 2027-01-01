@@ -224,6 +224,40 @@ class CommandsTest : AppOnServer() {
     }
 
     @Test
+    fun `another operator gets nothing until it is shared, and then the question says who asks`() {
+        openAgent()
+        allow()
+        server.askToRun("c1", "ls", by = "Ana")
+        assertEquals("tool_disabled", errorOf("c1"))
+
+        click("Share with operators")
+        waitFor("Share this computer with operators?")
+        click("Cancel")
+        waitForGone("Share this computer with operators?")
+        assertEquals(1, compose.onAllNodes(hasText("Share with operators") and isOff()).fetchSemanticsNodes().size)
+        click("Share with operators")
+        waitFor("Share this computer with operators?")
+        click("Share")
+        waitUntil("the server was not told") {
+            server.announced!!.getValue("agents").jsonObject["atlas"]!!.jsonObject["shared_with_operators"]?.jsonPrimitive?.content == "true"
+        }
+
+        inSight.value = false
+        server.askToRun("c2", "ls", by = "Ana")
+        waitFor("Requested by Ana")
+        waitUntil("no notice") { notices.questions.size == 1 }
+        assertEquals("Atlas wants to run a command: Requested by Ana. Open the app to see it and answer.", notices.questions.values.single())
+        click("Run")
+        answerOf("c2")
+        assertEquals(listOf("ls"), shell.ran)
+
+        allowSilent()
+        server.askToRun("c3", "pwd", by = "Ana")
+        answerOf("c3")
+        assertEquals(listOf("ls", "pwd"), shell.ran)
+    }
+
+    @Test
     fun `what the server cancels ends, asked or running, and is not answered`() {
         openAgent()
         allow()

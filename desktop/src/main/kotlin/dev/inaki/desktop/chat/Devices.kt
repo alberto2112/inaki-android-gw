@@ -36,7 +36,7 @@ import dev.inaki.desktop.mac.onMac
 import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.stringResource
 
-/** Chooses which other devices of the person the [agent] uses in this chat. Nothing to choose, no button. */
+/** Chooses which other devices, of the person or shared with them, the [agent] uses in this chat. Nothing to choose, no button. */
 @Composable
 internal fun DevicesButton(devices: ChatDevices, agent: String, onOpen: () -> Unit, onChoose: (id: String, use: Boolean) -> Unit) {
     if (devices.others.isEmpty()) return
@@ -55,8 +55,18 @@ internal fun DevicesButton(devices: ChatDevices, agent: String, onOpen: () -> Un
         DropdownMenu(open, onDismissRequest = { open = false }) {
             Column(Modifier.widthIn(min = 320.dp, max = 440.dp)) {
                 devices.all.filter { it.current }.forEach { ThisDevice(it) }
-                devices.others.forEach { device ->
+                @Composable
+                fun Rows(some: List<UserDevice>) = some.forEach { device ->
                     DeviceRow(device, agent, chosen = device.id in devices.chosen, enabled = devices.canChange(device)) { onChoose(device.id, it) }
+                }
+                Rows(devices.own)
+                if (devices.shared.isNotEmpty()) {
+                    Text(
+                        stringResource(Res.string.chat_devices_shared),
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Rows(devices.shared)
                 }
             }
         }
@@ -74,7 +84,7 @@ internal fun DevicesInUse(devices: ChatDevices, modifier: Modifier = Modifier) {
     ) {
         Icon(DevicesIcon, contentDescription = null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
         Text(
-            stringResource(Res.string.chat_devices_in_use, devices.using.joinToString { it.name }),
+            stringResource(Res.string.chat_devices_in_use, devices.using.joinToString { it.label }),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSecondaryContainer,
             maxLines = 1,
@@ -102,7 +112,7 @@ private fun DeviceRow(device: UserDevice, agent: String, chosen: Boolean, enable
             toolNames(device.tools),
         )
     }
-    Line(device, device.name, detail, Modifier.toggleable(chosen, enabled = enabled, role = Role.Checkbox, onValueChange = onChoose)) {
+    Line(device, device.label, detail, Modifier.toggleable(chosen, enabled = enabled, role = Role.Checkbox, onValueChange = onChoose)) {
         Checkbox(chosen, onCheckedChange = null, Modifier.padding(12.dp), enabled = enabled)
     }
 }

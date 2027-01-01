@@ -170,6 +170,7 @@
     <string name="chat_devices_screenshots">captures d’écran</string>
     <string name="chat_devices_commands">commandes</string>
     <string name="chat_devices_this_phone">Ce téléphone</string>
+    <string name="chat_devices_shared">Partagés par d’autres opérateurs</string>
     <string name="chat_attach_photos">Photos</string>
     <string name="chat_attach_camera">Appareil photo</string>
     <string name="chat_attach_files">Fichier</string>

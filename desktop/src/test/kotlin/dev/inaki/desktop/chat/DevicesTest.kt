@@ -59,6 +59,21 @@ class DevicesTest : AppOnServer() {
     }
 
     @Test
+    fun `what other operators share can be chosen, and says whose it is`() {
+        server.devices = mac
+        server.sharedDevices = """{"id":"px","name":"Pixel","platform":"android","connected":true,"tools":["get_location"],"owner":{"id":"ana","name":"Ana"}}"""
+        openTrip()
+
+        waitForButton("Other devices")
+        press("Other devices")
+        waitFor("Shared by other operators")
+        waitFor("Pixel (Ana)")
+        click("Pixel (Ana)")
+        waitFor("Also using: Pixel (Ana)")
+        compose.waitUntil(10_000) { server.chosenDevices["s1"] == listOf("px") }
+    }
+
+    @Test
     fun `what was chosen on another device shows, and only in its conversation`() {
         server.devices = listOf(mac, phone).joinToString()
         server.chosenDevices["s1"] = listOf("phone")

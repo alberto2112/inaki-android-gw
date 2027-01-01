@@ -273,6 +273,10 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
     @Volatile
     var removesDevices = false
 
+    /** What other operators share, as the same list has it. */
+    @Volatile
+    var sharedDevices = ""
+
     /** The devices it was asked to remove. */
     val removedDevices = CopyOnWriteArrayList<String>()
 
@@ -301,10 +305,10 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
         return json(200, """{"agents":{${taken.entries.joinToString { (id, tools) -> """"$id":{"tools":[${tools.joinToString { "\"$it\"" }}],"shared_with_operators":false}""" }}},"ignored":{"agents":[]}}""")
     }
 
-    /** An agent asks the app's computer to run [command]. */
-    fun askToRun(id: String, command: String, agent: String = "atlas", wait: Long = 250) = say(
+    /** An agent asks the app's computer to run [command], for the other operator [by] when it says one. */
+    fun askToRun(id: String, command: String, agent: String = "atlas", wait: Long = 250, by: String? = null) = say(
         "device.tool_call",
-        """{"call_id":"$id","tool":"run_on_user_computer","args":{"command":${JsonPrimitive(command)},"timeout":120},"agent":{"id":"$agent","name":"Atlas"},"expires_at":"${java.time.Instant.now().plusSeconds(wait)}"}""",
+        """{"call_id":"$id","tool":"run_on_user_computer","args":{"command":${JsonPrimitive(command)},"timeout":120},"agent":{"id":"$agent","name":"Atlas"}${by?.let { ""","requested_by":{"id":"x","name":"$it"}""" }.orEmpty()},"expires_at":"${java.time.Instant.now().plusSeconds(wait)}"}""",
     )
 
     /** An agent asks for the screen of the app's computer. */
@@ -453,7 +457,7 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
             removedDevices += request.url.pathSegments[2]
             MockResponse.Builder().code(204).build()
         }
-        request.url.encodedPath == "/v1/devices" && devices != null -> json(200, """{"devices":[$devices]}""")
+        request.url.encodedPath == "/v1/devices" && devices != null -> json(200, """{"devices":[$devices],"shared_devices":[$sharedDevices]}""")
         request.url.encodedPath.startsWith("/v1/sessions/") && request.url.encodedPath.endsWith("/devices") -> sessionDevices(request)
         request.url.encodedPath.endsWith("/avatar") -> avatar(request)
         request.url.encodedPath.endsWith("/instructions") -> request.url.pathSegments[2].let { id ->

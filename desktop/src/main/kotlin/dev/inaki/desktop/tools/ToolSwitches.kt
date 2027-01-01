@@ -29,7 +29,31 @@ internal fun ToolSwitches(tools: ComputerTools, agent: AgentKey, name: String, s
         val inFront = LocalWindowInfo.current.isWindowFocused
         if (!remember(inFront) { tools.screen.isAllowed() }) Text(stringResource(Res.string.screenshot_not_allowed), color = MaterialTheme.colorScheme.error)
     }
+    ShareSwitch(tools, agent, name)
     TextButton(onClick = onJournal) { Text(stringResource(Res.string.journal_open)) }
+}
+
+/** Whether the other operators may use what is on above. The notice comes each time it is turned on. */
+@Composable
+private fun ShareSwitch(tools: ComputerTools, agent: AgentKey, name: String) {
+    val shared = remember(tools, agent) { tools.isShared(agent) }.collectAsState(null).value ?: return
+    var warning by remember { mutableStateOf(false) }
+    Check(stringResource(Res.string.share_switch), stringResource(Res.string.share_switch_detail, name), shared) { on ->
+        if (on) warning = true else tools.share(agent, false)
+    }
+    if (!warning) return
+    Question(
+        onDismissRequest = { warning = false },
+        title = { Text(stringResource(Res.string.share_warning_title)) },
+        text = { Text(stringResource(Res.string.share_warning_body, name)) },
+        confirmButton = {
+            TextButton(onClick = {
+                warning = false
+                tools.share(agent, true)
+            }) { Text(stringResource(Res.string.share_warning_accept), color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = { warning = false }) { Text(stringResource(Res.string.cancel)) } },
+    )
 }
 
 /** One tool, and under it, while it is on, whether it asks and [more]. */

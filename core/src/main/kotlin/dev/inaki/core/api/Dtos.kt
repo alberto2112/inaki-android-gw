@@ -58,7 +58,7 @@ data class Me(
     }
 }
 
-/** A device of the user, as `GET /v1/devices` tells it. */
+/** A device the user can choose in a chat, as `GET /v1/devices` tells it: theirs, or one that another operator shares. */
 @Serializable
 data class UserDevice(
     val id: String,
@@ -72,7 +72,15 @@ data class UserDevice(
     val tools: List<String> = emptyList(),
     /** Its last request, in ISO 8601; null when it made none or the server does not tell ([Me.DEVICE_REMOVAL]). */
     @SerialName("last_used") val lastUsed: String? = null,
-)
+    /** The other operator who shares it; null when it is the user's own. */
+    val owner: Owner? = null,
+) {
+    @Serializable
+    data class Owner(val id: String, val name: String)
+
+    /** Its name, with whose it is when it is not the user's own. The agent is told the same. */
+    val label: String get() = owner?.let { "$name (${it.name})" } ?: name
+}
 
 /** A folder of the sessions list as a server keeps it: only that server's sessions are in it. */
 @Serializable

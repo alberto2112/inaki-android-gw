@@ -770,7 +770,7 @@ class InakiApiTest {
     fun `announceToolset sends every field of a declaration, also the false ones`() = runTest {
         respond(200, """{"tools":[],"agents":{},"ignored":{"tools":[],"agents":[],"grants":{}}}""")
 
-        api.announceToolset(DeviceToolset("macos", DeviceToolCatalog.computer.take(1)), "Mac", emptyMap()).ok()
+        api.announceToolset(DeviceToolset("macos", listOf(DeviceToolCatalog.computer.first().copy(shareable = false))), "Mac", emptyMap()).ok()
 
         val body = server.takeRequest().json()
         assertEquals(0, body["agents"]!!.jsonObject.size)
@@ -811,6 +811,26 @@ class InakiApiTest {
         assertEquals("GET", request.method)
         assertEquals("/v1/devices", request.url.encodedPath)
         assertEquals("dev", request.url.queryParameter("agent_id"))
+    }
+
+    @Test
+    fun `what other operators share comes after the devices of the user, with its owner`() = runTest {
+        respond(
+            200,
+            """{"devices":[{"id":"mac","name":"Mac","current":true}],"shared_devices":[{"id":"px","name":"Pixel","platform":"android",""" +
+                """"connected":true,"tools":["get_location"],"owner":{"id":"ana","name":"Ana"}}]}""",
+        )
+
+        val devices = api.devices("dev").ok()
+
+        assertEquals(
+            listOf(
+                UserDevice("mac", "Mac", current = true),
+                UserDevice("px", "Pixel", "android", connected = true, tools = listOf("get_location"), owner = UserDevice.Owner("ana", "Ana")),
+            ),
+            devices,
+        )
+        assertEquals(listOf("Mac", "Pixel (Ana)"), devices.map { it.label })
     }
 
     @Test
