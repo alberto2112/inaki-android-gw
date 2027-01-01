@@ -5,7 +5,9 @@ import dev.inaki.core.api.InakiApi
 import dev.inaki.core.api.AgentToolsAnswer
 import dev.inaki.core.devicetools.AgentKey
 import dev.inaki.core.devicetools.AgentToolGrant
+import dev.inaki.core.devicetools.DeviceTool
 import dev.inaki.core.devicetools.DeviceToolCall
+import dev.inaki.core.devicetools.DeviceToolErrors
 import dev.inaki.core.devicetools.DeviceToolJournal
 import dev.inaki.core.devicetools.DeviceToolOutcome
 import dev.inaki.core.events.ServerEvent
@@ -13,6 +15,9 @@ import dev.inaki.core.events.StreamUpdate
 import dev.inaki.core.journal.Journal
 import dev.inaki.core.servers.LiveUpdate
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +29,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 
@@ -56,6 +62,8 @@ class InakiDeviceToolsApi(private val api: InakiApi) : DeviceToolsApi {
  * emptied once per connect and is listed in [outdated] (S11). When a server's agent list
  * changes, the grants of the agents it no longer lists are forgotten (S10).
  *
+ * `device.tool_cancel` ends the call it names, if it still runs (desktop-tools S7).
+ *
  * It only observes [updates]: starting and stopping the streams is [StreamHost]'s decision.
  */
 class DeviceToolsRuntime(
@@ -66,7 +74,8 @@ class DeviceToolsRuntime(
     private val prune: suspend (serverId: String, keep: Set<String>) -> Unit,
     private val apiFor: suspend (serverId: String) -> DeviceToolsApi?,
     private val serverName: suspend (serverId: String) -> String?,
-    private val dispatch: suspend (serverId: String, DeviceToolCall) -> DeviceToolOutcome,
+    /** Runs the call; says in which folder as soon as it knows, when it is a command. */
+    private val dispatch: suspend (serverId: String, DeviceToolCall, onFolder: (String) -> Unit) -> DeviceToolOutcome,
     private val journal: Journal,
     private val clock: () -> Instant,
     private val log: (message: String, cause: Throwable?) -> Unit = { _, _ -> },
@@ -78,8 +87,16 @@ class DeviceToolsRuntime(
     private val legacyCleared = ConcurrentHashMap.newKeySet<String>()
     private val _outdated = MutableStateFlow<Set<String>>(emptySet())
 
-    /** Servers that need an update before this phone can offer them its tools (S11). */
+    /** Servers that need an update before this device can offer them its tools (S11). */
     val outdated: StateFlow<Set<String>> = _outdated
+
+    private val _unknownTools = MutableStateFlow<Map<String, Set<DeviceTool>>>(emptyMap())
+
+    /** The tools granted here that each server left out of its last answer: it needs an update for them (desktop-tools S10). */
+    val unknownTools: StateFlow<Map<String, Set<DeviceTool>>> = _unknownTools
+
+    /** The calls being run, by server and call id. */
+    private val running = ConcurrentHashMap<Pair<String, String>, Job>()
 
     suspend fun run() = coroutineScope {
         launch {
@@ -104,8 +121,17 @@ class DeviceToolsRuntime(
                     launch { announce(serverId) }
                 }
                 is StreamUpdate.Disconnected, is StreamUpdate.Unauthorized -> connected -= serverId
-                is StreamUpdate.Event -> (update.event as? ServerEvent.DeviceToolCallRequested)?.let {
-                    launch { handle(serverId, it.call) }
+                is StreamUpdate.Event -> when (val event = update.event) {
+                    is ServerEvent.DeviceToolCallRequested -> {
+                        val key = serverId to event.call.callId
+                        // Known before it starts: a cancel that comes right behind finds it.
+                        val job = launch(start = CoroutineStart.LAZY) { handle(serverId, event.call) }
+                        running[key] = job
+                        job.invokeOnCompletion { running.remove(key, job) }
+                        job.start()
+                    }
+                    is ServerEvent.DeviceToolCallCancelled -> running[serverId to event.callId]?.cancel(CalledOff())
+                    else -> Unit
                 }
             }
         }
@@ -131,7 +157,13 @@ class DeviceToolsRuntime(
                 val api = apiFor(serverId) ?: return
                 val body = body(grants.first(), agents.first())[serverId].orEmpty()
                 when (val result = api.announce(body)) {
-                    is ApiResult.Ok -> _outdated.update { it - serverId }
+                    is ApiResult.Ok -> {
+                        _outdated.update { it - serverId }
+                        val unknown = body.filterKeys { it !in result.value.ignoredAgents }.flatMap { (agent, grant) ->
+                            grant.tools.filter { it.wire !in result.value.accepted[agent].orEmpty() }
+                        }.toSet()
+                        _unknownTools.update { if (unknown.isEmpty()) it - serverId else it + (serverId to unknown) }
+                    }
                     is ApiResult.HttpError -> if (result.status == 404 || result.status == 405) {
                         _outdated.update { it + serverId }
                         // Once per connect: an older gateway keeps its last flat set across disconnects.
@@ -156,16 +188,20 @@ class DeviceToolsRuntime(
     }
 
     private suspend fun handle(serverId: String, call: DeviceToolCall) {
+        var folder: String? = null
         val outcome = try {
-            dispatch(serverId, call)
+            dispatch(serverId, call) { folder = it }
         } catch (cancelled: CancellationException) {
+            // It may have done something already, so it leaves its line too.
+            val why = if (cancelled is CalledOff) "the server stopped waiting" else "the app was closed"
+            record(serverId, call, DeviceToolOutcome.Error(DeviceToolErrors.CANCELLED, why), folder)
             throw cancelled
         } catch (error: Exception) {
             log("call ${call.callId} (${call.tool}) crashed", error)
             // Answered at once so the server does not wait out its timeout; only the class name leaves the device.
             DeviceToolOutcome.Error(INTERNAL_ERROR, error::class.java.simpleName)
         }
-        record(serverId, call, outcome)
+        record(serverId, call, outcome, folder)
         try {
             val result = apiFor(serverId)?.answer(call.callId, outcome)
             // 404 (expired) and 409 (already answered) mean the server stopped waiting: nothing to redo.
@@ -177,15 +213,16 @@ class DeviceToolsRuntime(
         }
     }
 
-    private suspend fun record(serverId: String, call: DeviceToolCall, outcome: DeviceToolOutcome) {
+    /** Also when the call is being cancelled: what was done is written down. */
+    private suspend fun record(serverId: String, call: DeviceToolCall, outcome: DeviceToolOutcome, folder: String?) = withContext(NonCancellable) {
         try {
-            journal.record(DeviceToolJournal.entry(call, outcome, serverName(serverId) ?: serverId, clock()))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
+            journal.record(DeviceToolJournal.entry(call, outcome, serverName(serverId) ?: serverId, clock(), folder))
         } catch (error: Exception) {
             log("journal write of ${call.callId} failed", error)
         }
     }
+
+    private class CalledOff : CancellationException("the server called it off")
 
     private companion object {
         const val INTERNAL_ERROR = "internal_error"
@@ -194,7 +231,7 @@ class DeviceToolsRuntime(
         fun body(all: Map<AgentKey, AgentToolGrant>, lists: Map<String, Set<String>>): Map<String, Map<String, AgentToolGrant>> =
             all.entries
                 .filter { (key, grant) -> grant.tools.isNotEmpty() && key.agentId in lists[key.serverId].orEmpty() }
-                // Only what travels: the SMS flags stay on the phone, so changing them announces nothing.
+                // Only what travels: the flags of each tool stay here, so changing them announces nothing.
                 .groupBy({ it.key.serverId }, { it.key.agentId to AgentToolGrant(it.value.tools, sharedWithOperators = it.value.sharedWithOperators) })
                 .mapValues { (_, rows) -> rows.toMap() }
     }

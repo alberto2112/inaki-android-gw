@@ -26,9 +26,9 @@ import dev.inaki.desktop.Title
 import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.stringResource
 
-/** What can be chosen of the app. Nothing is marked until what was chosen before is read. */
+/** What can be chosen of the app, and the way to what the agents did here, where they can. Nothing is marked until what was chosen before is read. */
 @Composable
-internal fun SettingsPage(settings: Settings, onBack: () -> Unit) = Page(stringResource(Res.string.settings_title), subtitle = null, onBack) {
+internal fun SettingsPage(settings: Settings, onJournal: (() -> Unit)?, onBack: () -> Unit) = Page(stringResource(Res.string.settings_title), subtitle = null, onBack) {
     val grouping by settings.grouping.collectAsState(null)
     val lastMessage by settings.lastMessage.collectAsState(false)
     val cascade by settings.cascade.collectAsState(false)
@@ -45,6 +45,11 @@ internal fun SettingsPage(settings: Settings, onBack: () -> Unit) = Page(stringR
     Check(stringResource(Res.string.cascade), stringResource(Res.string.cascade_detail), cascade, onChange = settings::setCascade)
     Title(Res.string.settings_storage)
     Storage(settings)
+    onJournal?.let {
+        Title(Res.string.computer_tools)
+        Text(stringResource(Res.string.settings_tools_detail), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedButton(onClick = it) { Text(stringResource(Res.string.journal_open)) }
+    }
     // Only an installed app has one.
     System.getProperty("jpackage.app-version")?.let {
         Text(stringResource(Res.string.settings_version, it), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

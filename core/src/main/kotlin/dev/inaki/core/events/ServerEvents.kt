@@ -67,6 +67,7 @@ object ServerEvents {
                         ),
                     )
                 }
+                "device.tool_cancel" -> ServerEvent.DeviceToolCallCancelled(read(ToolCancel.serializer(), data).callId)
                 "resync" -> ServerEvent.Resync
                 "server.restarting" -> ServerEvent.ServerRestarting
                 else -> ServerEvent.Unknown(type, data, seq)
@@ -85,6 +86,9 @@ object ServerEvents {
         }
 
     private fun <T> read(serializer: KSerializer<T>, data: String): T = InakiApi.JSON.decodeFromString(serializer, data)
+
+    @Serializable
+    private data class ToolCancel(@SerialName("call_id") val callId: String)
 
     @Serializable
     private data class SessionRef(@SerialName("session_id") val sessionId: String)

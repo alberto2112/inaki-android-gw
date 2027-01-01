@@ -8,6 +8,7 @@ import dev.inaki.app.data.db.RoomAgentAvatars
 import dev.inaki.app.data.db.RoomAutoPlay
 import dev.inaki.app.data.db.RoomDraftStore
 import dev.inaki.app.data.db.RoomEphemeralStore
+import dev.inaki.app.data.db.RoomJournalStore
 import dev.inaki.app.data.db.RoomMessageCache
 import dev.inaki.app.data.db.RoomOutbox
 import dev.inaki.app.data.db.RoomPendingRenames
@@ -17,6 +18,7 @@ import dev.inaki.app.data.db.RoomServerRepository
 import dev.inaki.app.data.db.RoomSessionFolders
 import dev.inaki.app.data.db.RoomSessionInstructions
 import dev.inaki.app.data.db.RoomSessionStore
+import dev.inaki.app.data.devicetools.DataStoreDeviceToolSettingsStore
 import dev.inaki.app.data.folders.SessionFolderStore
 import dev.inaki.app.data.media.DataStoreMediaCacheSettings
 import dev.inaki.app.data.media.MediaCache
@@ -39,10 +41,12 @@ import dev.inaki.app.ui.servers.ServerHub
 import dev.inaki.core.api.HttpErrors
 import dev.inaki.core.api.Message
 import dev.inaki.core.artifacts.ArtifactStore
+import dev.inaki.core.devicetools.CommandRunner
 import dev.inaki.core.ephemeral.Ephemeral
 import dev.inaki.core.ephemeral.EphemeralIds
 import dev.inaki.core.ephemeral.EphemeralStore
 import dev.inaki.core.events.StreamUpdate
+import dev.inaki.core.journal.Journal
 import dev.inaki.core.outbox.OutboxSender
 import dev.inaki.core.outbox.QueueEditor
 import dev.inaki.core.servers.AgentAvatarStore
@@ -77,10 +81,13 @@ import dev.inaki.desktop.secrets.SecretStore
 import dev.inaki.desktop.servers.UncutPairing
 import dev.inaki.desktop.sessions.ListWidth
 import dev.inaki.desktop.settings.Settings
+import dev.inaki.desktop.tools.ComputerTools
+import dev.inaki.desktop.tools.computerTools
 import dev.inaki.desktop.voice.Microphone
 import dev.inaki.desktop.voice.SystemMicrophone
 import dev.inaki.desktop.voice.VoiceNote
 import java.io.File
+import java.time.Clock
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -131,6 +138,8 @@ class DesktopGraph private constructor(
     val libraries: Libraries,
     val agents: Agents,
     val settings: Settings,
+    /** Null where the agents can do nothing on this computer. */
+    val tools: ComputerTools?,
     val listWidth: ListWidth,
     /** The last message of each session, and of each ephemeral. */
     val lastMessages: Flow<Map<Pair<String, String>, Message>>,
@@ -222,6 +231,8 @@ class DesktopGraph private constructor(
             inSight: StateFlow<Boolean> = MutableStateFlow(true),
             notices: Notices = NoNotices,
             mediaCenter: MediaCenter = NoMediaCenter,
+            /** Runs what the agents ask for; null where they cannot. */
+            runner: CommandRunner? = null,
         ): DesktopGraph {
             val key = MasterKey(secrets).apply { get() }
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -370,9 +381,13 @@ class DesktopGraph private constructor(
             val libraries = Libraries(servers, manager, live.updates, hub, sessions, media, player, artifacts, viewSettings)
             val agents = Agents(servers, manager, hub, sessions, RoomAgentAvatars(database), avatars, unfinished)
             val settings = Settings(viewSettings, audioSettings, storage, media, scope)
+            val tools = runner?.let {
+                val grants = DataStoreDeviceToolSettingsStore.create(scope + Dispatchers.IO) { directory.resolve("device-tools.preferences_pb") }
+                computerTools(it, grants, servers, manager, hub, live.updates, Journal(RoomJournalStore(database), Clock.systemUTC()), inSight, notices, scope)
+            }
             val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope, deviceName), scope)
             val unsent = unsent(kept, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())
-            return DesktopGraph(hub, sessions, RoomSessionFolders(database), ephemerals, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), libraries, agents, settings, ListWidth(view, scope), messages.observeLast(), ephemerals.observeLast(), microphone, chat, ephemeralChat, sender, unfinished, scope, main, database)
+            return DesktopGraph(hub, sessions, RoomSessionFolders(database), ephemerals, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), libraries, agents, settings, tools, ListWidth(view, scope), messages.observeLast(), ephemerals.observeLast(), microphone, chat, ephemeralChat, sender, unfinished, scope, main, database)
         }
 
         /** How long closing waits for a message on its way. */

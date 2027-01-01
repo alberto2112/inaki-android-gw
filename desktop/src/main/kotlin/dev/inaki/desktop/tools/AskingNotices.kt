@@ -1,0 +1,26 @@
+package dev.inaki.desktop.tools
+
+import dev.inaki.app.devicetools.PendingConfirmation
+import dev.inaki.desktop.notices.Notices
+import dev.inaki.desktop.resources.Res
+import dev.inaki.desktop.resources.command_ask_notice
+import dev.inaki.desktop.resources.command_ask_title
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import org.jetbrains.compose.resources.getString
+
+/**
+ * While nobody looks at the window, a notice for each question in it. It does not say the command,
+ * which others may see on the screen, and only brings the window back: it is answered there.
+ */
+internal suspend fun noticesOfQuestions(asking: StateFlow<List<PendingConfirmation>>, inSight: StateFlow<Boolean>, notices: Notices) {
+    var shown = emptyMap<Long, PendingConfirmation>()
+    combine(asking, inSight) { all, seen -> if (seen) emptyMap() else all.associateBy { it.id } }.distinctUntilChanged().collect { wanted ->
+        (shown.keys - wanted.keys).forEach(notices::withdraw)
+        (wanted - shown.keys).forEach { (id, question) ->
+            notices.ask(id, getString(Res.string.command_ask_title, question.request.agent?.name.orEmpty()), getString(Res.string.command_ask_notice))
+        }
+        shown = wanted
+    }
+}
