@@ -1,6 +1,7 @@
 package dev.inaki.desktop.settings
 
 import dev.inaki.app.data.audio.AudioSettingsStore
+import dev.inaki.app.data.device.DeviceName
 import dev.inaki.app.data.media.MediaCache
 import dev.inaki.app.data.media.MediaCacheLimit
 import dev.inaki.app.data.media.MediaCacheSettings
@@ -18,12 +19,19 @@ class Settings internal constructor(
     private val audio: AudioSettingsStore,
     private val storage: MediaCacheSettings,
     private val media: MediaCache,
+    private val device: DeviceName,
     private val scope: CoroutineScope,
 ) {
     val grouping: Flow<SessionGrouping> get() = view.sessionGrouping
     val lastMessage: Flow<Boolean> get() = view.lastMessagePreview
     val cascade: Flow<Boolean> get() = audio.cascade
     val cacheLimit: Flow<MediaCacheLimit> get() = storage.limit
+
+    /** How this computer is called on the servers. */
+    val deviceName: Flow<String> get() = device.name
+
+    /** Its name when it is given none. */
+    val ownName: String get() = device.own
 
     /** What the downloaded files take now, in bytes. */
     val cacheUsage: StateFlow<Long> get() = media.usage
@@ -33,6 +41,8 @@ class Settings internal constructor(
 
     fun setGrouping(grouping: SessionGrouping) = change { view.setSessionGrouping(grouping) }
     fun setLastMessage(on: Boolean) = change { view.setLastMessagePreview(on) }
+    /** A blank one gives it back its own. */
+    fun setDeviceName(name: String) = change { device.set(name) }
     fun setCascade(on: Boolean) = change { audio.setCascade(on) }
     fun setCacheLimit(limit: MediaCacheLimit) = change { storage.setLimit(limit) }
 

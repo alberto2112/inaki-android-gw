@@ -738,6 +738,7 @@ class InakiApiTest {
 
         val answer = api.announceToolset(
             DeviceToolset("android", DeviceToolCatalog.phone),
+            "Ana's phone",
             mapOf(
                 "dev" to AgentToolGrant(setOf(DeviceTool.NOTIFY, DeviceTool.SEND_SMS), smsSilent = true, sharedWithOperators = true),
                 "ghost" to AgentToolGrant(setOf(DeviceTool.GET_LOCATION)),
@@ -749,7 +750,8 @@ class InakiApiTest {
         assertEquals("/v1/device/toolset", request.url.encodedPath)
         assertEquals("Bearer device-token", request.headers["Authorization"])
         val body = request.json()
-        assertEquals(setOf("platform", "tools", "agents"), body.keys)
+        assertEquals(setOf("platform", "name", "tools", "agents"), body.keys)
+        assertEquals("Ana's phone", body["name"]!!.jsonPrimitive.content)
         assertEquals("android", body["platform"]!!.jsonPrimitive.content)
         assertEquals(DeviceToolCatalog.phone.map { it.name }, body["tools"]!!.jsonArray.map { it.jsonObject["name"]!!.jsonPrimitive.content })
         val agents = body["agents"]!!.jsonObject
@@ -768,7 +770,7 @@ class InakiApiTest {
     fun `announceToolset sends every field of a declaration, also the false ones`() = runTest {
         respond(200, """{"tools":[],"agents":{},"ignored":{"tools":[],"agents":[],"grants":{}}}""")
 
-        api.announceToolset(DeviceToolset("macos", DeviceToolCatalog.computer), emptyMap()).ok()
+        api.announceToolset(DeviceToolset("macos", DeviceToolCatalog.computer), "Mac", emptyMap()).ok()
 
         val body = server.takeRequest().json()
         assertEquals(0, body["agents"]!!.jsonObject.size)
@@ -784,8 +786,8 @@ class InakiApiTest {
         respond(405, """{"error":"metodo_no_permitido","detalle":"x"}""")
         val toolset = DeviceToolset("android", DeviceToolCatalog.phone)
 
-        assertEquals(404, assertIs<ApiResult.HttpError>(api.announceToolset(toolset, emptyMap())).status)
-        assertEquals(405, assertIs<ApiResult.HttpError>(api.announceToolset(toolset, emptyMap())).status)
+        assertEquals(404, assertIs<ApiResult.HttpError>(api.announceToolset(toolset, "Pixel", emptyMap())).status)
+        assertEquals(405, assertIs<ApiResult.HttpError>(api.announceToolset(toolset, "Pixel", emptyMap())).status)
     }
 
     @Test

@@ -30,7 +30,6 @@ class ComputerToolDispatcherTest {
     private val dispatcher = ComputerToolDispatcher(
         grant = { key -> if (key == dev) grant else AgentToolGrant() },
         runner = object : CommandRunner {
-            override val computer = "Studio"
             override val os = "macOS 26"
             override fun folder(asked: String?) = if (asked == "/nowhere") null else asked ?: "/Users/ana"
             override suspend fun run(request: CommandRequest): CommandResult {
@@ -38,6 +37,7 @@ class ComputerToolDispatcherTest {
                 return result
             }
         },
+        name = { "Studio" },
         confirmer = { request ->
             asked += assertIs<CommandConfirmationRequest>(request)
             answer()

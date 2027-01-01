@@ -20,6 +20,7 @@ import dev.inaki.app.data.db.RoomPendingRenames
 import dev.inaki.app.data.db.RoomPendingUnreads
 import dev.inaki.app.data.db.RoomSessionInstructions
 import dev.inaki.app.data.db.RoomSessionStore
+import dev.inaki.app.data.device.DeviceName
 import dev.inaki.app.data.media.DataStoreMediaCacheSettings
 import dev.inaki.app.data.media.MediaCache
 import dev.inaki.app.data.media.MediaCacheSettings
@@ -153,6 +154,8 @@ class AppGraph private constructor(
     val mediaCache: MediaCache,
     /** How much the media cache may take. */
     val mediaSettings: MediaCacheSettings,
+    /** How this phone is called on the servers (client-declared-tools S12). */
+    val deviceName: DeviceName,
     /** The length of audio and video in the media cache, learned on the device (media-library S10). */
     val mediaDurations: MediaDurations,
     /** The one audio player: background playback with a media notification (S7, S8), and the cascade (audio-cascade). */
@@ -225,7 +228,10 @@ class AppGraph private constructor(
                 }
             }
             val avatars = dev.inaki.app.data.db.RoomAgentAvatars(database)
-            val actions = ManagerActions(servers, manager, hub, scope, deviceName = Build.MODEL.orEmpty())
+            val deviceName = DeviceName.create(CoroutineScope(scope.coroutineContext + Dispatchers.IO), own = Build.MODEL.orEmpty().ifBlank { "Android" }) {
+                context.preferencesDataStoreFile("device")
+            }
+            val actions = ManagerActions(servers, manager, hub, scope) { deviceName.name.first() }
             // Files left by a removed server or a run cut between sealing and saving. Any newer
             // than a minute before this start may belong to a message being queued right now
             // (file times can be coarse). A failed sweep only leaves them for the next start.
@@ -342,6 +348,7 @@ class AppGraph private constructor(
             val toolset = DeviceToolset("android", DeviceToolCatalog.phone)
             val runtime = DeviceToolsRuntime(
                 updates = live.updates,
+                name = deviceName.name,
                 grants = deviceToolSettings.grants,
                 // Paired servers only: an unpaired one lists nothing, and must not lose its grants for that.
                 agents = hub.servers.filterNotNull().map { views ->
@@ -376,6 +383,7 @@ class AppGraph private constructor(
                 agentAvatars,
                 mediaCache,
                 mediaSettings,
+                deviceName,
                 MediaDurations(mediaCache, ::probeDuration),
                 audioPlayer,
                 audioSettings,

@@ -15,12 +15,17 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import dev.inaki.app.data.devicetools.DeviceToolSettingsStore
 import dev.inaki.app.data.lock.LockSettings
 import dev.inaki.app.data.media.MediaCacheLimit
@@ -68,6 +73,27 @@ class SettingsScreenTest {
         override suspend fun update(transform: (DeviceToolSettings) -> DeviceToolSettings) {
             state.value = transform(state.value)
         }
+    }
+
+    @Test fun `this phone is given a name, or back its own`() {
+        var name by mutableStateOf("Ana's phone")
+        val given = mutableListOf<String>()
+        compose.setContent { SettingsScreen(lock = FakeLock(), onBack = {}, deviceName = DeviceNameSetting(name, own = "Pixel 8") { given += it; name = it.ifBlank { "Pixel 8" } }) }
+
+        compose.onNodeWithText("Name of this device").performClick()
+        compose.onNodeWithText("Your other devices and your agents know it by this name.").assertExists()
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Travel phone")
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("Travel phone").assertExists()
+
+        compose.onNodeWithText("Name of this device").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("")
+        compose.onNodeWithText("It will be called “Pixel 8”.").assertExists()
+        compose.onNodeWithText("Save").performClick()
+
+        compose.onNodeWithText("Pixel 8").assertExists()
+        assertEquals(listOf("Travel phone", ""), given)
     }
 
     @Test fun `picking a language in the dialog reports its tag`() {

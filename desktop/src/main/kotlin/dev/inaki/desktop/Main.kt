@@ -122,12 +122,11 @@ fun main(args: Array<String>) {
                         App(window) {
                             keepPrivate(computer.dataDirectory)
                             keepPrivate(computer.cacheDirectory)
-                            val name = computer.name()
                             DesktopGraph.create(
-                                computer.dataDirectory, computer.cacheDirectory, computer.secrets, name,
+                                computer.dataDirectory, computer.cacheDirectory, computer.secrets, computer.name(),
                                 inSight = window.inSight, notices = notices, mediaCenter = SystemMediaCenter,
                                 // On Linux, once it can be told which computer of several an agent means.
-                                runner = if (onMac) SystemCommandRunner(name) else null,
+                                runner = if (onMac) SystemCommandRunner() else null,
                             ).also(opened::set)
                         }
                     }

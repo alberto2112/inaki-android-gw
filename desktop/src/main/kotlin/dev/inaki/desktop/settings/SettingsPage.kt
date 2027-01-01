@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.inaki.app.data.device.DeviceName
 import dev.inaki.app.data.media.MediaCacheLimit
 import dev.inaki.app.data.view.SessionGrouping
 import dev.inaki.app.ui.chat.readableSize
@@ -24,6 +25,7 @@ import dev.inaki.desktop.Pick
 import dev.inaki.desktop.Question
 import dev.inaki.desktop.Title
 import dev.inaki.desktop.resources.*
+import dev.inaki.desktop.sessions.NameDialog
 import org.jetbrains.compose.resources.stringResource
 
 /** What can be chosen of the app, and the way to what the agents did here, where they can. Nothing is marked until what was chosen before is read. */
@@ -33,6 +35,7 @@ internal fun SettingsPage(settings: Settings, onJournal: (() -> Unit)?, onBack: 
     val lastMessage by settings.lastMessage.collectAsState(false)
     val cascade by settings.cascade.collectAsState(false)
 
+    ThisDevice(settings)
     Title(Res.string.settings_chat_list)
     Column(Modifier.selectableGroup()) {
         SessionGrouping.entries.forEach { one ->
@@ -53,6 +56,35 @@ internal fun SettingsPage(settings: Settings, onJournal: (() -> Unit)?, onBack: 
     // Only an installed app has one.
     System.getProperty("jpackage.app-version")?.let {
         Text(stringResource(Res.string.settings_version, it), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** How this computer is called, for the person and for the agents. */
+@Composable
+private fun ThisDevice(settings: Settings) {
+    val name by settings.deviceName.collectAsState(null)
+    var naming by remember { mutableStateOf(false) }
+    val detail = stringResource(Res.string.settings_device_name_detail)
+    val own = stringResource(Res.string.settings_device_name_own, settings.ownName)
+    Title(Res.string.settings_device_name)
+    Text(name.orEmpty())
+    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    OutlinedButton(onClick = { naming = true }, enabled = name != null) { Text(stringResource(Res.string.settings_device_name_change)) }
+    if (naming) {
+        NameDialog(
+            title = stringResource(Res.string.settings_device_name),
+            label = stringResource(Res.string.settings_device_name_label),
+            confirm = stringResource(Res.string.form_save),
+            current = name,
+            onConfirm = {
+                naming = false
+                settings.setDeviceName(it)
+            },
+            onDismiss = { naming = false },
+            hint = { if (it.isEmpty()) own else null },
+            max = DeviceName.MAX,
+            usable = { it.trim() != name },
+        )
     }
 }
 

@@ -453,6 +453,11 @@
     <string name="instructions_save_failed">Les instructions de la session n’ont pas pu être enregistrées.</string>
     <string name="instructions_queued">Instructions enregistrées. Elles seront envoyées dès que le réseau sera disponible.</string>
     <string name="settings_title">Réglages</string>
+    <string name="settings_device_name">Nom de cet appareil</string>
+    <string name="settings_device_name_change">Changer le nom</string>
+    <string name="settings_device_name_label">Nom</string>
+    <string name="settings_device_name_detail">Vos autres appareils et vos agents le connaissent sous ce nom.</string>
+    <string name="settings_device_name_own">Il s’appellera « %1$s ».</string>
     <string name="settings_version">Version %1$s</string>
     <string name="settings_storage">Stockage</string>
     <string name="settings_cache_limit">Limite du cache multimédia</string>

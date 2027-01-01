@@ -25,7 +25,7 @@ class SystemCommandRunnerTest {
     @get:Rule val folder = TemporaryFolder()
 
     private val home: File by lazy { folder.root.canonicalFile }
-    private val runner by lazy { SystemCommandRunner("Studio", home = home, shell = "/bin/sh") }
+    private val runner by lazy { SystemCommandRunner(home = home, shell = "/bin/sh") }
 
     @Before
     fun aShell() = assumeTrue(File("/bin/sh").canExecute())

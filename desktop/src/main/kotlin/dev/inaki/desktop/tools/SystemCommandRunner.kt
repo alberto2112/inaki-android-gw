@@ -26,7 +26,6 @@ import kotlinx.coroutines.withTimeoutOrNull
  * and nothing to read from, so what asks for something, like `sudo`, fails instead of waiting.
  */
 class SystemCommandRunner(
-    override val computer: String,
     override val os: String = "${if (onMac) "macOS" else System.getProperty("os.name")} ${System.getProperty("os.version")}",
     private val home: File = File(System.getProperty("user.home")),
     private val shell: String = usableShell(System.getenv("SHELL")),

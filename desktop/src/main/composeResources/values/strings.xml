@@ -445,6 +445,11 @@
     <string name="instructions_save_failed">The session instructions could not be saved.</string>
     <string name="instructions_queued">Instructions saved. They will be sent once the connection is back.</string>
     <string name="settings_title">Settings</string>
+    <string name="settings_device_name">Name of this device</string>
+    <string name="settings_device_name_change">Change name</string>
+    <string name="settings_device_name_label">Name</string>
+    <string name="settings_device_name_detail">Your other devices and your agents know it by this name.</string>
+    <string name="settings_device_name_own">It will be called “%1$s”.</string>
     <string name="settings_version">Version %1$s</string>
     <string name="settings_storage">Storage</string>
     <string name="settings_cache_limit">Media cache limit</string>

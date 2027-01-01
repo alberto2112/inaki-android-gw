@@ -19,6 +19,7 @@ import dev.inaki.app.data.db.RoomFolderCopies
 import dev.inaki.app.data.db.RoomSessionFolders
 import dev.inaki.app.data.db.RoomSessionInstructions
 import dev.inaki.app.data.db.RoomSessionStore
+import dev.inaki.app.data.device.DeviceName
 import dev.inaki.app.data.devicetools.DataStoreDeviceToolSettingsStore
 import dev.inaki.app.data.folders.SessionFolderStore
 import dev.inaki.app.data.media.DataStoreMediaCacheSettings
@@ -85,6 +86,7 @@ import dev.inaki.desktop.sessions.ListWidth
 import dev.inaki.desktop.settings.Settings
 import dev.inaki.desktop.tools.ComputerTools
 import dev.inaki.desktop.tools.computerTools
+import dev.inaki.desktop.tools.introduceComputer
 import dev.inaki.desktop.voice.Microphone
 import dev.inaki.desktop.voice.SystemMicrophone
 import dev.inaki.desktop.voice.VoiceNote
@@ -383,12 +385,15 @@ class DesktopGraph private constructor(
             val viewSettings = DataStoreViewSettingsStore(view)
             val libraries = Libraries(servers, manager, live.updates, hub, sessions, media, player, artifacts, viewSettings)
             val agents = Agents(servers, manager, hub, sessions, RoomAgentAvatars(database), avatars, unfinished)
-            val settings = Settings(viewSettings, audioSettings, storage, media, scope)
+            val name = DeviceName.create(scope + Dispatchers.IO, own = deviceName) { directory.resolve("device.preferences_pb") }
+            val settings = Settings(viewSettings, audioSettings, storage, media, name, scope)
+            val toolJournal = Journal(RoomJournalStore(database), Clock.systemUTC())
+            if (runner == null) introduceComputer(name.name, servers, manager, live.updates, toolJournal, scope)
             val tools = runner?.let {
                 val grants = DataStoreDeviceToolSettingsStore.create(scope + Dispatchers.IO) { directory.resolve("device-tools.preferences_pb") }
-                computerTools(it, grants, servers, manager, hub, live.updates, Journal(RoomJournalStore(database), Clock.systemUTC()), inSight, notices, scope)
+                computerTools(it, name.name, grants, servers, manager, hub, live.updates, toolJournal, inSight, notices, scope)
             }
-            val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope, deviceName), scope)
+            val pairing = UncutPairing(ManagerActions(servers, manager, hub, scope) { name.name.first() }, scope)
             val unsent = unsent(kept, sender).stateIn(scope, SharingStarted.Eagerly, emptyMap())
             return DesktopGraph(hub, sessions, RoomSessionFolders(database, folderSync::ask), ephemerals, unsent, live, interrupted, client, pairing, Audio(player, queue, audioSettings, autoPlay, Quiet(player, main)), libraries, agents, settings, tools, ListWidth(view, scope), messages.observeLast(), ephemerals.observeLast(), microphone, chat, ephemeralChat, sender, unfinished, scope, main, database)
         }

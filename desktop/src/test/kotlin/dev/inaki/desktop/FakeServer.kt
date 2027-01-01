@@ -281,8 +281,13 @@ class FakeServer(private val token: String = "ABCD-EFGH") : AutoCloseable {
     /** What the app answered to each call, by its id. */
     val toolAnswers = CopyOnWriteArrayList<Pair<String, JsonObject>>()
 
+    /** What the app last said of its computer. */
+    @Volatile
+    var announced: JsonObject? = null
+
     private fun agentTools(request: RecordedRequest): MockResponse {
-        val given = Json.parseToJsonElement(request.body!!.utf8()).jsonObject.getValue("agents").jsonObject
+        val said = Json.parseToJsonElement(request.body!!.utf8()).jsonObject.also { announced = it }
+        val given = said.getValue("agents").jsonObject
             .mapValues { (_, grant) -> grant.jsonObject.getValue("tools").jsonArray.map { it.jsonPrimitive.content } }
         toolsGiven = given
         val taken = if (knowsCommands) given else emptyMap()

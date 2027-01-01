@@ -453,6 +453,11 @@
     <string name="instructions_save_failed">No se han podido guardar las instrucciones de la sesión.</string>
     <string name="instructions_queued">Instrucciones guardadas. Se enviarán cuando haya conexión.</string>
     <string name="settings_title">Ajustes</string>
+    <string name="settings_device_name">Nombre de este dispositivo</string>
+    <string name="settings_device_name_change">Cambiar nombre</string>
+    <string name="settings_device_name_label">Nombre</string>
+    <string name="settings_device_name_detail">Tus otros dispositivos y tus agentes lo conocen por este nombre.</string>
+    <string name="settings_device_name_own">Se llamará «%1$s».</string>
     <string name="settings_version">Versión %1$s</string>
     <string name="settings_storage">Almacenamiento</string>
     <string name="settings_cache_limit">Límite de la caché de medios</string>

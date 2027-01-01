@@ -25,8 +25,9 @@ import dev.inaki.desktop.resources.*
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * Asks for a name, for a session or a folder; the [current] one starts selected, so typing replaces it.
- * [refusal] says why a name cannot be, and [hint] what will happen with it.
+ * Asks for a name, for a session, a folder or this device; the [current] one starts selected, so typing replaces it.
+ * [refusal] says why a name cannot be, and [hint] what will happen with it. [usable] tells whether
+ * it can be confirmed: by default, one that is not blank nor the [current] one.
  */
 @Composable
 internal fun NameDialog(
@@ -39,13 +40,15 @@ internal fun NameDialog(
     busy: Boolean = false,
     refusal: (String) -> String? = { null },
     hint: (String) -> String? = { null },
+    max: Int = SessionDirectory.MAX_TITLE,
+    usable: (String) -> Boolean = { canRename(it, current) },
 ) {
     var draft by remember { mutableStateOf(TextFieldValue(current.orEmpty(), TextRange(0, current.orEmpty().length))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val refused = refusal(draft.text.trim())
     val told = refused ?: hint(draft.text.trim())
-    val valid = canRename(draft.text, current) && refused == null && !busy
+    val valid = usable(draft.text) && refused == null && !busy
 
     Question(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -53,7 +56,7 @@ internal fun NameDialog(
         text = {
             OutlinedTextField(
                 value = draft,
-                onValueChange = { if (it.text.length <= SessionDirectory.MAX_TITLE) draft = it },
+                onValueChange = { if (it.text.length <= max) draft = it },
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 enabled = !busy,
                 label = { Text(label) },

@@ -13,6 +13,8 @@ import java.time.Instant
 class ComputerToolDispatcher(
     grant: suspend (AgentKey) -> AgentToolGrant,
     private val runner: CommandRunner,
+    /** How this computer is called, as the servers know it: for the agent to know where it ran. */
+    private val name: suspend () -> String,
     confirmer: DeviceConfirmer,
     private val clock: () -> Instant,
 ) {
@@ -68,7 +70,7 @@ class ComputerToolDispatcher(
                     put("output", result.output)
                     put("timed_out", result.timedOut)
                     put("truncated", result.truncated)
-                    put("computer", runner.computer)
+                    put("computer", name())
                     put("os", runner.os)
                 },
             )

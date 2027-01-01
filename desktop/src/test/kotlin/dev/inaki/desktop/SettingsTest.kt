@@ -7,8 +7,11 @@ import androidx.compose.ui.test.ScrollWheel
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithTag
@@ -16,7 +19,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.rightClick
+import dev.inaki.desktop.mac.onMac
 import dev.inaki.desktop.menu.appMenu
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -26,6 +31,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 
 /** What is chosen of the app, and what it changes. */
 @OptIn(ExperimentalTestApi::class)
@@ -59,6 +66,34 @@ class SettingsTest : AppOnServer() {
     }
 
     private fun left(tab: String) = compose.onNode(hasText(tab) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)).fetchSemanticsNode().boundsInRoot.left
+
+    private fun waitSaid(name: String) = waitUntil("the server was not told \"$name\"") { server.announced?.get("name")?.jsonPrimitive?.content == name }
+
+    @Test
+    fun `this computer is given a name, the servers know it, and without one it has its own`() {
+        openPaired()
+        waitSaid("Mac")
+        // No commands here: it says what it is all the same.
+        assertEquals(if (onMac) "macos" else "linux", server.announced!!.getValue("platform").jsonPrimitive.content)
+        assertEquals(0, server.announced!!.getValue("tools").jsonArray.size)
+        openSettings()
+
+        click("Change name")
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement("Studio")
+        click("Save")
+        waitSaid("Studio")
+        waitFor("Studio")
+
+        restart()
+        waitSaid("Studio")
+        openSettings()
+        waitFor("Studio")
+        click("Change name")
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement("")
+        waitFor("It will be called “Mac”.")
+        click("Save")
+        waitSaid("Mac")
+    }
 
     @Test
     fun `grouped by agent there is a tab for each, in the order the person gives them`() {

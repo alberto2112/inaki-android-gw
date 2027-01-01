@@ -145,8 +145,7 @@ sealed interface CommandResult {
 
 /** The shell of this computer (desktop-tools S8). */
 interface CommandRunner {
-    /** How its owner calls it, and its system: for the agent to know where it ran. */
-    val computer: String
+    /** Its system: for the agent to know where it ran. */
     val os: String
 
     /** The whole path of the folder [asked] for, or of the home one; null when there is none. */

@@ -8,6 +8,7 @@ What changes for the people who use the app, newest version first.
 
 - **The same folders on all your devices.** Your folders, their names, their order and the sessions in them are now kept by your servers, so what you do here shows on your other devices, and the other way round. Without connection you go on as always, and it is sent when the server is back. Whether a folder is folded, its style and the ephemeral sessions in it stay on each device.
 - **Use your other devices from a chat.** The agent now has the tools of the device you write from. To add another, open "Other devices" in the chat's menu and tick it: from your phone it can run something on your Mac, and from your Mac it can find your phone. Each chat keeps its own choice, the same on all your devices, and a line over the box says what else is in use. What each device lets an agent do is still turned on in that device.
+- **Give this phone a name.** In Settings. Your other devices show it, and your agents use it to choose between devices. Its model is still the name until you change it.
 - **Two folders cannot share a name.** Create one with a name you already have and the session goes into that folder.
 
 ### Changed

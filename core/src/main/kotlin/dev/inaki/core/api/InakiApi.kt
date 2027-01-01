@@ -315,12 +315,13 @@ class InakiApi(
      * tools and the sharing flag travel: the other flags stay on the device. A server older than this
      * contract answers 404 or 405.
      */
-    suspend fun announceToolset(toolset: DeviceToolset, grants: Map<String, AgentToolGrant>): ApiResult<AgentToolsAnswer> =
+    suspend fun announceToolset(toolset: DeviceToolset, name: String, grants: Map<String, AgentToolGrant>): ApiResult<AgentToolsAnswer> =
         call<ToolsetResponse>(
             request(url("v1", "device", "toolset")).put(
                 jsonBody(
                     ToolsetBody(
                         toolset.platform,
+                        name,
                         toolset.tools,
                         grants.mapValues { (_, grant) ->
                             AgentGrantBody(grant.tools.map { it.wire }.sorted(), grant.sharedWithOperators)
@@ -490,6 +491,7 @@ class InakiApi(
     @Serializable
     private data class ToolsetBody(
         val platform: String,
+        val name: String,
         val tools: List<DeviceToolDeclaration>,
         val agents: Map<String, AgentGrantBody>,
     )
