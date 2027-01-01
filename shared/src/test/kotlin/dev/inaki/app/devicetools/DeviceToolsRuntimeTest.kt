@@ -97,6 +97,9 @@ class DeviceToolsRuntimeTest {
 
     private lateinit var runtime: DeviceToolsRuntime
 
+    /** Where the calls run, when there is such a thing. */
+    private var folder: String? = null
+
     private fun TestScope.start(): Job {
         runtime = DeviceToolsRuntime(
             updates = updates,
@@ -105,7 +108,10 @@ class DeviceToolsRuntimeTest {
             prune = { server, keep -> pruned += server to keep },
             apiFor = { api(it) },
             serverName = { "name-of-$it" },
-            dispatch = { _, call -> handler(call) },
+            dispatch = { _, call, place ->
+                folder?.let(place)
+                handler(call)
+            },
             journal = journal,
             clock = { now },
         )
@@ -323,6 +329,19 @@ class DeviceToolsRuntimeTest {
         assertEquals(DeviceToolErrors.CANCELLED, rows.single().summary.substringAfterLast(": "))
         assertEquals(JournalOutcome.FAILED, rows.single().outcome)
         assertTrue("the server stopped waiting" in rows.single().detail)
+    }
+
+    @Test
+    fun `the folder a command ran in is journaled, also when it was cut`() = runTest {
+        folder = "/private/src"
+        handler = { if (it.callId == "c1") DeviceToolOutcome.Ok(shown()) else awaitCancellation() }
+        start()
+
+        emitCall("a", call("c1", tool = "run_on_user_computer"))
+        emitCall("a", call("c2", tool = "run_on_user_computer"))
+        emitCancel("a", "c2")
+
+        assertEquals(listOf(true, true), rows.map { "Folder: /private/src" in it.detail })
     }
 
     @Test

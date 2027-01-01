@@ -168,6 +168,9 @@ class DeviceToolJournalTest {
             done.detail,
         )
         assertTrue(entry(call, ended(null, cut = true)).detail.endsWith("Ended at its time limit\nOutput: 6 characters"))
+        // The one that was approved, not the link that was asked for.
+        val placed = DeviceToolJournal.entry(call, ended(0, cut = false), "Home", at, folder = "/private/src")
+        assertTrue("\nFolder: /private/src\n" in placed.detail, placed.detail)
 
         val rejected = entry(call, DeviceToolOutcome.Error(DeviceToolErrors.REJECTED_BY_USER))
         assertEquals(JournalOutcome.REFUSED, rejected.outcome)

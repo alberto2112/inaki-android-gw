@@ -239,7 +239,7 @@ class CommandsTest : AppOnServer() {
         compose.onNodeWithText("See what was run").performScrollTo()
         click("See what was run")
         waitFor("Command \"make all\"")
-        waitFor("Folder: ~")
+        waitFor("Folder: /Users/ana")
         waitFor("Done")
         assertFalse(shows("a secret"))
         press("Back")

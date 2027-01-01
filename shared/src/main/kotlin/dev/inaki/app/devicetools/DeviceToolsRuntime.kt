@@ -74,7 +74,8 @@ class DeviceToolsRuntime(
     private val prune: suspend (serverId: String, keep: Set<String>) -> Unit,
     private val apiFor: suspend (serverId: String) -> DeviceToolsApi?,
     private val serverName: suspend (serverId: String) -> String?,
-    private val dispatch: suspend (serverId: String, DeviceToolCall) -> DeviceToolOutcome,
+    /** Runs the call; says in which folder as soon as it knows, when it is a command. */
+    private val dispatch: suspend (serverId: String, DeviceToolCall, onFolder: (String) -> Unit) -> DeviceToolOutcome,
     private val journal: Journal,
     private val clock: () -> Instant,
     private val log: (message: String, cause: Throwable?) -> Unit = { _, _ -> },
@@ -187,19 +188,20 @@ class DeviceToolsRuntime(
     }
 
     private suspend fun handle(serverId: String, call: DeviceToolCall) {
+        var folder: String? = null
         val outcome = try {
-            dispatch(serverId, call)
+            dispatch(serverId, call) { folder = it }
         } catch (cancelled: CancellationException) {
             // It may have done something already, so it leaves its line too.
             val why = if (cancelled is CalledOff) "the server stopped waiting" else "the app was closed"
-            record(serverId, call, DeviceToolOutcome.Error(DeviceToolErrors.CANCELLED, why))
+            record(serverId, call, DeviceToolOutcome.Error(DeviceToolErrors.CANCELLED, why), folder)
             throw cancelled
         } catch (error: Exception) {
             log("call ${call.callId} (${call.tool}) crashed", error)
             // Answered at once so the server does not wait out its timeout; only the class name leaves the device.
             DeviceToolOutcome.Error(INTERNAL_ERROR, error::class.java.simpleName)
         }
-        record(serverId, call, outcome)
+        record(serverId, call, outcome, folder)
         try {
             val result = apiFor(serverId)?.answer(call.callId, outcome)
             // 404 (expired) and 409 (already answered) mean the server stopped waiting: nothing to redo.
@@ -212,9 +214,9 @@ class DeviceToolsRuntime(
     }
 
     /** Also when the call is being cancelled: what was done is written down. */
-    private suspend fun record(serverId: String, call: DeviceToolCall, outcome: DeviceToolOutcome) = withContext(NonCancellable) {
+    private suspend fun record(serverId: String, call: DeviceToolCall, outcome: DeviceToolOutcome, folder: String?) = withContext(NonCancellable) {
         try {
-            journal.record(DeviceToolJournal.entry(call, outcome, serverName(serverId) ?: serverId, clock()))
+            journal.record(DeviceToolJournal.entry(call, outcome, serverName(serverId) ?: serverId, clock(), folder))
         } catch (error: Exception) {
             log("journal write of ${call.callId} failed", error)
         }

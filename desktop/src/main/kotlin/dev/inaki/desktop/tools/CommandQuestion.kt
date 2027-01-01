@@ -31,6 +31,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -65,8 +66,12 @@ private fun Ask(request: CommandConfirmationRequest, onAnswer: (Confirmation) ->
         read = true
     }
     val keyboard = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        keyboard.requestFocus()
+    LaunchedEffect(Unit) { keyboard.requestFocus() }
+    // From when it is in front: it may have waited a while behind other windows.
+    val inFront = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(inFront) {
+        settled = false
+        if (!inFront) return@LaunchedEffect
         delay(SETTLE_MS)
         settled = true
     }

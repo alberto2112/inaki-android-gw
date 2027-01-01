@@ -206,4 +206,31 @@ class ComputerToolDispatcherTest {
         // A tag character, outside the first plane, and an emoji, which is not hidden.
         assertEquals("a⟨U+E0041⟩😀", visibleCommand("a\uDB40\uDC41😀"))
     }
+
+    @Test
+    fun `what looks like a space, like nothing or like a sign of the shell is written out`() {
+        // To the shell this is no comment: what follows would run.
+        assertEquals("echo hi⟨U+00A0⟩# ; rm x", visibleCommand("echo hi\u00A0# ; rm x"))
+        assertEquals("a⟨U+3000⟩b⟨U+2003⟩c", visibleCommand("a\u3000b\u2003c"))
+        assertEquals("a⟨U+3164⟩⟨U+115F⟩⟨U+034F⟩⟨U+2800⟩⟨U+FE0F⟩", visibleCommand("a\u3164\u115F\u034F\u2800\uFE0F"))
+        assertEquals("echo a ⟨U+FF03⟩ ⟨U+037E⟩ ls", visibleCommand("echo a \uFF03 \u037E ls"))
+        assertEquals("echo \"¿Qué año? 1.º «…» 東京 😀\"", visibleCommand("echo \"¿Qué año? 1.º «…» 東京 😀\""))
+    }
+
+    @Test
+    fun `the folder it really is is told before anybody is asked`() = runTest {
+        val places = mutableListOf<String>()
+        answer = { assertEquals(listOf("/Users/ana"), places); Confirmation.REJECTED }
+
+        dispatcher.handle("s1", call(), places::add)
+
+        assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun `a long reason for not starting is cut to what the server takes`() = runTest {
+        result = CommandResult.NotStarted("x".repeat(5_000))
+
+        assertEquals(500, assertIs<DeviceToolOutcome.Error>(dispatcher.handle("s1", call())).detail?.length)
+    }
 }

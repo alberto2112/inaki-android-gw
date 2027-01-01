@@ -77,6 +77,14 @@ class SystemCommandRunnerTest {
     }
 
     @Test
+    fun `what lost the one that started it is ended too`() = runBlocking {
+        val result = assertIs<CommandResult.Ended>(run("(sleep 302 & echo $!); sleep 303", seconds = 1))
+
+        assertTrue(result.timedOut)
+        assertTrue(gone(result.output), result.output)
+    }
+
+    @Test
     fun `one that refuses to end is ended anyway`() = runBlocking {
         val result = assertIs<CommandResult.Ended>(run("trap '' TERM; echo $$; while :; do sleep 0.2; done", seconds = 1))
 

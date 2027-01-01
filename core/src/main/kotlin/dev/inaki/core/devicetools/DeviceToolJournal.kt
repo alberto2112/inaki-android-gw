@@ -24,7 +24,8 @@ object DeviceToolJournal {
         DeviceToolErrors.INVALID_WORKING_DIR,
     )
 
-    fun entry(call: DeviceToolCall, outcome: DeviceToolOutcome, serverName: String, at: Instant): JournalEntry {
+    /** [folder] is where a command was to run, once known: what it asked for may be a link to it. */
+    fun entry(call: DeviceToolCall, outcome: DeviceToolOutcome, serverName: String, at: Instant, folder: String? = null): JournalEntry {
         val sms = call.tool == DeviceTool.SEND_SMS.wire
         val recipients = if (sms) recipientsOf(call.args) else emptyList()
         val statuses = if (sms && outcome is DeviceToolOutcome.Ok) statusesOf(outcome.result) else emptyList()
@@ -39,7 +40,7 @@ object DeviceToolJournal {
                 is DeviceToolOutcome.Ok, is DeviceToolOutcome.Image -> subject
                 is DeviceToolOutcome.Error -> "$subject: ${outcome.error}"
             },
-            detail = detail(call, outcome, sms, recipients, statuses),
+            detail = detail(call, outcome, sms, recipients, statuses, folder),
             agentId = call.agent?.id,
             agentName = call.agent?.name,
         )
@@ -77,6 +78,7 @@ object DeviceToolJournal {
         sms: Boolean,
         recipients: List<String>,
         statuses: List<Pair<String, String>>,
+        folder: String?,
     ): String = buildList {
         val command = call.tool == DeviceTool.RUN_ON_USER_COMPUTER.wire
         add("Requested by: ${call.requestedBy?.name ?: "you"}")
@@ -96,7 +98,7 @@ object DeviceToolJournal {
                 .forEach { (key, label) -> text(call.args, key)?.let { add("$label: $it") } }
             command -> {
                 add("Command: ${visibleCommand(text(call.args, "command").orEmpty())}")
-                add("Folder: ${visibleCommand(text(call.args, "working_dir") ?: "~")}")
+                add("Folder: ${visibleCommand(folder ?: text(call.args, "working_dir") ?: "~")}")
             }
             call.tool == DeviceTool.FIND_CONTACT.wire -> add("Query: ${text(call.args, "query").orEmpty()}")
         }

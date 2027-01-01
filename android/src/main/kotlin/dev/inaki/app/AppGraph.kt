@@ -348,7 +348,7 @@ class AppGraph private constructor(
                 },
                 apiFor = { id -> servers.get(id)?.let(manager::api)?.let(::InakiDeviceToolsApi) },
                 serverName = { id -> servers.get(id)?.alias },
-                dispatch = dispatcher::handle,
+                dispatch = { serverId, call, _ -> dispatcher.handle(serverId, call) },
                 journal = journal,
                 clock = Instant::now,
                 log = { message, cause -> Log.w("DeviceTools", message, cause) },

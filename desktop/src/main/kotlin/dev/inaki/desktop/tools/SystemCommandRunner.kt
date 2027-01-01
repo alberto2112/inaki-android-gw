@@ -1,5 +1,7 @@
 package dev.inaki.desktop.tools
 
+import com.sun.jna.Library
+import com.sun.jna.Native
 import dev.inaki.core.devicetools.CommandRequest
 import dev.inaki.core.devicetools.CommandResult
 import dev.inaki.core.devicetools.CommandRunner
@@ -62,37 +64,50 @@ class SystemCommandRunner(
         CommandResult.Ended(code, text, timedOut = code == null, truncated)
     }
 
-    private fun start(request: CommandRequest): Process = ProcessBuilder(shell, "-l", "-c", request.command)
+    private fun start(request: CommandRequest): Process = ProcessBuilder(IN_A_GROUP + listOf(shell, "-l", "-c", request.command))
         .directory(File(request.folder))
         .redirectInput(File("/dev/null"))
         .redirectErrorStream(true)
         .apply {
             environment()["HOME"] = home.path
+            // Perl complains about a language it does not know; it forgets this before the shell starts.
+            if (IN_A_GROUP.isNotEmpty()) environment()["PERL_BADLANG"] = "0"
             // An app opened from the Finder has no language, and some commands then lose the accents.
             if (onMac && LANGUAGE.none { it in environment() }) environment()["LC_CTYPE"] = "UTF-8"
         }
         .start()
 
     /**
-     * Asks it and all it started to end, and ends them if they do not. What one starts meanwhile is
-     * looked for too, since it has no parent to be found by once that one is gone.
+     * Asks it and all it started to end, and ends them if they do not. Its group has those that lost
+     * the one that started them; its descendants, those that made a group of their own.
      */
     private suspend fun end(command: ProcessHandle) {
         val all = linkedSetOf(command)
         fun look() = all.filter(ProcessHandle::isAlive).forEach { one -> one.descendants().forEach(all::add) }
         look()
+        signal(command.pid(), TERM)
         all.forEach(ProcessHandle::destroy)
         val patience = TimeSource.Monotonic.markNow() + 1.seconds
-        while (all.any(ProcessHandle::isAlive) && patience.hasNotPassedNow()) {
+        while ((all.any(ProcessHandle::isAlive) || signal(command.pid(), NONE)) && patience.hasNotPassedNow()) {
             look()
             delay(20.milliseconds)
         }
         // Parents first: one that goes on starting others does not get to.
         repeat(3) {
             look()
+            signal(command.pid(), KILL)
             all.filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly)
             delay(20.milliseconds)
         }
+    }
+
+    /** Sends [signal] to the whole group [leader] made; false when there is none (any more). */
+    private fun signal(leader: Long, signal: Int): Boolean = IN_A_GROUP.isNotEmpty() && C.kill(-leader.toInt(), signal) == 0
+
+    private interface C : Library {
+        fun kill(pid: Int, signal: Int): Int
+
+        companion object : C by Native.load("c", C::class.java)
     }
 
     /** What a command prints, read as it comes: the beginning and the end of it. */
@@ -164,6 +179,18 @@ class SystemCommandRunner(
         const val NOTE = 64
         const val LAST_OUTPUT_MS = 2_000L
         val LANGUAGE = listOf("LANG", "LC_ALL", "LC_CTYPE")
+
+        const val NONE = 0
+        const val KILL = 9
+        const val TERM = 15
+
+        /**
+         * Makes the shell the first of a group of processes, which Java cannot do and macOS has no
+         * command for. Without it, only what the shell started and has not lost is ended.
+         */
+        val IN_A_GROUP: List<String> = listOf("/usr/bin/perl")
+            .filter { File(it).canExecute() }
+            .flatMap { listOf(it, "-e", "setpgrp(0,0); delete \$ENV{PERL_BADLANG}; exec {\$ARGV[0]} @ARGV or die \"\$ARGV[0]: \$!\\n\"") }
     }
 }
 
